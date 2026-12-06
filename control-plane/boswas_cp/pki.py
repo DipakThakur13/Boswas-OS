@@ -184,12 +184,15 @@ class Pki:
         return IssuedCertificate(pem, fingerprint_pem(pem), expires.strftime("%Y-%m-%dT%H:%M:%SZ"))
 
     def csr_reuses_key(self, certificate_der: bytes, csr_pem: str) -> bool:
-        """True if the CSR asks for the public key of this certificate (renewal must use a new key)."""
+        """True if the CSR asks for the public key of this certificate (renewal must use a new key).
+
+        The keys are compared in one canonical encoding, not as the text the CSR happens to carry: the same EC
+        key can be written with a compressed or an uncompressed point, or with explicit curve parameters."""
         cert_key = _openssl("x509", "-inform", "DER", "-noout", "-pubkey", input_bytes=certificate_der)
         csr_key = _openssl("req", "-noout", "-pubkey", input_bytes=csr_pem.encode("ascii"))
         if cert_key.returncode != 0 or csr_key.returncode != 0:
             raise PkiError("the public keys could not be compared")
-        return cert_key.stdout.strip() == csr_key.stdout.strip()
+        return canonical_public_key(cert_key.stdout) == canonical_public_key(csr_key.stdout)
 
     # --- runtime ------------------------------------------------------------------------------
     def server_context(self) -> ssl.SSLContext:
@@ -213,6 +216,24 @@ class Pki:
 
     def policy_public_key(self) -> str:
         return self.policy_pub.read_text()
+
+
+# The DER encoding of the OID id-ecPublicKey (1.2.840.10045.2.1), as it appears in a SubjectPublicKeyInfo.
+_EC_PUBLIC_KEY_OID = bytes.fromhex("06072a8648ce3d0201")
+
+
+def canonical_public_key(public_pem: bytes) -> bytes:
+    """A public key as DER SubjectPublicKeyInfo, EC keys with an uncompressed point and a named curve, so two
+    encodings of one key compare equal. RSA's DER encoding is already unique."""
+    der = _openssl("pkey", "-pubin", "-outform", "DER", input_bytes=public_pem)
+    if der.returncode != 0 or not der.stdout:
+        raise PkiError("the public keys could not be compared")
+    if _EC_PUBLIC_KEY_OID in der.stdout[:32]:
+        der = _openssl("pkey", "-pubin", "-outform", "DER", "-ec_conv_form", "uncompressed", "-ec_param_enc",
+                       "named_curve", input_bytes=public_pem)
+        if der.returncode != 0 or not der.stdout:
+            raise PkiError("the public keys could not be compared")
+    return der.stdout
 
 
 def _serial() -> int:

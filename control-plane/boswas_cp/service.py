@@ -386,20 +386,39 @@ class ControlPlane:
         except PkiError as exc:
             raise bad("INVALID_CSR", str(exc)) from exc
         now = self.stamp()
+        superseded = True
         with self.store.transaction() as conn:
-            current = conn.execute("SELECT certificate_fingerprint, status FROM devices WHERE device_id = ?",
-                                   (device["device_id"],)).fetchone()
+            current = conn.execute("SELECT certificate_fingerprint, previous_certificate_fingerprint, status "
+                                   "FROM devices WHERE device_id = ?", (device["device_id"],)).fetchone()
             if current is None or current["status"] != "active":
                 raise forbidden("DEVICE_RETIRED", "this device was retired")
-            # The certificate in use stays valid for the hand-over: the one the device presented now.
-            conn.execute("UPDATE devices SET certificate_fingerprint = ?, certificate_expires_at = ?, "
-                         "previous_certificate_fingerprint = ?, certificate_renewed_at = ?, updated_at = ? "
-                         "WHERE device_id = ?", (cert.fingerprint, cert.expires_at, presented, now, now,
-                                                 device["device_id"]))
-            self.record(EventType.CERTIFICATE_RENEWED, actor=f"device:{device['device_id']}",
-                        device_id=device["device_id"],
-                        detail={"previous": presented[:16], "certificate": cert.fingerprint[:16],
-                                "expires_at": cert.expires_at})
+            # The registry may have changed since the certificate was checked (the openssl calls above run
+            # outside the transaction, and requests run in parallel): a re-enrollment, or the device's first
+            # use of a newer certificate, ends the presented one. Only a certificate that is still the
+            # device's current or hand-over one may replace the current one, and the UPDATE is bound to it;
+            # otherwise the certificate issued above is never recorded, so it is refused like any unknown one.
+            if presented in (current["certificate_fingerprint"], current["previous_certificate_fingerprint"]):
+                # The certificate in use stays valid for the hand-over: the one the device presented now.
+                updated = conn.execute(
+                    "UPDATE devices SET certificate_fingerprint = ?, certificate_expires_at = ?, "
+                    "previous_certificate_fingerprint = ?, certificate_renewed_at = ?, updated_at = ? "
+                    "WHERE device_id = ? AND status = 'active' "
+                    "AND (certificate_fingerprint = ? OR previous_certificate_fingerprint = ?)",
+                    (cert.fingerprint, cert.expires_at, presented, now, now, device["device_id"], presented,
+                     presented))
+                superseded = updated.rowcount != 1
+            if not superseded:
+                self.record(EventType.CERTIFICATE_RENEWED, actor=f"device:{device['device_id']}",
+                            device_id=device["device_id"],
+                            detail={"previous": presented[:16], "certificate": cert.fingerprint[:16],
+                                    "expires_at": cert.expires_at})
+        if superseded:
+            # Recorded outside the transaction. A renewal that lost the race against a re-enrollment (or
+            # against the device's first use of its newer certificate) is what a stolen certificate looks like.
+            self.record(EventType.SECURITY_EVENT, actor=f"device:{device['device_id']}", device_id=device["device_id"],
+                        detail={"action": "certificate renewal refused", "reason": "certificate no longer current",
+                                "presented": presented[:16]})
+            raise forbidden("CERTIFICATE_REVOKED", "this certificate was replaced by a newer enrollment")
         return {"device_id": device["device_id"], "certificate_pem": cert.pem, "certificate_fingerprint": cert.fingerprint,
                 "expires_at": cert.expires_at}
 
