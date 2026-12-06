@@ -158,6 +158,7 @@ PAGES = (
     _page("devices", "security-keys", "Security keys & smart cards", "Card readers, smart cards, signing tokens",
           ("dialog-password-symbolic", "security-high-symbolic"),
           ("smart card", "token", "digital signature", "dsc", "pkcs11", "card reader", "certificate"),
+          heading="Security keys",
           description="Card readers, smart cards and USB signing tokens, and where their certificates are used."),
     _page("devices", "cameras", "Cameras", "Connected cameras and the Camera application",
           ("camera-web", "camera-photo"), ("webcam", "camera", "video"),

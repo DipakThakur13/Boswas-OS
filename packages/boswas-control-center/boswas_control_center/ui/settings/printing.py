@@ -32,8 +32,8 @@ from __future__ import annotations
 
 import boswas_fluent as fluent
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout, QLineEdit, QListWidget,
+                               QListWidgetItem, QScrollArea, QVBoxLayout, QWidget)
 
 from ... import commands, jobs, peripherals, printing, probes
 from ...errors import CommandFailed, CommandUnavailable, Failed, user_message
@@ -92,7 +92,7 @@ class AddPrinterDialog(fluent.ContentDialog):
         self.busy_now = False
         self.found = QListWidget(self)
         self.found.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.found.setMinimumHeight(150)
+        self.found.setMinimumHeight(120)
         self.found.setAccessibleName("Printers found")
         self.found.itemSelectionChanged.connect(self._selected)
         self.search_button = fluent.Button("Search USB and network", self, icon=fluent.icon("system-search-symbolic"))
@@ -100,12 +100,16 @@ class AddPrinterDialog(fluent.ContentDialog):
         self.search_button.clicked.connect(self.search)
         self.searching = Busy("Searching…", self)
         self.address = QLineEdit(self)
-        self.address.setPlaceholderText("IP address or host name, for example 192.168.1.40")
+        self.address.setPlaceholderText("IP address or host name")
+        self.address.setMinimumWidth(180)
         self.address.setAccessibleName("Printer address")
         self.protocol = QComboBox(self)
         for key, label in printing.ADDRESS_PROTOCOLS.items():
             self.protocol.addItem(label, key)
         self.protocol.setAccessibleName("How to connect")
+        self.protocol.setToolTip("Driverless for most printers; Raw, port 9100 for label printers (Zebra and others) "
+                                 "and network print servers")
+        self.protocol.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.address_button = fluent.Button("Use this address", self)
         self.address_button.clicked.connect(self.use_address)
         self.driverless_label = fluent.Label("This printer prints without a driver (driverless printing).", "body",
@@ -116,7 +120,7 @@ class AddPrinterDialog(fluent.ContentDialog):
         self.driver_search.textChanged.connect(self._fill_drivers)
         self.driver_list = QListWidget(self)
         self.driver_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.driver_list.setMinimumHeight(140)
+        self.driver_list.setMinimumHeight(120)
         self.driver_list.setAccessibleName("Drivers")
         self.driver_list.itemSelectionChanged.connect(self._sync)
         self.drivers_busy = Busy("Reading the drivers…", self)
@@ -127,12 +131,40 @@ class AddPrinterDialog(fluent.ContentDialog):
         self.problem = fluent.InfoBar("error", parent=self, closable=False)
         self.problem.hide()
         self.busy = Busy("Adding the printer…", self)
-        for widget in (fluent.Label("Printers found", "body-strong", self), self.found, self.search_button,
-                       self.searching, fluent.Label("Or add a printer by its address", "body-strong", self),
-                       self.address, self.protocol, self.address_button,
-                       fluent.Label("Driver", "body-strong", self), self.driverless_label, self.choose_driver,
-                       self.driver_search, self.driver_list, self.drivers_busy,
-                       fluent.Label("Name", "body-strong", self), self.name_box, self.problem, self.busy):
+        # The choices scroll inside the dialog when the window is too low for all of them.
+        body = QWidget(self)
+        form = QVBoxLayout(body)
+        form.setContentsMargins(0, 0, 4, 0)
+        form.setSpacing(8)
+        address_row = QHBoxLayout()
+        address_row.setSpacing(8)
+        address_row.addWidget(self.address, 1)
+        address_row.addWidget(self.protocol)
+        protocol_row = QHBoxLayout()
+        protocol_row.addWidget(self.address_button)
+        protocol_row.addStretch(1)
+        search_row = QHBoxLayout()
+        search_row.addWidget(self.search_button)
+        search_row.addWidget(self.searching)
+        search_row.addStretch(1)
+        for item in (fluent.Label("Printers found", "body-strong", body), self.found, search_row,
+                     fluent.Label("Or add a printer by its address", "body-strong", body), address_row,
+                     protocol_row,
+                     fluent.Label("Driver", "body-strong", body), self.driverless_label, self.choose_driver,
+                     self.driver_search, self.driver_list, self.drivers_busy,
+                     fluent.Label("Name", "body-strong", body), self.name_box):
+            if isinstance(item, QHBoxLayout):
+                form.addLayout(item)
+            else:
+                form.addWidget(item)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(body)
+        scroll.setMinimumHeight(220)
+        self.scroll = scroll
+        for widget in (scroll, self.problem, self.busy):
             self.content_layout.addWidget(widget)
         self.primary_button.clicked.disconnect()
         self.primary_button.clicked.connect(self.submit)
@@ -346,12 +378,25 @@ class QueueDialog(fluent.ContentDialog):
     def __init__(self, section: "PrintersSection", printer: str):
         super().__init__(section, f"{printing.display_name(printer)}: print queue", "", primary=None, close="Close")
         self.section, self.printer = section, printer
-        self.list = RowList(self)
-        self.empty = fluent.Label("No documents are waiting.", "body", self, tone="secondary")
+        # The dialog is placed once, before the queue is read: the list has its room from the start and scrolls.
+        holder = QWidget(self)
+        rows = QVBoxLayout(holder)
+        rows.setContentsMargins(0, 0, 4, 0)
+        self.list = RowList(holder)
+        self.empty = fluent.Label("No documents are waiting.", "body", holder, tone="secondary")
+        rows.addWidget(self.list)
+        rows.addWidget(self.empty)
+        rows.addStretch(1)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(holder)
+        scroll.setMinimumHeight(260)
         self.problem = fluent.InfoBar("error", parent=self, closable=False)
         self.problem.hide()
         self.busy = Busy("Reading the queue…", self)
-        for widget in (self.busy, self.list, self.empty, self.problem):
+        for widget in (self.busy, scroll, self.problem):
             self.content_layout.addWidget(widget)
         self.jobs: list[printing.Job] = []
         self.refresh()
@@ -386,7 +431,8 @@ class QueueDialog(fluent.ContentDialog):
             job = by_id[job_id]
             card.set_title(job.title if job.own_visible else "A document of another person")
             state = "Printing" if job.rank == "active" else f"Waiting ({job.rank})"
-            card.set_description(f"{state} · {job.owner} · {printing.size_text(job.size)} · job {job.id}")
+            owner = job.owner if job.own_visible else "another person"
+            card.set_description(f"{state} · {owner} · {printing.size_text(job.size)} · job {job.id}")
             card.control().setAccessibleName(f"Cancel {card.title()}")
 
         self.list.sync([job.id for job in found], create, update)

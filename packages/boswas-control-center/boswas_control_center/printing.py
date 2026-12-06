@@ -60,7 +60,7 @@ HOST_RE = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9]
                      r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 ADDRESS_PROTOCOLS = {
     "ipp": "Driverless (IPP)",
-    "socket": "Raw (port 9100): label printers and network cards",
+    "socket": "Raw, port 9100",            # label printers and network print servers
     "lpd": "LPD",
 }
 DEFAULT_PROTOCOL = "ipp"

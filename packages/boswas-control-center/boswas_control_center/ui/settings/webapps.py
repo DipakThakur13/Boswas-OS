@@ -52,7 +52,7 @@ class WebAppsSection(FilesSection):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
         self.name_box = QLineEdit(form)
-        self.name_box.setPlaceholderText("Name, for example Intranet")
+        self.name_box.setPlaceholderText("Name")
         self.name_box.setAccessibleName("Web app name")
         self.name_box.setMaxLength(webapps.NAME_MAX)
         self.url_box = QLineEdit(form)
