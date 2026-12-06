@@ -23,7 +23,8 @@ On Windows, use a raw writer such as Rufus in "DD image" mode.
 
 - Boot in **UEFI** mode. Leave **Secure Boot enabled**: the ISO's shim, GRUB
   and kernel are signed.
-- Enable the TPM 2.0 if the firmware has a switch for it.
+- Enable the TPM 2.0 if the firmware has a switch for it: with it the
+  disk is unlocked at start-up without a passphrase (ADR-0070).
 
 ## 3. Boot menu
 
@@ -55,21 +56,53 @@ preseeded. **You** always provide:
 4. The **disk**. It is partitioned automatically as an EFI system partition,
    an unencrypted `/boot`, and **LVM inside LUKS2** for root and swap.
 5. Confirmation that the disk will be erased, then the **encryption
-   passphrase**. It is needed at every boot, so store it according to the
-   Boswas recovery procedure.
+   passphrase**. On a device with a TPM 2.0 it is needed once more, at the
+   first start; without a TPM it is needed at every start.
 6. Final confirmation before changes are written.
+7. At the end, the **recovery key** (ADR-0070): 48 digits in eight groups
+   of six, with its "Recovery key ID" (eight characters). Write it down or
+   photograph it and keep it away from the device; the installer asks
+   whether it was written down and shows it again until you say yes. It
+   is the way in when the TPM refuses to unlock the disk (after a firmware
+   update, a change to Secure Boot, or with the disk in another computer)
+   or the passphrase is forgotten. The installer shows it only here and
+   clears it from its answers afterwards (that it reaches none of the
+   installer's logs has not yet been checked on a real installation);
+   when the installer runs with `DEBCONF_DEBUG` set, it is not shown, and
+   Settings > Privacy &
+   security > Device encryption > "Back up recovery key" shows it after
+   the installation (an administrator's password every time). On a device
+   that an organisation enrols, the device agent also escrows it to the
+   organisation's Control Plane.
 
 After the reboot, type the encryption passphrase at the Boswas boot screen
 (one dot per character; Escape switches between the boot screen and the
 text console), then log in at the Boswas login screen: press a key, choose
 the administrator account from the list (or type another user name) and
-enter its password.
+enter its password. During that first start
+`boswas-disk-encryption.service` seals the disk's key to the TPM (to this
+start's Secure Boot state, PCR 7) and, by default, removes the
+installer's passphrase, so that the TPM and the recovery key are the ways
+in (`INSTALLER_PASSPHRASE="keep"` in `/etc/boswas/disk-encryption.conf`
+keeps it; `TPM_PROTECTOR="off"` keeps the passphrase as the only way to
+start the device besides the recovery key). From the second start on there
+is no prompt. When the TPM ever refuses, the boot screen asks for the
+recovery key and shows its ID; after such a start the desktop says so, and
+Settings > Privacy & security > Device encryption > "Seal again" restores
+TPM unlock. None of this has run on a real installation or boot yet (see
+[verification](../architecture/verification.md)).
+
+On a device without a TPM 2.0, or where the firmware hides it, the
+passphrase stays and is asked for at every start; the recovery key works
+there too.
 
 ## 5. Verify
 
 ```sh
 boswas-info
-boswas-status        # expect PASS for disk encryption, firewall, AppArmor, audit
+boswas-status        # expect PASS for disk encryption, firewall, AppArmor, audit;
+                     # with a TPM 2.0, from the second start: PASS for TPM too
+sudo boswas-status   # also the checks that need root
 ```
 
 ## Network and firmware during installation

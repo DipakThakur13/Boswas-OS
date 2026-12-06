@@ -269,9 +269,23 @@ layers (ADR-0012):
 boswas-winapp (user, unconfined)
   └─ bwrap  ── namespaces: user, pid, ipc, uts, cgroup, net (unless granted); no new privileges;
      │         all capabilities dropped; --disable-userns; --new-session; --die-with-parent
-     └─ /usr/lib/boswas/compat/winapp-exec   ← AppArmor profile "boswas-winapp" attaches here
+     └─ /run/boswas-winapp/winapp-exec   ← AppArmor profile "boswas-winapp" attaches here
+          │  (bwrap binds /usr/lib/boswas/compat/winapp-exec there, read-only,
+          │   inside the sandbox only)
           └─ wine64 / wineserver64 / Windows processes   (inherit the profile)
 ```
+
+**Where the runner is confined** (since the internal security review of
+round 8): the runner is installed at `/usr/lib/boswas/compat/winapp-exec`,
+and bubblewrap binds it, read-only, to `/run/boswas-winapp/winapp-exec`, a
+path that exists only inside the sandbox (nothing creates
+`/run/boswas-winapp` on the host, and only root could). The `boswas-winapp`
+profile attaches to that path only. Started on the host, the runner is
+unconfined, finds that its label is not `boswas-winapp (enforce)` and exits
+77 (`REQUIRE_APPARMOR`), and any Wine loader it started would enter
+`boswas-wine-direct`. Before, the installed runner run on the host entered
+`boswas-winapp` and could start Wine there, with the network and without
+bubblewrap, the catalog or the policy.
 
 ### Layer 1: bubblewrap
 
@@ -340,19 +354,37 @@ stay in `boswas-winapp` and never enter this profile.
 
 - **Loaded or not by policy:** `boswas-wine-policy.service` (root, only
   `CAP_MAC_ADMIN`, after `apparmor.service`, before
-  `systemd-user-sessions.service`) loads the profile at boot unless the
-  WinCompat policy says `DIRECT_WINE="allow"`, and unloads it when it does;
-  the device agent starts it again after applying a signed policy
-  (`compat.direct_wine`). Removing `boswas-compat` unloads it (prerm).
+  `systemd-user-sessions.service`, `cron.service` and `atd.service`) loads
+  the profile at boot unless the WinCompat policy says
+  `DIRECT_WINE="allow"`, and unloads it when it does; the device agent
+  starts it again after applying a signed policy (`compat.direct_wine`).
+  Removing `boswas-compat` unloads it (prerm). Drop-ins
+  (`boswas-wine-policy.conf` for `systemd-user-sessions`, `cron` and
+  `atd`) make logins, the user managers of lingering users and users'
+  scheduled jobs (`@reboot` included) want the unit and wait for it, so
+  it is always part of their start-up unless it is masked. They use
+  `Wants=`, not `Requires=`: when it fails, people can still sign in, and
+  the failure shows in `boswas status` and as a non-compliant device.
 - **`boswas status`:** `wine-direct` PASS when the profile is enforcing,
-  WARN when direct Wine is allowed or the profile is not loaded.
+  with a text that says what it guards and what it does not; WARN when
+  direct Wine is allowed, the profile is not loaded, or
+  `/run/boswas-winapp` exists on the host.
 - **`boswas-winapp`** reads Wine's version from the package database
   instead of running Wine outside the sandbox.
-- **Limits:** a Wine build a user brings along (copied or downloaded into
-  the home folder) is not blocked; that would need `noexec` home folders
-  or application allow-listing. Not yet run on a kernel with AppArmor
-  enforcing (a live test is ready: the tests as root with
-  `BOSWAS_WINE_DIRECT_LIVE=1`).
+- **Limits: it stops casual use, not a determined user.** AppArmor
+  attaches by the path that is executed, so three routes stay open (the
+  internal security review of round 8): Debian's loader started through
+  the dynamic loader (`/lib64/ld-linux-x86-64.so.2 /usr/lib/wine/wine64`);
+  user namespaces (`unshare`, or `bwrap` itself, binding the loader to
+  another path, or binding the runner at `/run/boswas-winapp/winapp-exec`
+  with the user's own mounts, which gives `boswas-winapp` confinement
+  outside the catalog and the policy); and a Wine build a user brings
+  along (copied or downloaded into the home folder). Closing them needs
+  `noexec` home and temporary directories, restricted unprivileged user
+  namespaces (which Flatpak and browser sandboxes use), or application
+  allow-listing. Not yet run on a kernel with AppArmor enforcing, and the
+  runner's in-sandbox attachment not under a real bubblewrap (a live test
+  is ready: the tests as root with `BOSWAS_WINE_DIRECT_LIVE=1`).
 
 ### Rules that always hold
 

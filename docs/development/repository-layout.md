@@ -19,7 +19,8 @@ created by the milestone that implements them.
 │   ├── manifests/                          schema/ (format v1), catalog/ (system layer), examples/
 │   ├── prefixes/defaults.reg               defaults applied to every new prefix
 │   ├── installers/types.json               installer kinds, silent switches
-│   ├── runners/winapp-exec                 in-sandbox runner (AppArmor attachment point)
+│   ├── runners/winapp-exec                 in-sandbox runner: installed in /usr/lib/boswas/compat/, bound by
+│   │                                       bwrap to /run/boswas-winapp/winapp-exec, where AppArmor attaches
 │   ├── policies/                           policy.conf, apparmor/boswas-winapp
 │   └── desktop/                            "Run with Boswas" handler
 ├── config/

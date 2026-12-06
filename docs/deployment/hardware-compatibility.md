@@ -10,11 +10,11 @@ blocked. It is simply unsupported until it has been tested.
 |-------------|-----------------------------|----------|
 | CPU architecture | x86_64 / amd64 | Required (only build target) |
 | Firmware | UEFI, Secure Boot capable | UEFI recommended; BIOS boots but reports WARN |
-| Secure Boot | Enabled, Microsoft UEFI CA trusted (for shim) | Reported, not enforced |
-| TPM | TPM 2.0 enabled | Reported, not required |
+| Secure Boot | Enabled, Microsoft UEFI CA trusted (for shim) | Reported; required (posture FAIL when off) only where the organisation's signed policy says so (ADR-0070) |
+| TPM | TPM 2.0 enabled | Not required. With a TPM 2.0 it unlocks the encrypted disk at start-up (clevis, PCR 7); without one the passphrase is asked for at every start (ADR-0070). Not tested on a real TPM |
 | Memory | 16 GB recommended, 8 GB minimum | 4 GB boots the live system |
 | Storage | SSD/NVMe, 128 GB+ | 32 GB minimum for installation |
-| Graphics | Intel or AMD integrated/discrete (open drivers): a kernel mode-setting (KMS) driver with GBM and EGL / OpenGL ES 2 through Mesa, which the Boswas compositor needs | NVIDIA with the open `nouveau` driver only (untested with the compositor). Without a GPU driver the desktop is drawn in software with pixman, as in a VM (ADR-0045) |
+| Graphics | Intel or AMD integrated/discrete (open drivers): a kernel mode-setting (KMS) driver with GBM and EGL / OpenGL ES 2 through Mesa, which the Boswas compositor needs | NVIDIA with the open `nouveau` driver (untested with the compositor); NVIDIA's own driver is not on the image, and Boswas sets its kernel mode setting on where it is installed (ADR-0071; untested). Without a GPU driver the desktop is drawn in software with pixman, as in a VM (ADR-0045) |
 | Wi-Fi / Bluetooth | Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom (brcmfmac) | Firmware included |
 | Audio | Intel SOF / HDA, AMD | Firmware included |
 
@@ -64,7 +64,12 @@ updates.
 In Debian 13 `firmware-misc-nonfree` pulls in `firmware-nvidia-graphics`
 (GPU System Processor firmware). That firmware is present, but **proprietary
 NVIDIA drivers are not part of Boswas OS v1**. Prefer Intel/AMD graphics for
-managed devices.
+managed devices. Where an administrator installs Debian's `nvidia-driver`
+(non-free) and `libnvidia-egl-gbm1` (contrib), `boswas-desktop`'s
+`/usr/lib/modprobe.d/boswas-nvidia-drm.conf` turns the driver's kernel mode
+setting on (`modeset=1 fbdev=1`), which the compositor needs; it uses the
+GBM path only. Without explicit sync, Xwayland and OpenGL programs may
+flicker there. Nothing of this has been tested (ADR-0071).
 
 ## Graphics and the native desktop
 
@@ -73,9 +78,15 @@ software, so graphics support is no longer inherited from KWin and
 Plymouth:
 
 - **Desktop (`boswas-compositor`):** opens the display through DRM/KMS and
-  renders with OpenGL ES 2 through GBM and EGL (Mesa). Outputs of the
-  primary GPU are used; displays connected to a second GPU are not driven
-  yet. Each display has its own mode, scale, position and rotation
+  renders with OpenGL ES 2 through GBM and EGL (Mesa). The primary GPU
+  (`[graphics] primary`, else the one the firmware booted with) draws
+  every frame; displays connected to a second GPU (the discrete GPU's
+  outputs on a hybrid laptop, a USB dock's display adapter) show copies
+  of those frames, read back and scanned out through memory (ADR-0071):
+  this costs a read-back and a copy per frame of such a display, gives it
+  no variable refresh rate, and does not offload applications to the
+  second GPU. These paths are compile-checked only. Each display has its
+  own mode, scale, position and rotation
   (Control Center > System > Display). A display without a scale of its
   own starts at the scale recommended for it (ADR-0055), worked out from
   the size its EDID reports and the resolution it shows: built-in panels
@@ -93,11 +104,13 @@ Plymouth:
   monitor runs at the fastest refresh rate it offers at its native size
   (120, 144, 165 Hz...) unless another mode is chosen; variable refresh
   rate (adaptive sync) can be turned on per monitor where the monitor and
-  driver support it (ADR-0048). No HDR. The proprietary NVIDIA driver is
-  not supported. Night light needs a driver with gamma tables. X11
-  applications run through Xwayland and are drawn at scale 1, so they
-  look soft on a display above 100 %, which many laptop panels now are by
-  default.
+  driver support it (ADR-0048). No HDR: the compositor only reports what
+  a monitor's EDID says about it (`outputs`, `hdr`; ADR-0071). The
+  proprietary NVIDIA driver is not on the image (see above). Night light
+  needs a driver with gamma tables. X11 applications run through
+  Xwayland at the displays' own resolution and are told the scale, so
+  they are sharp (ADR-0071); the few that ignore that come out small, and
+  Settings > System > Display > Older apps enlarges them all again.
 - **Software rendering:** where Mesa has no hardware driver (virtual
   machines without 3D acceleration, the firmware frame buffer) the
   compositor draws with pixman instead of Mesa's software OpenGL
@@ -153,8 +166,12 @@ A model is added to the list below only after the reference checks pass on
 real hardware:
 
 1. **Boot:** the ISO boots in UEFI mode with Secure Boot **enabled**.
-2. **Install:** guided encrypted install completes, and the LUKS2 passphrase
-   prompt of the Boswas boot screen works on the built-in keyboard.
+2. **Install:** guided encrypted install completes, the recovery key is
+   shown, and the LUKS2 passphrase prompt of the Boswas boot screen works
+   on the built-in keyboard at the first start; from the second start the
+   TPM unlocks the disk without a prompt, and after a Secure Boot change
+   the boot screen asks for the recovery key, which unlocks it
+   (ADR-0070).
 3. **Status:** `boswas status` reports PASS for Secure Boot, TPM, disk
    encryption, firewall, AppArmor and audit.
 4. **Devices:** graphics (internal and external display), Wi-Fi, Bluetooth,
@@ -197,6 +214,7 @@ What has been validated where. "VM" means QEMU under software emulation
 | Wired Ethernet / Wi-Fi / Bluetooth drivers | virtio-net only | Not tested |
 | Intel / AMD / NVIDIA graphics | QEMU standard VGA only (Plasma desktop, 1.0~alpha3) | Not tested |
 | Native desktop on a display (`boswas-compositor`, DRM/KMS, libinput, libseat) | Booted from the built packages on another distribution's base system (Ubuntu 24.04), not from the image: QEMU standard VGA and the firmware frame buffer, software rendering, keyboard only (ADR-0044). **Not tested on Debian 13 or from the ISO** | Not tested |
+| TPM unlock and the recovery key (ADR-0070) | Not tested (a LUKS2 volume with a software TPM in the build sandbox only; no initramfs boot) | Not tested |
 | Boot screen and LUKS2 passphrase prompt (`boswas-bootsplash`) | The boot screen: booted as above, from the initramfs to the hand-over, with a driver that loads late or replaces the firmware frame buffer, with the previous picture; the picture drawn from vectors (ADR-0050) has not been booted. The passphrase prompt: not on a boot (Debian's unlock helper in a scratch root only) | Not tested |
 | Login screen (greetd, Boswas greeter), lock on suspend | Login screen, sign-in and the text-login fallbacks: booted as above. Lock on suspend: not tested | Not tested |
 | Quick settings and Settings against the real services (NetworkManager, BlueZ, PipeWire, UPower, polkit) | Not tested (stand-ins only) | Not tested |
