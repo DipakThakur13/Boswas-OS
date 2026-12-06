@@ -12,8 +12,11 @@
 //!   alone and the keys pressed while that modifier is held reach nobody
 //!   else
 //! * a process the compositor did not start is refused
-//! * with the whole keyboard grabbed, Super+Ctrl+Enter still stops the
-//!   screen reader, and every grab ends with it
+//! * the screen reader inherits no Python, GTK or loader paths from the
+//!   session and does not read the person's own Python packages
+//! * with the whole keyboard grabbed, and Super and Ctrl asked for as its
+//!   modifiers, Super+Ctrl+Enter still stops the screen reader, and every
+//!   grab ends with it
 //!
 //! The tests need `dbus-daemon`; where it is not installed they pass
 //! without running.
@@ -44,6 +47,8 @@ const KEY_LEFTMETA: u32 = 125;
 const SYM_G: u32 = 0x67;
 const SYM_H: u32 = 0x68;
 const SYM_INSERT: u32 = 0xff63;
+const SYM_SUPER_L: u32 = 0xffeb;
+const SYM_CONTROL_L: u32 = 0xffe3;
 
 fn installed(program: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
@@ -112,6 +117,10 @@ impl Compositor {
             .env("XDG_RUNTIME_DIR", runtime.path())
             .env("XDG_CONFIG_HOME", runtime.path().join("config"))
             .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
+            // Put into the session by some program: the screen reader must
+            // not load code from where they say.
+            .env("PYTHONPATH", "/nonexistent-boswas/python")
+            .env("GTK_MODULES", "boswas-test-module")
             .env("BOSWAS_TEST_ROLE", "screen-reader")
             .env("BOSWAS_TEST_OUT", runtime.path().join("reader.out"))
             .env_remove("WAYLAND_DISPLAY")
@@ -311,6 +320,10 @@ fn the_screen_reader_hears_the_keyboard_and_takes_only_its_keys() {
     let reply = compositor.call(json!({"cmd": "screen-reader", "on": true}));
     assert_eq!(reply["data"]["running"], true, "{reply}: {}", compositor.log());
     wait_for("the screen reader to watch the keyboard", || compositor.reader_lines().iter().any(|l| l == "ready").then_some(()));
+    // It was started without the session's code paths, and without the
+    // person's own Python packages.
+    let env: Vec<String> = compositor.reader_lines().into_iter().filter(|l| l.starts_with("env ")).collect();
+    assert_eq!(env, ["env PYTHONNOUSERSITE=1", "env PYTHONPATH=", "env GTK_MODULES="]);
 
     // A key it watches: the window gets it, and the screen reader hears it.
     tap(&compositor, KEY_H);
@@ -397,7 +410,12 @@ fn screen_reader_helper() {
         assert!(Instant::now() < deadline, "the keyboard monitor never answered");
         std::thread::sleep(Duration::from_millis(50));
     }
-    call("SetKeyGrabs", &(vec![SYM_INSERT], vec![(SYM_G, 0)]), true).unwrap();
+    // Super and Ctrl asked for as its modifiers too: they are not given
+    // (Super+Ctrl+Enter must keep working).
+    call("SetKeyGrabs", &(vec![SYM_INSERT, SYM_SUPER_L, SYM_CONTROL_L], vec![(SYM_G, 0)]), true).unwrap();
+    for name in ["PYTHONNOUSERSITE", "PYTHONPATH", "GTK_MODULES"] {
+        write(&format!("env {name}={}", std::env::var(name).unwrap_or_default()));
+    }
     write("ready");
     let grab_file = out.with_file_name("grab-all");
     let mut grabbed = false;

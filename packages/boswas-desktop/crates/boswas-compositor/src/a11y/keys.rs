@@ -23,6 +23,10 @@ use std::collections::{HashMap, HashSet};
 pub const MAX_MODIFIERS: usize = 16;
 pub const MAX_KEYSTROKES: usize = 2048;
 
+/// Keysyms of Ctrl and Super (and of Meta and Hyper, which some layouts
+/// give the Windows key): the screen reader's shortcut is Super+Ctrl+Enter.
+const SHORTCUT_MODIFIERS: [u32; 8] = [0xffe3, 0xffe4, 0xffeb, 0xffec, 0xffe7, 0xffe8, 0xffed, 0xffee];
+
 /// The XKB modifier bits of the state a key event carries, as X and Mutter
 /// send them (libatspi reads Mod2 as Num Lock).
 pub const SHIFT: u32 = 1 << 0;
@@ -101,11 +105,15 @@ impl Grabs {
         self.update(name, |client| client.grab_all = on);
     }
 
-    /// Replaces the client's grabbed modifiers and keystrokes.
-    pub fn set_key_grabs(&mut self, name: &str, modifiers: Vec<u32>, keystrokes: Vec<(u32, u32)>) -> Result<(), Refused> {
+    /// Replaces the client's grabbed modifiers and keystrokes. The modifiers
+    /// of the screen reader's own shortcut (Super, Ctrl) are never taken as
+    /// grabbed modifiers: a lone grabbed modifier does not reach the
+    /// keyboard's state, and Super+Ctrl+Enter must always be seen.
+    pub fn set_key_grabs(&mut self, name: &str, mut modifiers: Vec<u32>, keystrokes: Vec<(u32, u32)>) -> Result<(), Refused> {
         if modifiers.len() > MAX_MODIFIERS || keystrokes.len() > MAX_KEYSTROKES {
             return Err(Refused::TooMany);
         }
+        modifiers.retain(|sym| !SHORTCUT_MODIFIERS.contains(sym));
         self.update(name, |client| {
             client.modifiers = modifiers;
             client.keystrokes = keystrokes;
@@ -247,6 +255,19 @@ mod tests {
         let first = grabs.first_click(event.keysym, time, !event.released, DELAY);
         let (told, grabbed) = grabs.key(&event, first);
         (told, grabbed, first)
+    }
+
+    #[test]
+    fn the_shortcuts_modifiers_are_never_grabbed_modifiers() {
+        // A screen reader (or code running inside it) that names Super and
+        // Ctrl as its modifiers would keep them from the keyboard's state,
+        // and Super+Ctrl+Enter could no longer stop it.
+        const SUPER_L: u32 = 0xffeb;
+        let mut grabs = Grabs::default();
+        grabs.set_key_grabs(":1.9", vec![SUPER_L, CTRL_L, INSERT], Vec::new()).unwrap();
+        assert!(!grabs.first_click(SUPER_L, 0, true, DELAY), "Super's press changes the keyboard's state as usual");
+        assert!(!grabs.first_click(CTRL_L, 10, true, DELAY));
+        assert!(grabs.first_click(INSERT, 20, true, DELAY), "Insert is still the screen reader's own");
     }
 
     fn orca() -> Grabs {

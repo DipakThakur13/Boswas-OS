@@ -13,8 +13,30 @@
 //! Orca 48 reads the keyboard through libatspi's "a11y manager" device:
 //! the interface `org.freedesktop.a11y.KeyboardMonitor` of Mutter 48, served
 //! by `bus.rs` with the rules of `keys.rs`. The shortcut itself is never
-//! taken by a grab, so a screen reader that hangs with the keyboard grabbed
-//! can always be stopped.
+//! taken by a grab (nor its modifiers, Super and Ctrl, as grabbed
+//! modifiers), and while the screen reader runs it stops it even where
+//! Settings turned the shortcut off, so a screen reader that hangs with
+//! the keyboard grabbed can always be stopped.
+//!
+//! **What this trusts.** The keyboard monitor answers only the process the
+//! compositor started (`bus.rs`). That process is a program of the person,
+//! and so is every other program of theirs: the screen reader is started
+//! without the code paths of the session's environment (Python's, the
+//! loader's, GTK's, GIO's, GObject introspection's, GStreamer's; see
+//! [`loads_code`]), without the person's own Python packages
+//! (`PYTHONNOUSERSITE`) and without GStreamer plugins from their folder.
+//! What remains: Orca itself runs `orca-customizations.py` from its
+//! settings folder (`~/.local/share/orca`) and puts that folder first on
+//! its module path, and GTK loads the modules `~/.config/gtk-3.0/settings.ini`
+//! names. Those files are the person's, and any program of theirs can
+//! write them, then start the screen reader (the shortcut, Settings' switch
+//! or the control socket's `screen-reader` command) and read the keyboard
+//! while it runs, passwords included, as with Orca on GNOME. The
+//! compositor names such code in its log when it starts the screen reader
+//! ([`orca_code`]); it still starts it, because a person who needs it must
+//! not be locked out by their own customisations. Closing this needs the
+//! screen reader to run where the person's other programs cannot write:
+//! as another user (as Windows runs Narrator at a higher integrity level).
 
 pub mod bus;
 pub mod keys;
@@ -90,6 +112,88 @@ fn login_screen_dirs() -> Vec<(&'static str, std::path::PathBuf)> {
     vec![("XDG_DATA_HOME", base.join("data")), ("XDG_CONFIG_HOME", base.join("config")), ("XDG_CACHE_HOME", base.join("cache"))]
 }
 
+/// Variables of the session's environment that make a program load code
+/// from where they say: Python's paths and start-up files, the dynamic
+/// loader's, and GTK's, GObject introspection's, GIO's, GdkPixbuf's and
+/// GStreamer's module paths (Orca uses all of these). Any program of the
+/// person can put them into the session's environment for the next
+/// sign-in (`~/.config/environment.d`), so the screen reader does not
+/// inherit them.
+fn loads_code(name: &str) -> bool {
+    name.starts_with("PYTHON")
+        || name.starts_with("LD_")
+        || name.starts_with("GST_")
+        || matches!(
+            name,
+            "GTK_MODULES"
+                | "GTK3_MODULES"
+                | "GTK_PATH"
+                | "GTK_EXE_PREFIX"
+                | "GTK_DATA_PREFIX"
+                | "GTK_IM_MODULE_FILE"
+                | "GI_TYPELIB_PATH"
+                | "GIO_EXTRA_MODULES"
+                | "GIO_MODULE_DIR"
+                | "GDK_PIXBUF_MODULE_FILE"
+                | "GDK_PIXBUF_MODULEDIR"
+        )
+}
+
+/// GStreamer's plugins of the system, by architecture. Naming them is what
+/// keeps GStreamer from also loading plugins from the person's own folder
+/// (`~/.local/share/gstreamer-1.0/plugins`).
+const GST_SYSTEM_PLUGINS: Option<&str> = if cfg!(target_arch = "x86_64") {
+    Some("/usr/lib/x86_64-linux-gnu/gstreamer-1.0")
+} else if cfg!(target_arch = "aarch64") {
+    Some("/usr/lib/aarch64-linux-gnu/gstreamer-1.0")
+} else {
+    None
+};
+
+/// How the screen reader's environment differs from the compositor's,
+/// given the names of the compositor's variables: what is removed (`None`)
+/// and what is set. Python does not read the person's own packages
+/// (`PYTHONNOUSERSITE`: their `.pth` files run code at start).
+fn screen_reader_environment(inherited: impl IntoIterator<Item = std::ffi::OsString>) -> Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> {
+    let mut changes: Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> =
+        inherited.into_iter().filter(|name| name.to_str().is_none_or(loads_code)).map(|name| (name, None)).collect();
+    changes.push(("PYTHONNOUSERSITE".into(), Some("1".into())));
+    if let Some(plugins) = GST_SYSTEM_PLUGINS {
+        changes.push(("GST_PLUGIN_SYSTEM_PATH_1_0".into(), Some(plugins.into())));
+    }
+    changes
+}
+
+/// Python code in Orca's settings folder (`$XDG_DATA_HOME/orca`), which
+/// Orca runs or puts first on its module path: a non-empty
+/// `orca-customizations.py` and any other module, compiled module or
+/// extension there or one folder down (`orca-scripts`). Orca makes the
+/// empty files itself.
+fn orca_code(dir: &std::path::Path) -> Vec<String> {
+    fn look(dir: &std::path::Path, prefix: &str, deeper: bool, found: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten().take(1024) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(meta) = entry.path().symlink_metadata() else { continue };
+            if meta.is_dir() {
+                if deeper && name != "__pycache__" {
+                    look(&entry.path(), &format!("{prefix}{name}/"), false, found);
+                }
+                continue;
+            }
+            let code = [".py", ".pyc", ".so"].iter().any(|ext| name.ends_with(ext));
+            if code && (meta.is_symlink() || meta.len() > 0) {
+                found.push(format!("{prefix}{name}"));
+            }
+        }
+    }
+    let mut found = Vec::new();
+    look(dir, "", true, &mut found);
+    found.sort();
+    found.truncate(16);
+    found
+}
+
 impl Boswas {
     /// Starts the screen reader, or stops it.
     pub fn toggle_screen_reader(&mut self) {
@@ -144,6 +248,26 @@ impl Boswas {
             .env_remove("BOSWAS_COMPOSITOR_FD")
             .env_remove("NO_AT_BRIDGE")
             .stdin(std::process::Stdio::null());
+        // The one program that may watch the keyboard loads the system's
+        // code only, as far as the environment decides it (see
+        // `code_paths_cleared`).
+        for (variable, value) in screen_reader_environment(std::env::vars_os().map(|(name, _)| name)) {
+            match value {
+                Some(value) => cmd.env(variable, value),
+                None => cmd.env_remove(variable),
+            };
+        }
+        let prefs = std::env::var_os("XDG_DATA_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/share")))
+            .map(|data| data.join("orca"));
+        if let Some(found) = prefs.as_deref().map(orca_code).filter(|found| !found.is_empty()) {
+            warn!(
+                "screen reader: it runs Python code from its settings folder ({}): {}; any program of this user can write there and so read the keyboard while it runs",
+                prefs.as_deref().map(|p| p.display().to_string()).unwrap_or_default(),
+                found.join(", ")
+            );
+        }
         // Orca 48 reads the X keymap with `xkbcomp $DISPLAY` and stops when
         // DISPLAY is not set at all. Without an X server (the login screen)
         // it is empty: xkbcomp fails quietly and Orca goes on.
@@ -163,8 +287,7 @@ impl Boswas {
         let mut shared = reader.shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match cmd.spawn() {
             Ok(child) => {
-                shared.disallow();
-                shared.allowed = Some(child.id());
+                shared.allow(child.id());
                 info!("screen reader started: {} (process {})", command.join(" "), child.id());
                 reader.child = Some(child);
             }
@@ -218,6 +341,14 @@ impl Boswas {
         info!("screen reader ended: {ended}");
     }
 
+    /// Whether Super+Ctrl+Enter starts or stops the screen reader now:
+    /// where Settings turned the shortcut on, and always while the screen
+    /// reader runs, so that one that took the whole keyboard (whatever
+    /// runs inside it) can be stopped from the keyboard.
+    pub fn screen_reader_shortcut(&self) -> bool {
+        self.config.screen_reader.shortcut || self.screen_reader.running()
+    }
+
     /// The session started: the screen reader too, when Settings says so.
     pub fn start_screen_reader_at_sign_in(&mut self) {
         if self.config.screen_reader.enabled {
@@ -232,7 +363,7 @@ impl Boswas {
     /// the screen reader alone and must not reach the keyboard's state.
     pub fn screen_reader_first_click(&mut self, keycode: u32, base_sym: u32, pressed: bool, mods: &ModifiersState, time: u32) -> Option<()> {
         // The shortcut's key goes its usual way, press and release.
-        if pressed && is_toggle(mods, base_sym) && self.config.screen_reader.shortcut {
+        if pressed && is_toggle(mods, base_sym) && self.screen_reader_shortcut() {
             self.screen_reader.shortcut_key = Some(keycode);
             return None;
         }
@@ -337,6 +468,43 @@ mod tests {
         let mut m = mods(true, true, false, false);
         m.num_lock = true;
         assert_eq!(state_of(&m), keys::MOD4 | keys::CONTROL | keys::MOD2);
+    }
+
+    #[test]
+    fn the_screen_reader_inherits_no_code_paths_and_skips_the_persons_python_packages() {
+        let inherited = ["PATH", "HOME", "LANG", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "LD_PRELOAD", "LD_LIBRARY_PATH", "GTK_MODULES",
+            "GTK_PATH", "GI_TYPELIB_PATH", "GIO_EXTRA_MODULES", "GST_PLUGIN_PATH_1_0", "GDK_PIXBUF_MODULE_FILE", "DBUS_SESSION_BUS_ADDRESS", "XDG_DATA_HOME"];
+        let changes = screen_reader_environment(inherited.iter().map(std::ffi::OsString::from));
+        let removed: Vec<&str> = changes.iter().filter(|(_, value)| value.is_none()).filter_map(|(name, _)| name.to_str()).collect();
+        assert_eq!(
+            removed,
+            ["PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "LD_PRELOAD", "LD_LIBRARY_PATH", "GTK_MODULES", "GTK_PATH", "GI_TYPELIB_PATH", "GIO_EXTRA_MODULES", "GST_PLUGIN_PATH_1_0", "GDK_PIXBUF_MODULE_FILE"]
+        );
+        let set = |name: &str| changes.iter().find(|(n, value)| n == name && value.is_some()).and_then(|(_, value)| value.clone());
+        assert_eq!(set("PYTHONNOUSERSITE"), Some("1".into()), "the person's site-packages and their .pth files are not read");
+        if cfg!(target_arch = "x86_64") {
+            assert_eq!(set("GST_PLUGIN_SYSTEM_PATH_1_0"), Some("/usr/lib/x86_64-linux-gnu/gstreamer-1.0".into()), "no plugins from the person's folder");
+        }
+    }
+
+    #[test]
+    fn python_code_in_orcas_settings_folder_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let orca = dir.path();
+        // What Orca makes itself: nothing to say.
+        std::fs::write(orca.join("orca-customizations.py"), "").unwrap();
+        std::fs::write(orca.join("__init__.py"), "").unwrap();
+        std::fs::write(orca.join("user-settings.conf"), "{}").unwrap();
+        std::fs::create_dir(orca.join("orca-scripts")).unwrap();
+        std::fs::write(orca.join("orca-scripts/__init__.py"), "").unwrap();
+        assert!(orca_code(orca).is_empty());
+        // Code that Orca would run: a customisation, a module that shadows
+        // one Orca imports (the folder is first on its path), a script.
+        std::fs::write(orca.join("orca-customizations.py"), "import os\n").unwrap();
+        std::fs::write(orca.join("speechd.py"), "x = 1\n").unwrap();
+        std::fs::write(orca.join("orca-scripts/gedit.py"), "x = 1\n").unwrap();
+        assert_eq!(orca_code(orca), ["orca-customizations.py", "orca-scripts/gedit.py", "speechd.py"]);
+        assert!(orca_code(&orca.join("missing")).is_empty());
     }
 
     #[test]
