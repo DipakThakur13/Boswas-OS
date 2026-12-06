@@ -232,7 +232,7 @@ fn the_lock_screen_shows_the_state_and_changes_only_volume_and_brightness() {
 #[test]
 fn dropping_stops_threads_connections_and_child_processes_promptly() {
     let harness = Harness::new();
-    let _nm = Nm::start(&harness.system);
+    let nm = Nm::start(&harness.system);
     let bluez = bluez(&harness.system);
     let _upower = upower(&harness.system);
     let _logind = logind(&harness.system);
@@ -245,8 +245,10 @@ fn dropping_stops_threads_connections_and_child_processes_promptly() {
     let client = harness.session.connect();
     wait_for_name(&client, NOTIFICATIONS);
     wait_for_name(&client, WATCHER);
+    wait_for_name(&client, boswas_services::chooser::NAME);
     polkit.wait_call("RegisterAuthenticationAgent");
     bluez.wait_call("RegisterAgent");
+    nm.peer.wait_call("RegisterWithCapabilities");
     let monitor: u32 = std::fs::read_to_string(harness.path("pw-dump.pid")).unwrap().trim().parse().unwrap();
     let system = harness.system.connect();
     let connections = |conn: &zbus::blocking::Connection| {
@@ -264,12 +266,15 @@ fn dropping_stops_threads_connections_and_child_processes_promptly() {
     // services is closed, the monitor is gone, and nothing more is said.
     wait_for_no_name(&client, NOTIFICATIONS);
     wait_for_no_name(&client, WATCHER);
+    wait_for_no_name(&client, boswas_services::chooser::NAME);
     polkit.wait_call("UnregisterAuthenticationAgent");
     bluez.wait_call("UnregisterAgent");
-    // Session bus: notifications, tray, media. System bus: network,
-    // Bluetooth, power, session, auth (brightness connects on first use).
-    eventually("the session-bus connections to close", || connections(&client) == before.0 - 3);
-    eventually("the system-bus connections to close", || connections(&system) == before.1 - 5);
+    nm.peer.wait_call("Unregister");
+    // Session bus: notifications, tray, media, the screen chooser. System
+    // bus: network, Bluetooth, power, session, auth, the secret agent
+    // (brightness connects on first use).
+    eventually("the session-bus connections to close", || connections(&client) == before.0 - 4);
+    eventually("the system-bus connections to close", || connections(&system) == before.1 - 6);
     eventually("the monitor to be killed", || !std::path::Path::new(&format!("/proc/{monitor}/cmdline")).exists() || std::fs::read_to_string(format!("/proc/{monitor}/stat")).map(|stat| stat.contains(") Z")).unwrap_or(true));
     let count = harness.events.len();
     notify_is_unanswered(&client);

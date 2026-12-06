@@ -1,9 +1,14 @@
 //! Bluetooth: BlueZ on the system bus, read through its object manager.
 //!
-//! The service also registers the pairing agent. The agent has no way to
-//! show a code or ask a question, so its policy is fixed: it agrees only
-//! to what concerns a device the person asked to connect to in the last
-//! minute, and refuses everything else.
+//! The desktop's instance also registers the session's pairing agent (the
+//! default agent, so that pairing Settings starts through the bridge, which
+//! registers none, is asked here too). The agent asks the person through
+//! the shell: a PIN or passkey to type, a passkey to type on the device, a
+//! number to compare, a device that wants to pair or to use a service. It
+//! answers only BlueZ, shows one request at a time, refuses a device the
+//! person turned down for [`DECLINED_QUIET`] without asking again, and
+//! agrees without asking only to a service of a device the person asked to
+//! connect to in the last minute.
 
 use std::{
     collections::HashMap,
@@ -25,8 +30,14 @@ use crate::{
         CallResult, Ctx, Debounce, Exec, Flag, IdleEnd, Latest, Service, Wake, CALL_TIMEOUT, PROPERTIES,
     },
     var::{clean, prop_bool, prop_path, prop_str, prop_u32, Props},
-    BluetoothDevice, BluetoothState, Command, Event, Service as Which,
+    BluetoothDevice, BluetoothState, Command, Event, PairingKind, PairingRequest, Secret, Service as Which,
 };
+
+/// A device the person turned down is refused without asking for this
+/// long, so that a device nearby cannot keep the dialog on screen.
+const DECLINED_QUIET: Duration = Duration::from_secs(20);
+/// A pairing request nobody answers is refused after this long.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 const BLUEZ: &str = "org.bluez";
 const BLUEZ_PATH: &str = "/org/bluez";
@@ -76,6 +87,11 @@ pub(crate) struct Bluetooth {
     /// The adapters this service started discovery on, and until when.
     discovery: Option<(Vec<String>, Instant)>,
     agent_registered: bool,
+    /// The pairing request shown.
+    pairing: Option<Pairing>,
+    next_pairing: u64,
+    /// Device path to when the person turned it down.
+    declined: HashMap<String, Instant>,
 }
 
 struct Known {
@@ -89,7 +105,29 @@ enum Msg {
     /// BlueZ came or went.
     Owner,
     ConnectDone { address: String, attempt: u64 },
+    /// The agent was asked; `reply` is `None` for what only shows a code.
+    Ask { path: String, kind: PairingKind, reply: Option<Sender<Answer>> },
+    /// BlueZ cancelled the request.
+    CancelAsk,
     Lost,
+}
+
+/// One pairing request on screen.
+struct Pairing {
+    id: u64,
+    path: String,
+    kind: PairingKind,
+    reply: Option<Sender<Answer>>,
+    started: Instant,
+}
+
+/// The person's answer to the agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Answer {
+    Accept,
+    Pin(String),
+    Passkey(u32),
+    Reject,
 }
 
 // --- the agent --------------------------------------------------------------------
@@ -97,6 +135,7 @@ enum Msg {
 struct Agent {
     asked: Asked,
     bluez_owner: Arc<Mutex<Option<String>>>,
+    inbox: Sender<Msg>,
 }
 
 #[derive(Debug, zbus::DBusError)]
@@ -105,29 +144,57 @@ enum AgentError {
     #[zbus(error)]
     ZBus(zbus::Error),
     Rejected(String),
+    Canceled(String),
 }
 
-/// The whole policy: was this device asked for, and recently enough?
+/// Was this device asked for, and recently enough?
 fn solicited(asked_at: Option<Instant>, now: Instant) -> bool {
     asked_at.is_some_and(|at| now.saturating_duration_since(at) <= ASKED_WINDOW)
 }
 
+/// A legacy PIN: 1 to 16 letters or digits.
+fn plausible_pin(pin: &str) -> bool {
+    !pin.is_empty() && pin.len() <= 16 && pin.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// A passkey: six digits at most.
+fn passkey(text: &str) -> Option<u32> {
+    (!text.is_empty() && text.len() <= 6 && text.chars().all(|c| c.is_ascii_digit())).then(|| text.parse().ok()).flatten()
+}
+
 impl Agent {
-    fn decide(&self, device: &ObjectPath<'_>, header: &Header<'_>) -> Result<(), AgentError> {
+    fn from_bluez(&self, header: &Header<'_>) -> Result<(), AgentError> {
         let from_bluez = match (header.sender(), self.bluez_owner.lock()) {
             (Some(sender), Ok(owner)) => owner.as_deref() == Some(sender.as_str()),
             _ => false,
         };
-        if !from_bluez {
-            return Err(AgentError::Rejected("only the Bluetooth daemon may ask".into()));
-        }
-        let asked_at = self.asked.lock().ok().and_then(|asked| asked.get(device.as_str()).copied());
-        if solicited(asked_at, Instant::now()) {
+        if from_bluez {
             Ok(())
         } else {
-            tracing::info!(device = %device, "bluetooth: refused a pairing request nobody asked for");
-            Err(AgentError::Rejected("pairing with this device was not asked for".into()))
+            tracing::warn!("bluetooth: a pairing request that does not come from BlueZ was refused");
+            Err(AgentError::Rejected("only the Bluetooth daemon may ask".into()))
         }
+    }
+
+    fn asked_recently(&self, device: &ObjectPath<'_>) -> bool {
+        let asked_at = self.asked.lock().ok().and_then(|asked| asked.get(device.as_str()).copied());
+        solicited(asked_at, Instant::now())
+    }
+
+    /// Asks the person and waits for the answer.
+    async fn ask(&self, device: &ObjectPath<'_>, kind: PairingKind) -> Result<Answer, AgentError> {
+        let (reply, answer) = async_channel::bounded(1);
+        let message = Msg::Ask { path: device.to_string(), kind, reply: Some(reply) };
+        self.inbox.send(message).await.map_err(|_| AgentError::Canceled("the agent is stopping".into()))?;
+        match answer.recv().await {
+            Ok(Answer::Reject) => Err(AgentError::Rejected("the person said no".into())),
+            Ok(answer) => Ok(answer),
+            Err(_) => Err(AgentError::Canceled("nobody answered".into())),
+        }
+    }
+
+    async fn show(&self, device: &ObjectPath<'_>, kind: PairingKind) {
+        let _ = self.inbox.send(Msg::Ask { path: device.to_string(), kind, reply: None }).await;
     }
 }
 
@@ -135,39 +202,83 @@ impl Agent {
 impl Agent {
     async fn release(&self) {}
 
-    async fn cancel(&self) {}
+    async fn cancel(&self, #[zbus(header)] header: Header<'_>) -> Result<(), AgentError> {
+        self.from_bluez(&header)?;
+        let _ = self.inbox.send(Msg::CancelAsk).await;
+        Ok(())
+    }
 
-    /// "Is this the code the other device shows?" Nobody can look, so the
-    /// answer depends only on whether the device was asked for.
-    async fn request_confirmation(&self, device: ObjectPath<'_>, _passkey: u32, #[zbus(header)] header: Header<'_>) -> Result<(), AgentError> {
-        self.decide(&device, &header)
+    /// "Does the device show this number too?"
+    async fn request_confirmation(&self, device: ObjectPath<'_>, passkey: u32, #[zbus(header)] header: Header<'_>) -> Result<(), AgentError> {
+        self.from_bluez(&header)?;
+        if passkey > 999_999 {
+            return Err(AgentError::Rejected("not a passkey".into()));
+        }
+        self.ask(&device, PairingKind::Confirm(passkey)).await.map(|_| ())
     }
 
     async fn request_authorization(&self, device: ObjectPath<'_>, #[zbus(header)] header: Header<'_>) -> Result<(), AgentError> {
-        self.decide(&device, &header)
+        self.from_bluez(&header)?;
+        self.ask(&device, PairingKind::Authorize).await.map(|_| ())
     }
 
-    async fn authorize_service(&self, device: ObjectPath<'_>, _uuid: String, #[zbus(header)] header: Header<'_>) -> Result<(), AgentError> {
-        self.decide(&device, &header)
+    /// A device the person asked to connect to may use its services; any
+    /// other untrusted device asks.
+    async fn authorize_service(&self, device: ObjectPath<'_>, uuid: String, #[zbus(header)] header: Header<'_>) -> Result<(), AgentError> {
+        self.from_bluez(&header)?;
+        if self.asked_recently(&device) {
+            return Ok(());
+        }
+        self.ask(&device, PairingKind::Service(service_name(&uuid).to_owned())).await.map(|_| ())
     }
 
-    // There is no keyboard and no display behind this agent: codes can be
-    // neither typed nor shown, so these are always refused.
-
-    async fn request_pin_code(&self, _device: ObjectPath<'_>) -> Result<String, AgentError> {
-        Err(AgentError::Rejected("no way to enter a PIN".into()))
+    async fn request_pin_code(&self, device: ObjectPath<'_>, #[zbus(header)] header: Header<'_>) -> Result<String, AgentError> {
+        self.from_bluez(&header)?;
+        match self.ask(&device, PairingKind::EnterPin).await? {
+            Answer::Pin(pin) => Ok(pin),
+            _ => Err(AgentError::Rejected("no PIN".into())),
+        }
     }
 
-    async fn request_passkey(&self, _device: ObjectPath<'_>) -> Result<u32, AgentError> {
-        Err(AgentError::Rejected("no way to enter a passkey".into()))
+    async fn request_passkey(&self, device: ObjectPath<'_>, #[zbus(header)] header: Header<'_>) -> Result<u32, AgentError> {
+        self.from_bluez(&header)?;
+        match self.ask(&device, PairingKind::EnterPasskey).await? {
+            Answer::Passkey(passkey) => Ok(passkey),
+            _ => Err(AgentError::Rejected("no passkey".into())),
+        }
     }
 
-    async fn display_pin_code(&self, _device: ObjectPath<'_>, _pincode: String) -> Result<(), AgentError> {
-        Err(AgentError::Rejected("no way to show a PIN".into()))
+    /// Shows the PIN to type on the device; BlueZ goes on at once.
+    async fn display_pin_code(&self, device: ObjectPath<'_>, pincode: String, #[zbus(header)] header: Header<'_>) -> Result<(), AgentError> {
+        self.from_bluez(&header)?;
+        if !plausible_pin(&pincode) {
+            return Err(AgentError::Rejected("not a PIN".into()));
+        }
+        self.show(&device, PairingKind::ShowPin(pincode)).await;
+        Ok(())
     }
 
-    async fn display_passkey(&self, _device: ObjectPath<'_>, _passkey: u32, _entered: u16) -> Result<(), AgentError> {
-        Err(AgentError::Rejected("no way to show a passkey".into()))
+    async fn display_passkey(&self, device: ObjectPath<'_>, passkey: u32, entered: u16, #[zbus(header)] header: Header<'_>) -> Result<(), AgentError> {
+        self.from_bluez(&header)?;
+        if passkey > 999_999 {
+            return Err(AgentError::Rejected("not a passkey".into()));
+        }
+        self.show(&device, PairingKind::ShowPasskey { passkey, entered: entered.min(6) }).await;
+        Ok(())
+    }
+}
+
+/// A name for people for the Bluetooth services devices ask for most.
+fn service_name(uuid: &str) -> &'static str {
+    match uuid.get(4..8).map(|short| short.to_ascii_lowercase()).as_deref() {
+        Some("110a" | "110b" | "110d") => "audio",
+        Some("110c" | "110e" | "110f") => "media controls",
+        Some("1108" | "1112" | "111e" | "111f") => "calls",
+        Some("1124" | "1812") => "keyboard, mouse or controller input",
+        Some("1105" | "1106") => "file transfer",
+        Some("112f" | "1132" | "1133" | "1134") => "contacts and messages",
+        Some("1115" | "1116" | "1117") => "network access",
+        _ => "a service",
     }
 }
 
@@ -189,6 +300,9 @@ impl Service for Bluetooth {
             calls: Vec::new(),
             discovery: None,
             agent_registered: false,
+            pairing: None,
+            next_pairing: 1,
+            declined: HashMap::new(),
         }
     }
 
@@ -221,6 +335,7 @@ impl Service for Bluetooth {
     }
 
     async fn shutdown(&mut self) {
+        self.end_pairing(Answer::Reject);
         self.connecting.clear();
         self.calls.clear();
         if let Some(bus) = self.bus.take() {
@@ -243,27 +358,33 @@ impl Bluetooth {
         self.calls.clear();
         self.discovery = None;
         self.agent_registered = false;
+        self.end_pairing(Answer::Reject);
         if let Ok(mut owner) = self.bluez_owner.lock() {
             *owner = None;
         }
+    }
+
+    /// Whether this instance is the session's pairing agent: the desktop,
+    /// not the lock screen, the greeter or Settings' bridge.
+    fn agent(&self) -> bool {
+        self.ctx.pairing_agent && !self.ctx.restricted
     }
 
     async fn serve(&mut self, conn: &Connection, commands: &Receiver<Command>) -> CallResult<bool> {
         let (inbox, messages) = async_channel::unbounded::<Msg>();
         let flag = Flag::default();
         let _subscriptions = self.subscribe(conn, &inbox, &flag).await?;
-        if !self.ctx.restricted {
-            // The lock screen and the greeter pair nothing; the agent
-            // belongs to the desktop.
+        if self.agent() {
             conn.object_server()
-                .at(AGENT_PATH, Agent { asked: self.asked.clone(), bluez_owner: self.bluez_owner.clone() })
+                .at(AGENT_PATH, Agent { asked: self.asked.clone(), bluez_owner: self.bluez_owner.clone(), inbox: inbox.clone() })
                 .await?;
         }
         let mut debounce = Debounce::default();
         debounce.trigger_now();
         let mut force = false;
         loop {
-            let deadline = earliest(debounce.deadline(), self.discovery.as_ref().map(|(_, until)| *until));
+            let mut deadline = earliest(debounce.deadline(), self.discovery.as_ref().map(|(_, until)| *until));
+            deadline = earliest(deadline, self.pairing.as_ref().map(|pairing| pairing.started + REQUEST_TIMEOUT));
             match wake(commands, &messages, deadline).await {
                 Wake::Closed => return Ok(true),
                 Wake::Message(Msg::Lost) => return Ok(false),
@@ -274,7 +395,15 @@ impl Bluetooth {
                     self.agent_registered = false;
                     self.connecting.clear();
                     self.discovery = None;
+                    self.end_pairing(Answer::Reject);
                     debounce.trigger();
+                }
+                Wake::Message(Msg::Ask { path, kind, reply }) => self.ask(conn, path, kind, reply),
+                Wake::Message(Msg::CancelAsk) => self.end_pairing(Answer::Reject),
+                Wake::Command(Command::PairingRespond { id, accept, code }) => {
+                    if self.agent() {
+                        self.answer(conn, id, accept, code);
+                    }
                 }
                 Wake::Message(Msg::ConnectDone { address, attempt }) => {
                     if self.connecting.get(&address).is_some_and(|(current, _)| *current == attempt) {
@@ -296,9 +425,20 @@ impl Bluetooth {
                     if self.discovery.as_ref().is_some_and(|(_, until)| *until <= Instant::now()) {
                         self.stop_discovery(conn);
                     }
+                    if self.pairing.as_ref().is_some_and(|pairing| pairing.started + REQUEST_TIMEOUT <= Instant::now()) {
+                        self.end_pairing(Answer::Reject);
+                    }
                     if debounce.take_due() {
                         flag.clear();
                         let state = self.read(conn).await;
+                        // A code shown for typing on the device is done
+                        // once the device is paired.
+                        let paired_now = self.pairing.as_ref().is_some_and(|pairing| {
+                            pairing.reply.is_none() && self.devices.values().any(|known| known.path == pairing.path && known.paired)
+                        });
+                        if paired_now {
+                            self.end_pairing(Answer::Accept);
+                        }
                         self.publish(state, std::mem::take(&mut force));
                     }
                 }
@@ -349,7 +489,7 @@ impl Bluetooth {
             self.devices.clear();
             return BluetoothState::default();
         }
-        if !self.agent_registered && !self.ctx.restricted {
+        if !self.agent_registered && self.agent() {
             self.agent_registered = register_agent(conn).await;
         }
         let objects: Objects = match call(conn, BLUEZ, "/", OBJECT_MANAGER, "GetManagedObjects", &()).await {
@@ -363,6 +503,101 @@ impl Bluetooth {
         self.adapters = adapters;
         self.devices = devices;
         state
+    }
+
+    // --- pairing ---
+
+    /// The agent was asked something: show it, unless another request is
+    /// on screen or the person turned this device down a moment ago.
+    fn ask(&mut self, conn: &Connection, path: String, kind: PairingKind, reply: Option<Sender<Answer>>) {
+        let now = Instant::now();
+        self.declined.retain(|_, at| now.saturating_duration_since(*at) < DECLINED_QUIET);
+        // BlueZ updates a shown passkey as digits are typed on the device.
+        if let (Some(pairing), PairingKind::ShowPasskey { .. }) = (&mut self.pairing, &kind) {
+            if pairing.path == path && matches!(pairing.kind, PairingKind::ShowPasskey { .. }) && reply.is_none() {
+                pairing.kind = kind.clone();
+                let id = pairing.id;
+                self.emit_pairing(id, &path, kind);
+                return;
+            }
+        }
+        if self.declined.contains_key(&path) {
+            tracing::info!(device = %path, "bluetooth: a device that was turned down asked again; refused without asking");
+            if let Some(reply) = reply {
+                let _ = reply.try_send(Answer::Reject);
+            }
+            return;
+        }
+        if self.pairing.is_some() {
+            if let Some(reply) = reply {
+                let _ = reply.try_send(Answer::Reject);
+            }
+            return;
+        }
+        let _ = conn;
+        let id = self.next_pairing;
+        self.next_pairing += 1;
+        self.pairing = Some(Pairing { id, path: path.clone(), kind: kind.clone(), reply, started: now });
+        self.emit_pairing(id, &path, kind);
+    }
+
+    fn emit_pairing(&self, id: u64, path: &str, kind: PairingKind) {
+        let known = self.devices.iter().find(|(_, known)| known.path == path);
+        let state = self.state.get();
+        let shown = known.and_then(|(address, _)| state.and_then(|state| state.devices.iter().find(|device| &device.address == address)));
+        let address = known.map(|(address, _)| address.clone()).unwrap_or_else(|| address_of_path(path));
+        let asked_at = self.asked.lock().ok().and_then(|asked| asked.get(path).copied());
+        self.ctx.emit(Event::PairingRequest(PairingRequest {
+            id,
+            name: shown.map(|device| device.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| address.clone()),
+            icon: shown.map(|device| device.icon.clone()).unwrap_or_default(),
+            address,
+            kind,
+            solicited: solicited(asked_at, Instant::now()),
+        }));
+    }
+
+    /// The person answered the request on screen.
+    fn answer(&mut self, conn: &Connection, id: u64, accept: bool, code: Option<Secret>) {
+        let Some(pairing) = self.pairing.as_ref().filter(|pairing| pairing.id == id) else { return };
+        let answer = match (&pairing.kind, accept) {
+            (_, false) => Answer::Reject,
+            (PairingKind::EnterPin, true) => match code.as_ref().map(|code| code.expose().trim().to_owned()).filter(|pin| plausible_pin(pin)) {
+                Some(pin) => Answer::Pin(pin),
+                None => return,
+            },
+            (PairingKind::EnterPasskey, true) => match code.as_ref().and_then(|code| passkey(code.expose().trim())) {
+                Some(passkey) => Answer::Passkey(passkey),
+                None => return,
+            },
+            (_, true) => Answer::Accept,
+        };
+        if answer == Answer::Reject {
+            self.declined.insert(pairing.path.clone(), Instant::now());
+        } else if pairing.reply.is_some() {
+            // The person agreed to this device: it may use its services
+            // and reconnect by itself (as after pairing from the shell).
+            let (conn, path) = (conn.clone(), pairing.path.clone());
+            if let Ok(mut asked) = self.asked.lock() {
+                asked.insert(path.clone(), Instant::now());
+            }
+            self.spawn(async move {
+                if let Err(error) = set_property(&conn, BLUEZ, &path, DEVICE, "Trusted", Value::from(true)).await {
+                    tracing::debug!(%error, "bluetooth: the device was not marked as trusted");
+                }
+            });
+        }
+        self.end_pairing(answer);
+    }
+
+    /// Ends the request on screen with `answer` (BlueZ's call returns).
+    fn end_pairing(&mut self, answer: Answer) {
+        if let Some(pairing) = self.pairing.take() {
+            if let Some(reply) = pairing.reply {
+                let _ = reply.try_send(answer);
+            }
+            self.ctx.emit(Event::PairingClosed { id: pairing.id });
+        }
     }
 
     fn command(&mut self, conn: &Connection, command: Command, inbox: &Sender<Msg>) {
@@ -476,15 +711,17 @@ impl Bluetooth {
     }
 }
 
-/// Registers the agent and makes it the default, so that requests nobody
-/// in this session started arrive here (and are refused).
+/// Registers the agent and makes it the default, so that pairing started
+/// by a device, or by Settings (whose bridge registers no agent), is asked
+/// here.
 async fn register_agent(conn: &Connection) -> bool {
     let Ok(path) = ObjectPath::try_from(AGENT_PATH) else {
         return false;
     };
-    // "NoInputNoOutput": the agent can neither show nor ask for a code.
-    // BlueZ then pairs without one ("just works") where the device allows.
-    match call_raw(conn, CALL_TIMEOUT, BLUEZ, BLUEZ_PATH, AGENT_MANAGER, "RegisterAgent", &(&path, "NoInputNoOutput")).await {
+    // "KeyboardDisplay": the shell can show a code and take one, so BlueZ
+    // uses the strongest pairing the device offers (numeric comparison or
+    // passkey entry instead of "just works").
+    match call_raw(conn, CALL_TIMEOUT, BLUEZ, BLUEZ_PATH, AGENT_MANAGER, "RegisterAgent", &(&path, "KeyboardDisplay")).await {
         Ok(_) => {}
         Err(error) if error.name() == Some("org.bluez.Error.AlreadyExists") => {}
         Err(error) => {
@@ -523,6 +760,13 @@ async fn pair_and_connect(conn: &Connection, path: &str, paired: bool) -> CallRe
 fn plausible_address(address: &str) -> bool {
     address.len() == 17
         && address.bytes().enumerate().all(|(index, byte)| if index % 3 == 2 { byte == b':' } else { byte.is_ascii_hexdigit() })
+}
+
+/// The address in a device's object path (`.../dev_AA_BB_...`), for a
+/// device the service has not listed yet.
+fn address_of_path(path: &str) -> String {
+    let address = path.rsplit('/').next().and_then(|last| last.strip_prefix("dev_")).map(|rest| rest.replace('_', ":").to_ascii_uppercase());
+    address.filter(|address| plausible_address(address)).unwrap_or_else(|| "A device".to_owned())
 }
 
 /// What the shell sees of BlueZ's objects, and what the service keeps to

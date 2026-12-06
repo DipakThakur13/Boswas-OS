@@ -265,9 +265,21 @@ pub fn only(pick: impl FnOnce(&mut Config)) -> Config {
         session: false,
         restricted: false,
         power_actions: true,
+        secret_agent: false,
+        pairing_agent: false,
+        screen_chooser: false,
     };
     pick(&mut config);
     config
+}
+
+/// The status services with the session's Bluetooth pairing agent, as the
+/// desktop runs them.
+pub fn with_pairing_agent() -> Config {
+    only(|config| {
+        config.status = true;
+        config.pairing_agent = true;
+    })
 }
 
 // --- values -----------------------------------------------------------------------

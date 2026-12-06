@@ -52,6 +52,8 @@ pub struct NetworkState {
     pub access_points: Vec<AccessPoint>,
     /// A VPN connection is active.
     pub vpn: bool,
+    /// The VPN and WireGuard profiles, by name.
+    pub vpns: Vec<VpnConnection>,
     /// Airplane mode: every radio is off.
     pub airplane: bool,
     /// The last failed connection attempt (wrong passphrase, timeout), for
@@ -83,6 +85,22 @@ pub struct AccessPoint {
     /// passphrase.
     pub known: bool,
     pub connected: bool,
+    pub connecting: bool,
+    /// The network signs people in with 802.1X (WPA2/WPA3-Enterprise):
+    /// connecting to it needs [`Command::WifiConnectEnterprise`] the first
+    /// time.
+    pub enterprise: bool,
+}
+
+/// A VPN or WireGuard connection profile of NetworkManager.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VpnConnection {
+    pub uuid: String,
+    pub name: String,
+    /// What kind of VPN, for people: "WireGuard", "OpenVPN", "OpenConnect",
+    /// "L2TP/IPsec", "Cisco IPsec (vpnc)" or "VPN".
+    pub kind: String,
+    pub active: bool,
     pub connecting: bool,
 }
 
@@ -347,6 +365,179 @@ pub enum AuthProgress {
     Done { authorized: bool },
 }
 
+// --- connections: network secrets, sign-in, profiles, pairing, sharing ----------
+
+/// What NetworkManager asks a secret for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecretKind {
+    /// The passphrase of a Wi-Fi network (WPA, WPA3, WEP).
+    Wifi,
+    /// Signing in to a Wi-Fi network with 802.1X (enterprise).
+    WifiEnterprise,
+    /// Signing in to a wired network with 802.1X.
+    Wired,
+    /// A VPN: password, one-time code, key passphrase.
+    Vpn,
+    /// Anything else (a WireGuard key, a mobile broadband PIN).
+    Other,
+}
+
+/// One field of a secret request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecretField {
+    /// Names the field in [`Command::SecretRespond`]; opaque to the shell.
+    pub key: String,
+    /// What to call it ("Password", "User name", "Verification code").
+    pub label: String,
+    /// What is typed is hidden.
+    pub secret: bool,
+    /// Text already known (a user name; never a secret).
+    pub value: String,
+    /// It may be left empty.
+    pub optional: bool,
+}
+
+/// NetworkManager (through the session's secret agent) needs something
+/// from the person to connect.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecretRequest {
+    /// Names the request in [`Command::SecretRespond`] and
+    /// [`Command::SecretCancel`].
+    pub id: u64,
+    pub kind: SecretKind,
+    /// The connection's name for people (the network's or VPN's name).
+    pub connection: String,
+    /// The kind of VPN for people ("OpenVPN"), empty for other kinds.
+    pub vpn_type: String,
+    /// What the server or the VPN said ("Enter the code from your token"),
+    /// cleaned; may be empty.
+    pub message: String,
+    pub fields: Vec<SecretField>,
+    /// Whether the answer can be kept by NetworkManager for next time, and
+    /// whether it is now (`Some(true)`: it is saved). `None`: no choice
+    /// (a one-time code, or a sign-in that is done again each time).
+    pub remember: Option<bool>,
+    /// The last answer was not accepted: ask again.
+    pub retry: bool,
+}
+
+/// How an answer to a secret request is coming along. Requests that are
+/// answered at once (most) only get [`SecretProgress::Done`]; a VPN that
+/// signs in first (OpenConnect) reports `Working` and may fail and ask
+/// again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SecretProgress {
+    /// Signing in with what was typed ("Signing in…").
+    Working(String),
+    /// The sign-in failed; the request stays open for another try.
+    Failed(String),
+    /// Answered, cancelled or withdrawn by NetworkManager: close the prompt.
+    Done,
+}
+
+/// The way an enterprise network signs people in (802.1X EAP).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EapMethod {
+    /// Protected EAP (most offices, Windows' default).
+    Peap,
+    /// Tunnelled TLS.
+    Ttls,
+}
+
+/// The inner sign-in inside PEAP or TTLS.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase2 {
+    Mschapv2,
+    Pap,
+    Gtc,
+}
+
+/// How the network's server certificate is checked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaChoice {
+    /// Against the certificate authorities the system trusts.
+    System,
+    /// Not at all: anybody who runs a network of that name can read the
+    /// password. Offered with a warning.
+    DoNotValidate,
+}
+
+/// What the person typed into the shell's sign-in for an enterprise Wi-Fi
+/// network. User certificates (EAP-TLS) and certificate files are set up
+/// in Settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnterpriseLogin {
+    pub method: EapMethod,
+    pub phase2: Phase2,
+    pub identity: String,
+    pub password: Secret,
+    /// The outer identity sent before the tunnel is up; empty for none.
+    pub anonymous_identity: String,
+    /// The server certificate must be for this domain (or a subdomain);
+    /// empty for any.
+    pub domain: String,
+    pub ca: CaChoice,
+    /// NetworkManager keeps the password; otherwise it is asked every time.
+    pub remember: bool,
+}
+
+/// A connection profile for NetworkManager built by Settings and checked
+/// by [`crate::profile::parse`]: settings, each a list of keys and values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Profile {
+    pub settings: Vec<(String, Vec<(String, ProfileValue)>)>,
+}
+
+/// One value of a [`Profile`], by the type NetworkManager expects.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ProfileValue {
+    Text(String),
+    Secret(Secret),
+    U32(u32),
+    Bool(bool),
+    List(Vec<String>),
+    /// Bytes: an SSID, or a certificate read from a file.
+    Bytes(Vec<u8>),
+    /// A dictionary of text (a VPN's `data`).
+    Map(Vec<(String, String)>),
+    /// A dictionary of secrets (a VPN's `secrets`).
+    SecretMap(Vec<(String, Secret)>),
+}
+
+/// What Bluetooth pairing asks the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PairingKind {
+    /// Type the PIN the device shows or its manual names (older devices).
+    EnterPin,
+    /// Type the six-digit passkey the device shows.
+    EnterPasskey,
+    /// Type this PIN on the device.
+    ShowPin(String),
+    /// Type this passkey on the device; `entered` digits are typed so far.
+    ShowPasskey { passkey: u32, entered: u16 },
+    /// Does the device show this number too?
+    Confirm(u32),
+    /// The device asks to pair without a code.
+    Authorize,
+    /// A paired device that is not trusted asks to use a service (its
+    /// name for people).
+    Service(String),
+}
+
+/// BlueZ asks the session's pairing agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PairingRequest {
+    /// Names the request in [`Command::PairingRespond`].
+    pub id: u64,
+    pub address: String,
+    pub name: String,
+    pub icon: String,
+    pub kind: PairingKind,
+    /// The person asked to connect to this device in the last minute (from
+    /// quick settings or Settings); otherwise the device started it.
+    pub solicited: bool,
+}
+
 // --- the two directions --------------------------------------------------------
 
 /// Which services [`Command::Refresh`] re-reads.
@@ -385,6 +576,25 @@ pub enum Event {
     Session(SessionEvent),
     AuthRequest(AuthRequest),
     AuthProgress { cookie: String, progress: AuthProgress },
+    /// NetworkManager needs a secret; answer with [`Command::SecretRespond`]
+    /// or [`Command::SecretCancel`]. Requests come one at a time.
+    SecretRequest(SecretRequest),
+    SecretProgress { id: u64, progress: SecretProgress },
+    /// A profile asked for with [`Command::ProfileSave`] was saved (its
+    /// UUID) or refused (why, for people).
+    ProfileSaved { request: u32, result: Result<String, String> },
+    /// BlueZ asks the pairing agent; answer with
+    /// [`Command::PairingRespond`]. One at a time.
+    PairingRequest(PairingRequest),
+    /// The pairing request ended (answered, cancelled by the device or
+    /// BlueZ, or timed out): close what shows it.
+    PairingClosed { id: u64 },
+    /// The screen-sharing portal asks which monitor to share; `outputs`
+    /// are the names it can share. Answer with
+    /// [`Command::ChooseOutputAnswer`].
+    ChooseOutput { id: u64, outputs: Vec<String> },
+    /// The program that asked went away or gave up.
+    ChooseOutputClosed { id: u64 },
 }
 
 /// From the shell to the services.
@@ -455,4 +665,27 @@ pub enum Command {
     /// over for that user and a new [`AuthProgress::Prompt`] follows. A
     /// user that is not among the request's `users` is ignored.
     AuthChooseUser { cookie: String, user: String },
+
+    /// Connect to an enterprise (802.1X) Wi-Fi network for the first time:
+    /// a profile is made with this sign-in and activated.
+    WifiConnectEnterprise { ssid: String, login: Box<EnterpriseLogin> },
+    /// Start a VPN or WireGuard profile by its UUID.
+    VpnConnect { uuid: String },
+    VpnDisconnect { uuid: String },
+    /// Save a profile from Settings: a new one (`uuid: None`) or a change
+    /// of one NetworkManager has. Answered with [`Event::ProfileSaved`].
+    ProfileSave { request: u32, uuid: Option<String>, profile: Box<Profile> },
+
+    /// Answer a secret request; `values` by field key. Keys the request did
+    /// not offer are ignored. `remember`: keep the answer for next time,
+    /// where the request offered the choice.
+    SecretRespond { id: u64, values: Vec<(String, Secret)>, remember: bool },
+    SecretCancel { id: u64 },
+
+    /// Answer a pairing request: `accept`, with the PIN or passkey typed
+    /// when the request asked for one.
+    PairingRespond { id: u64, accept: bool, code: Option<Secret> },
+
+    /// Answer the portal's question: the output to share, or `None`.
+    ChooseOutputAnswer { id: u64, output: Option<String> },
 }

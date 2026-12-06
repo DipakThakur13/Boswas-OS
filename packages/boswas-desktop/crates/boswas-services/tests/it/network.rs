@@ -60,10 +60,11 @@ fn state_is_read_and_follows_networkmanager() {
             // One entry per SSID with the strongest signal, strongest
             // first; hidden networks are left out.
             access_points: vec![
-                AccessPoint { ssid: "Home".into(), strength: 75, secured: true, known: true, connected: false, connecting: false },
-                AccessPoint { ssid: "Cafe".into(), strength: 60, secured: false, known: false, connected: false, connecting: false },
+                AccessPoint { ssid: "Home".into(), strength: 75, secured: true, known: true, connected: false, connecting: false, enterprise: false },
+                AccessPoint { ssid: "Cafe".into(), strength: 60, secured: false, known: false, connected: false, connecting: false, enterprise: false },
             ],
             vpn: false,
+            vpns: Vec::new(),
             airplane: false,
             error: None,
         }
@@ -382,7 +383,7 @@ fn a_networkmanager_that_lies_or_hangs_does_not_break_the_service() {
 
     let services = harness.start(status_config());
     let state = harness.events.latest("a state", network, |state| state.available);
-    assert_eq!(state.access_points, vec![AccessPoint { ssid: "Evil[2J Net".into(), strength: 100, secured: false, known: false, connected: false, connecting: false }]);
+    assert_eq!(state.access_points, vec![AccessPoint { ssid: "Evil[2J Net".into(), strength: 100, secured: false, known: false, connected: false, connecting: false, enterprise: false }]);
     assert_eq!(state.connectivity, Connectivity::None);
 
     // NetworkManager stops answering one call: the state shown stays, and

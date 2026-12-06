@@ -1,6 +1,6 @@
 //! The Bluetooth service and its pairing agent against a stand-in BlueZ.
 
-use boswas_services::{BluetoothDevice, BluetoothState, Command, Config, Event, Service};
+use boswas_services::{BluetoothDevice, BluetoothState, Command, Config, Event, PairingKind, PairingRequest, Secret, Service};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
 use crate::{mocks::*, support::*};
@@ -24,10 +24,41 @@ fn device<'a>(state: &'a BluetoothState, address: &str) -> &'a BluetoothDevice {
 fn agent(bluez: &Peer) -> (String, String) {
     let call = bluez.wait_call("RegisterAgent");
     let (object, capability): (OwnedObjectPath, String) = call.args();
-    // No display and no keyboard: the agent cannot show or take a code.
-    assert_eq!(capability, "NoInputNoOutput");
+    // The shell shows codes and takes them.
+    assert_eq!(capability, "KeyboardDisplay");
     bluez.wait_call("RequestDefaultAgent");
     (call.sender, object.to_string())
+}
+
+fn pairing(event: &Event) -> Option<PairingRequest> {
+    match event {
+        Event::PairingRequest(request) => Some(request.clone()),
+        _ => None,
+    }
+}
+
+/// Calls the agent from another thread (the call waits for the person);
+/// the reply arrives on the returned channel.
+fn ask_later<B, R>(caller: &Peer, agent: &(String, String), method: &'static str, body: B) -> std::sync::mpsc::Receiver<Result<R, String>>
+where
+    B: serde::Serialize + zbus::zvariant::DynamicType + Send + 'static,
+    R: serde::de::DeserializeOwned + zbus::zvariant::Type + Send + 'static,
+{
+    let (send, receive) = std::sync::mpsc::channel();
+    let (conn, agent) = (caller.conn.clone(), agent.clone());
+    std::thread::spawn(move || {
+        let result = match conn.call_method(Some(agent.0.as_str()), agent.1.as_str(), Some(BLUEZ_AGENT), method, &body) {
+            Ok(reply) => reply.body().deserialize::<R>().map_err(|error| error.to_string()),
+            Err(zbus::Error::MethodError(name, _, _)) => Err(name.to_string()),
+            Err(other) => Err(other.to_string()),
+        };
+        let _ = send.send(result);
+    });
+    receive
+}
+
+fn reply<R>(receiver: &std::sync::mpsc::Receiver<Result<R, String>>) -> Result<R, String> {
+    receiver.recv_timeout(TIMEOUT).expect("the agent answered")
 }
 
 /// Calls a method of the agent as `caller`; the error name if it refuses.
@@ -64,7 +95,7 @@ fn adapter_and_devices_are_read_and_followed() {
     bluez_device(&bluez, "AA:BB:CC:00:00:03", Some("Zeppelin"), true);
     // Seen in passing, without a name: not for the list.
     bluez_device(&bluez, "AA:BB:CC:00:00:04", None, false);
-    let services = harness.start(status_config());
+    let services = harness.start(with_pairing_agent());
 
     let state = harness.events.latest("the devices", bluetooth, |state| state.devices.len() == 3);
     assert!(state.available && state.enabled && !state.discovering);
@@ -225,60 +256,151 @@ fn a_failed_connection_stops_showing_as_connecting() {
 }
 
 #[test]
-fn the_agent_refuses_pairing_nobody_asked_for() {
+fn the_agent_asks_the_person_for_codes_and_answers_bluez() {
     let harness = Harness::new();
     let bluez = bluez(&harness.system);
     let keyboard = bluez_device(&bluez, KEYBOARD, Some("Keyboard"), false);
     let stranger = bluez_device(&bluez, STRANGER, Some("Free headphones"), false);
-    bluez.on(BLUEZ_DEVICE, "Pair", |_, _| Reply::Silence);
-    let services = harness.start(status_config());
+    let services = harness.start(with_pairing_agent());
     harness.events.latest("the devices", bluetooth, |state| state.devices.len() == 2);
     let agent = agent(&bluez);
     let rejected = Err("org.bluez.Error.Rejected".to_owned());
 
-    // A device asks to pair out of the blue: every way of asking is refused.
-    assert_eq!(ask(&bluez, &agent, "RequestConfirmation", &(path(&stranger), 123456u32)), rejected);
-    assert_eq!(ask(&bluez, &agent, "RequestAuthorization", &(path(&stranger),)), rejected);
-    assert_eq!(ask(&bluez, &agent, "AuthorizeService", &(path(&stranger), "0000110b-0000-1000-8000-00805f9b34fb")), rejected);
-    assert_eq!(ask(&bluez, &agent, "RequestPinCode", &(path(&stranger),)), rejected);
-    assert_eq!(ask(&bluez, &agent, "RequestPasskey", &(path(&stranger),)), rejected);
-    assert_eq!(ask(&bluez, &agent, "DisplayPinCode", &(path(&stranger), "0000")), rejected);
-    assert_eq!(ask(&bluez, &agent, "DisplayPasskey", &(path(&stranger), 1u32, 0u16)), rejected);
-    // So is the keyboard, which nobody asked for yet.
-    assert_eq!(ask(&bluez, &agent, "RequestConfirmation", &(path(&keyboard), 123456u32)), rejected);
+    // An old device asks for a PIN: the person types it.
+    let before = harness.events.len();
+    let pin = ask_later::<_, String>(&bluez, &agent, "RequestPinCode", (path(&keyboard),));
+    let request = harness.events.after(before, "the PIN question", pairing);
+    assert_eq!((request.kind.clone(), request.name.as_str(), request.address.as_str()), (PairingKind::EnterPin, "Keyboard", KEYBOARD));
+    assert!(!request.solicited, "nobody asked from the shell");
+    // What is not a PIN is not passed on; the question stays.
+    services.send(Command::PairingRespond { id: request.id, accept: true, code: Some(Secret::new("12 34;".into())) });
+    services.send(Command::PairingRespond { id: request.id + 7, accept: true, code: Some(Secret::new("0000".into())) });
+    services.send(Command::PairingRespond { id: request.id, accept: true, code: Some(Secret::new("0000".into())) });
+    assert_eq!(reply(&pin), Ok("0000".to_owned()));
+    harness.events.after(before, "the question closed", |event| matches!(event, Event::PairingClosed { id } if *id == request.id).then_some(()));
+    // A device the person agreed to is trusted, so it may reconnect.
+    eventually("the keyboard trusted", || bluez.get(&keyboard, BLUEZ_DEVICE, "Trusted").is_some_and(|v| bool::try_from(v).unwrap()));
 
-    // The person asks to connect to the keyboard.
-    services.send(Command::BluetoothConnect { address: KEYBOARD.into() });
-    let pair = bluez.wait_call("Pair");
-    assert_eq!(ask(&bluez, &agent, "RequestConfirmation", &(path(&keyboard), 123456u32)), Ok(()));
-    assert_eq!(ask(&bluez, &agent, "RequestAuthorization", &(path(&keyboard),)), Ok(()));
-    assert_eq!(ask(&bluez, &agent, "AuthorizeService", &(path(&keyboard), "00001124-0000-1000-8000-00805f9b34fb")), Ok(()));
-    // That does not open the door for anybody else,
-    assert_eq!(ask(&bluez, &agent, "RequestConfirmation", &(path(&stranger), 123456u32)), rejected);
-    assert_eq!(ask(&bluez, &agent, "RequestAuthorization", &(path("/org/bluez/hci0/dev_AA_BB_CC_00_00_02/x"),)), rejected);
-    // nor for somebody who is not BlueZ asking about the keyboard,
+    // A passkey shown by the device.
+    let before = harness.events.len();
+    let passkey = ask_later::<_, u32>(&bluez, &agent, "RequestPasskey", (path(&keyboard),));
+    let request = harness.events.after(before, "the passkey question", pairing);
+    assert_eq!(request.kind, PairingKind::EnterPasskey);
+    services.send(Command::PairingRespond { id: request.id, accept: true, code: Some(Secret::new("1234567".into())) });
+    services.send(Command::PairingRespond { id: request.id, accept: true, code: Some(Secret::new("012345".into())) });
+    assert_eq!(reply(&passkey), Ok(12345));
+
+    // Numeric comparison: the person compares and confirms.
+    let before = harness.events.len();
+    let confirm = ask_later::<_, ()>(&bluez, &agent, "RequestConfirmation", (path(&keyboard), 654321u32));
+    let request = harness.events.after(before, "the comparison", pairing);
+    assert_eq!(request.kind, PairingKind::Confirm(654321));
+    // Another request while one is on screen is refused at once.
+    assert_eq!(ask(&bluez, &agent, "RequestAuthorization", &(path(&stranger),)), rejected);
+    services.send(Command::PairingRespond { id: request.id, accept: true, code: None });
+    assert_eq!(reply(&confirm), Ok(()));
+
+    // A device that asks to pair by itself and is turned down cannot ask
+    // again at once.
+    let before = harness.events.len();
+    let authorize = ask_later::<_, ()>(&bluez, &agent, "RequestAuthorization", (path(&stranger),));
+    let request = harness.events.after(before, "the stranger's question", pairing);
+    assert_eq!((request.kind.clone(), request.name.as_str()), (PairingKind::Authorize, "Free headphones"));
+    services.send(Command::PairingRespond { id: request.id, accept: false, code: None });
+    assert_eq!(reply(&authorize), rejected);
+    let shown = harness.events.count(|event| matches!(event, Event::PairingRequest(_)));
+    assert_eq!(ask(&bluez, &agent, "RequestConfirmation", &(path(&stranger), 111111u32)), rejected);
+    assert_eq!(harness.events.count(|event| matches!(event, Event::PairingRequest(_))), shown, "not shown again");
+    assert!(!bluez.get(&stranger, BLUEZ_DEVICE, "Trusted").is_some_and(|v| bool::try_from(v).unwrap()));
+
+    // Somebody who is not BlueZ is refused without a question.
     let impostor = Peer::start(&harness.system, &[]);
-    assert_eq!(ask(&impostor, &agent, "RequestConfirmation", &(path(&keyboard), 123456u32)), rejected);
-    // nor does it make a code typable.
-    assert_eq!(ask(&bluez, &agent, "RequestPinCode", &(path(&keyboard),)), rejected);
-    // Release and Cancel are taken without complaint.
-    assert_eq!(ask(&bluez, &agent, "Cancel", &()), Ok(()));
-    assert_eq!(ask(&bluez, &agent, "Release", &()), Ok(()));
+    assert_eq!(ask(&impostor, &agent, "RequestPinCode", &(path(&keyboard),)), rejected);
+    assert_eq!(ask(&impostor, &agent, "Cancel", &()), rejected);
+    assert_eq!(harness.events.count(|event| matches!(event, Event::PairingRequest(_))), shown);
     // Nonsense arguments are an error, not a crash.
     assert!(ask(&bluez, &agent, "RequestConfirmation", &("not a path", "not a number")).is_err());
+    assert_eq!(ask(&bluez, &agent, "RequestConfirmation", &(path(&keyboard), 1_000_000u32)), rejected);
 
-    bluez.answer(&pair, &());
-    bluez.wait_call("Connect");
-
-    // Forgetting the device closes the door again at once.
-    services.send(Command::BluetoothForget { address: KEYBOARD.into() });
-    bluez.wait_call("RemoveDevice");
-    assert_eq!(ask(&bluez, &agent, "RequestConfirmation", &(path(&keyboard), 123456u32)), rejected);
+    // BlueZ cancels a question the person has not answered.
+    let before = harness.events.len();
+    let pending = ask_later::<_, String>(&bluez, &agent, "RequestPinCode", (path(&keyboard),));
+    let request = harness.events.after(before, "another PIN question", pairing);
+    assert_eq!(ask(&bluez, &agent, "Cancel", &()), Ok(()));
+    harness.events.after(before, "closed by BlueZ", |event| matches!(event, Event::PairingClosed { id } if *id == request.id).then_some(()));
+    assert!(reply(&pending).is_err());
 
     // Dropping the services takes the agent back.
     drop(services);
     let unregister = bluez.wait_call("UnregisterAgent");
     assert_eq!(unregister.args::<(OwnedObjectPath,)>().0.as_str(), agent.1);
+}
+
+#[test]
+fn codes_to_type_on_the_device_are_shown_until_it_is_paired() {
+    let harness = Harness::new();
+    let bluez = bluez(&harness.system);
+    let keyboard = bluez_device(&bluez, KEYBOARD, Some("Keyboard"), false);
+    let headset = bluez_device(&bluez, HEADSET, Some("Headset"), true);
+    bluez.on(BLUEZ_DEVICE, "Pair", |_, _| Reply::Silence);
+    let services = harness.start(with_pairing_agent());
+    harness.events.latest("the devices", bluetooth, |state| state.devices.len() == 2);
+    let agent = agent(&bluez);
+
+    // The person connects from quick settings: pairing is solicited.
+    services.send(Command::BluetoothConnect { address: KEYBOARD.into() });
+    let pair = bluez.wait_call("Pair");
+    let before = harness.events.len();
+    assert_eq!(ask(&bluez, &agent, "DisplayPasskey", &(path(&keyboard), 31415u32, 0u16)), Ok(()), "BlueZ goes on at once");
+    let shown = harness.events.after(before, "the passkey to type", pairing);
+    assert_eq!(shown.kind, PairingKind::ShowPasskey { passkey: 31415, entered: 0 });
+    assert!(shown.solicited);
+    // Keys typed on the device update what is shown, under the same id.
+    assert_eq!(ask(&bluez, &agent, "DisplayPasskey", &(path(&keyboard), 31415u32, 3u16)), Ok(()));
+    let update = harness.events.after(before + 1, "the update", |event| pairing(event).filter(|request| request.kind != shown.kind));
+    assert_eq!((update.id, update.kind), (shown.id, PairingKind::ShowPasskey { passkey: 31415, entered: 3 }));
+    // Paired: the code goes away.
+    bluez.set(&keyboard, BLUEZ_DEVICE, "Paired", owned(true));
+    harness.events.after(before, "closed when paired", |event| matches!(event, Event::PairingClosed { id } if *id == shown.id).then_some(()));
+    bluez.answer(&pair, &());
+    bluez.wait_call("Connect");
+
+    // A service of a device the person asked to connect to is allowed
+    // without a question; another device asks.
+    assert_eq!(ask(&bluez, &agent, "AuthorizeService", &(path(&keyboard), "00001124-0000-1000-8000-00805f9b34fb")), Ok(()));
+    let before = harness.events.len();
+    let service = ask_later::<_, ()>(&bluez, &agent, "AuthorizeService", (path(&headset), "0000110b-0000-1000-8000-00805f9b34fb".to_owned()));
+    let request = harness.events.after(before, "the service question", pairing);
+    assert_eq!(request.kind, PairingKind::Service("audio".into()));
+    services.send(Command::PairingRespond { id: request.id, accept: true, code: None });
+    assert_eq!(reply(&service), Ok(()));
+    // A PIN to type on an old keyboard.
+    let before = harness.events.len();
+    assert_eq!(ask(&bluez, &agent, "DisplayPinCode", &(path(&headset), "4711")), Ok(()));
+    let request = harness.events.after(before, "the PIN to type", pairing);
+    assert_eq!(request.kind, PairingKind::ShowPin("4711".into()));
+    assert_eq!(ask(&bluez, &agent, "Cancel", &()), Ok(()));
+    harness.events.after(before, "closed", |event| matches!(event, Event::PairingClosed { id } if *id == request.id).then_some(()));
+    assert_eq!(ask(&bluez, &agent, "DisplayPinCode", &(path(&headset), "not a pin!")), Err("org.bluez.Error.Rejected".to_owned()));
+}
+
+#[test]
+fn settings_leaves_pairing_to_the_shells_agent() {
+    let harness = Harness::new();
+    let bluez = bluez(&harness.system);
+    bluez_device(&bluez, KEYBOARD, Some("Keyboard"), false);
+    let services = harness.start(Config::settings());
+    harness.events.latest("the device", bluetooth, |state| state.devices.len() == 1);
+    services.send(Command::BluetoothConnect { address: KEYBOARD.into() });
+    // Settings pairs; BlueZ then asks the default agent (the shell's).
+    bluez.wait_call("Pair");
+    bluez.wait_call("Connect");
+    assert!(bluez.calls("RegisterAgent").is_empty(), "the bridge registers no agent");
+    services.send(Command::PairingRespond { id: 1, accept: true, code: None });
+    let before = harness.events.len();
+    services.send(Command::Refresh(Service::Bluetooth));
+    harness.events.after(before, "the state again", |event| bluetooth(event).cloned());
+    assert_eq!(harness.events.count(|event| matches!(event, Event::PairingRequest(_) | Event::PairingClosed { .. })), 0);
 }
 
 #[test]

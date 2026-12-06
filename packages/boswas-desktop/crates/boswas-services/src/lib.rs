@@ -8,6 +8,9 @@
 #![forbid(unsafe_code)]
 
 pub mod api;
+pub mod chooser;
+pub mod profile;
+pub mod vpnauth;
 
 mod audio;
 mod auth;
@@ -19,6 +22,7 @@ mod network;
 mod notifications;
 mod power;
 mod runtime;
+mod secrets;
 mod session;
 mod text;
 mod tray;
@@ -56,6 +60,14 @@ pub struct Config {
     /// The lock screen may not: a locked session is not ended from its
     /// lock screen.
     pub power_actions: bool,
+    /// Be NetworkManager's secret agent for the session (asks for Wi-Fi,
+    /// 802.1X and VPN secrets through the shell).
+    pub secret_agent: bool,
+    /// Be the session's Bluetooth pairing agent (asks for PINs and
+    /// passkeys through the shell). Needs `status`; never when restricted.
+    pub pairing_agent: bool,
+    /// Answer the screen-sharing portal's question which monitor to share.
+    pub screen_chooser: bool,
 }
 
 impl Config {
@@ -70,6 +82,9 @@ impl Config {
             session: true,
             restricted: false,
             power_actions: true,
+            secret_agent: true,
+            pairing_agent: true,
+            screen_chooser: true,
         }
     }
 
@@ -86,6 +101,9 @@ impl Config {
             session: false,
             restricted: true,
             power_actions: false,
+            secret_agent: false,
+            pairing_agent: false,
+            screen_chooser: false,
         }
     }
 
@@ -102,8 +120,9 @@ impl Config {
     /// The status services (network, Bluetooth, audio, power, brightness)
     /// with every one of their commands obeyed, and nothing else: a
     /// settings application, which connects to networks and pairs devices
-    /// but is not the session's notification server, tray or
-    /// authentication agent.
+    /// but is not the session's notification server, tray, authentication
+    /// agent, secret agent or pairing agent (the shell's agents answer for
+    /// what it starts).
     pub fn settings() -> Self {
         Self {
             restricted: false,
@@ -138,6 +157,9 @@ pub struct Environment {
     /// The logind session this process belongs to (`XDG_SESSION_ID`);
     /// `None` asks logind.
     pub session_id: Option<String>,
+    /// `openconnect`, which signs in to OpenConnect VPNs for the secret
+    /// agent.
+    pub openconnect: PathBuf,
 }
 
 impl Environment {
@@ -154,6 +176,7 @@ impl Environment {
             backlight_root: PathBuf::from("/sys/class/backlight"),
             users_file: PathBuf::from("/etc/passwd"),
             session_id: text("XDG_SESSION_ID"),
+            openconnect: PathBuf::from("/usr/sbin/openconnect"),
         }
     }
 }
@@ -178,6 +201,8 @@ struct Routes {
     auth: Option<Sender<Command>>,
     /// The session service takes no commands; it ends when this closes.
     session: Option<Sender<Command>>,
+    secrets: Option<Sender<Command>>,
+    chooser: Option<Sender<Command>>,
 }
 
 impl Routes {
@@ -196,6 +221,10 @@ impl Routes {
             WifiSetEnabled(_) | WifiScan | WifiConnect { .. } | WifiDisconnect | WifiForget { .. } | AirplaneMode(_) => {
                 self.network.as_ref()
             }
+            WifiConnectEnterprise { .. } | VpnConnect { .. } | VpnDisconnect { .. } | ProfileSave { .. } => self.network.as_ref(),
+            SecretRespond { .. } | SecretCancel { .. } => self.secrets.as_ref(),
+            PairingRespond { .. } => self.bluetooth.as_ref(),
+            ChooseOutputAnswer { .. } => self.chooser.as_ref(),
             BluetoothSetEnabled(_)
             | BluetoothDiscover(_)
             | BluetoothConnect { .. }
@@ -264,6 +293,7 @@ impl Services {
             env: Arc::new(environment),
             restricted: config.restricted,
             power_actions: config.power_actions,
+            pairing_agent: config.pairing_agent && !config.restricted,
         };
         let (stop, stopped) = async_channel::bounded::<()>(1);
         let mut threads = Vec::new();
@@ -307,6 +337,14 @@ impl Services {
         }
         if config.auth_agent {
             routes.auth = service!("auth", auth::Auth);
+        }
+        // Agents that ask the person belong to the desktop, never to the
+        // lock screen or the greeter.
+        if config.secret_agent && !config.restricted {
+            routes.secrets = service!("secrets", secrets::Secrets);
+        }
+        if config.screen_chooser && !config.restricted {
+            routes.chooser = service!("chooser", chooser::Chooser);
         }
 
         Self {
@@ -391,6 +429,8 @@ mod tests {
             media: route("media", config.media),
             auth: route("auth", config.auth_agent),
             session: route("session", config.session),
+            secrets: route("secrets", config.secret_agent && !config.restricted),
+            chooser: route("chooser", config.screen_chooser && !config.restricted),
         };
         (
             Services {
@@ -437,15 +477,28 @@ mod tests {
         assert_eq!(receivers["brightness"].try_recv().ok(), Some(Command::SetBrightness(0.6)));
         assert_eq!(receivers["network"].try_recv().ok(), Some(Command::Refresh(Service::Network)));
 
-        // Neither runs the session-bus services: their commands go nowhere.
+        // Neither runs the session-bus services nor the agents that ask the
+        // person: their commands go nowhere.
         for config in [Config::settings(), Config::status_only()] {
+            assert!(!config.secret_agent && !config.pairing_agent && !config.screen_chooser);
             let (services, receivers) = routed(&config);
             services.send(Command::NotificationDismiss { id: 1 });
             services.send(Command::TrayMenu { key: "k".into() });
             services.send(Command::MediaNext { key: "k".into() });
             services.send(Command::AuthCancel { cookie: "c".into() });
+            services.send(Command::SecretCancel { id: 1 });
+            services.send(Command::ChooseOutputAnswer { id: 1, output: None });
             assert!(receivers.values().all(|receiver| receiver.is_empty()));
         }
+        // The lock screen does not answer pairing requests, nor saves
+        // profiles; Settings does save them.
+        let (lock_screen, receivers) = routed(&Config::status_only());
+        lock_screen.send(Command::PairingRespond { id: 1, accept: true, code: None });
+        lock_screen.send(Command::ProfileSave { request: 1, uuid: None, profile: Box::new(Profile { settings: Vec::new() }) });
+        assert!(receivers.values().all(|receiver| receiver.is_empty()));
+        let (settings, receivers) = routed(&Config::settings());
+        settings.send(Command::VpnDisconnect { uuid: "u".into() });
+        assert_eq!(receivers["network"].try_recv().ok(), Some(Command::VpnDisconnect { uuid: "u".into() }));
     }
 
     #[test]
@@ -462,6 +515,12 @@ mod tests {
             ("media", Command::MediaPrevious { key: "k".into() }),
             ("auth", Command::AuthChooseUser { cookie: "c".into(), user: "u".into() }),
             ("auth", Command::AuthRespond { cookie: "c".into(), response: Secret::new("pw".into()) }),
+            ("secrets", Command::SecretRespond { id: 1, values: vec![("psk".into(), Secret::new("pw".into()))], remember: true }),
+            ("secrets", Command::SecretCancel { id: 1 }),
+            ("bluetooth", Command::PairingRespond { id: 1, accept: true, code: None }),
+            ("chooser", Command::ChooseOutputAnswer { id: 1, output: Some("HDMI-A-1".into()) }),
+            ("network", Command::VpnConnect { uuid: "u".into() }),
+            ("network", Command::ProfileSave { request: 1, uuid: None, profile: Box::new(Profile { settings: Vec::new() }) }),
         ];
         for (service, command) in cases {
             desktop.send(command.clone());

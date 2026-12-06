@@ -175,22 +175,76 @@ impl Nm {
             Reply::Done
         });
         peer.on(NM, "ActivateConnection", |_, call| call.reply(&(path("/org/freedesktop/NetworkManager/ActiveConnection/1"),)));
+        peer.accept(NM, "DeactivateConnection");
         let this = nm.clone();
         peer.on(NM, "AddAndActivateConnection", move |_, call| {
             let (settings, _device, _ap): (Settings, zbus::zvariant::OwnedObjectPath, zbus::zvariant::OwnedObjectPath) = call.args();
             let profile = this.store_profile(settings);
             call.reply(&(path(&profile), path("/org/freedesktop/NetworkManager/ActiveConnection/1")))
         });
+        let this = nm.clone();
+        peer.on(NM_SETTINGS, "AddConnection", move |_, call| {
+            let (settings,): (Settings,) = call.args();
+            let profile = this.store_profile(settings);
+            call.reply(&(path(&profile),))
+        });
+        let this = nm.clone();
+        peer.on(NM_SETTINGS, "GetConnectionByUuid", move |_, call| {
+            let (uuid,): (String,) = call.args();
+            let found = this.profiles.lock().unwrap().iter().find(|(_, settings)| uuid_of(settings).as_deref() == Some(uuid.as_str())).map(|(profile, _)| profile.clone());
+            match found {
+                Some(profile) => call.reply(&(path(&profile),)),
+                None => call.error("org.freedesktop.NetworkManager.Settings.InvalidConnection", "no such connection"),
+            }
+        });
+        peer.on(NM, "GetPermissions", |_, call| {
+            let permissions: std::collections::HashMap<String, String> =
+                [("org.freedesktop.NetworkManager.settings.modify.system".to_owned(), "yes".to_owned())].into();
+            call.reply(&(permissions,))
+        });
+        peer.accept("org.freedesktop.NetworkManager.AgentManager", "RegisterWithCapabilities");
+        peer.accept("org.freedesktop.NetworkManager.AgentManager", "Unregister");
         peer.claim(NM);
         nm
     }
 
-    fn store_profile(&self, settings: Settings) -> String {
+    fn store_profile(&self, mut settings: Settings) -> String {
         let number = self.counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let profile = format!("{NM_SETTINGS_PATH}/{number}");
+        // NetworkManager gives every profile a UUID.
+        let connection = settings.entry("connection".into()).or_default();
+        if !connection.contains_key("uuid") {
+            connection.insert("uuid".into(), owned(format!("00000000-0000-4000-8000-{number:012}")));
+        }
         self.profiles.lock().unwrap().insert(profile.clone(), settings);
         self.peer.signal(NM_SETTINGS_PATH, NM_SETTINGS, "NewConnection", &(path(&profile),));
         profile
+    }
+
+    /// A saved VPN profile of a plugin, or a WireGuard one (`service`
+    /// empty).
+    pub fn add_vpn(&self, name: &str, uuid: &str, service: &str) -> String {
+        let mut settings = Settings::new();
+        let kind = if service.is_empty() { "wireguard" } else { "vpn" };
+        settings.insert("connection".into(), props([("type", owned(kind)), ("id", owned(name)), ("uuid", owned(uuid))]));
+        if !service.is_empty() {
+            settings.insert("vpn".into(), props([("service-type", owned(service))]));
+        }
+        self.store_profile(settings)
+    }
+
+    /// The active connections NetworkManager reports: (active path,
+    /// profile path, UUID, VPN, state).
+    pub fn set_active(&self, actives: &[(&str, &str, &str, bool, u32)]) {
+        for (active, profile, uuid, vpn, state) in actives {
+            self.peer.add(
+                active,
+                NM_ACTIVE,
+                props([("Connection", path_value(profile)), ("Uuid", owned(*uuid)), ("Vpn", owned(*vpn)), ("State", owned(*state)), ("Type", owned(if *vpn { "vpn" } else { "802-11-wireless" }))]),
+            );
+        }
+        let list: Vec<&str> = actives.iter().map(|(active, ..)| *active).collect();
+        self.peer.set(NM_PATH, NM, "ActiveConnections", paths_value(&list));
     }
 
     /// A saved Wi-Fi profile for `ssid`.
@@ -262,6 +316,11 @@ impl Nm {
         self.peer.set(WIFI, NM_WIRELESS, "ActiveAccessPoint", path_value(access_point));
         self.device_state(WIFI, 100, 0);
     }
+}
+
+/// The UUID in a profile's settings.
+pub fn uuid_of(settings: &Settings) -> Option<String> {
+    settings.get("connection")?.get("uuid").and_then(|value| String::try_from(value.try_clone().ok()?).ok())
 }
 
 // --- BlueZ --------------------------------------------------------------------------

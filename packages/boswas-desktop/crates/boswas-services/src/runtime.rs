@@ -60,6 +60,8 @@ pub(crate) struct Ctx {
     /// A restricted instance that may still suspend, restart and shut down
     /// (the login screen).
     pub power_actions: bool,
+    /// The Bluetooth service registers the session's pairing agent.
+    pub pairing_agent: bool,
 }
 
 impl Ctx {

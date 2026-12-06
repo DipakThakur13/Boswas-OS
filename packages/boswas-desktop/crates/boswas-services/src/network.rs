@@ -23,7 +23,8 @@ use crate::{
         PROPERTIES,
     },
     var::{as_bytes, clean, prop, prop_bool, prop_i64, prop_path, prop_paths, prop_str, prop_u32, Props},
-    AccessPoint, Command, Connectivity, Event, NetworkState, Secret, Service as Which,
+    profile::{self, NmSettings},
+    AccessPoint, Command, Connectivity, EnterpriseLogin, Event, NetworkState, Profile, Secret, Service as Which, VpnConnection,
 };
 
 const NM: &str = "org.freedesktop.NetworkManager";
@@ -48,6 +49,7 @@ const STATE_PREPARE: u32 = 40;
 const STATE_SECONDARIES: u32 = 90;
 const STATE_ACTIVATED: u32 = 100;
 const STATE_FAILED: u32 = 120;
+const ACTIVE_ACTIVATING: u32 = 1;
 const ACTIVE_ACTIVATED: u32 = 2;
 
 // Bounds on what is read: a machine has a few devices, a busy place a few
@@ -73,6 +75,10 @@ pub(crate) struct Network {
     state: Latest<NetworkState>,
     /// Saved Wi-Fi profiles by SSID, read again when the settings change.
     profiles: HashMap<String, Vec<String>>,
+    /// The VPN and WireGuard profiles, by name.
+    vpns: Vec<VpnProfile>,
+    /// UUID to active connection path, of the VPNs of the last read.
+    vpn_active: HashMap<String, String>,
     profiles_stale: bool,
     /// Whether there are Bluetooth adapters and whether one is powered.
     radios: Radios,
@@ -132,6 +138,17 @@ enum Security {
     Psk,
     Sae,
     Enterprise,
+    /// WPA3-Enterprise 192-bit.
+    EnterpriseSuiteB,
+}
+
+/// A saved VPN or WireGuard profile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct VpnProfile {
+    uuid: String,
+    name: String,
+    kind: String,
+    path: String,
 }
 
 struct Scan {
@@ -178,6 +195,8 @@ impl Service for Network {
             ex,
             state: Latest::default(),
             profiles: HashMap::new(),
+            vpns: Vec::new(),
+            vpn_active: HashMap::new(),
             profiles_stale: true,
             radios: Radios::default(),
             radios_stale: true,
@@ -229,6 +248,8 @@ impl Network {
     /// NetworkManager is gone: nothing that was read is true any more.
     fn forget(&mut self) {
         self.profiles.clear();
+        self.vpns.clear();
+        self.vpn_active.clear();
         self.profiles_stale = true;
         self.radios_stale = true;
         self.networks.clear();
@@ -424,7 +445,7 @@ impl Network {
             return Ok(NetworkState { error: self.error.take(), ..NetworkState::default() });
         };
         if self.profiles_stale {
-            self.profiles = read_profiles(conn).await?;
+            (self.profiles, self.vpns) = read_profiles(conn).await?;
             self.profiles_stale = false;
         }
 
@@ -481,12 +502,33 @@ impl Network {
         }
 
         let mut vpn = false;
+        // UUID -> (active path, state) of the active VPNs.
+        let mut vpn_states: HashMap<String, (String, u32)> = HashMap::new();
         for active in prop_paths(&manager, "ActiveConnections").into_iter().take(MAX_ACTIVE) {
             let Some(props) = props_of(conn, &active, NM_ACTIVE).await? else { continue };
             let is_vpn = prop_bool(&props, "Vpn").unwrap_or(false)
                 || matches!(prop_str(&props, "Type").as_deref(), Some("vpn") | Some("wireguard"));
-            vpn |= is_vpn && prop_u32(&props, "State") == Some(ACTIVE_ACTIVATED);
+            let state = prop_u32(&props, "State").unwrap_or(0);
+            vpn |= is_vpn && state == ACTIVE_ACTIVATED;
+            if let (true, Some(uuid)) = (is_vpn, prop_str(&props, "Uuid")) {
+                vpn_states.insert(uuid, (active.clone(), state));
+            }
         }
+        let vpns: Vec<VpnConnection> = self
+            .vpns
+            .iter()
+            .map(|profile| {
+                let state = vpn_states.get(&profile.uuid).map(|(_, state)| *state);
+                VpnConnection {
+                    uuid: profile.uuid.clone(),
+                    name: profile.name.clone(),
+                    kind: profile.kind.clone(),
+                    active: state == Some(ACTIVE_ACTIVATED),
+                    connecting: state == Some(ACTIVE_ACTIVATING),
+                }
+            })
+            .collect();
+        self.vpn_active = vpn_states.into_iter().map(|(uuid, (path, _))| (uuid, path)).collect();
 
         // A scan is over when a device reports a newer one.
         if let Some(scan) = &self.scan {
@@ -514,6 +556,7 @@ impl Network {
                 known: self.profiles.contains_key(name),
                 connected: connected.as_deref() == Some(name.as_str()),
                 connecting: connected.as_deref() != Some(name.as_str()) && connecting.contains(name),
+                enterprise: matches!(net.security, Security::Enterprise | Security::EnterpriseSuiteB),
             })
             .collect();
         access_points.sort_by(|a, b| b.strength.cmp(&a.strength).then_with(|| a.ssid.cmp(&b.ssid)));
@@ -536,6 +579,7 @@ impl Network {
             wifi_scanning: self.scan.is_some(),
             access_points,
             vpn,
+            vpns,
             airplane,
             error: self.error.take(),
         })
@@ -566,8 +610,77 @@ impl Network {
                 }
             }
             Command::AirplaneMode(on) => self.airplane(conn, on).await,
+            Command::WifiConnectEnterprise { ssid, login } => self.connect_enterprise(conn, ssid, *login, inbox),
+            Command::VpnConnect { uuid } => {
+                let Some(profile) = self.vpns.iter().find(|profile| profile.uuid == uuid).cloned() else { return };
+                let conn = conn.clone();
+                self.calls.retain(|task| !task.is_finished());
+                self.calls.push(self.ex.spawn(async move {
+                    let Ok(path) = object_path(&profile.path) else { return };
+                    let none = zbus::zvariant::ObjectPath::from_static_str_unchecked("/");
+                    // NetworkManager asks the secret agent while this waits.
+                    log(call_raw(&conn, CONNECT_CALL_TIMEOUT, NM, NM_PATH, NM, "ActivateConnection", &(path, none.clone(), none)).await, "connecting a VPN");
+                }));
+            }
+            Command::VpnDisconnect { uuid } => {
+                let Some(active) = self.vpn_active.get(&uuid).cloned() else { return };
+                let conn = conn.clone();
+                self.calls.retain(|task| !task.is_finished());
+                self.calls.push(self.ex.spawn(async move {
+                    let Ok(path) = object_path(&active) else { return };
+                    log(call_raw(&conn, CONNECT_CALL_TIMEOUT, NM, NM_PATH, NM, "DeactivateConnection", &(path,)).await, "disconnecting a VPN");
+                }));
+            }
+            Command::ProfileSave { request, uuid, profile } => {
+                let (conn, ctx, users_file) = (conn.clone(), self.ctx.clone(), self.ctx.env.users_file.clone());
+                self.calls.retain(|task| !task.is_finished());
+                self.calls.push(self.ex.spawn(async move {
+                    let result = save_profile(&conn, uuid.as_deref(), &profile, &users_file).await;
+                    if let Err(message) = &result {
+                        tracing::info!(%message, "network: a profile from Settings was not saved");
+                    }
+                    ctx.emit(crate::Event::ProfileSaved { request, result });
+                }));
+                self.profiles_stale = true;
+            }
             _ => {}
         }
+    }
+
+    /// Signs in to an enterprise Wi-Fi network for the first time: a
+    /// profile with the sign-in typed in the shell, private to the person
+    /// unless they may change system-wide settings, as for other networks.
+    fn connect_enterprise(&mut self, conn: &Connection, name: String, login: EnterpriseLogin, inbox: &Sender<Msg>) {
+        self.error = None;
+        self.attempt = None;
+        self.connecting = None;
+        self.orphan = None;
+        let Some(net) = self.networks.get(&name).cloned() else {
+            self.error = Some("The network is not in range any more.".into());
+            return;
+        };
+        if !matches!(net.security, Security::Enterprise | Security::EnterpriseSuiteB) {
+            self.error = Some("This network does not sign in with a user name.".into());
+            return;
+        }
+        if let Some(problem) = profile::enterprise_problem(&login) {
+            self.error = Some(problem.into());
+            return;
+        }
+        self.attempts += 1;
+        let id = self.attempts;
+        self.attempt = Some(Attempt { id, ssid: name.clone(), device: net.device.clone(), started: Instant::now(), created: None, activating: false });
+        let (conn, inbox, users_file) = (conn.clone(), inbox.clone(), self.ctx.env.users_file.clone());
+        self.connecting = Some(self.ex.spawn(async move {
+            let owner = private_owner(&conn, &users_file).await;
+            let profile = profile::enterprise_wifi(&name, net.security == Security::EnterpriseSuiteB, &login);
+            let mut settings = profile::to_settings(&profile);
+            if let Some(owner) = owner.as_deref() {
+                settings.entry("connection".into()).or_default().insert("permissions".into(), Value::from(vec![format!("user:{owner}:")]));
+            }
+            let result = add_and_activate_settings(&conn, settings, &net).await.map(Some);
+            let _ = inbox.send(Msg::Requested { id, result }).await;
+        }));
     }
 
     async fn start_scan(&mut self, conn: &Connection) {
@@ -772,7 +885,9 @@ fn security(flags: u32, wpa: u32, rsn: u32) -> Security {
     const KEY_MGMT_OWE: u32 = 0x800;
     const KEY_MGMT_EAP_SUITE_B_192: u32 = 0x2000;
     let key_management = wpa | rsn;
-    if key_management & (KEY_MGMT_802_1X | KEY_MGMT_EAP_SUITE_B_192) != 0 {
+    if key_management & KEY_MGMT_EAP_SUITE_B_192 != 0 && key_management & KEY_MGMT_802_1X == 0 {
+        Security::EnterpriseSuiteB
+    } else if key_management & (KEY_MGMT_802_1X | KEY_MGMT_EAP_SUITE_B_192) != 0 {
         Security::Enterprise
     } else if key_management & KEY_MGMT_PSK != 0 {
         Security::Psk
@@ -816,13 +931,15 @@ fn failure_text(reason: u32) -> &'static str {
 
 type Settings = HashMap<String, HashMap<String, OwnedValue>>;
 
-/// The saved Wi-Fi profiles: SSID (as shown) to connection paths.
-async fn read_profiles(conn: &Connection) -> Result<HashMap<String, Vec<String>>, TimedOut> {
+/// The saved Wi-Fi profiles (SSID as shown, to connection paths) and the
+/// VPN and WireGuard profiles.
+async fn read_profiles(conn: &Connection) -> Result<(HashMap<String, Vec<String>>, Vec<VpnProfile>), TimedOut> {
     let mut profiles: HashMap<String, Vec<String>> = HashMap::new();
+    let mut vpns = Vec::new();
     let list: Vec<OwnedObjectPath> = match call(conn, NM, NM_SETTINGS_PATH, NM_SETTINGS, "ListConnections", &()).await {
         Ok(list) => list,
         Err(CallError::TimedOut) => return Err(TimedOut),
-        Err(_) => return Ok(profiles),
+        Err(_) => return Ok((profiles, vpns)),
     };
     for path in list.into_iter().take(MAX_PROFILES) {
         let settings: Settings = match call(conn, NM, path.as_str(), NM_CONNECTION, "GetSettings", &()).await {
@@ -830,13 +947,117 @@ async fn read_profiles(conn: &Connection) -> Result<HashMap<String, Vec<String>>
             Err(CallError::TimedOut) => return Err(TimedOut),
             Err(_) => continue,
         };
-        let is_wifi = settings.get("connection").and_then(|section| prop_str(section, "type")).as_deref() == Some("802-11-wireless");
-        let ssid = settings.get("802-11-wireless").and_then(|section| prop(section, "ssid")).and_then(|value| as_bytes(value, 32));
-        if let (true, Some((name, _))) = (is_wifi, ssid.and_then(ssid_name)) {
-            profiles.entry(name).or_default().push(path.to_string());
+        let kind = settings.get("connection").and_then(|section| prop_str(section, "type"));
+        match kind.as_deref() {
+            Some("802-11-wireless") => {
+                let ssid = settings.get("802-11-wireless").and_then(|section| prop(section, "ssid")).and_then(|value| as_bytes(value, 32));
+                if let Some((name, _)) = ssid.and_then(ssid_name) {
+                    profiles.entry(name).or_default().push(path.to_string());
+                }
+            }
+            Some(kind @ ("vpn" | "wireguard")) => {
+                let section = settings.get("connection");
+                let uuid = section.and_then(|section| prop_str(section, "uuid")).filter(|uuid| profile::plausible_uuid(uuid));
+                let name = section.and_then(|section| prop_str(section, "id")).map(|name| clean(&name, 128, false));
+                let service = settings.get("vpn").and_then(|vpn| prop_str(vpn, "service-type")).unwrap_or_default();
+                if let (Some(uuid), Some(name)) = (uuid, name) {
+                    vpns.push(VpnProfile { uuid, name, kind: vpn_kind(kind, &service).to_owned(), path: path.to_string() });
+                }
+            }
+            _ => {}
         }
     }
-    Ok(profiles)
+    vpns.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.uuid.cmp(&b.uuid)));
+    vpns.truncate(64);
+    Ok((profiles, vpns))
+}
+
+/// The kind of a VPN profile for people.
+fn vpn_kind(kind: &str, service: &str) -> &'static str {
+    if kind == "wireguard" {
+        return "WireGuard";
+    }
+    match service.rsplit('.').next().unwrap_or("") {
+        "openvpn" => "OpenVPN",
+        "openconnect" => "OpenConnect",
+        "vpnc" => "Cisco IPsec (vpnc)",
+        "l2tp" => "L2TP/IPsec",
+        _ => "VPN",
+    }
+}
+
+/// Saves a profile from Settings: a new one, or a change of the profile
+/// with `uuid`. Returns the profile's UUID; the error is for people.
+async fn save_profile(conn: &Connection, uuid: Option<&str>, profile: &Profile, users_file: &std::path::Path) -> Result<String, String> {
+    const SAVE_TIMEOUT: Duration = CONNECT_CALL_TIMEOUT;
+    let refused = |error: CallError| {
+        tracing::debug!(%error, "network: NetworkManager refused the profile");
+        match error.name() {
+            Some(name) if name.ends_with(".PermissionDenied") => "You are not allowed to change this connection.".to_owned(),
+            Some(name) if name.ends_with(".InvalidProperty") || name.ends_with(".InvalidSetting") || name.ends_with(".MissingProperty") => {
+                "NetworkManager did not accept these settings.".to_owned()
+            }
+            Some(name) if name.ends_with(".UnknownConnection") => "The connection does not exist any more.".to_owned(),
+            _ => "NetworkManager did not save the connection.".to_owned(),
+        }
+    };
+    let mut settings: NmSettings<'_> = profile::to_settings(profile);
+    match uuid {
+        None => {
+            if let Some(owner) = private_owner(conn, users_file).await {
+                settings.entry("connection".into()).or_default().insert("permissions".into(), Value::from(vec![format!("user:{owner}:")]));
+            }
+            let reply = call_raw(conn, SAVE_TIMEOUT, NM, NM_SETTINGS_PATH, NM_SETTINGS, "AddConnection", &(settings,)).await.map_err(refused)?;
+            let path: OwnedObjectPath = reply.body().deserialize::<(OwnedObjectPath,)>().map_err(|_| "NetworkManager did not save the connection.".to_owned())?.0;
+            let saved: Settings = call(conn, NM, path.as_str(), NM_CONNECTION, "GetSettings", &()).await.map_err(refused)?;
+            saved
+                .get("connection")
+                .and_then(|section| prop_str(section, "uuid"))
+                .filter(|uuid| profile::plausible_uuid(uuid))
+                .ok_or_else(|| "NetworkManager did not save the connection.".to_owned())
+        }
+        Some(uuid) => {
+            if !profile::plausible_uuid(uuid) {
+                return Err("The connection does not exist any more.".into());
+            }
+            let path: OwnedObjectPath = call(conn, NM, NM_SETTINGS_PATH, NM_SETTINGS, "GetConnectionByUuid", &(uuid,)).await.map_err(refused)?;
+            let saved: Settings = call(conn, NM, path.as_str(), NM_CONNECTION, "GetSettings", &()).await.map_err(refused)?;
+            if saved.get("connection").and_then(|section| prop_str(section, "type")) != settings.get("connection").and_then(|s| s.get("type")).and_then(|v| crate::var::as_str(v).map(str::to_owned)) {
+                return Err("A connection cannot change its kind.".into());
+            }
+            // What the profile does not name stays; the connection's own
+            // keys (its UUID, who may use it) stay unless named.
+            let mut merged: NmSettings<'_> = saved
+                .iter()
+                .map(|(name, values)| (name.clone(), values.iter().filter_map(|(key, value)| Some((key.clone(), Value::from(value.try_clone().ok()?)))).collect()))
+                .collect();
+            for (name, values) in settings {
+                if name == "connection" {
+                    merged.entry(name).or_default().extend(values);
+                } else {
+                    merged.insert(name, values);
+                }
+            }
+            call_raw(conn, SAVE_TIMEOUT, NM, path.as_str(), NM_CONNECTION, "Update", &(merged,)).await.map_err(refused)?;
+            Ok(uuid.to_owned())
+        }
+    }
+}
+
+/// Creates a profile from finished settings and connects to the access
+/// point. Returns the new profile's path.
+async fn add_and_activate_settings(conn: &Connection, settings: NmSettings<'_>, net: &Net) -> Result<String, String> {
+    let body = (settings, object_path(&net.device)?, object_path(&net.access_point)?);
+    let reply = call_raw(conn, CONNECT_CALL_TIMEOUT, NM, NM_PATH, NM, "AddAndActivateConnection", &body).await.map_err(|error| {
+        tracing::debug!(%error, "network: NetworkManager refused the enterprise profile");
+        match error.name() {
+            Some(name) if name.ends_with(".InvalidProperty") || name.ends_with(".InvalidSetting") => "These sign-in settings are not valid for this network.".to_owned(),
+            _ => "Could not connect to the network.".to_owned(),
+        }
+    })?;
+    let body = reply.body();
+    let (profile, _active) = body.deserialize::<(OwnedObjectPath, OwnedObjectPath)>().map_err(|_| "Could not connect to the network.".to_owned())?;
+    Ok(profile.to_string())
 }
 
 /// BlueZ's adapters and whether they are powered. Does not start BlueZ.
@@ -902,7 +1123,7 @@ fn security_settings<'a>(net: &Net, passphrase: Option<&'a Secret>) -> Result<Op
         Security::Wep => Some(HashMap::from([("key-mgmt", Value::from("none")), ("wep-key0", secret(passphrase)?)])),
         Security::Psk => Some(HashMap::from([("key-mgmt", Value::from("wpa-psk")), ("psk", secret(passphrase)?)])),
         Security::Sae => Some(HashMap::from([("key-mgmt", Value::from("sae")), ("psk", secret(passphrase)?)])),
-        Security::Enterprise => return Err(needs("sign-in details that are set up in the network settings")),
+        Security::Enterprise | Security::EnterpriseSuiteB => return Err(needs("a sign-in with your user name and password")),
     })
 }
 
@@ -957,7 +1178,8 @@ mod tests {
         assert_eq!(security(1, 0, 0x588), Security::Psk);
         assert_eq!(security(1, 0, 0x488), Security::Sae);
         assert_eq!(security(1, 0, 0x288), Security::Enterprise);
-        assert_eq!(security(1, 0, 0x2000), Security::Enterprise);
+        assert_eq!(security(1, 0, 0x2000), Security::EnterpriseSuiteB);
+        assert_eq!(security(1, 0, 0x2200), Security::Enterprise, "WPA3-Enterprise transition");
         assert_eq!(security(0, 0, 0x800), Security::Owe);
     }
 
