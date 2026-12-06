@@ -16,10 +16,12 @@ application opens a new window (ADR-0061, ADR-0062), the frame
 statistics in the log (ADR-0056), the background blur the compositor
 offers (ADR-0063), what the shell reads and writes for account
 pictures and for GTK programs' dark mode (ADR-0062), the screen reader's
-keyboard interface and the shell's accessibility tree (ADR-0068), and the
-connection prompts of the shell (ADR-0066). Section 5 describes what the
-Control Plane, the device agent and `boswas status` added for work
-accounts, posture and release trust (ADR-0065, ADR-0069).
+keyboard interface and the shell's accessibility tree (ADR-0068), the
+connection prompts of the shell (ADR-0066), and the shortcuts, X11
+scaling, graphics devices and Switch user of ADR-0071. Section 5
+describes what the Control Plane, the device agent and `boswas status`
+added for work accounts, posture, release trust and device encryption
+(ADR-0065, ADR-0069, ADR-0070).
 
 ## 1. boswas-sysops: the only privileged helper
 
@@ -327,7 +329,7 @@ Layers, later ones overriding earlier ones key by key:
 |------|-------|-------------|
 | `/usr/share/boswas/compositor/compositor.toml` | boswas-desktop (never edited) | everything, including `[policy]` |
 | `/etc/boswas/compositor.toml` | the administrator (not shipped) | everything, including `[policy]` |
-| `$XDG_CONFIG_HOME/boswas/compositor.toml` | the user (and Settings, which writes it for the user) | everything except `[policy]` and the `command` keys of `[shell]`, `[lock]`, `[input_method]` and `[screen_reader]`, which are ignored there with a warning |
+| `$XDG_CONFIG_HOME/boswas/compositor.toml` | the user (and Settings, which writes it for the user) | everything except `[policy]` and the `command` keys of `[shell]`, `[lock]`, `[input_method]`, `[screen_reader]` and `[switch_user]`, which are ignored there with a warning |
 | `$XDG_CONFIG_HOME/boswas/appearance.toml` | `boswas-preset` (rewritten as a whole), and Settings for `scheme` and `wallpaper` | the `[appearance]` table only; anything else makes the file ignored |
 
 A file that does not parse or contains an unknown key is reported and
@@ -346,7 +348,10 @@ layers (the login screen uses `/usr/share/boswas/compositor/greeter.toml`).
 | `[lock]` | `idle_seconds` (0: never, if the policy allows); `command` (the lock screen program; system files only); `show_weather` (default `true`: the lock screen shows the weather card of ADR-0051; the user's setting, not lock policy, so a user's file may set it) |
 | `[shell]` | `command` (the shell program; system files only) |
 | `[input_method]` | `command` (the input method program, started as a trusted client; empty for none; system files only) |
-| `[xwayland]` | `enabled` (default `true`) |
+| `[xwayland]` | `enabled` (default `true`; when a system file sets `false`, a user's file cannot turn it on), `scaling` (`"native"`, the default: X11 applications get the largest monitor scale, at most 4, through Smithay's client scale, and are told it through XSETTINGS and the root window's `RESOURCE_MANAGER`, so they draw sharp; `"enlarge"`: scale 1 and 96 DPI, enlarged by the compositor; an unknown value is reported and means `"native"`; ADR-0071) |
+| `[graphics]` | `primary` (ADR-0071): the graphics device that draws every frame, `"card1"`, `"/dev/dri/card1"` or a PCI slot (`"0000:01:00.0"`, also without the domain); empty, the default, means the device the firmware booted with, else the first that works. Monitors on other devices show copies of its frames. Read when the compositor chooses its primary device (at start, and when the primary went away); a value with other characters than letters, digits and `/:._-`, or longer than 128, is reported and means empty |
+| `[switch_user]` | `command` (system files only; default `["/usr/bin/pkexec", "/usr/libexec/boswas/sysops", "switch-user"]`; empty turns Switch user off): what the compositor runs after the session is locked for Switch user (ADR-0071). The shell offers Switch user only when the command's program is a file and the session is not the login screen |
+| `[shortcuts]` | ADR-0071: one key per action, its value a combination (`"Super+E"`) or a list of up to four (`[]`: none). The 47 actions and their defaults are `TABLE` of `crates/boswas-compositor/src/shortcuts.rs` and are written out in the shipped file; key names as in `boswas-compositor(1)`. `lock` (`Super+L`) and `security_options` (`Ctrl+Alt+Delete`, `Ctrl+Alt+KeypadDelete`) cannot be changed and their combinations cannot be given to another action; Super alone, Super+1 to 9 with and without Shift, Alt+Tab and Alt+Shift+Tab and Ctrl+Alt+F1 to F12 are fixed and cannot be taken. A combination needs Super, Ctrl or Alt, except F1 to F24, Print, Pause and Scroll Lock. When two actions name one combination, the action set in the more specific file keeps it (the user's file, then `/etc`, then the shipped file, then the built-in defaults; within one file the table's order), the other loses it with a warning. An unknown action or a value of the wrong type makes the whole file ignored; a combination that cannot be read, is reserved or is taken is dropped with a warning. `[screen_reader] shortcut` and `[color_filter] shortcut` stay the switches of those two shortcuts; `screen_reader` and `color_filter` here choose their keys |
 | `[apps]` | `terminal`, `files`, `settings`, `task_manager` (argument lists for Ctrl+Alt+T, Super+E, Super+I and Ctrl+Shift+Esc) |
 | `[appearance]` | `scheme` (`"dark"` or `"light"`), `reduced_motion`, `wallpaper` (PNG or JPEG file; also the picture behind Boswas glass in the Qt applications, ADR-0057), `accent` (a hue of the palette: `"iris"`, the default, `"azure"`, `"sky"`, `"mint"`, `"sun"`, `"coral"`, `"orchid"`, `"slate"`), `transparency` (default `true`; `false` turns Boswas glass off everywhere: the shell's and the compositor's surfaces and the Qt applications are their opaque tints, no blur is offered and title bars lose their `mica` backdrop; a high-contrast preset recorded in `boswasrc` does the same, ADR-0057, ADR-0063) |
 | `[accessibility]` | `text_scale` (percent of the type ramp, 100–225: the shell, the title bars and the Qt applications draw their text larger and nothing else), `always_show_scrollbars` (Qt applications show full scroll bars), `contrast_theme` (`"none"`, the default, or `"lagoon"`, `"dune"`, `"dusk"`, `"starlight"`: the theme's system colours of `tokens.json` replace the scheme in the shell, the compositor's own surfaces and the Qt applications, and glass is off; an unknown name is reported and means `"none"`; ADR-0068) |
@@ -378,9 +383,12 @@ record (`$XDG_CONFIG_HOME/boswasrc`) again for glass, applies
 against the schedule when `[night_light]` changed, and keeps the
 session's projection choice (Super+P) over the new output settings
 (ADR-0062, ADR-0063), and passes a changed `[accessibility]
-contrast_theme` on in the `config` event (ADR-0068). The shell command, the
-input method command and `privileged_protocols` are fixed for the
-session; `[screen_reader] enabled` is read when the session starts. `[night_light] enabled`, `[magnifier] enabled`,
+contrast_theme` on in the `config` event (ADR-0068). It applies
+`[shortcuts]` and `[xwayland] scaling` too (ADR-0071; X11 windows keep
+their place and size on the desktop when the scale changes). The shell
+command, the input method command and `privileged_protocols` are fixed
+for the session, and `[graphics] primary` is read when a primary device
+is chosen; `[screen_reader] enabled` is read when the session starts. `[night_light] enabled`, `[magnifier] enabled`,
 `[color_filter] enabled` and `[notifications] do_not_disturb` are what a
 session starts with and take effect again when they change; in between,
 quick settings, the notification centre and the keys switch them for the
@@ -402,7 +410,7 @@ connections.
 
 ```
 -> {"id": 1, "cmd": "version"}
-<- {"id": 1, "ok": true, "data": {"name": "boswas-compositor", "version": "1.0.0-alpha.3", "trusted": false, "locked": false, "color_filters": true}}
+<- {"id": 1, "ok": true, "data": {"name": "boswas-compositor", "version": "1.0.0-alpha.3", "trusted": false, "locked": false, "color_filters": true, "x11": null, "switch_user": true}}
 -> {"id": 2, "cmd": "windows"}
 <- {"id": 2, "ok": false, "error": "\"windows\" is not available on this connection"}
 ```
@@ -419,18 +427,20 @@ Commands of every connection (the static test stage pins this set):
 
 | Command | Arguments | Reply data |
 |---------|-----------|------------|
-| `version` | – | `name`, `version`, `trusted`, `locked`, `color_filters` (whether the renderer can draw the colour filters: before ADR-0068 `true` with OpenGL ES only; since then `true` on every back end that draws, OpenGL ES in a shader and pixman, the headless back end included, on the processor) |
+| `version` | – | `name`, `version`, `trusted`, `locked`, `color_filters` (whether the renderer can draw the colour filters: before ADR-0068 `true` with OpenGL ES only; since then `true` on every back end that draws, OpenGL ES in a shader and pixman, the headless back end included, on the processor), `x11` (ADR-0071: `null` without an X server, else `{display, scaling, scale, dpi, resources}`, the scale X11 applications draw at, its DPI and the `RESOURCE_MANAGER` entries written), `switch_user` (whether the shell may offer Switch user) |
 | `lock` | – | `null`; the session is locked when the reply arrives |
 | `reload-config` | – | `{"warnings": [...]}` |
-| `outputs` | – | every monitor: `name`, `description`, `make`, `model`, `physical_width_mm`, `physical_height_mm`, `enabled`, `x`, `y`, `width`, `height`, `scale`, `recommended_scale` (the scale the monitor uses when none is set, ADR-0055: 1.0 to 2.0 in steps of 0.25), `rotation`, `mode` (`width`, `height`, `refresh` in millihertz), `modes` (the same, with `preferred`), `adaptive_sync` (`supported`, `enabled`), `usable`. A monitor that is connected and turned off is `{name, enabled: false}`. This is what every client already sees as `wl_output`, plus the modes |
+| `outputs` | – | every monitor: `name` (a monitor of a second graphics device is `cardN-CONNECTOR` when its connector's name is taken already, ADR-0071), `description`, `make`, `model`, `physical_width_mm`, `physical_height_mm`, `enabled`, `x`, `y`, `width`, `height`, `scale`, `recommended_scale` (the scale the monitor uses when none is set, ADR-0055: 1.0 to 2.0 in steps of 0.25), `rotation`, `mode` (`width`, `height`, `refresh` in millihertz), `modes` (the same, with `preferred`), `adaptive_sync` (`supported`, `enabled`), `hdr` (ADR-0071: what the EDID says, `{supported, enabled, pq, hlg, bt2020, max_luminance, max_frame_average, min_luminance}`, or `{supported: false, enabled: false}`; `enabled` is always `false`: HDR is not shown), `usable`. A monitor that is connected and turned off is `{name, enabled: false}`. This is what every client already sees as `wl_output`, plus the modes |
 | `capture` | `mode`: `"region"` (default) or `"screen"` | `null`. Opens the shell's capture screen, where the user chooses and confirms; nothing is captured by the command itself |
 | `screen-reader` | `on` (`true` starts, `false` stops), or `query: true` (only asks), or `preferences: true` (starts the screen reader again with `--setup` added, its preferences window open); without any of them the screen reader is switched over | `{running, shortcut, available}`: whether it runs, whether `[screen_reader] shortcut` is on, whether the program `[screen_reader] command` names is installed (ADR-0068). It starts only that program, which Super+Ctrl+Enter lets anyone at the keyboard do anyway |
+| `shortcuts` | – | `{actions: [{id, keys, defaults, reserved}]}`: every action of `[shortcuts]` in table order, the combinations in use (as the configuration writes them), its defaults, and whether it cannot be changed (ADR-0071). What the configuration files say anyway |
+| `capture-keys` | optional `seconds` (default 15, at most 30) | Answered when the person presses a combination: `{keys, unusable}` (`keys` as `[shortcuts]` writes it, or `null` for a key that cannot be part of one; `unusable`: why it cannot be a shortcut, or `null`), or `{cancelled: true}` for Escape alone, or `{cancelled: true, why}` when the time ran out, the focus moved, the session locked, the program left or another recording started. Refused unless the connection's peer (kernel credentials) is the process of the client whose surface has the keyboard, and while locked. Meanwhile the combinations go neither to the shortcuts nor to the window; Super+L, Ctrl+Alt+Del, the screen reader's combination, Ctrl+Alt+F1 to F12 and the media keys keep working and are never recorded (ADR-0071, Settings' shortcut editor) |
 
 Commands of a trusted connection:
 
 | Command | Arguments | Reply data |
 |---------|-----------|------------|
-| `subscribe` | – | `windows`, `workspaces`, `outputs`, `locked`, `appearance`, `night_light`, `layout`, `overview`, `show_desktop`, `capturing`; events follow |
+| `subscribe` | – | `windows`, `workspaces`, `outputs`, `locked`, `appearance`, `night_light`, `layout`, `overview`, `show_desktop`, `capturing`, `switch_user` (`{ok: false, message}` when the last Switch user failed and the session has not been unlocked since, else `null`, for a lock screen that starts after the answer; ADR-0071); events follow |
 | `windows` | – | list of `{id, title, app_id, active, minimized, tile, maximized, fullscreen, urgent, x11, workspace, output, x, y, width, height}` (for an X11 window `app_id` is its class) |
 | `workspaces` | – | `{active, count}` |
 | `workspace` | `index` | `{active, count}` |
@@ -450,6 +460,7 @@ Commands of a trusted connection:
 | `capture-answer` | `request` (the id of a `capture-request` event), `allow` | `null`, or an error when no such question is open |
 | `capture-stop` | – | `null`; every permission to capture ends |
 | `quit` | – | `null`; the session ends |
+| `switch-user` | – | `null`, or an error on the login screen and when `[switch_user] command` is empty. The session locks at once; then, on a thread of its own, the compositor sets its session's LockedHint and runs `[switch_user] command` (at most 60 seconds), whose result comes as the `switch-user` event (ADR-0071) |
 | `paste` | – | `{"keys": "ctrl+v" or "ctrl+shift+v", "app_id"}`. The clipboard history and the emoji panel (ADR-0058): once the keys the user still holds are up (at most 800 ms), the compositor gives the window that has the keyboard Ctrl+V, or Ctrl+Shift+V when its application id (X11: its class) is one of the terminals of `crates/boswas-compositor/src/paste.rs`. The keys go to that window only, past the shortcuts and sticky and filter keys, looked up in the current layout. An error while the session is locked, when no window has the keyboard, and while a paste is on its way; nothing is sent when the focus moved meanwhile. It names no keys |
 | `pointer`, `button`, `key`, `scroll` | test input injection | refused without `--test-input` |
 
@@ -461,7 +472,7 @@ Events after `subscribe`, as `{"event": NAME, "data": ...}`:
 | `workspace` | `{active, count}` | desktops changed |
 | `outputs` | as the `outputs` reply | monitors changed |
 | `lock` | `{locked}` | the session was locked or unlocked |
-| `config` | `scheme`, `wallpaper`, `reduced_motion`, `accent`, `transparency`, `high_contrast` (the user's preset is a high-contrast one, or a contrast theme is chosen: glass is off, ADR-0063, ADR-0068), `contrast` (`[accessibility] contrast_theme`, ADR-0068), `text_scale`, `cursor_size` (for the programs the shell starts, ADR-0062); `taskbar` (`alignment`, `auto_hide`, `task_view`, `clock_seconds`, `badges`, `widgets`, and `windows` from `[multitasking] taskbar_windows`); `desktop` (`icons`, `system_icons`, `icon_size`, `auto_arrange`, `align_to_grid`); `start` (`layout`, `recently_added`, `most_used`, `folders`); `notifications` (`do_not_disturb`, `scheduled`, `from`, `to`, `banners_off`, `toast_seconds`); `lock` (`show_weather`, for the lock screen, which subscribes as a trusted client too); `clipboard` (`history`, `cleared_at`). The same object is `appearance` in the reply to `subscribe` | after a reload |
+| `config` | `scheme`, `wallpaper`, `reduced_motion`, `accent`, `transparency`, `high_contrast` (the user's preset is a high-contrast one, or a contrast theme is chosen: glass is off, ADR-0063, ADR-0068), `contrast` (`[accessibility] contrast_theme`, ADR-0068), `text_scale`, `cursor_size` (for the programs the shell starts, ADR-0062), `switch_user` (the Ctrl+Alt+Del screen and Start's account menu offer Switch user, ADR-0071); `taskbar` (`alignment`, `auto_hide`, `task_view`, `clock_seconds`, `badges`, `widgets`, and `windows` from `[multitasking] taskbar_windows`); `desktop` (`icons`, `system_icons`, `icon_size`, `auto_arrange`, `align_to_grid`); `start` (`layout`, `recently_added`, `most_used`, `folders`); `notifications` (`do_not_disturb`, `scheduled`, `from`, `to`, `banners_off`, `toast_seconds`); `lock` (`show_weather`, for the lock screen, which subscribes as a trusted client too); `clipboard` (`history`, `cleared_at`). The same object is `appearance` in the reply to `subscribe` | after a reload |
 | `night-light` | `{enabled, temperature, active, override, available}`, as the command's reply | `active`: the screens are tinted now. Sent on a change, also when the schedule changes the tint |
 | `layout` | `{layouts, codes, active}` | the keyboard layouts or the active one changed |
 | `overview`, `show-desktop` | `{active}` | Task View or show desktop was toggled |
@@ -478,6 +489,35 @@ Events after `subscribe`, as `{"event": NAME, "data": ...}`:
 | `capture-request-closed` | `{id}` | the question is over (timed out, or the session locked) |
 | `capturing` | `{programs}` | which programs may capture now |
 | `announce` | `{text}` | what the window switcher, Task View or the window menu selected ("Files, 1 of 3"), sent only while the screen reader runs; the shell puts it in its accessibility tree as a live region (ADR-0068) |
+| `switch-user` | `{ok, message}` | `[switch_user] command` finished: `ok` and the helper's message, or why it failed (the lock screen shows a failure) (ADR-0071) |
+
+**The lock and logind** (ADR-0071, `crates/boswas-compositor/src/logind.rs`).
+When the session locks (once applications are neither drawn nor given
+input) the compositor sets logind's `LockedHint` of its own session
+(`org.freedesktop.login1.Session.SetLockedHint` on the session that
+`XDG_SESSION_ID` names, else the one `GetSessionByPID` finds), and clears it when the lock screen unlocks; on a
+thread of its own, so the event loop never waits. `boswas-sysops
+switch-user` reads it.
+
+**The second login screen for Switch user.** `boswas-desktop` installs
+`/usr/lib/systemd/system/boswas-switch-greeter@.service` (started only by
+`boswas-sysops switch-user`, instances 1 to 4; `ExecStart=/usr/sbin/greetd
+--config /usr/share/boswas/greetd-switch.toml`, `SuccessExitStatus=1`,
+`Restart=no`, after `systemd-user-sessions.service`) and
+`/usr/share/boswas/greetd-switch.toml` (`[terminal] vt = "next"`, `switch =
+true`; `[general] runfile = "/run/boswas-greetd-switch.run"`;
+`[default_session] command = "/usr/libexec/boswas/boswas-greeter --switch"`,
+`user = "_greetd"`). `boswas-greeter --switch` sets
+`BOSWAS_GREETER_SWITCH=1`: the login screen lists logind's local graphical
+sessions on seat0 as "Signed in", brings a locked one to the front with
+`ActivateSession` instead of starting a second session for the same person,
+and ends once it has handed over (greetd then exits 1). It also installs
+`/usr/lib/modprobe.d/boswas-nvidia-drm.conf` (`options nvidia-drm
+modeset=1 fbdev=1`, the same for `nvidia-current-drm`).
+
+The public set (pinned by the static test stage) is `version`, `lock`,
+`reload-config`, `outputs`, `capture`, `screen-reader`, `shortcuts` and
+`capture-keys`.
 
 Command line: `boswas-compositor --send version|lock|reload-config|outputs|capture
 [--control-socket PATH]` sends one public command and prints the reply
@@ -553,22 +593,41 @@ the screen reader starts and keeps it.
 | signal `KeyEvent(b released, u state, u keysym, u unichar, q keycode)` | Sent to the caller alone (a unicast signal), with the XKB modifier bits held before the key and the XKB keycode (evdev code + 8). At most 1024 events wait to be sent; more are dropped |
 
 **Who may call.** Only the process the compositor itself started as
-`[screen_reader] command`: the caller's process ID, as the bus daemon
-recorded it for the connection when it was made
-(`GetConnectionUnixProcessID`, from the kernel's peer credentials), must
-equal the process ID of that child, which the compositor reaps only
-under the same lock after it has stopped allowing it, so the ID cannot
-pass to another process in between. Every other caller gets
-`AccessDenied` and a warning in the log. Stopping the screen reader (also
-by its exit), or the caller leaving the bus, ends its watches and grabs at
-once. Super+Ctrl+Enter is never taken by a grab, so a screen reader that
-hangs with the keyboard grabbed can always be stopped; a stopped screen
-reader gets SIGTERM, and SIGKILL five seconds later.
+`[screen_reader] command`, identified on every call, never from a cache
+(since the security review of round 8, ADR-0068): by the process
+descriptor the bus daemon took of the connection's process when it was
+made (`GetConnectionCredentials` `ProcessFD`, `SO_PEERPIDFD`; dbus-daemon
+1.16 and dbus-broker in Debian 13, Linux 6.5 or later), whose process ID
+(`Pid:` of its fdinfo) must be that child's and reads -1 once the process
+that made the connection has ended; on a bus without process descriptors,
+by the recorded `ProcessID`, and only for a connection first seen after
+the screen reader was started. The compositor reaps the child only under
+the same lock after it has stopped allowing it, so the ID cannot pass to
+another process in between. Every other caller gets `AccessDenied` and a
+warning in the log. Stopping the screen reader (also by its exit), or the
+caller leaving the bus, ends its watches and grabs at once.
+Super+Ctrl+Enter is never taken by a grab, Super and Ctrl are never
+granted as grabbed modifiers, and while the screen reader runs the
+combination stops it even where `[screen_reader] shortcut` is off, so a
+screen reader that hangs with the keyboard grabbed can always be stopped;
+a stopped screen reader gets SIGTERM, and SIGKILL five seconds later.
 
 The screen reader is started with `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP=Boswas`,
 `XDG_SESSION_TYPE=wayland`, `DISPLAY` (empty without an X server: Orca 48
 stops when it is not set at all), and without `WAYLAND_SOCKET`,
-`BOSWAS_COMPOSITOR_FD` and `NO_AT_BRIDGE`; on the login screen with
+`BOSWAS_COMPOSITOR_FD` and `NO_AT_BRIDGE`. Since the review it also
+starts without every variable that makes it load code from where it says:
+those beginning with `PYTHON`, `LD_` or `GST_`, and `GTK_MODULES`,
+`GTK3_MODULES`, `GTK_PATH`, `GTK_EXE_PREFIX`, `GTK_DATA_PREFIX`,
+`GTK_IM_MODULE_FILE`, `GI_TYPELIB_PATH`, `GIO_EXTRA_MODULES`,
+`GIO_MODULE_DIR`, `GDK_PIXBUF_MODULE_FILE`, `GDK_PIXBUF_MODULEDIR`; with
+`PYTHONNOUSERSITE=1` and `GST_PLUGIN_SYSTEM_PATH_1_0` set to the system's
+GStreamer plugins (`/usr/lib/x86_64-linux-gnu/gstreamer-1.0`). Python code
+in its settings folder (`$XDG_DATA_HOME/orca`) is named in the
+compositor's log; the screen reader still starts. On the login screen
+the compositor shows only windows of the greeter (the shell) and of the
+screen reader's own process; any other toplevel is sent `close` and never
+shown. On the login screen it starts with
 `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` under
 `$XDG_RUNTIME_DIR/boswas-screen-reader/`, because the greeter's account has
 no home to write to.
@@ -582,7 +641,14 @@ menus, dialogs, the lock screen, the login screen) is a window of the
 AT-SPI application `boswas-shell`. Controls are nodes with role, name,
 state (checked, expanded, selected, disabled), bounds and a default
 action; text outside controls is labels; text boxes expose their text
-and caret, a password as bullets only. Toasts, the on-screen displays and
+and caret, a password as bullets only, also while the person has it shown
+on screen. Since the security review of round 8 (ADR-0068) the actions
+`click` and `focus` only move the keyboard to the guarded controls (every
+"Show password", every dialog's default button: Allow capture, Allow and
+Pair, Share, Authenticate, Connect, Sign in; the lock screen's submit
+button; "Remember my sign-in info"; the chooser's certificate check and
+monitor choice), and a key presses a guarded control only once the person
+moved there with Tab or the arrows. Toasts, the on-screen displays and
 the compositor's `announce` events are live regions. Nothing is built
 until accessibility is turned on on the session's AT-SPI bus (`IsEnabled`,
 which a screen reader sets); then the tree of a surface is sent again only
@@ -633,7 +699,7 @@ Commands (standard input), as `{"cmd": NAME, ...}`:
 | `set-brightness` | `level` 0 to 1 |
 | `set-power-profile` | `profile`: `power-saver`, `balanced` or `performance` |
 | `vpn-connect`, `vpn-disconnect` | `uuid` (a connection UUID) |
-| `profile-save` | `request` (a number the `profile-saved` event echoes), optional `uuid` (a change of that profile; without it a new one), `profile`: NetworkManager settings as JSON (at most 8 of `connection`, `802-1x`, `802-11-wireless`, `802-11-wireless-security`, `vpn`, `ipv4`, `ipv6`, and `802-3-ethernet` without keys), each key checked against the allowlist of `boswas_services::profile` with its type and check. `connection.permissions` and `connection.uuid` are refused (the service sets them); VPN `service-type` is the OpenVPN, OpenConnect, vpnc or L2TP plugin. Certificates and keys are named by path: the bridge reads the file as the user, without following a link, a regular file of at most 256 KiB that is PEM, DER or PKCS#12 by its structure, and gives NetworkManager its bytes (ADR-0066) |
+| `profile-save` | `request` (a number the `profile-saved` event echoes), optional `uuid` (a change of that profile; without it a new one), `profile`: NetworkManager settings as JSON (at most 8 of `connection`, `802-1x`, `802-11-wireless`, `802-11-wireless-security`, `vpn`, `ipv4`, `ipv6`, and `802-3-ethernet` without keys), each key checked against the allowlist of `boswas_services::profile` with its type and check. `connection.permissions` and `connection.uuid` are refused (the service sets them); VPN `service-type` is the OpenVPN, OpenConnect, vpnc or L2TP plugin. Certificates and keys are named by path: the bridge reads the file as the user, without following a link, a regular file of at most 256 KiB that is PEM, DER or PKCS#12 by its structure (content starting with `file://` or `pkcs11:` is refused), and gives NetworkManager its bytes (ADR-0066). In a change of a saved profile `802-1x` `ca-cert`, `client-cert` or `private-key` may be `{"keep": true}`: the saved bytes stay (refused for a new profile or when nothing is saved). `system-ca-certs: true` is refused without a `domain-suffix-match` whose names all have at least two labels (security review of round 8) |
 
 Anything else is answered with an `error` event. The bridge offers no
 power actions, notifications or authentication, and registers neither the
@@ -660,17 +726,28 @@ login screen or the bridge; switches `secret_agent`, `pairing_agent`,
   open or it is not on the desktop. "Remember" sets the secret's flag of
   the profile (0: NetworkManager keeps it; 2: asked every time) only once
   the connection is up, within 150 seconds. OpenConnect: the agent runs
-  `openconnect --authenticate --passwd-on-stdin --protocol=P --user=U -- GATEWAY`
-  with a cleared environment, the password (and one code) on stdin, at most
-  90 seconds, and returns the cookie, gateway and certificate fingerprint
-  it prints.
+  `openconnect --authenticate --passwd-on-stdin --non-inter --protocol=P
+  --user=U -- GATEWAY` with a cleared environment, the password (and one
+  code) on stdin, at most 90 seconds, and returns the cookie, gateway and
+  certificate fingerprint it prints (`--non-inter` since the security
+  review: a certificate that fails the check ends the sign-in). The
+  enterprise sign-in accepts the system's authorities only with a domain
+  of at least two labels.
 - **BlueZ pairing agent** (`org.bluez.Agent1` at
   `/org/boswas/shell/BluetoothAgent`, capability `KeyboardDisplay`, the
   default agent). Only BlueZ may call; one request at a time, unanswered
   ones refused after 60 seconds, a declined device refused without a
-  question for 20 seconds; a device the person agreed to is marked
-  Trusted. "Pair" or "Allow" without a typed code works only after the
-  dialog was visible for 0.7 seconds and is never the default button.
+  question for 20 seconds; a device the person paired with is marked
+  Trusted, a device allowed one service is not (security review of round
+  8). At most three requests nobody asked for (no connect of that device in
+  the last minute) are shown a minute, from all devices together, and none
+  for 20 seconds after the person turned one down. "Pair" or "Allow"
+  without a typed code works only after the dialog was visible for 0.7
+  seconds and is never the default button.
+- **Keys in dialogs someone else opened** (since the security review):
+  NetworkManager's secret prompt, pairing, the screen chooser, the
+  compositor's capture question and the polkit dialog drop every key but
+  Escape for 0.7 seconds after they appear (`dialogs::SCREEN_GUARD`).
 - **Screen chooser** (`org.boswas.ScreenChooser1` at
   `/org/boswas/ScreenChooser`, name `org.boswas.ScreenChooser`, session bus):
   `ChooseOutput(as outputs) -> s`, at most 16 plausible output names in,
@@ -756,7 +833,7 @@ the other shortcuts) are not given it (ADR-0064).
 | `/etc/pam.d/boswas-lock` | boswas-desktop | `boswas-shell --lock` (libpam) | `common-auth` and `common-account` |
 | `/etc/pam.d/boswas-password` | boswas-identity | the login screen and the lock screen (libpam, unprivileged) | `password sufficient pam_sss.so`, `password required pam_deny.so`: changing an expired password of a work or school account (ADR-0065) |
 | `/var/lib/boswas/identity/domain.conf` | boswas-sysops (`realm-join`; removed by `realm-leave`) | the login screen ("Sign in to: DOMAIN", the domain's people who signed in before), Control Center | `DOMAIN`, `REALM`, `SERVER_SOFTWARE`, `JOINED` (ADR-0065); the login screen accepts `DOMAIN` only when it is a valid DNS name |
-| `/usr/share/pam-configs/boswas-mkhomedir` | boswas-identity (added and removed with `pam-auth-update`) | PAM (`common-session`) | `pam_mkhomedir.so umask=0077` for a missing home folder below `/home` only (ADR-0065) |
+| `/usr/share/pam-configs/boswas-mkhomedir` | boswas-identity (added and removed with `pam-auth-update`) | PAM (`common-session`) | `pam_mkhomedir.so umask=0077` for a missing home folder below `/home` only, and never for a path that contains `/..` (ADR-0065, and its security review) |
 
 ### The desktop's background for the lock screen
 
@@ -1049,10 +1126,11 @@ nothing is measured without them:
 The boot screen's control protocol (`/run/boswas-bootsplash/socket`, root
 only) is described in `packages/boswas-bootsplash/README.md`.
 
-## 5. Device management, posture and release trust (ADR-0065, ADR-0069)
+## 5. Device management, posture and release trust (ADR-0065, ADR-0069, ADR-0070)
 
 The interfaces of the Control Plane, the device agent, `boswas status` and
-the APT source that round 8 added. The Control Plane's whole API is in
+the APT source that round 8 added, with the changes of its internal
+security review. The Control Plane's whole API is in
 `docs/device-management/control-plane.md`; the device agent's in
 `docs/device-management/README.md`.
 
@@ -1061,14 +1139,16 @@ the APT source that round 8 added. The Control Plane's whole API is in
 | Method and path | Port, credentials | Request and answer |
 |-----------------|-------------------|--------------------|
 | `GET /api/v1/auth/methods` | operator, none | `{"token": true, "oidc": {"enabled", "provider"}}`: how the dashboard offers to sign in |
-| `GET /api/v1/auth/oidc/start` | operator, none | 302 to the provider's authorization endpoint (code flow, PKCE S256; `state`, `nonce` and the verifier kept on the server for 600 s), with the cookie `bcp_oidc_state` (`Path=/api/v1/auth/oidc`, `Max-Age=600`, `Secure`, `HttpOnly`, `SameSite=Lax`) that binds the state to the browser. 404 `SSO_NOT_CONFIGURED` without `OIDC_ISSUER`; 429 after repeated failures from the address |
-| `GET /api/v1/auth/oidc/callback?code=&state=` | operator, the state cookie | The state must be this server's, for this browser, unused and not expired; the code is exchanged over verified TLS; the ID token is checked (RS256 against the provider's JWKS, issuer, audience and `azp`, `exp`, `iat`, `nbf`, `nonce`; at most 16 KiB; issued at most 660 s ago). 302 to `/#/signed-in` with the cookie `bcp_oidc_handoff` (`Path=/api/v1/auth/oidc/session`, `Max-Age=120`, `Secure`, `HttpOnly`, `SameSite=Strict`); a refusal is 302 to `/#/signin-error/CODE`, recorded as `SECURITY_EVENT` (`sign-in-refused`). Codes: `PROVIDER_REFUSED`, `PROVIDER_ERROR`, `PROVIDER_UNREACHABLE`, `BUSY`, `UNKNOWN_STATE`, `INVALID_TOKEN`, `BAD_ALGORITHM`, `UNKNOWN_KEY`, `BAD_KEY`, `BAD_SIGNATURE`, `WRONG_ISSUER`, `WRONG_AUDIENCE`, `EXPIRED`, `WRONG_NONCE`, `NO_ROLE`, `TOO_MANY_GROUPS` |
-| `POST /api/v1/auth/oidc/session` | operator, the hand-off cookie (good once) | `{"token": "bcs_<12 hex>_<43 characters>", "actor": "oidc:NAME", "role", "expires_at"}`; the dashboard keeps the token in session storage and sends it as `Authorization: Bearer`, like an operator token. 401 otherwise |
+| `GET /api/v1/auth/oidc/start` | operator, none | 302 to the provider's authorization endpoint (code flow, PKCE S256; `state`, `nonce` and the verifier kept on the server for 600 s; at most 10 sign-ins in progress per client, an IPv4 address or an IPv6 /64, and 10,000 in all: a new one pushes out the client's oldest, then the oldest of all, and nobody is refused), with the cookie `bcp_oidc_state` (`Path=/api/v1/auth/oidc`, `Max-Age=600`, `Secure`, `HttpOnly`, `SameSite=Lax`) that binds the state to the browser. 404 `SSO_NOT_CONFIGURED` without `OIDC_ISSUER`; 429 after repeated failures from the address |
+| `GET /api/v1/auth/oidc/callback?code=&state=` | operator, the state cookie | The state must be this server's, for this browser, unused and not expired; the code is exchanged over verified TLS; the ID token is checked (RS256 against the provider's JWKS, issuer, audience and `azp`, `exp`, `iat`, `nbf`, `nonce`; at most 16 KiB; issued at most 660 s ago). 302 to `/#/signed-in` with the cookie `bcp_oidc_handoff` (`Path=/api/v1/auth/oidc/session`, `Max-Age=120`, `Secure`, `HttpOnly`, `SameSite=Strict`); a refusal is 302 to `/#/signin-error/CODE`, recorded as `SECURITY_EVENT` (`sign-in-refused`). Codes: `PROVIDER_REFUSED`, `PROVIDER_ERROR`, `PROVIDER_UNREACHABLE`, `UNKNOWN_STATE`, `INVALID_TOKEN`, `BAD_ALGORITHM`, `UNKNOWN_KEY`, `BAD_KEY`, `BAD_SIGNATURE`, `WRONG_ISSUER`, `WRONG_AUDIENCE`, `EXPIRED`, `WRONG_NONCE`, `NO_ROLE`, `TOO_MANY_GROUPS` |
+| `POST /api/v1/auth/oidc/session` | operator, the hand-off cookie (good once) | `{"token": "bcs_<12 hex>_<43 characters>", "actor": "oidc:NAME#REF", "role", "expires_at"}` (NAME from `preferred_username`, `email`, `upn`, `name` or the subject; REF the first 16 hex digits of SHA-256 of `issuer#subject`, which no display claim changes); the dashboard keeps the token in session storage and sends it as `Authorization: Bearer`, like an operator token. 401 otherwise |
 | `POST /api/v1/auth/logout` | operator, viewer | `{"signed_out": bool}`: revokes the presented `bcs_` session |
 | `POST /api/v1/devices/{id}/certificate` | device, mutual TLS with the current, unexpired certificate | `boswas-certificate-renewal/1`: `{"schema", "device_id", "csr_pem"}` (CSR at most 16 KiB, for a new key made on the device) → `{"device_id", "certificate_pem", "certificate_fingerprint", "expires_at"}`. Refused: `CERTIFICATE_EXPIRED` (403; enroll again), `KEY_REUSED` (400: the CSR is for the current certificate's key), `INVALID_CSR` (400), `DEVICE_RETIRED` (403). Recorded as `CERTIFICATE_RENEWED`. The replaced certificate keeps working until the device first presents the new one |
 
 OIDC sessions are kept in memory as SHA-256 hashes of their secret (at
-most 10,000; a restart signs everyone out). The role is the highest of
+most 10,000; a restart signs everyone out). The audit event of a sign-in
+(`OPERATOR_CHANGED`, `signed-in`) records the actor, the role, the
+issuer and the subject. The role is the highest of
 viewer, operator and admin whose configured values the role claim holds;
 none is a refusal.
 
@@ -1088,7 +1168,36 @@ Configuration (`/etc/boswas-control-plane/control-plane.conf`, no secrets):
 | `OIDC_CLIENT_SECRET_FILE` | `/etc/boswas-control-plane/oidc-client-secret` | Read only without systemd's credential `boswas-cp.oidc-client-secret` (`ImportCredential=` in the unit; `/etc/credstore/`, root only). A regular file that others cannot read; missing or empty: a public client |
 | `CHECKPOINT_EVERY_EVENTS` | `100` | A signed audit checkpoint after this many new events (at least 1) |
 | `CHECKPOINT_INTERVAL_SECONDS` | `3600` | ... and at least this often while there are new events (at least 60) |
+| `ESCROW_PRIVATE_KEY_FILE` | `/etc/credstore/boswas-cp.recovery-escrow-key` | The escrow private key (below); read only without systemd's credential `boswas-cp.recovery-escrow-key` (`ImportCredential=` in the unit). Missing: devices still escrow, keys cannot be retrieved on this server |
 
+The renewal route (since the security review) accepts a renewal only while
+the presented certificate is still the device's current or hand-over one,
+checked in the same write transaction as the update; otherwise 403
+`CERTIFICATE_REVOKED` and a `SECURITY_EVENT`. `KEY_REUSED` compares the
+two public keys in a canonical DER encoding (`openssl pkey`), so the same
+EC key with a compressed point is refused too.
+
+### Control Plane: escrowed disk recovery keys (ADR-0070)
+
+| Method and path | Port, credentials | Request and answer |
+|-----------------|-------------------|--------------------|
+| `GET /api/v1/devices/{id}/recovery-key-escrow` | device, mutual TLS | `{"algorithm": "RSA-OAEP-256", "key_id", "public_key_pem"}`: the escrow public key (RSA-3072); 404 `ESCROW_NOT_CONFIGURED` without one |
+| `POST /api/v1/devices/{id}/recovery-keys` | device, mutual TLS | `boswas-recovery-key-escrow/1` (below) → 201 `{"key_id", "escrowed_at"}`. Refused: `INVALID_DOCUMENT`, `ESCROW_KEY_CHANGED` (409: encrypted to another escrow key), `INVALID_CIPHERTEXT` (it does not decrypt to a recovery key for this device, volume and key, where the server holds the private key), `KEY_SUPERSEDED` (409). Recorded as `RECOVERY_KEY_ESCROWED`; older keys of the same volume become `superseded` (`RECOVERY_KEY_ROTATED`) |
+| `GET /api/v1/recovery-keys?device_id=&key_id=&state=` | operator, viewer | `{"recovery_keys": [...], "retrieval": bool}`: metadata only (`device_id`, `device_name`, `key_id`, `short_id`, `volume_uuid`, `escrow_key_id`, `algorithm`, `created_at`, `escrowed_at`, `state` `active` or `superseded`, `superseded_at`, `retrieved_count`, `last_retrieved_at`, `last_retrieved_by`, `rotation_requested_at`); `key_id` may be the 8 digits shown at boot; `retrieval`: whether this server holds the private key |
+| `GET /api/v1/devices/{id}/recovery-keys` | operator, viewer | The same for one device |
+| `POST /api/v1/devices/{id}/recovery-keys/{key_id}/retrieve` | operator, admin | `{"reason": "10 to 500 printable characters"}` → `{"device_id", "key_id", "short_id", "volume_uuid", "retrieved_at", "recovery_key", "rotation": "requested" or "already replaced"}` with `Cache-Control: no-store`. The audit event `RECOVERY_KEY_RETRIEVED` (actor, short ID, volume, the reason) is written in the transaction before the answer; an active key gets `rotation_requested_at`. Refused: 403 for any role but admin, `REASON_REQUIRED`, 503 `ESCROW_KEY_UNAVAILABLE` (no private key here; recorded as a `SECURITY_EVENT`), `ESCROW_DECRYPT_FAILED` |
+
+The heartbeat answer carries `recovery_key_rotation: {"key_id",
+"requested_at"}` while a retrieved key is the device's active one. Audit
+events never contain a key or a ciphertext. Database schema version 3 adds
+the table `recovery_keys` (only ciphertext, key ID, volume UUID and the
+dates above). `boswas-cp escrow init [--private-key FILE]` (as root) makes
+the key once and never replaces it: the private key 0600 (directory 0700)
+at `ESCROW_PRIVATE_KEY_FILE`, the public key
+`/var/lib/boswas-control-plane/keys/recovery-escrow.pub` (0644).
+`boswas-cp recovery-key list [--device ID] [--key-id ID]` and
+`boswas-cp recovery-key show DEVICE_ID KEY_ID --reason TEXT` (32-hex key
+ID; actor `local-admin:<SUDO_USER or root>`) do the same on the server.
 ### Audit checkpoints
 
 Signed with the Control Plane's Ed25519 audit key
@@ -1128,9 +1237,30 @@ anything does not verify.
 - **Managed files** the agent writes from a verified policy (0644, removed
   when the policy no longer sets them): `/var/lib/boswas/agent/managed-update.conf`
   (`CHANNEL="dev|qa|stable"`, read by `boswas-apt-sources`) and
-  `/var/lib/boswas/agent/managed-security.conf` (`REQUIRED_EDR="..."`, read
-  by `boswas status`); and, as before, `/var/lib/boswas/compat/policy.conf`,
-  now with `DIRECT_WINE`. After applying a new policy, and after
+  `/var/lib/boswas/agent/managed-security.conf` (`REQUIRED_EDR="..."`, and
+  since ADR-0070 `REQUIRE_SECURE_BOOT="yes|no"` and, when the policy sets
+  it, `TPM_PCRS="7 ..."`; read by `boswas status`, Control Center and
+  `boswas-sysops`); and, as before, `/var/lib/boswas/compat/policy.conf`,
+  now with `DIRECT_WINE`.
+- **Escrow** (ADR-0070): outgoing message `boswas-recovery-key-escrow/1`
+  (schema `packages/boswas-device-agent/schemas/recovery-key-escrow-v1.schema.json`;
+  privacy allowlist `schema`, `device_id`, `volume_uuid`, `key_id`,
+  `created_at`, `escrow_key_id`, `algorithm` (`RSA-OAEP-256`) and
+  `ciphertext`: 384 bytes in base64, RSA-OAEP with SHA-256 and MGF1-SHA-256
+  of the dashed recovery key, with the OAEP label
+  `boswas-recovery-key/1\nDEVICE_ID\nVOLUME_UUID\nKEY_ID`; `escrow_key_id`
+  the first 16 bytes of the SHA-256 of the public key's DER, in hex). Sent
+  after a heartbeat when the disk's current key is not escrowed with this
+  Control Plane; retried after an hour, after six hours while it has no
+  escrow key. `/var/lib/boswas/agent/recovery-key-escrow.json` (0644,
+  `boswas-recovery-key-escrow-state/1`: `state` `escrowed`, `unavailable`
+  or `no-local-copy`, `key_id`, `volume_uuid`, `escrow_key_id`,
+  `escrowed_at`, `control_plane`; never a key) is read by `boswas status`
+  and Control Center. After `recovery_key_rotation` names the disk's
+  current key the agent writes `/var/lib/boswas/agent/recovery-key-rotation.json`
+  (0644, `boswas-recovery-key-rotation-request/1`: `key_id`,
+  `requested_at`, `reason`) and starts `boswas-recovery-key-rotate.service`;
+  the file goes once the disk has another key. Unenrolling removes both. After applying a new policy, and after
   unenrolling, the agent starts `boswas-apt-sources.service` and
   `boswas-wine-policy.service`.
 
@@ -1145,6 +1275,8 @@ uses them and keeps its current one (ADR-0069).
 | `compat.direct_wine` | `deny` (default), `allow` | `DIRECT_WINE` in the managed WinCompat policy |
 | `updates.channel` | `dev`, `qa`, `stable` | `CHANNEL` in `managed-update.conf` |
 | `security.required_edr` | `mdatp`, `wazuh-agent`, `falcon-sensor`, a systemd service name (`^[A-Za-z0-9][A-Za-z0-9@_.-]{0,63}$`), or `null` | `REQUIRED_EDR` in `managed-security.conf` |
+| `security.require_secure_boot` | `true`, `false` (ADR-0070) | `REQUIRE_SECURE_BOOT="yes"` or `"no"` in `managed-security.conf`: with `yes` the `secure-boot` check FAILs on an installed system whose Secure Boot is off, that booted in legacy mode or whose variable cannot be read, and the desktop shows a resident notice |
+| `security.tpm_pcrs` | a list holding 7 and any of 4, 9, 14, each once (ADR-0070) | `TPM_PCRS` in `managed-security.conf`; used at the next sealing (`tpm-enroll`, `tpm-reseal`, the first boot), over `/etc/boswas/disk-encryption.conf` |
 
 The local equivalents on an unmanaged device: `DIRECT_WINE` in
 `/etc/boswas/compat/policy.conf` (`deny` when missing or invalid),
@@ -1174,10 +1306,40 @@ or with an invalid value it removes the file (only one it wrote itself)
 and writes nothing; exit status 1 for an invalid configuration. A policy
 chooses the channel, never the address or the key.
 
+Since the security review it writes, before the source and with the same
+marker, `/etc/apt/preferences.d/boswas-channel.pref` (0644), and removes it
+with the source (`boswas-os` removes it on purge):
+
+    Package: *
+    Pin: release o=Boswas,n=<codename>-<channel>
+    Pin-Priority: 500
+
+    Package: *
+    Pin: release o=Boswas
+    Pin-Priority: -1
+
+so a mirror that serves another channel's signed release under this
+channel's path offers nothing to install.
+
 ### `boswas status` check IDs
 
 New stable IDs (category security; reported to the Control Plane with the
 other posture checks): `kernel-hardening`, `password-policy`,
 `ssh-hardening`, `core-dumps`, `time-sync`, `wine-direct`, `edr`. What
 each reports is in `docs/administration/cli.md` and
-`docs/security/benchmark.md`.
+`docs/security/benchmark.md`. Since ADR-0070 `tpm`, `disk-encryption` and
+`secure-boot` keep their IDs and report device encryption: `tpm` PASS
+only when a TPM protector unlocks the system disk; `disk-encryption` WARN
+without a recovery key or, on an enrolled device, without escrow;
+`secure-boot` FAIL when the signed policy requires it. Only the status
+reaches the Control Plane, never the detail text.
+
+### Other files the review changed (round 8)
+
+| Path | Content |
+|------|---------|
+| `/run/boswas-winapp/winapp-exec` | Inside the WinCompat sandbox only: bubblewrap binds the runner installed at `/usr/lib/boswas/compat/winapp-exec` there, read-only, and the `boswas-winapp` AppArmor profile attaches to this path. Nothing creates `/run/boswas-winapp` on the host; the `wine-direct` check warns when it exists. The runner started on the host is unconfined and exits 77 |
+| `/usr/lib/systemd/system/{systemd-user-sessions,cron,atd}.service.d/boswas-wine-policy.conf` | `Wants=` and `After=boswas-wine-policy.service` (`boswas-compat`) |
+| `/etc/boswas/identity.conf` | `boswas-identity`: `OFFLINE_SIGN_IN_DAYS` (section 1) |
+| `/etc/boswas/firewall/nftables.conf` | `boswas-security`: `define LOCAL_NET4 = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }`, `define LOCAL_NET6 = { fe80::/10, fc00::/7 }`; WS-Discovery replies (source port 3702) accepted only from those, to a port in `wsd_probe_ports`, which the output chain fills only from source ports of 32768 and up (`DYNAMIC_PORTS`) that sent to 239.255.255.250 or ff02::c port 3702 (10 s, at most 256); all six discovery rules (mDNS answers, unicast mDNS answers at TTL or hop limit 255, WS-Discovery replies) begin with `meta iiftype ether` |
+| `~/.config/pkcs11/modules/NAME.module` | Control Center: `module:` is the resolved path of the library, whose folders were checked |
