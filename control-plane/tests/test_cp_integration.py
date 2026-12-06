@@ -18,6 +18,7 @@ import socket
 import ssl
 import sys
 import tempfile
+import time
 import unittest
 import uuid
 from pathlib import Path
@@ -30,7 +31,8 @@ sys.path.append(str(HERE.parents[2] / "packages/boswas-device-agent/tests"))
 from cp_testlib import ADMIN, manifest, pe_bytes  # noqa: E402
 from agent_testlib import POSTURE, RUNTIME_OK, FakeInventory, FakeSessions, fake_run  # noqa: E402
 
-from boswas_agent import daemon  # noqa: E402
+from boswas_agent import daemon, policydoc  # noqa: E402
+from boswas_agent.commands import parse_time  # noqa: E402
 from boswas_agent.models import ConnectionState  # noqa: E402
 from boswas_agent.paths import AgentPaths  # noqa: E402
 from boswas_cp.api import DEVICE, OPERATOR, Api  # noqa: E402
@@ -225,6 +227,98 @@ class EndToEndTests(unittest.TestCase):
         self.agent.sync()
         self.assertEqual(self.agent.connection_state(), ConnectionState.CONNECTED)
         self.assertEqual(len(self.agent.outbox), 0)
+
+    def test_certificate_renewal_over_mutual_tls_without_enrolling_again(self):
+        self.enroll()
+        device_id = self.agent.device_id
+        self.sync()
+        creds = self.agent.credentials
+        old = (self.tmp / "old.crt", self.tmp / "old.key")
+        old[0].write_bytes(creds.cert.read_bytes())
+        old[1].write_bytes(creds.key.read_bytes())
+        old_fingerprint = creds.certificate_fingerprint()
+        cert = self.agent.certificate_status()
+        self.assertEqual(cert["state"], "valid")
+        self.agent.sync()
+        self.assertEqual(creds.certificate_fingerprint(), old_fingerprint, "nothing renewed before it is due")
+        # Two thirds of the lifetime have passed (on the device's clock).
+        due = parse_time(cert["renew_after"]).timestamp()
+        self.agent.clock = lambda: due + 60
+        self.assertEqual(self.agent.certificate_status()["state"], "renewal-due")
+        self.agent.sync()                                   # heartbeat with the old certificate, then renewal
+        new_fingerprint = creds.certificate_fingerprint()
+        self.assertNotEqual(new_fingerprint, old_fingerprint)
+        self.assertNotEqual(creds.key.read_bytes(), old[1].read_bytes(), "a new key was made on the device")
+        self.assertEqual(creds.key.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(creds.renew_key.exists() or creds.renewed_cert.exists())
+        self.agent.clock = time.time                        # the new certificate starts now (real time)
+        self.assertEqual(self.agent.certificate_status()["state"], "valid")
+        status, device, _ = self.http("GET", f"/api/v1/devices/{device_id}", token=self.viewer)
+        self.assertEqual(device["certificate_fingerprint"], new_fingerprint)
+        self.assertIsNotNone(device["certificate_renewed_at"])
+        # Until the new certificate is used the old one still works (a lost answer is not fatal) ...
+        status, _, _ = self.http("GET", f"/api/v1/devices/{device_id}/commands/pending", cert=old, device=True)
+        self.assertEqual(status, 200)
+        # ... and the first request with the new one ends it.
+        self.agent.sync()
+        self.assertEqual(self.agent.connection_state(), ConnectionState.CONNECTED)
+        status, body, _ = self.http("GET", f"/api/v1/devices/{device_id}/commands/pending", cert=old, device=True)
+        self.assertEqual((status, body["error"]["code"]), (403, "CERTIFICATE_REVOKED"))
+        status, events, _ = self.http("GET", f"/api/v1/devices/{device_id}/events", token=self.viewer)
+        self.assertIn("CERTIFICATE_RENEWED", {e["type"] for e in events["events"]})
+        self.assertTrue(self.http("GET", "/api/v1/events/verify", token=self.admin)[1]["valid"])
+        self.assertIn("CERTIFICATE_RENEWED", {e["type"] for e in self.agent.events.recent(50)})
+
+    def test_an_expired_certificate_needs_a_new_enrollment(self):
+        self.enroll()
+        self.sync()
+        expires = parse_time(self.agent.certificate_status()["expires_at"]).timestamp()
+        self.agent.clock = lambda: expires + 60
+        self.agent.sync()
+        status = self.agent.status()
+        self.assertEqual(self.agent.connection_state(), ConnectionState.REVOKED)
+        self.assertEqual(status["certificate"]["state"], "expired")
+        self.assertIn("enroll the device again", status["last_error"])
+        self.assertFalse(self.agent.should_sync())
+        # An administrator's token for this device enrolls it again.
+        status, token, _ = self.http("POST", "/api/v1/enrollment-tokens",
+                                     {"ttl_hours": 1, "device_id": self.agent.device_id}, token=self.admin)
+        self.agent.clock = time.time
+        self.agent.enroll(token["token"])
+        self.agent.sync()
+        self.assertEqual(self.agent.connection_state(), ConnectionState.CONNECTED)
+
+    def test_policy_settings_reach_the_device_and_edr_reaches_the_dashboard(self):
+        self.enroll()
+        doc = policydoc.default_policy()
+        b = {k: doc[k] for k in ("name", "description", "compat", "agent", "updates")}
+        b["security"] = {"required_edr": "mdatp"}
+        b["updates"] = {**b["updates"], "channel": "stable"}
+        status, _, _ = self.http("POST", "/api/v1/policies", b, token=self.admin)
+        self.assertEqual(status, 201)
+        posture = json.dumps({"compliance": {"state": "NON_COMPLIANT", "pass": 1, "warn": 0, "fail": 1, "unknown": 0},
+                              "checks": [{"id": "firewall", "status": "PASS", "scored": True},
+                                         {"id": "edr", "status": "FAIL", "scored": True}]})
+        run = self.agent._run
+
+        def run_with_posture(argv, **kw):
+            if list(argv[:3]) == ["/usr/bin/boswas", "--json", "status"]:
+                import subprocess
+                return subprocess.CompletedProcess(argv, 1, stdout=posture, stderr="")
+            return run(argv, **kw)
+        self.agent._run = run_with_posture
+        self.sync()
+        self.assertEqual(self.agent.policy.version(), "default-2")
+        self.assertIn('REQUIRED_EDR="mdatp"', self.paths.managed_security.read_text())
+        self.assertIn('CHANNEL="stable"', self.paths.managed_update.read_text())
+        self.agent.refresh_inventory(force=True)
+        self.agent.sync()
+        status, st, _ = self.http("GET", f"/api/v1/devices/{self.agent.device_id}/status", token=self.viewer)
+        checks = {c["id"]: c["status"] for c in st["compliance"]["document"]["checks"]}
+        self.assertEqual(checks["edr"], "FAIL")
+        self.assertEqual(st["compliance"]["document"]["summary"]["state"], "NON_COMPLIANT")
+        self.assertEqual(st["status_report"]["document"]["security"]["edr"], "FAIL")
+        self.assertEqual(st["status_report"]["document"]["update"]["channel"], "stable")
 
     def test_retired_devices_are_cut_off(self):
         self.enroll()

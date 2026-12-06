@@ -67,11 +67,13 @@
     "APPLICATION_INSTALLED", "APPLICATION_REMOVED", "APPLICATION_LAUNCHED", "APPLICATION_BLOCKED",
     "APPLICATION_REPAIRED", "POLICY_UPDATED", "COMMAND_CREATED", "COMMAND_COMPLETED", "COMMAND_FAILED",
     "COMMAND_CANCELLED", "SECURITY_EVENT", "CATALOG_UPDATED", "ARTIFACT_UPLOADED", "ENROLLMENT_TOKEN_CREATED",
-    "OPERATOR_CHANGED"];
+    "OPERATOR_CHANGED", "CERTIFICATE_RENEWED"];
   const COMPAT_STATUSES = ["unknown", "untested", "experimental", "tested", "approved"];
   const POLICY_DEVICES = ["display", "audio", "gpu"];
   const POLICY_FOLDERS = ["documents", "downloads", "desktop", "pictures", "music", "videos"];
   const DEVICE_LABELS = { display: "Display", audio: "Audio", gpu: "GPU acceleration" };
+  const UPDATE_CHANNELS = ["dev", "qa", "stable"];
+  const EDR_RE = /^[A-Za-z0-9][A-Za-z0-9@_.-]{0,63}$/;
 
   // Mirrors boswas_agent.policydoc.default_policy(); used when no policy exists yet.
   const DEFAULT_POLICY_DOC = {
@@ -370,7 +372,7 @@
   function buildPolicyBody(v) {
     const pick = (allowed, chosen) => allowed.filter((item) => (chosen || []).includes(item));
     const allowList = parseIdList(v.allowedApplications);
-    return {
+    const body = {
       name: String(v.name || "").trim(),
       description: String(v.description || "").trim(),
       compat: {
@@ -391,6 +393,12 @@
       },
       updates: { agent_updates: v.agentUpdates === "managed" ? "managed" : "manual" },
     };
+    // Optional settings are sent only when set, so policies without them stay valid for older agents.
+    if (v.directWine === "allow") body.compat.direct_wine = "allow";
+    if (UPDATE_CHANNELS.includes(v.updateChannel)) body.updates.channel = v.updateChannel;
+    const edr = String(v.requiredEdr || "").trim();
+    if (edr) body.security = { required_edr: edr };
+    return body;
   }
 
   function validatePolicyBody(body) {
@@ -409,6 +417,9 @@
     }
     for (const id of body.compat.allowed_applications || []) {
       if (!isAppId(id)) problems.push(`Allowed applications: “${id}” is not an application ID (e.g. com.example.app).`);
+    }
+    if (body.security && !EDR_RE.test(body.security.required_edr)) {
+      problems.push("Required EDR agent: mdatp, wazuh-agent, falcon-sensor or a systemd service name.");
     }
     return problems;
   }
@@ -1552,6 +1563,8 @@
       ["Identity", device.ephemeral ? "Live session (disappears at shutdown)" : "Installed system"],
       ["Certificate fingerprint", h("span", { class: "mono wrap-anywhere" }, device.certificate_fingerprint || "—")],
       ["Certificate expires", certificateExpiry(device.certificate_expires_at)],
+      ["Certificate renewed", device.certificate_renewed_at ? timeEl(device.certificate_renewed_at)
+        : "Not yet (devices renew after two thirds of the validity)"],
     ]));
   }
 
@@ -1596,6 +1609,7 @@
     if (!comp || !comp.document) return panel("Compliance", null, empty("No compliance report received yet."));
     const doc = comp.document;
     const sum = doc.summary || {};
+    const edr = (doc.checks || []).find((c) => c.id === "edr");
     return panel("Compliance", null,
       h("div", { class: "compliance-head" }, badge(sum.state),
         h("div", { class: "chips" }, chip("pass", sum.pass, "ok"), chip("warn", sum.warn, "warn"),
@@ -1604,6 +1618,8 @@
         ["Assessed", timeEl(doc.assessed_at)],
         ["Received", timeEl(comp.received_at)],
         ["Policy version", doc.policy_version],
+        ["Endpoint detection and response", edr ? badge(edr.status)
+          : "Not reported (agent too old, or posture reporting is off)"],
         ["Basis", doc.basis],
       ]),
       dataTable("Compliance checks", [
@@ -2037,12 +2053,14 @@
       ["Blocked applications", listText(compat.blocked_applications)],
       ["Allow list", compat.allowed_applications === null || compat.allowed_applications === undefined
         ? "No allow list" : listText(compat.allowed_applications, "Empty: no application may run")],
+      ["Direct Wine", compat.direct_wine === "allow" ? "Allowed outside the sandbox" : "Denied (sandbox only)"],
     ]);
   }
 
-  function agentFacts(a, u) {
+  function agentFacts(a, u, s) {
     const agent = a || {};
     const updates = u || {};
+    const security = s || {};
     return facts([
       ["Heartbeat interval", agent.heartbeat_seconds ? `${agent.heartbeat_seconds} s` : null],
       ["Inventory interval", agent.inventory_seconds ? `${agent.inventory_seconds} s` : null],
@@ -2050,6 +2068,8 @@
         ? h("div", { class: "chips" }, agent.allowed_commands.map((t) => h("span", { class: "chip" }, humanize(t))))
         : "None"],
       ["Agent updates", humanize(updates.agent_updates)],
+      ["Update channel", updates.channel ? humanize(updates.channel) : "Device default (update.conf)"],
+      ["Required EDR agent", security.required_edr ? mono(security.required_edr) : "None"],
     ]);
   }
 
@@ -2125,7 +2145,7 @@
           ["Issued", timeEl(doc.issued_at)],
           ["Published by", policy.created_by],
         ])),
-        panel("Agent and updates", null, agentFacts(doc.agent, doc.updates)),
+        panel("Agent and updates", null, agentFacts(doc.agent, doc.updates, doc.security)),
         panel("Windows applications", { wide: true }, compatFacts(doc.compat))),
       panel("History", { wide: true }, dataTable("Policy history", [
         { label: "Version", cell: (v) => mono(v.version) },
@@ -2168,6 +2188,14 @@
       { value: "manual", label: "Manual (Update agent is refused)" },
       { value: "managed", label: "Managed (Update agent is accepted)" },
     ], updates.agent_updates);
+    const directWine = selectEl([
+      { value: "deny", label: "Deny (sandbox only)" },
+      { value: "allow", label: "Allow outside the sandbox" },
+    ], compat.direct_wine === "allow" ? "allow" : "deny");
+    const updateChannel = selectEl([{ value: "", label: "Device default (update.conf)" }]
+      .concat(UPDATE_CHANNELS.map((c) => ({ value: c, label: humanize(c) }))), updates.channel || "");
+    const requiredEdr = h("input", { type: "text", maxlength: "64", autocomplete: "off", spellcheck: "false",
+      autocapitalize: "off", value: (doc.security || {}).required_edr || "" });
     const errors = h("div", { class: "form-errors" });
     const publish = button("Publish", null, { kind: "primary", type: "submit" });
     const cancel = button("Cancel", () => render({ quiet: true }));
@@ -2193,6 +2221,11 @@
         field("Inventory interval (seconds)", inventory, "300 to 604800."),
         field("Agent updates", agentUpdates, "Managed also needs UPDATE_POLICY=managed on the device.")),
       commands.node,
+      h("h3", null, "Device security and updates"),
+      h("div", { class: "form-grid" },
+        field("Direct Wine", directWine, "Deny keeps every Windows program in boswas-winapp's sandbox; allow is an administrators' opt-out."),
+        field("Update channel", updateChannel, "The Boswas repository suite the device follows; the address and key stay the device's own."),
+        field("Required EDR agent", requiredEdr, "mdatp, wazuh-agent, falcon-sensor or a systemd service name; empty: none. Devices without it running are non-compliant.")),
       errors,
       h("div", { class: "form-actions" }, cancel, publish));
     listen(form, "submit", async (event) => {
@@ -2213,6 +2246,9 @@
         inventorySeconds: inventory.value,
         allowedCommands: commands.values(),
         agentUpdates: agentUpdates.value,
+        directWine: directWine.value,
+        updateChannel: updateChannel.value,
+        requiredEdr: requiredEdr.value,
       });
       const problems = validatePolicyBody(body);
       if (problems.length) {
@@ -2269,12 +2305,24 @@
   // ---------------------------------------------------------------------------
   function verifyResult(v) {
     const r = v.result || {};
+    const last = r.last_checkpoint;
+    const signed = last
+      ? h("p", null, `${r.checkpoints} signed ${r.checkpoints === 1 ? "checkpoint" : "checkpoints"}; the newest (#${last.sequence}, `,
+        timeEl(last.created_at), `) covers ${last.event_count} events, ${r.uncovered_events} newer not yet covered.`)
+      : null;
+    const warnings = (r.warnings || []).map((w) => h("p", { class: "hint" }, w));
     if (r.valid) {
       return alertBox("ok", `The audit trail is intact: ${r.events} ${r.events === 1 ? "event" : "events"} verified along the hash chain.`,
+        signed, ...warnings,
+        h("p", { class: "hint" }, "Compare with the checkpoints your log server keeps: boswas-cp audit verify --checkpoints FILE --public-key FILE."),
         h("p", { class: "hint" }, "Checked ", timeEl(v.at), "."));
     }
-    return alertBox("bad", `The audit trail is broken at event #${r.first_invalid_event}. Events from that point on may have been altered or removed.`,
-      h("p", null, `${r.events} events before it verified. Investigate before relying on later entries.`),
+    const head = r.first_invalid_event
+      ? `The audit trail is broken at event #${r.first_invalid_event}. Events from that point on may have been altered or removed.`
+      : "The audit trail does not match its signed checkpoints. Events may have been altered or removed.";
+    return alertBox("bad", head,
+      ...(r.problems || []).slice(0, 5).map((p) => h("p", null, p)),
+      h("p", null, "Investigate before relying on the audit trail."),
       h("p", { class: "hint" }, "Checked ", timeEl(v.at), "."));
   }
 

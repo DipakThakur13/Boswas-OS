@@ -38,6 +38,7 @@ from boswas_compat import installer as compat_installer
 from boswas_compat import manifest as compat_manifest
 from boswas_compat.errors import WinAppError
 
+from .audit import AuditLog
 from .auth import Principal, new_token, split_token, verify_secret
 from .pki import Pki, PkiError, fingerprint_der
 from .store import Store
@@ -104,8 +105,11 @@ def redact(value, depth: int = 0):
 
 class ControlPlane:
     def __init__(self, store: Store, pki: Pki, *, public_url: str, artifacts_dir: Path, clock=time.time,
-                 device_cert_days: int = 365, offline_floor: int = 180, max_artifact_bytes: int = 4096 * 1024 ** 2):
+                 device_cert_days: int = 365, offline_floor: int = 180, max_artifact_bytes: int = 4096 * 1024 ** 2,
+                 checkpoint_every: int = 100, checkpoint_interval: int = 3600):
         self.store, self.pki = store, pki
+        self.audit = AuditLog(store, pki.audit_key, pki.audit_pub, export_path=pki.dir / "audit/checkpoints.jsonl",
+                              every_events=checkpoint_every, interval_seconds=checkpoint_interval, clock=clock)
         self.public_url = public_url.rstrip("/")
         self.artifacts_dir = Path(artifacts_dir)
         self.clock = clock
@@ -161,9 +165,9 @@ class ControlPlane:
         params.append(max(1, min(limit, 1000)))
         return [self._event(r) for r in self.store.query(sql, tuple(params))]
 
-    def verify_events(self) -> dict:
-        intact, count, broken = self.store.verify_events()
-        return {"valid": intact, "events": count, "first_invalid_event": broken}
+    def verify_events(self, *, public_pem: str | None = None, external: list[dict] | None = None) -> dict:
+        """The hash chain and its signed checkpoints (audit.py)."""
+        return self.audit.verify(public_pem=public_pem, external=external)
 
     # --- operators and enrollment tokens ------------------------------------------------------
     def add_operator(self, actor: str, name: str, role: str) -> dict:
@@ -319,6 +323,7 @@ class ControlPlane:
                              (*values, device_id))
             else:
                 conn.execute("UPDATE devices SET name = ?, profile = ?, policy_name = ?, certificate_fingerprint = ?, "
+                             "previous_certificate_fingerprint = NULL, certificate_renewed_at = NULL, "
                              "certificate_expires_at = ?, enrolled_at = ?, enrolled_with = ?, ephemeral = ?, "
                              "os_name = ?, os_version = ?, os_version_id = ?, os_build_id = ?, debian_version = ?, "
                              "kernel = ?, hardware = ?, agent_version = ?, updated_at = ? WHERE device_id = ?",
@@ -334,11 +339,24 @@ class ControlPlane:
                 "control_plane_url": self.public_url, "heartbeat_seconds": self._heartbeat_seconds(policy)}
 
     # --- device-facing ----------------------------------------------------------------------------
+    def device_by_fingerprint(self, fingerprint: str) -> dict | None:
+        """The device a certificate belongs to: its current one, or the one its last renewal replaced
+        until the device has used the new certificate once (so a renewal lost on the way does not
+        lock the device out). The first request with the new certificate ends the old one."""
+        row = self.store.one("SELECT * FROM devices WHERE certificate_fingerprint = ?", (fingerprint,))
+        if row is not None:
+            if row.get("previous_certificate_fingerprint"):
+                with self.store.transaction() as conn:
+                    conn.execute("UPDATE devices SET previous_certificate_fingerprint = NULL WHERE device_id = ? "
+                                 "AND certificate_fingerprint = ?", (row["device_id"], fingerprint))
+                row["previous_certificate_fingerprint"] = None
+            return row
+        return self.store.one("SELECT * FROM devices WHERE previous_certificate_fingerprint = ?", (fingerprint,))
+
     def device_for_certificate(self, certificate_der: bytes | None, device_id: str) -> dict:
         if not certificate_der:
             raise ServiceError("CERTIFICATE_REQUIRED", "a device certificate is required", status=401)
-        row = self.store.one("SELECT * FROM devices WHERE certificate_fingerprint = ?",
-                             (fingerprint_der(certificate_der),))
+        row = self.device_by_fingerprint(fingerprint_der(certificate_der))
         if row is None:
             if self.store.one("SELECT 1 FROM devices WHERE device_id = ?", (device_id,)):
                 raise forbidden("CERTIFICATE_REVOKED", "this certificate was replaced by a newer enrollment")
@@ -348,6 +366,42 @@ class ControlPlane:
         if row["status"] != "active":
             raise forbidden("DEVICE_RETIRED", "this device was retired")
         return row
+
+    def renew_certificate(self, device: dict, presented_der: bytes, doc: object) -> dict:
+        """A new certificate for a new device key, over the device's mutual-TLS connection.
+
+        Only an active device whose presented certificate is valid (TLS checked the chain and the
+        dates; the registry's expiry is checked again here) may renew. Expired certificates need a
+        new enrollment. The certificate it replaces stays usable until the device uses the new one.
+        """
+        doc = self._check(doc, "boswas-certificate-renewal/1", device)
+        presented = fingerprint_der(presented_der)
+        expires = device.get("certificate_expires_at") if presented == device["certificate_fingerprint"] else None
+        if expires and self.parse(expires) <= self.now():
+            raise forbidden("CERTIFICATE_EXPIRED", "the device certificate has expired; enroll the device again")
+        try:
+            if self.pki.csr_reuses_key(presented_der, doc["csr_pem"]):
+                raise bad("KEY_REUSED", "a renewal needs a new device key")
+            cert = self.pki.issue_device_certificate(doc["csr_pem"], device["device_id"], self.device_cert_days)
+        except PkiError as exc:
+            raise bad("INVALID_CSR", str(exc)) from exc
+        now = self.stamp()
+        with self.store.transaction() as conn:
+            current = conn.execute("SELECT certificate_fingerprint, status FROM devices WHERE device_id = ?",
+                                   (device["device_id"],)).fetchone()
+            if current is None or current["status"] != "active":
+                raise forbidden("DEVICE_RETIRED", "this device was retired")
+            # The certificate in use stays valid for the hand-over: the one the device presented now.
+            conn.execute("UPDATE devices SET certificate_fingerprint = ?, certificate_expires_at = ?, "
+                         "previous_certificate_fingerprint = ?, certificate_renewed_at = ?, updated_at = ? "
+                         "WHERE device_id = ?", (cert.fingerprint, cert.expires_at, presented, now, now,
+                                                 device["device_id"]))
+            self.record(EventType.CERTIFICATE_RENEWED, actor=f"device:{device['device_id']}",
+                        device_id=device["device_id"],
+                        detail={"previous": presented[:16], "certificate": cert.fingerprint[:16],
+                                "expires_at": cert.expires_at})
+        return {"device_id": device["device_id"], "certificate_pem": cert.pem, "certificate_fingerprint": cert.fingerprint,
+                "expires_at": cert.expires_at}
 
     def _check(self, doc: object, schema: str, device: dict) -> dict:
         if not isinstance(doc, dict) or doc.get("schema") != schema:
@@ -492,7 +546,8 @@ class ControlPlane:
     # --- registry (operators) ---------------------------------------------------------------------
     def _device_view(self, row: dict) -> dict:
         view = {k: row.get(k) for k in ("device_id", "name", "profile", "policy_name", "status", "enrolled_at",
-                                        "certificate_fingerprint", "certificate_expires_at", "agent_version",
+                                        "certificate_fingerprint", "certificate_expires_at",
+                                        "certificate_renewed_at", "agent_version",
                                         "device_state", "connection", "last_heartbeat_at", "reported_policy_version",
                                         "inventory_revision", "pending_results", "updated_at", "architecture")}
         view["ephemeral"] = bool(row.get("ephemeral"))
@@ -873,8 +928,8 @@ class ControlPlane:
         return int(json.loads(policy["document"])["agent"]["heartbeat_seconds"])
 
     def publish_policy(self, principal: Principal, body: object) -> dict:
-        if not isinstance(body, dict) or set(body) - {"name", "description", "compat", "agent", "updates"}:
-            raise bad("INVALID_REQUEST", "a policy has name, description, compat, agent and updates")
+        if not isinstance(body, dict) or set(body) - {"name", "description", "compat", "agent", "updates", "security"}:
+            raise bad("INVALID_REQUEST", "a policy has name, description, compat, agent, updates and security")
         name = body.get("name")
         if not isinstance(name, str) or not policydoc.NAME_RE.fullmatch(name):
             raise bad("INVALID_POLICY_NAME", "policy names are lower-case identifiers (max 32)")
@@ -883,6 +938,8 @@ class ControlPlane:
             doc = {"schema": policydoc.POLICY_SCHEMA, "name": name, "sequence": last + 1, "version": f"{name}-{last + 1}",
                    "issued_at": self.stamp(), "description": body.get("description", ""),
                    "compat": body.get("compat"), "agent": body.get("agent"), "updates": body.get("updates")}
+            if body.get("security") is not None:            # optional: absent keeps older agents compatible
+                doc["security"] = body["security"]
             problems = policydoc.validate_policy(doc)
             if problems:
                 raise unprocessable("INVALID_POLICY", problems[0], problems)
@@ -896,7 +953,10 @@ class ControlPlane:
                                                     doc["issued_at"], principal.actor))
             self.record(EventType.POLICY_UPDATED, actor=principal.actor,
                         detail={"version": doc["version"], "unlisted_apps": doc["compat"]["unlisted_apps"],
-                                "allowed_statuses": doc["compat"]["allowed_statuses"]})
+                                "allowed_statuses": doc["compat"]["allowed_statuses"],
+                                "direct_wine": doc["compat"].get("direct_wine", "deny"),
+                                "update_channel": policydoc.update_channel(doc),
+                                "required_edr": policydoc.required_edr(doc)})
         return self.get_policy(name)
 
     def _policy_view(self, row: dict) -> dict:
@@ -969,7 +1029,7 @@ class ControlPlane:
                 "security_events": security, "generated_at": self.stamp()}
 
     def sweep(self) -> dict:
-        """Mark silent devices offline and expire undelivered commands."""
+        """Mark silent devices offline, expire undelivered commands, sign an audit checkpoint when due."""
         now = self.now()
         offline = expired = 0
         for row in self.store.query("SELECT * FROM devices WHERE status = 'active' AND connection = 'online'"):
@@ -995,4 +1055,5 @@ class ControlPlane:
                     self.record(EventType.COMMAND_FAILED, actor="system:sweeper", device_id=row["device_id"],
                                 command_id=row["command_id"], detail={"type": row["type"], "status": status})
                     expired += 1
-        return {"offline": offline, "expired": expired}
+        checkpoint = self.audit.maybe_checkpoint()
+        return {"offline": offline, "expired": expired, "checkpoint": checkpoint["sequence"] if checkpoint else None}

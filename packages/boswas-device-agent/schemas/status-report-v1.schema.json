@@ -158,7 +158,14 @@
           "apt-trust",
           "screen-lock",
           "usb-policy",
-          "winapp-confinement"
+          "winapp-confinement",
+          "kernel-hardening",
+          "password-policy",
+          "ssh-hardening",
+          "core-dumps",
+          "time-sync",
+          "wine-direct",
+          "edr"
         ]
       },
       "additionalProperties": {

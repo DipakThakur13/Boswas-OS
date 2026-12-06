@@ -29,6 +29,11 @@ override_dh_auto_install:
 	install -D -m 0755 $(COMPAT)/runners/winapp-exec $(PKG)/usr/lib/boswas/compat/winapp-exec
 	# AppArmor profile and policy (conffiles)
 	install -D -m 0644 $(COMPAT)/policies/apparmor/boswas-winapp $(PKG)/etc/apparmor.d/boswas-winapp
+	# Direct Wine (outside boswas-winapp) denied unless DIRECT_WINE="allow":
+	# the profile, and the root helper and unit that load or unload it by policy
+	install -D -m 0644 $(REPO)/security/apparmor/boswas-wine-direct $(SHARE)/apparmor/boswas-wine-direct
+	install -D -m 0755 bin/boswas-wine-policy $(PKG)/usr/lib/boswas/compat/boswas-wine-policy
+	install -D -m 0644 systemd/boswas-wine-policy.service $(PKG)/usr/lib/systemd/system/boswas-wine-policy.service
 	install -D -m 0644 $(COMPAT)/policies/policy.conf $(PKG)/etc/boswas/compat/policy.conf
 	install -d -m 0755 $(PKG)/etc/boswas/compat/manifests
 	# Runtime facts, installer types, prefix defaults, manifest schema, catalog

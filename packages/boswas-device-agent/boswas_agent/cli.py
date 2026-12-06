@@ -33,6 +33,15 @@ JSON_SCHEMA = "boswas-device/1"
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_REFUSED, EXIT_UNAVAILABLE, EXIT_SOFTWARE = 0, 1, 2, 4, 5, 70
 
 
+def _certificate_text(cert: object) -> str | None:
+    """'valid; expires …, renewed from …' (None when the device has no certificate)."""
+    if not isinstance(cert, dict):
+        return None
+    state = {"valid": "valid", "renewal-due": "renewal due", "expired": "EXPIRED: enroll the device again"}.get(
+        cert.get("state"), str(cert.get("state")))
+    return f"{state}; expires {cert.get('expires_at')}, renewed from {cert.get('renew_after')}"
+
+
 class CliError(Exception):
     def __init__(self, message: str, code: int = EXIT_FAILED, reason: str = "failed"):
         super().__init__(message)
@@ -103,6 +112,7 @@ class Cli:
             ("Enrollment", status.get("enrollment")),
             ("Last contact", status.get("last_contact") or "never"),
             ("Last error", status.get("last_error")),
+            ("Certificate", _certificate_text(status.get("certificate"))),
             ("Policy", policy.get("version") or "local (not managed)"),
             ("Remote commands", "paused (maintenance)" if status.get("maintenance") else
              ("enabled" if status.get("remote_commands") else "disabled")),

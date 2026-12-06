@@ -96,6 +96,15 @@ class HttpsControlPlaneClient(ControlPlaneClient):
         except (KeyError, TypeError, ValueError) as exc:
             raise ConnectivityError("unexpected enrollment response") from exc
 
+    def renew_certificate(self, csr_pem: str) -> dict:
+        _, doc = self._request("POST", self._device("certificate"),
+                               {"schema": "boswas-certificate-renewal/1", "device_id": self.device_id,
+                                "csr_pem": csr_pem})
+        doc = doc or {}
+        if not isinstance(doc.get("certificate_pem"), str) or doc.get("device_id") != self.device_id:
+            raise ConnectivityError("unexpected certificate renewal response")
+        return {"certificate_pem": doc["certificate_pem"], "expires_at": str(doc.get("expires_at") or "")[:40]}
+
     def heartbeat(self, heartbeat: dict) -> HeartbeatResponse:
         _, doc = self._request("POST", self._device("heartbeat"), heartbeat)
         doc = doc or {}

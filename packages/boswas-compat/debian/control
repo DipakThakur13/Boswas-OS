@@ -26,6 +26,9 @@ Description: Boswas OS Windows application compatibility (WinCompat)
     directory, other applications, the network or devices unless the
     application's compatibility manifest grants it
   * the boswas-winapp AppArmor profile confines every Windows process
+  * running Wine directly, outside boswas-winapp, is denied by the
+    boswas-wine-direct AppArmor profile unless the policy allows it
+    (DIRECT_WINE="allow")
   * compatibility manifests (format v1) and a layered catalog with the
     statuses unknown, untested, experimental, tested, approved and blocked
   * device policy in /etc/boswas/compat/policy.conf

@@ -620,7 +620,8 @@ class SchemaSyncTests(unittest.TestCase):
         pairs = {"boswas-heartbeat/2": "heartbeat-v2", "boswas-status-report/1": "status-report-v1",
                  "boswas-inventory/1": "inventory-v1", "boswas-command-result/1": "command-result-v1",
                  "boswas-device-event/1": "device-event-v1", "boswas-enrollment-request/1": "enrollment-request-v1",
-                 "boswas-compliance-report/1": "compliance-report-v1"}
+                 "boswas-compliance-report/1": "compliance-report-v1",
+                 "boswas-certificate-renewal/1": "certificate-renewal-v1"}
         self.assertEqual(set(pairs), set(privacy.ALLOWLISTS))
         for message, name in pairs.items():
             self.assertEqual(set(privacy.ALLOWLISTS[message]), set(self.schema(name)["properties"]), message)

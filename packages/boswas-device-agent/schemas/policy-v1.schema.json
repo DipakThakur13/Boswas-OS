@@ -131,6 +131,13 @@
               }
             }
           ]
+        },
+        "direct_wine": {
+          "enum": [
+            "deny",
+            "allow"
+          ],
+          "description": "Optional. Wine outside boswas-winapp: deny (default) or allow (the boswas-wine-direct AppArmor profile is unloaded)."
         }
       }
     },
@@ -184,6 +191,32 @@
             "manual",
             "managed"
           ]
+        },
+        "channel": {
+          "enum": [
+            "dev",
+            "qa",
+            "stable"
+          ],
+          "description": "Optional. The device's update channel (suite <codename>-<channel> of the Boswas repository); absent: CHANNEL of /etc/boswas/update.conf."
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required_edr"
+      ],
+      "description": "Optional. Security requirements checked by `boswas status`.",
+      "properties": {
+        "required_edr": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9@_.-]{0,63}$",
+          "description": "An EDR agent that must be installed and running: mdatp, wazuh-agent, falcon-sensor or a systemd service name; null: none required."
         }
       }
     }

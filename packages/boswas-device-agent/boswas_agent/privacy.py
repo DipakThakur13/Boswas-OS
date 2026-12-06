@@ -18,6 +18,7 @@ from .inventory import TRACKED_PACKAGES
 from .models import CHECK_STATUSES, DEVICE_EVENT_TYPES, SECURITY_CHECK_IDS, AppState, DeviceState
 
 MAX_STRING = 4096
+MIN_INT, MAX_INT = -(2 ** 63), 2 ** 63 - 1
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,9 @@ ALLOWLISTS: dict[str, dict] = {
         "status": Enum(tuple(s.value for s in DEVICE_REPORTED_STATUSES)), "result": "result-map",
         "error": Nullable({"code": str, "message": str}), "reported_at": str,
     },
+    "boswas-certificate-renewal/1": {
+        "schema": str, "device_id": str, "csr_pem": str,
+    },
     "boswas-device-event/1": {
         "schema": str, "device_id": str, "events": ListOf({
             "type": Enum(tuple(t.value for t in DEVICE_EVENT_TYPES)), "occurred_at": str,
@@ -166,12 +170,15 @@ def _check(value, spec, where: str) -> None:
         raise PrivacyViolation(f"{where}: unexpected type {type(value).__name__}")
     if isinstance(value, str) and len(value) > MAX_STRING:
         raise PrivacyViolation(f"{where}: value too long")
+    # Every number fits a 64-bit integer column (SQLite on the Control Plane).
+    if isinstance(value, int) and not isinstance(value, bool) and not MIN_INT <= value <= MAX_INT:
+        raise PrivacyViolation(f"{where}: number out of range")
 
 
 def check(payload: dict) -> dict:
     """Return the payload unchanged if it is within its allowlist; raise otherwise."""
     schema = payload.get("schema") if isinstance(payload, dict) else None
-    if schema not in ALLOWLISTS:
-        raise PrivacyViolation(f"unknown message schema {schema!r}")
+    if not isinstance(schema, str) or schema not in ALLOWLISTS:
+        raise PrivacyViolation(f"unknown message schema {str(schema)[:80]!r}")
     _check(payload, ALLOWLISTS[schema], schema)
     return payload

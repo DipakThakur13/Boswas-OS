@@ -86,6 +86,13 @@ class PolicyStore:
         self._check_rendering(text)
         ensure_dir(self.paths.compat_dir, 0o755)
         atomic_write(self.paths.managed_policy, text, 0o644)
+        ensure_dir(self.paths.state_dir, 0o755)
+        for path, content in ((self.paths.managed_update, policydoc.render_update_conf(doc)),
+                              (self.paths.managed_security, policydoc.render_security_conf(doc))):
+            if content is None:
+                remove_file(path)
+            else:
+                atomic_write(path, content, 0o644)
         ensure_dir(self.paths.policy_dir, 0o700)
         write_json(self.current_path, {"envelope": envelope, "document": doc,
                                        "applied_at": format_time(utc_now())}, 0o600)
@@ -101,9 +108,15 @@ class PolicyStore:
         if parsed.problems or not parsed.require_apparmor:
             raise PolicyVerificationError(f"rendered policy rejected by boswas-compat: {list(parsed.problems)[:1]}")
 
+    def update_channel(self) -> str | None:
+        cur = self.current()
+        return policydoc.update_channel(cur["document"]) if cur else None
+
     def clear(self) -> None:
         """Back to the local policy (unenroll)."""
         remove_file(self.paths.managed_policy)
+        remove_file(self.paths.managed_update)
+        remove_file(self.paths.managed_security)
         remove_file(self.current_path)
 
 

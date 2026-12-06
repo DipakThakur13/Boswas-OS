@@ -77,6 +77,9 @@ mod round_pictures;
 #[cfg(test)]
 mod connect_pictures;
 mod security;
+// Fuzz-style tests of the parsers of untrusted input.
+#[cfg(test)]
+mod fuzz_tests;
 
 use std::{
     collections::HashMap,

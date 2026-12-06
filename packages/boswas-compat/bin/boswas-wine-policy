@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -IB
+"""Boswas WinCompat: load or unload the boswas-wine-direct AppArmor profile by policy (root)."""
+
+import os
+import sys
+
+# The unit-test hooks are never honoured by the installed program.
+for _hook in ("BOSWAS_SYSROOT", "BOSWAS_WINAPP_HOME"):
+    os.environ.pop(_hook, None)
+
+sys.path.insert(0, "/usr/lib/boswas/python")
+
+from boswas_compat.winedirect import main  # noqa: E402
+
+sys.exit(main())

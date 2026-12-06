@@ -8,7 +8,12 @@ BEGIN IMMEDIATE for every read-modify-write so state transitions are atomic.
 
 The events table is an append-only audit trail with a hash chain: every
 event stores the SHA-256 of its predecessor's hash and its own content, so
-`verify_events` detects any edited or deleted row.
+`verify_events` detects any edited or deleted row. Signed checkpoints of the
+chain (audit.py) are kept in audit_checkpoints.
+
+Schema 2: devices keep the fingerprint of the certificate a renewal replaced
+until the device uses the new one (previous_certificate_fingerprint), and
+the audit checkpoints.
 """
 
 from __future__ import annotations
@@ -20,7 +25,7 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 GENESIS = "0" * 64
 
 MIGRATIONS = {
@@ -156,6 +161,19 @@ CREATE TABLE events (
 );
 CREATE INDEX events_device ON events (device_id, id);
 CREATE INDEX events_type ON events (type, id);
+""",
+    2: """
+ALTER TABLE devices ADD COLUMN previous_certificate_fingerprint TEXT;
+ALTER TABLE devices ADD COLUMN certificate_renewed_at TEXT;
+CREATE INDEX devices_previous_fingerprint ON devices (previous_certificate_fingerprint);
+CREATE TABLE audit_checkpoints (
+    sequence INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    event_count INTEGER NOT NULL,
+    last_event_id INTEGER NOT NULL,
+    head_hash TEXT NOT NULL,
+    envelope TEXT NOT NULL
+);
 """,
 }
 

@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from boswas_compat import policy as compat_policy
@@ -59,7 +60,16 @@ OFFLINE_AFTER_FAILURES = 3
 RUNTIME_CHECK_SECONDS = 600
 MAX_WAIT = 60
 BOSWAS = "/usr/bin/boswas"
+# Root units that apply parts of a policy outside the agent's sandbox: the APT
+# source for the update channel (boswas-os) and direct Wine (boswas-compat).
+POLICY_UNITS = ("boswas-apt-sources.service", "boswas-wine-policy.service")
 REPORTED_CHECKS = SECURITY_CHECK_IDS + ("updates", "agent", "enrollment")
+# The device certificate is renewed over mutual TLS once two thirds of its
+# lifetime have passed (a 365-day certificate: after about 243 days), so a
+# device that is offline for weeks still renews before it expires. A failed
+# attempt is retried after RENEW_RETRY_SECONDS.
+RENEW_AT = 2 / 3
+RENEW_RETRY_SECONDS = 3600
 _TOKEN_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
 
 
@@ -119,6 +129,8 @@ class Agent:
         self.last_attempt: str | None = None
         self.last_error: str | None = None
         self.revoked = False
+        self.certificate_expired = False
+        self.next_renewal_attempt = 0.0
         self.runtime: dict | None = None
         self.inventory_ok: bool | None = None
         self.compliance_failed = False
@@ -202,6 +214,14 @@ class Agent:
             except OSError as exc:
                 log.error("cannot prepare %s: %s", directory, exc)
         self._recover_interrupted()
+        try:
+            recovered = self.credentials.recover()
+        except (CredentialError, OSError) as exc:
+            recovered = None
+            log.error("device credentials: %s", exc)
+        if recovered:
+            log.warning("device credentials: %s", recovered)
+            self.events.append(EventType.SECURITY_EVENT.value, recovered)
         self.evaluate()
 
     # --- Control Plane client ---------------------------------------------------------------------
@@ -329,9 +349,9 @@ class Agent:
                 uptime = int(float(raw.split()[0]))
             except (ValueError, IndexError):
                 uptime = 0
-        channel = "unknown"
+        channel = self.policy.update_channel() or "unknown"
         update_conf = read_bytes(self.paths.root / "etc/boswas/update.conf", 65536)
-        if update_conf:
+        if update_conf and channel == "unknown":
             from .config import parse
             channel = parse(update_conf.decode("utf-8", errors="replace")).get("CHANNEL") or "unknown"
         security = {r.id: r.status for r in results if r.id in SECURITY_CHECK_IDS}
@@ -358,9 +378,59 @@ class Agent:
         value = settings.get(key)
         return int(value) if isinstance(value, int) else self.config.number(config_key)
 
+    # --- device certificate ------------------------------------------------------------------
+    def certificate_status(self) -> dict | None:
+        """Validity of the device certificate and when it will be renewed."""
+        validity = self.credentials.certificate_validity() if self.credentials.has_credential() else None
+        if validity is None:
+            return None
+        not_before, not_after = validity
+        renew_after = not_before + (not_after - not_before) * RENEW_AT
+        now = datetime.fromtimestamp(self.clock(), timezone.utc)
+        state = "expired" if now >= not_after else "renewal-due" if now >= renew_after else "valid"
+        return {"not_before": format_time(not_before), "expires_at": format_time(not_after),
+                "renew_after": format_time(renew_after.replace(microsecond=0)), "state": state}
+
+    def check_certificate_expiry(self) -> bool:
+        """False (and the device stops talking to the Control Plane) once the certificate has expired:
+        an expired certificate cannot be renewed, only replaced by enrolling again."""
+        status = self.certificate_status()
+        if status is None or status["state"] != "expired":
+            return True
+        if not self.certificate_expired:
+            self.certificate_expired = True
+            self.revoked = True
+            self.last_error = (f"the device certificate expired on {status['expires_at']}; "
+                               "enroll the device again (boswas-device enroll)")
+            log.error("%s", self.last_error)
+            self.report_event(EventType.SECURITY_EVENT, self.last_error)
+        return False
+
+    def renew_certificate_if_due(self, client: ControlPlaneClient) -> None:
+        status = self.certificate_status()
+        if status is None or status["state"] != "renewal-due" or self.clock() < self.next_renewal_attempt:
+            return
+        try:
+            csr = self.credentials.create_renewal_csr(self.device_id)
+            result = client.renew_certificate(csr)
+            self.credentials.store_renewed_certificate(result["certificate_pem"], self.device_id)
+        except (ConnectivityError, ControlPlaneRejected, CredentialError, OSError, KeyError, TypeError) as exc:
+            self.next_renewal_attempt = self.clock() + RENEW_RETRY_SECONDS
+            log.warning("device certificate renewal failed (%s); trying again in %d minutes", exc,
+                        RENEW_RETRY_SECONDS // 60)
+            if isinstance(exc, ControlPlaneRejected):
+                self.report_event(EventType.SECURITY_EVENT, f"device certificate renewal refused ({exc.code})")
+            return
+        renewed = self.certificate_status() or {}
+        message = f"device certificate renewed; valid until {renewed.get('expires_at', 'unknown')}"
+        log.info("%s", message)
+        self.events.append(EventType.CERTIFICATE_RENEWED.value, message)
+
     def sync(self) -> None:
         now = self.clock()
         self.last_attempt = format_time(utc_now())
+        if not self.check_certificate_expiry():
+            return
         try:
             client = self.client()
             heartbeat = Heartbeat(device_id=self.device_id, agent_version=__version__,
@@ -378,6 +448,7 @@ class Agent:
             if self.config.remote_commands and not self.local["maintenance"]:
                 self.fetch_commands(client)
             self.flush_outbox(client)
+            self.renew_certificate_if_due(client)
             self.heartbeat_seconds = response.next_heartbeat_seconds
             self.next_sync = now + min(response.next_heartbeat_seconds,
                                        self.interval("heartbeat_seconds", "HEARTBEAT_INTERVAL"))
@@ -424,6 +495,21 @@ class Agent:
             return
         if changed:
             self.report_event(EventType.POLICY_UPDATED, f"policy {doc['version']} applied")
+            self.apply_system_policy()
+
+    def apply_system_policy(self) -> None:
+        """Ask systemd to run the units that apply the update channel and direct Wine (best effort:
+        each unit reads the managed files and the local configuration itself and fails closed)."""
+        if not self.is_root:
+            return
+        for unit in POLICY_UNITS:
+            try:
+                proc = self._run(["systemctl", "start", "--no-block", unit], capture_output=True, text=True,
+                                 timeout=60, check=False)
+                if proc.returncode != 0:
+                    log.warning("%s could not be started: %s", unit, (proc.stderr or "").strip()[:200])
+            except (OSError, subprocess.SubprocessError) as exc:
+                log.warning("%s could not be started: %s", unit, exc)
 
     def fetch_commands(self, client: ControlPlaneClient) -> None:
         received = False
@@ -580,6 +666,7 @@ class Agent:
             "enrolled_at": enrollment.get("enrolled_at"),
             "profile": enrollment.get("profile") or self.config.values.get("DEVICE_PROFILE") or None,
             "certificate_fingerprint": self.credentials.certificate_fingerprint() if self.enrolled else None,
+            "certificate": self.certificate_status() if self.enrolled else None,
             "policy": self.policy.summary(),
             "last_contact": self.last_contact,
             "last_attempt": self.last_attempt,
@@ -646,6 +733,8 @@ class Agent:
                                         "enrolled_at": format_time(utc_now()), "profile": result.profile}
             self._save_local_state()
         self.revoked = False
+        self.certificate_expired = False
+        self.next_renewal_attempt = 0.0
         self.consecutive_failures = 0
         self.backoff.success()
         self.events.append(EventType.DEVICE_REGISTERED.value, f"enrolled with {self.config.control_plane_url}")
@@ -671,6 +760,7 @@ class Agent:
             self.consecutive_failures = 0
         self.events.append(EventType.SECURITY_EVENT.value, "device unenrolled by a local administrator; the local "
                                                            "WinCompat policy applies again")
+        self.apply_system_policy()
         self.wake.set()
         return {"enrolled": False}
 

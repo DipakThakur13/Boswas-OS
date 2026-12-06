@@ -31,7 +31,8 @@ trap 'rm -rf "$stage"' EXIT
 # menu's theme with the artwork.
 rsync -a --exclude '__pycache__' --exclude '/packages/*/target/' --exclude '/packages/*/build/' \
 	--include '/build/' --include '/build/scripts/***' --exclude '/build/*' \
-	--include '/config/' --include '/config/boswas/***' --include '/config/live-build/***' --exclude '/config/*' \
+	--include '/config/' --include '/config/boswas/***' --include '/config/apt/***' --include '/config/live-build/***' \
+	--exclude '/config/*' \
 	--include '/compatibility/***' --include '/desktop/***' --include '/installer/***' \
 	--include '/packages/***' --include '/security/***' --include '/control-plane/***' \
 	--exclude '/*' \

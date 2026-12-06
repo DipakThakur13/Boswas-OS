@@ -1,15 +1,21 @@
-# EXAMPLE ONLY - not installed, not active.
+# EXAMPLE ONLY - not installed. What /etc/apt/sources.list.d/boswas.sources
+# looks like on a device: boswas-apt-sources (boswas-os) writes it from
+# /etc/boswas/update.conf when REPOSITORY is set and the Boswas archive
+# keyring is installed.
 #
-# How Boswas OS devices will consume the Boswas APT repository once it exists
-# (docs/architecture/update-architecture.md). The channel component follows
-# CHANNEL in /etc/boswas/update.conf (dev | qa | stable).
+# One suite per update channel, "<Debian codename>-<channel>": trixie-dev,
+# trixie-qa, trixie-stable. The channel is CHANNEL in update.conf, or the
+# channel the device's signed Control Plane policy selects (updates.channel).
+# A policy chooses the channel only, never the address or the key.
 #
-# The keyring will be shipped by a future boswas-archive-keyring package and
-# contains ONLY the public repository signing key. Private signing keys are
-# never stored in this repository.
+# The keyring holds ONLY the public repository signing key, exported with
+# build/scripts/release-repo.py export-key and committed as
+# config/apt/boswas-archive-keyring.pgp after the key ceremony
+# (docs/security/release-signing.md). Private keys never enter this
+# repository.
 #
 # Types: deb
 # URIs: https://repo.boswas.invalid/boswas-os
-# Suites: trixie
-# Components: stable
+# Suites: trixie-stable
+# Components: main
 # Signed-By: /usr/share/keyrings/boswas-archive-keyring.pgp

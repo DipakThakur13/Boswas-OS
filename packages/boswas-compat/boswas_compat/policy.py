@@ -61,6 +61,9 @@ class Policy:
     # list (None: no allow list; every ID that passes the other rules).
     blocked_applications: frozenset = frozenset()
     allowed_applications: frozenset | None = None
+    # DIRECT_WINE="allow": Wine may also be run directly, outside boswas-winapp
+    # (the boswas-wine-direct AppArmor profile is unloaded). Default: deny.
+    direct_wine: bool = False
     managed: bool = False
     source: str | None = None
     problems: tuple[str, ...] = ()
@@ -131,6 +134,9 @@ class Policy:
             return frozenset(i for i in ids if valid_id(i))
 
         allowed_raw = values.get("ALLOWED_APPLICATIONS", "").strip()
+        direct = values.get("DIRECT_WINE", "deny").strip().lower()
+        if direct not in ("allow", "deny"):
+            problems.append(f"DIRECT_WINE={values['DIRECT_WINE']!r} is not allow/deny")
         return cls(
             allowed_statuses=statuses,
             unlisted_apps=unlisted == "allow",
@@ -142,6 +148,7 @@ class Policy:
             winetricks_allowed=frozenset(v for v in verbs if v not in bad_verbs),
             blocked_applications=id_set("BLOCKED_APPLICATIONS"),
             allowed_applications=id_set("ALLOWED_APPLICATIONS") if allowed_raw else None,
+            direct_wine=direct == "allow",
             managed=managed,
             source=str(path),
             problems=tuple(problems),
@@ -190,6 +197,7 @@ class Policy:
             "winetricks_allowed": sorted(self.winetricks_allowed),
             "blocked_applications": sorted(self.blocked_applications),
             "allowed_applications": None if self.allowed_applications is None else sorted(self.allowed_applications),
+            "direct_wine": "allow" if self.direct_wine else "deny",
             "problems": list(self.problems),
         }
 

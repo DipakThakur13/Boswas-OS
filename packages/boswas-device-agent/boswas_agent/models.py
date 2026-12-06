@@ -98,6 +98,8 @@ class EventType(str, Enum):
     DEVICE_UPDATED = "DEVICE_UPDATED"
     DEVICE_RETIRED = "DEVICE_RETIRED"
     COMMAND_CANCELLED = "COMMAND_CANCELLED"
+    # A device renewed its certificate over mutual TLS (recorded by the Control Plane).
+    CERTIFICATE_RENEWED = "CERTIFICATE_RENEWED"
 
 
 # Events a device may report; the others are recorded by the Control Plane itself.
@@ -109,7 +111,8 @@ CHECK_STATUSES = ("PASS", "WARN", "FAIL", "INFO", "UNKNOWN")
 # Posture checks a status report may summarise (IDs from `boswas status`).
 SECURITY_CHECK_IDS = ("secure-boot", "tpm", "disk-encryption", "firewall", "apparmor", "audit",
                       "ssh-server", "root-account", "apt-trust", "screen-lock", "usb-policy",
-                      "winapp-confinement")
+                      "winapp-confinement", "kernel-hardening", "password-policy", "ssh-hardening",
+                      "core-dumps", "time-sync", "wine-direct", "edr")
 
 
 @dataclass(frozen=True)
