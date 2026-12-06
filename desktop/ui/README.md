@@ -81,6 +81,32 @@ Each theme maps roles to palette references:
 The dark theme has a light accent with dark text on it; the light theme a
 dark accent with white text.
 
+### Contrast themes (`contrast`)
+
+Accessibility > Contrast themes, like Windows' and with Boswas's own names
+and colours. Each theme is a set of system colours: `background` and `text`,
+`hyperlink`, `disabled-text`, `selected-text` on `selected-background` (the
+selection, the hover outline and the accent) and `button-text` on
+`button-face`; `scheme` says whose icons go with it.
+
+| Theme | Scheme | Background | Text | Hyperlink | Disabled | Selected | Button |
+|-------|--------|------------|------|-----------|----------|----------|--------|
+| `lagoon` (Lagoon) | dark | `#1A1F24` | `#FFFFFF` | `#7DE3F0` | `#A9B0B6` | `#0E252C` on `#8CE0EC` | `#FFFFFF` on `#1A1F24` |
+| `dune` (Dune) | light | `#FDF8EC` | `#2B2721` | `#145468` | `#57534B` | `#FFF6E6` on `#8A3A0C` | `#2B2721` on `#FDF8EC` |
+| `dusk` (Dusk) | dark | `#262B33` | `#FFFFFF` | `#7AE8DA` | `#B3B9BF` | `#1A2530` on `#A8C6E4` | `#B9F5EF` on `#262B33` |
+| `starlight` (Starlight) | dark | `#000000` | `#FFFFFF` | `#9C9CFF` | `#A8A8A8` | `#220E3A` on `#DABAFF` | `#FFEA4D` on `#000000` |
+
+Every text has at least 7:1 against what it is drawn on (WCAG 2.1 AAA,
+1.4.6) and the selected background at least 3:1 against the background;
+`tests/test_tokens.py`, the Rust `boswas-ui` and the Qt toolkit's tests
+measure it. The compositor's `[accessibility] contrast_theme` chooses one;
+`boswas-ui` (`Theme::contrast`, `Theme::chosen`) and `boswas_fluent`
+(`Theme(..., contrast=...)`) make their roles from the system colours (all
+surfaces the background, all text the text, muted text the disabled text,
+outlines and focus the text, the accent the selected background), glass is
+off, and hover is an outline in the selected background instead of a
+translucent layer.
+
 ### Strokes, fills and materials
 
 | Token | What it is |
@@ -178,7 +204,9 @@ Logical pixels, shared by the shell and the compositor's window frames:
 | Other tools on a device | Run time | `boswas-branding` installs the file as `/usr/share/boswas/ui/tokens.json` |
 
 A change to `tokens.json` therefore needs: the colour schemes and the
-icons regenerated and committed, and the Rust packages rebuilt. The Qt
+icons regenerated and committed, and the Rust packages rebuilt. (No
+generated file reads `contrast`: the KDE schemes and the icons stay as
+they are.) The Qt
 applications pick it up with the next `boswas-branding`.
 
 ## The KDE colour schemes
