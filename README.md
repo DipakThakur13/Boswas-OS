@@ -45,7 +45,11 @@ hardware, not a public Linux distribution.
 >   branded terminal, on a Debian 13 base
 > - a Live USB that boots straight to a usable desktop; installation only
 >   by explicit choice
-> - security baseline and encrypted installer
+> - security baseline and an encrypted installer: the TPM unlocks the disk,
+>   with a 48-digit recovery key shown once and, on managed devices, escrowed
+>   to the Control Plane
+> - **hardware certification kit:** `boswas hwreport` and a test plan for
+>   certifying a laptop model
 > - `boswas` status tools
 > - **WinCompat:** Windows applications in isolated, AppArmor-confined Wine
 >   sandboxes (`boswas-winapp`); **64-bit and 32-bit Windows applications**
@@ -88,10 +92,11 @@ speaks, and the native compositor implements it.
 The native desktop replaces KDE Plasma, KWin, SDDM and Plymouth in the image
 manifest (they are pinned out; ADRs in
 [docs/architecture/decisions.md](docs/architecture/decisions.md)). It is new
-and has **not run on real hardware**: it was booted from the built
-packages in a virtual machine on another distribution's base system, not
-from the image (ADR-0044), and it has not run against the real system
-services.
+and has **not run on real hardware**. In round 8 it was built from Debian
+13's own mirrors into the installer image and booted in a virtual PC (QEMU
+with Secure Boot and a software TPM 2.0): the live session, an encrypted
+installation on NVMe, TPM unlock and the recovery key (ADR-0072). Real
+graphics, Wi-Fi, Bluetooth, sound, sleep and battery have not been tried.
 
 What it does today:
 
@@ -170,16 +175,13 @@ What it does today:
 
 | Verified in the development sandbox | Not yet verified |
 |-------------------------------------|------------------|
-| Rust unit tests of the compositor, shell, service backends, UI library and boot screen | Building the ISO with the new manifest |
-| Compositor end-to-end tests on its headless backend with real clients: protocol trust, the control socket, window management, screen capture behind consent, an X11 program, the session lock | The QEMU boot test (`tests/boot/qemu_boot_test.py`, rewritten for the new desktop) |
-| The service backends against stand-ins of NetworkManager, BlueZ, UPower, logind, polkit and the sound server | The same backends against the real daemons; first of all the polkit agent, which every administrator action from the desktop needs |
-| The Qt toolkit, the system applications and the settings sections on Qt's offscreen platform, with stand-ins for cameras, drives and services | The hardware path: DRM/KMS, libinput, libseat (compiled, not run) |
-| Three opt-in settings tests against the real compositor on its headless backend | The greetd login on a real boot; the boot screen on real hardware, including the disk-unlock prompt |
-| | The system applications and Control Center on the running desktop, and with real devices (a camera, removable drives, sound) |
-| | Screen sharing through the portal; Wine and Waydroid on the new desktop |
-| | Whether Debian trixie resolves the new image manifest's dependencies and has every package under the name used |
-| Round 8: a domain join and domain sign-in against a Samba AD lab; printing to files with a private CUPS; Scanner with SANE's test backend; Orca 48.1 reading the shell on the headless compositor; apt accepting and refusing the signed repository; certificate renewal over real mutual TLS; audit tampering detected | NetworkManager's secret agent, 802.1X and VPNs, Bluetooth pairing and the screen chooser against the real daemons and portal; cups-pk-helper; real printers, scanners and tokens; Debian 13's `sqv`; AppArmor enforcing the direct-Wine denial; the package build, lintian and the package stage of round 8 |
-| Round 8, second batch: TPM sealing, the recovery key and its fallback on a LUKS2 volume with a software TPM, and the initramfs script; escrow over real mutual TLS; X11 applications sharp at 200 % on the headless compositor; the copy to a second device between two software renderers; Switch user up to the helper's refusal; the security review's attacks (AT-SPI, firewall) failing after the fixes | A real boot with a TPM (no device-mapper in the sandbox: no disk was actually opened); Switch user on real logind and virtual terminals; a second GPU, NVIDIA and HDR monitors on hardware; the review's fixes against real NetworkManager, BlueZ, openconnect and AppArmor |
+| Rust unit tests of the compositor, shell, service backends, UI library and boot screen | Real hardware: graphics (OpenGL ES, NVIDIA, a second GPU, refresh rates above 60 Hz), Wi-Fi, Bluetooth, sound, cameras, sleep, the battery, a firmware TPM |
+| Compositor end-to-end tests on its headless backend with real clients: protocol trust, the control socket, window management, screen capture behind consent, an X11 program, the session lock | The scripted QEMU boot test (`tests/boot/qemu_boot_test.py`, with its new `tpm` scenario): the image was booted by hand, not by the script |
+| The service backends against stand-ins of NetworkManager, BlueZ, UPower, logind, polkit and the sound server | The same backends against the real daemons for 802.1X, VPNs, Bluetooth pairing and the screen chooser; Switch user on real logind and virtual terminals |
+| The Qt toolkit, the system applications and the settings sections on Qt's offscreen platform, with stand-ins for cameras, drives and services | The system applications and Control Center with real devices (a camera, removable drives, sound, printers, scanners, tokens); adding a printer through cups-pk-helper |
+| Round 8: a domain join and domain sign-in against a Samba AD lab; printing to files with a private CUPS; Scanner with SANE's test backend; Orca 48.1 reading the shell on the headless compositor; apt accepting and refusing the signed repository; certificate renewal over real mutual TLS; audit tampering detected | Debian 13's `sqv` with the Boswas repository; escrow of a recovery key from an installed image to a Control Plane |
+| Round 8, second batch: TPM sealing and the recovery key on a LUKS2 volume with a software TPM; escrow over real mutual TLS; X11 applications sharp at 200 %; the copy to a second device between two software renderers; the security review's attacks (AT-SPI, firewall) failing after the fixes | A second GPU, NVIDIA and HDR monitors on hardware |
+| **Round 8, the image** (ADR-0072): built from Debian 13's mirrors (1,641 packages; lintian clean; package stage 135 pass, 0 fail); booted in QEMU with Secure Boot and a TPM: the live desktop, an offline encrypted installation on NVMe with the recovery key shown once, TPM unlock with no prompt, the recovery prompt after Secure Boot was turned off, unlocking with the key, sealing again, a new key, no key in any log; Orca at the login screen; Wine denied outside its sandbox by AppArmor; the shell as NetworkManager's secret agent; `boswas status` compliant | The fixes made after that boot in a rebuilt image (see below) |
 
 The full account, with test counts, is in
 [docs/architecture/verification.md](docs/architecture/verification.md).
@@ -208,11 +210,31 @@ reviewers found two high, five medium and fifteen low issues (none
 critical); all were confirmed and fixed, two of them only partly, and
 the remaining risks are written down in ADR-0065 to ADR-0069.
 
+**The image (ADR-0072)** was then built from Debian 13's own mirrors
+(3.17 GB, Debian 13.8, kernel 6.12, an SBOM of 2,028 components written by
+every build) and booted in QEMU with Secure Boot and a software TPM, as
+described in the table above. The boot found two installer bugs (the
+recovery-key step read the passphrase as the installer's own answers, and
+its question could not end), fixed and re-verified on a second, full
+installation, and six more problems, fixed afterwards in the tree: Files
+crashed under the emulator (a QEMU defect in an instruction Qt uses; the
+toolkit now keeps its glass images clear of it), desktop notifications
+failed with Debian's QtDBus (the security notice after a recovery-key start
+and Clock's alarms), the live system's packages stayed on the installed
+system, the initramfs was 138 MB (now 66–116 MB with only the graphics
+drivers the device has), speech on the login screen ran without the
+system's language, and Chromium's recommendation brought a second
+notification server (every package that provides one is now kept out).
+These fixes are tested but **not yet seen in a rebuilt image**. Round 8
+also added a **hardware certification kit**: `boswas hwreport`, private by
+default, and a test plan for certifying a laptop model
+([certification.md](docs/deployment/certification.md)).
+
 **What still stands:**
 
-- **Never run on real hardware, or from its own image on Debian 13:** the
-  image with round 8's packages has not been built, and round 8's package
-  build, lintian and package stage have not run.
+- **Never run on real hardware:** the image has run only in a virtual PC.
+  Certifying laptop models with the kit is the next step, and the fixes
+  made after the image's boot need a rebuilt image.
 - **No external security review or penetration test** (the review of
   round 8 was internal), no service agreement (the support terms are
   placeholders), no CIS certification.
@@ -248,12 +270,11 @@ the remaining risks are written down in ADR-0065 to ADR-0069.
   Entra Domain Services (no MFA or Conditional Access at sign-in); no
   zero-touch enrolment yet.
 - **Not yet verified against the real services:** NetworkManager, BlueZ
-  and the portal for the new prompts; cups-pk-helper; real printers,
-  scanners and tokens; speech of the screen reader on the login screen;
-  logind and virtual terminals for Switch user; a real TPM and boot for
-  device encryption.
-- **In progress:** the image build with round 8's packages and its first
-  boots.
+  and the portal for the new prompts (on the image the shell did register
+  as NetworkManager's secret agent); cups-pk-helper; real printers,
+  scanners and tokens; audible speech (the image's screen reader started
+  on the login screen, but the virtual PC has no sound device); logind and
+  virtual terminals for Switch user; a firmware TPM on real hardware.
 - Also: no live blur where the compositor draws without a GPU, X11
   applications are not isolated from each other, no input method in the
   image, one window cannot be shared (only a whole monitor).
@@ -295,6 +316,7 @@ build/output/
   Boswas-OS-v3-alpha-amd64.iso            bootable live + installer ISO (BIOS and UEFI, Secure Boot)
   Boswas-OS-v3-alpha-amd64.sha256         checksum (sha256sum -c)
   Boswas-OS-v3-alpha-amd64.manifest.txt   build facts + full package list
+  Boswas-OS-v3-alpha-amd64.sbom.cdx.json  software bill of materials (CycloneDX 1.5)
   boswas-control-plane_<version>_all.deb  the Control Plane server package (not part of the ISO)
 build/manifest/<build-id>.json            machine-readable build record
 build/logs/                               build and test logs
@@ -322,6 +344,10 @@ and choose one of:
 - **Live session:** user `boswas`, password `live`, nothing is saved.
 - **Install Boswas OS:** guided installation with LVM inside LUKS2. You set
   the administrator account and the encryption passphrase; root stays locked.
+  At the end the installer shows a **48-digit recovery key** once: write it
+  down. The first start asks for the passphrase once; from then on the TPM
+  unlocks the disk, and the recovery key opens it when the TPM refuses
+  (after a firmware or Secure Boot change, or in another computer).
 
 Details: [docs/deployment/installation.md](docs/deployment/installation.md).
 
@@ -336,6 +362,7 @@ boswas-winapp list
 boswas-compat-manager       # the same, graphically ("Compatibility Manager")
 boswas-device status        # device agent: state, identity, Control Plane connection, certificate
 boswas-compat-report --out ~/report setup.exe   # test a Windows installer, write a report
+boswas hwreport -o ~/hwreport                    # hardware report for certification (no personal data)
 ```
 
 ## What is in v3 alpha
@@ -348,10 +375,10 @@ boswas-compat-report --out ~/report setup.exe   # test a Windows installer, writ
 | Design system | Boswas UI v3: the Fluent design language with Boswas's own colours (the Prism palette), icons and typeface, as design tokens in one file ([desktop/ui](desktop/ui/README.md)). The shell, the window frames, the boot screen, the Qt toolkit of the Boswas applications ([desktop/ui/qt](desktop/ui/qt/README.md)), the KDE colour schemes, the Boswas Prism icon pack ([desktop/icons](desktop/icons/README.md)) and the Boswas-Cursors pointer theme ([desktop/cursors](desktop/cursors/README.md)) all read it |
 | Branding | Built from the official Boswas Group logo and lettering ([desktop/branding](desktop/branding/README.md)) |
 | Boot | GRUB for BIOS and UEFI; Debian-signed shim/GRUB/kernel for Secure Boot; Boswas boot menu; the Boswas boot screen (`boswas-bootsplash`, Rust: boot, shutdown, restart and the disk-unlock prompt, drawn from vector outlines at the display's size, with motion, [packages/boswas-bootsplash](packages/boswas-bootsplash/README.md)) |
-| Installer | Debian Installer (live mode), Boswas banner, policy: full-disk encryption, root locked, host `boswas-device`; firmware pool on the medium, no network needed, signed APT sources and an installation report written at the end |
+| Installer | Debian Installer (live mode), Boswas banner, policy: full-disk encryption, root locked, host `boswas-device`; firmware pool on the medium, no network needed, signed APT sources and an installation report written at the end; a 48-digit recovery key shown once, TPM unlock from the first start on (clevis, PCR 7), only the graphics drivers the device has in its initramfs |
 | Security | nftables (inbound deny; printer and scanner discovery answers from the local link only), AppArmor (also denying Wine outside its sandbox), auditd rules, sudo/pwquality policy, kernel hardening, no SSH server, security-only automatic updates, enforced screen lock; a required EDR agent checked by `boswas status`; a hardening benchmark mapped to the CIS sections ([docs/security](docs/security/benchmark.md)); release-signing tooling and an SBOM (no release signed yet) |
 | Identity | Work and school accounts through realmd, SSSD and adcli (`boswas-identity`, `boswas-sysops`), domain sign-in and expired passwords at the login and lock screens, Kerberos single sign-on in Firefox ESR |
-| Tools | `boswas`, `boswas-info`, `boswas-status` (read-only, `--json`) |
+| Tools | `boswas`, `boswas-info`, `boswas-status` (read-only, `--json`), `boswas hwreport` (hardware report for certification, private by default) |
 | Compatibility | Wine 10, **64-bit and 32-bit Windows applications** (`wine32:i386`). `boswas-winapp`: one prefix per application, bubblewrap sandbox, `boswas-winapp` AppArmor profile, PE header detection, compatibility manifests and catalog, policy, "Run with Boswas". Compatibility Manager (PySide6). Linux applications: APT (signed Debian repositories), Flatpak (approved remotes only), AppImage. Android: `boswas-android` + Waydroid (opt-in) |
 | Device management | `boswas-device-agent` (sandboxed service, per-user session agent, `boswas-device`), mutual TLS to the Boswas Control Plane (`control-plane/`, server package): enrollment, certificate renewal, heartbeat, inventory, typed commands, signed policies (also the update channel, the required EDR agent and direct Wine), catalog, audit with signed checkpoints, dashboard with single sign-on |
 
@@ -372,6 +399,7 @@ boswas-compat-report --out ~/report setup.exe   # test a Windows installer, writ
 | Hardening benchmark, EDR, release signing, support lifecycle | [benchmark.md](docs/security/benchmark.md), [edr.md](docs/security/edr.md), [release-signing.md](docs/security/release-signing.md), [support-lifecycle.md](docs/security/support-lifecycle.md) |
 | Installation | [docs/deployment/installation.md](docs/deployment/installation.md) |
 | Hardware Compatibility List | [docs/deployment/hardware-compatibility.md](docs/deployment/hardware-compatibility.md) |
+| Certifying a laptop model | [docs/deployment/certification.md](docs/deployment/certification.md) |
 | CLI reference | [docs/administration/cli.md](docs/administration/cli.md) |
 | Windows compatibility | [docs/compatibility/README.md](docs/compatibility/README.md) |
 | Android applications | [docs/android/README.md](docs/android/README.md) |
