@@ -326,7 +326,13 @@ display-sharing design.
 **Known limits.** X11 clients can observe each other (limited to Xwayland
 clients under Plasma Wayland; not applicable since ADR-0026, which has no
 X server: Wine draws through its Wayland driver). Direct `/usr/bin/wine` use is not mediated;
-restricting it remains an open item (roadmap).
+restricting it remains an open item (roadmap). *(Changed by ADR-0069: the
+`boswas-wine-direct` AppArmor profile, loaded at boot unless the policy's
+`DIRECT_WINE` is `allow`, stops the Wine loaders started outside the
+sandbox; a Wine binary a user brings along is still not blocked. It is
+the "system-wide profile on the loaders" rejected above as the sandbox's
+confinement: as a denial of every other use of Wine, confining unrelated
+use is now its purpose, and the sandbox's processes never enter it.)*
 
 *The parenthesis above is superseded by ADR-0034:* the session runs
 Xwayland again, so the limit applies to the X11 clients of that server,
@@ -399,6 +405,11 @@ and a Windows application started with `DISPLAY` set is one of them.
   certificate whose private key stays in the agent's credential store.
 - **User identity:** not implemented. Interfaces only (`IdentityProvider`,
   `IdentityContext`, `AuthenticatedPrincipal`), with a `NoIdentityProvider`.
+  *(Changed by ADR-0065: people sign in to a device with an account of
+  their organisation's domain, through realmd and SSSD, and operators sign
+  in to the dashboard through OpenID Connect. Neither is the device agent's
+  `IdentityProvider`, which stays `NoIdentityProvider`, and device identity
+  still never derives from user identity.)*
 - **Never used for authentication:** the hostname, MAC or IP addresses,
   user names and serial numbers.
 - **Closed messages:** device messages have closed field allowlists
@@ -439,6 +450,11 @@ signed policy needs both.
 foundation, signed policy and fleet scope of M3–M5 (single tenant, no
 organisation hierarchy), and the Compatibility Manager in one release.
 
+*Since ADR-0069* the tooling of M9 exists: a signed repository per
+update channel, signed release files, an SBOM and the key-custody
+procedure. M9 is not complete: the key ceremony has not taken place, no
+repository server exists, and no external security review has been made.
+
 ## ADR-0017 Control Plane in the Python standard library with SQLite
 
 **Decision.**
@@ -449,7 +465,11 @@ organisation hierarchy), and the Compatibility Manager in one release.
 - **Storage:** SQLite with WAL, behind one repository class (`store.Store`),
   so PostgreSQL can replace it without touching the domain code.
 - **Cryptography:** the `openssl` command, for the device CA, CSRs and
-  Ed25519 policy signatures. TLS uses Python's `ssl` module.
+  Ed25519 policy signatures. TLS uses Python's `ssl` module. *(ADR-0069
+  adds a second Ed25519 key, for audit checkpoints, and certificate
+  renewal; ADR-0065 verifies the RS256 signatures of OpenID Connect ID
+  tokens with the standard library, still without a third-party
+  package.)*
 - **Shared code:** the device agent's protocol modules (typed commands,
   signed policies, privacy allowlists) and boswas-compat's manifest
   validator. The Control Plane installs them in its own module directory.
@@ -573,7 +593,11 @@ the device still enforces its own policy.
     catalog layer;
   - unenrolling removes both, so the local policy applies again.
 - **Policy keys:** `BLOCKED_APPLICATIONS` and `ALLOWED_APPLICATIONS` (by
-  application ID) join the WinCompat policy keys.
+  application ID) join the WinCompat policy keys. *(ADR-0069 adds three
+  optional settings, absent unless set: `compat.direct_wine` (the
+  WinCompat key `DIRECT_WINE`), `updates.channel` and
+  `security.required_edr`, which the agent writes to managed files of its
+  own; an agent that predates them refuses a policy that uses them.)*
 
 **Why.** A valid local security policy must never be replaced by malformed
 or unverified remote data, and an untrusted network position must not be
@@ -700,7 +724,12 @@ Root cause and evidence: `docs/reports/2026-11-12-baseline-audit.md`.
 
 Contract: `docs/architecture/platform-contracts.md`. Control Center and
 `boswas-android` run as the user and call it. PackageKit and Discover stay
-excluded (ADR-0003).
+excluded (ADR-0003). *(ADR-0065 adds the work and school domain:
+`realm-discover` and `realm-status`, read-only, and `realm-join`,
+`realm-leave` and `realm-permit`; `realm-join` is the one operation that
+takes a secret, the joining account's password, on its standard input.
+Printers are administered through Debian's cups-pk-helper instead of new
+operations, ADR-0067.)*
 
 **Why.** Least privilege. The GUI never runs as root, there is no general
 root command executor, and each operation can be reviewed, tested and
@@ -812,6 +841,10 @@ weakening Secure Boot, and an honest position on Google Play.
   shell uses clipboard control for the clipboard history, and the
   compositor sends the focused window the key stroke that pastes when the
   shell asks with the trusted `paste` command, which names no keys.)*
+  *(Since ADR-0068 there is a global key grab, outside Wayland: the
+  keyboard monitor on the session bus, answered only for the screen
+  reader the compositor started from the system files'
+  `[screen_reader] command`.)*
 - **`policy.privileged_protocols`.** `"shell"` is the shipped value. `"all"`
   offers the privileged globals to `Normal` clients too; it exists for
   development. The `[policy]` table is read from the system files only
@@ -822,7 +855,7 @@ weakening Secure Boot, and an honest position on Google Play.
   control, workspaces, screenshots and `quit` need the descriptor of a
   `Shell` client. Contract: `docs/architecture/platform-contracts.md`.
   *(Since ADR-0036 and ADR-0037 a connection to the socket file may also
-  send `outputs` and `capture`.)*
+  send `outputs` and `capture`, and since ADR-0068 `screen-reader`.)*
 - **No XWayland.** The compositor starts no X server. *(Superseded by
   ADR-0034.)*
 
@@ -1037,6 +1070,12 @@ is handled since ADR-0035.)*
 `[lock] command` and `[shell] command`. And a locked session gives no
 pictures of the screen to any program.
 
+*Since ADR-0068* `[screen_reader] command` is system-only as well: the
+screen reader is the one program allowed to receive the keyboard through
+the compositor, and Super+Ctrl+Enter starts and stops it also while the
+session is locked. *Since ADR-0065* the lock screen unlocks for domain
+accounts and changes an expired domain password before it unlocks.
+
 *Since ADR-0051* the `[lock]` table also holds `show_weather`, which is
 not lock policy: a user's file may set it.
 
@@ -1174,6 +1213,13 @@ its Wayland greeter depends on a compositor Boswas no longer ships.
   people who can sign in, by name and without pictures: regular accounts
   with a login shell, at most eight, read from `/etc/passwd`. Another
   user name can still be typed. The rest of this point stands.)*
+  *(Changed by ADR-0065: "Other user" takes `name@domain`, `DOMAIN\name`
+  and `.\name`; on a device joined to a domain the domain's people who
+  signed in before are listed after the local accounts, at most six; and
+  an expired password of a domain account is changed at the login screen,
+  new password twice, before the sign-in goes on, since greetd never asks
+  PAM for a new password itself. ADR-0068 adds the screen reader to the
+  login screen, Super+Ctrl+Enter, under a session bus of its own.)*
 - The greeter leaves authentication to greetd and its PAM service
   (`/etc/pam.d/greetd` from the Debian package, built on the `login`
   stack). The password goes to greetd once, over its socket, and is wiped
@@ -1320,7 +1366,11 @@ adds a large source tree that has to be reviewed and licensed as a whole.
   since ADR-0050, where the boot screen reads the fonts with `ttf-parser`,
   already in its lock file, in place of `fontdue`.)*
 - No automated advisory check (`cargo audit`) and no SBOM for the crates
-  yet (M9).
+  yet (M9). *(Changed by ADR-0069: `build/scripts/generate-sbom.py` lists
+  every crate of both lock files, with its checksum and licence, in the
+  build's CycloneDX SBOM; an advisory check is still not automated.
+  ADR-0068 adds 18 crates for the accessibility tree: 384 packages in
+  `boswas-desktop`'s lock file.)*
 
 **Revisit when** vendoring is in place (then: `--offline` in
 `debian/rules`), or when Debian packages the needed crates.
@@ -1595,11 +1645,17 @@ application.
 - **Bluetooth:** the pairing agent declares that it can neither show nor
   ask for a code, and agrees only to a request that concerns a device the
   person asked to connect to in the last 60 seconds. Devices that insist
-  on a PIN or passkey cannot be paired from the shell.
+  on a PIN or passkey cannot be paired from the shell. *(Changed by
+  ADR-0066: the agent registers as `KeyboardDisplay` and asks the person:
+  PIN and passkey entry, a shown passkey, number comparison, authorising
+  a device or a service; a device that asks on its own gets a question.)*
 - **Wi-Fi:** open, OWE, WEP, WPA-PSK and SAE networks. Enterprise
   networks (802.1X) are refused with a message. A new profile is saved
   for all users when NetworkManager lets the person change system
-  connections, and as the person's own profile otherwise.
+  connections, and as the person's own profile otherwise. *(Changed by
+  ADR-0066: enterprise networks open a sign-in, and the shell is
+  NetworkManager's secret agent, so Wi-Fi, 802.1X and VPN secrets are
+  asked for when a connection needs them.)*
 - **Tray:** StatusNotifierItem only. The older X11 tray protocol
   (XEmbed) is not implemented, so an X11 application that offers only
   that has no tray icon.
@@ -1624,7 +1680,8 @@ application.
 notification history on disk, or the services in a process of their
 own), when devices with a PIN have to be paired or enterprise Wi-Fi set
 up from the desktop, or when the first run against real polkit shows
-that the helper protocol differs.
+that the helper protocol differs. *(PIN pairing and enterprise Wi-Fi:
+ADR-0066.)*
 
 ## ADR-0036 Window management and effects: what the compositor draws itself, and how
 
@@ -1745,7 +1802,9 @@ configuration are missing. The feature list is in
   draws. *(Variable refresh rate: ADR-0048. ADR-0049 adds a magnifier
   with both renderers, colour filters as an offscreen pass on OpenGL ES
   only, sticky and filter keys before the shortcuts, and snap layouts when
-  a window is dragged to the top edge.)*
+  a window is dragged to the top edge. ADR-0068 adds the screen reader's
+  keyboard interface, announces what the window switcher, Task View and
+  the window menu select, and draws the colour filters with pixman too.)*
 - **Not verified yet:** everything that needs hardware. Modes, rotation,
   the gamma ramp, turning screens off, libinput's per-device settings,
   touch screens, tablets and touchpad gestures on real devices are
@@ -1812,7 +1871,10 @@ to the user and not by client trust.
   end. The wlroots back end is configured without a chooser program
   (`/etc/xdg/xdg-desktop-portal-wlr/Boswas`) and shares the first
   monitor. It reaches the compositor through this same protocol and
-  therefore through the same question.
+  therefore through the same question. *(Changed by ADR-0066: the
+  chooser is the shell, `boswas-shell --choose-output`, which asks which
+  monitor to share; one window still cannot be shared, because the back
+  end in Debian 13 captures whole outputs only.)*
 
 **Why.**
 
@@ -1844,7 +1906,9 @@ to the user and not by client trust.
 - **It is all or nothing.** An allowed program can take pictures of
   everything on every monitor, other applications included, until it
   stops. There is no choice of one window or one monitor, and no
-  permission that is remembered.
+  permission that is remembered. *(Through the portal a monitor is chosen
+  since ADR-0066; the compositor's permission itself still covers every
+  monitor.)*
 - **Through the portal the question names the portal.** For screen
   sharing from a browser or a sandboxed application the program that
   asks the compositor is the portal back end, not the application that
@@ -1869,7 +1933,7 @@ to the user and not by client trust.
   not installed.
 
 **Revisit when** users need to share one window or one monitor (then: a
-chooser, in the shell), when the name in the question must be something a
+chooser, in the shell; *one monitor since ADR-0066*), when the name in the question must be something a
 program cannot choose (the executable's path, or a sandbox's
 application ID), or when the first test with a real portal shows what
 the back end needs.
@@ -2159,7 +2223,8 @@ single set of rules.
     window says so); an edited picture above 48 megapixels is saved
     reduced; AVIF, HEIF and JPEG XL need `kimageformat6-plugins`.
   - Document Viewer: PDF only; no annotations (Qt PDF cannot write); no
-    selection across pages.
+    selection across pages. *(Since ADR-0067 it hands Word, Excel,
+    PowerPoint and OpenDocument files to `libreoffice --view`.)*
   - Archive Manager: no encrypted archives are created, nothing is
     renamed inside an archive; 7z and RAR need the `7zip` package.
   - Media Player: no tags for Matroska, AVI, WMA and AIFF files; the mini
@@ -2175,7 +2240,9 @@ single set of rules.
   image plugins.
 - **Printing means a PDF file for now.** The applications print through
   Qt's print dialog, and the image has no print service (the manifest
-  does not select CUPS).
+  does not select CUPS). *(Changed by ADR-0067: CUPS with driverless
+  printing, drivers and discovery is on the image, and the print dialogs
+  list its printers.)*
 - **Not verified yet:** none of them has run on the Boswas desktop. The
   build environment runs as root, which the applications refuse, so they
   were exercised through their tests on Qt's offscreen platform and not
@@ -2188,7 +2255,8 @@ single set of rules.
 maintaining one of them costs more than it returns (then: the Debian
 application again, with the two looks), or when a format the business
 needs is beyond Qt (office documents, for example, which no application
-here opens).
+here opens). *(Office documents: LibreOffice is on the image since
+ADR-0067, and Thunderbird for mail.)*
 
 ## ADR-0041 Settings are native sections of Control Center, on two backends
 
@@ -2380,7 +2448,9 @@ installed and tested data and code for four of those programs.
   `kde-style-breeze`, ADR-0043), which `boswas-session` appends to
   `XDG_CONFIG_DIRS`; and the step of `boswas-preset` that merges a
   preset's colours into the user's `kdeglobals`. The icons of the pack
-  that are named after KDE applications stay as well.
+  that are named after KDE applications stay as well. *(The contrast
+  themes of ADR-0068 add no `.colors` scheme: they are drawn by the shell,
+  the compositor and the Boswas toolkit only.)*
 - **Windows installers from Boswas Files.** In the place of the service
   menu the Compatibility Manager ships a desktop entry,
   `com.boswas.CompatibilityManager.Install.desktop`: hidden from the
@@ -2483,7 +2553,9 @@ for KDE applications the image no longer has.
   are no longer in the package lists, and `boswas-desktop` no longer
   recommends the former. No package of the KDE Frameworks is installed by
   a Boswas list or dependency any more (`libkf6config-bin` went with
-  ADR-0042). `breeze-icon-theme` stays: it is data only, the fallback for
+  ADR-0042). *(It stays so with the office suite of ADR-0067: LibreOffice
+  comes with its GTK 3 integration, and the package stage checks that
+  `libreoffice-kf6`, `-kf5` and `-qt6` are not in the list.)* `breeze-icon-theme` stays: it is data only, the fallback for
   icons of programs that are not Boswas's. *(Changed by ADR-0052: a
   program's own icon in `hicolor` comes first; Breeze gives the generic
   icons the pack does not draw and the icons of programs that install
@@ -3199,7 +3271,9 @@ light.
     compositor draws the frame into an offscreen texture and that texture
     through the filter, on OpenGL ES; Super+Ctrl+C switches it when
     allowed. With pixman there is no filter: the `version` answer has
-    `color_filters`, and Settings disables the controls.
+    `color_filters`, and Settings disables the controls. *(Changed by
+    ADR-0068: with pixman the frame is drawn into memory and every pixel
+    filtered on the processor, so the filters work on every back end.)*
   - **Magnifier:** Super+Plus, Super+Minus and Super+Esc, 100 to 1600 %,
     following the pointer, with both renderers.
   - **Sticky keys** (Shift, Ctrl, Alt and AltGr; locked by a second
@@ -3246,17 +3320,20 @@ light.
   service, by design (ADR-0035).
 - Contrast themes: a set of tokens of their own for every surface, a
   large token job. Boswas Carbon remains the high-contrast preset for
-  applications.
+  applications. *(Done in ADR-0068: Lagoon, Dune, Dusk and Starlight.)*
 - A pointer colour (the pointer theme is drawn in one colour and
   rendered when the package is built, ADR-0043), underlined access keys,
   an accent taken from the wallpaper (iris is the default).
 - Functions that need an online service, another device or hardware
   that is not supported: device activation, linking a phone, locating a
   lost device, face sign-in, family and online accounts; also scanners
-  and a gaming category.
+  and a gaming category. *(Scanners: Printers & scanners and the Scanner
+  application of ADR-0067; work and school accounts: ADR-0065.)*
 - A VPN that asks for a password or another secret when it connects
   cannot be connected: the desktop has no secret agent for
-  NetworkManager. The page says so and suggests `nmtui`.
+  NetworkManager. The page says so and suggests `nmtui`. *(Changed by
+  ADR-0066: the shell is the secret agent, and VPNs are added and edited
+  in Settings.)*
 
 **Consequences.**
 
@@ -3299,7 +3376,7 @@ light.
 a page reads a format wrongly; when the desktop gets a secret agent for
 NetworkManager (then VPNs that ask for a password); when a designer
 delivers contrast themes; or when updates need a pause that something
-resumes.
+resumes. *(The secret agent: ADR-0066; contrast themes: ADR-0068.)*
 
 ## ADR-0050 A boot screen drawn from vectors, with motion
 
@@ -3783,7 +3860,10 @@ Terminal, Control Center and the Compatibility Manager.
   skipped, and with fewer than 16 Start is filled up to 16 with other
   installed applications. A user's own lists are kept. `shell.toml` gets a
   `[taskbar]` list only once the user arranges the taskbar, so a user who
-  never did gets the defaults of the installed version.
+  never did gets the defaults of the installed version. *(Changed by
+  ADR-0067: after the first four come LibreOffice Writer, Calc and Impress
+  and Thunderbird, as Windows pins its Office applications; at most 24
+  pins.)*
 
 **Why.**
 
@@ -3878,7 +3958,10 @@ two buttons, both called "Open".
   XML, INI) in Text Editor, music and videos in Media Player, archives
   (ZIP, TAR and its compressed kinds, gzip, bzip2, xz, zstd) in Archive
   Manager, folders in Files, calendars in Calendar, and `http`, `https`
-  and HTML in Firefox ESR (`firefox-esr.desktop`). Each type is one its
+  and HTML in Firefox ESR (`firefox-esr.desktop`). *(ADR-0067 adds the
+  Word, Excel, PowerPoint, OpenDocument and Visio types in LibreOffice's
+  Writer, Calc, Impress and Draw, and `mailto:` and saved mail in
+  Thunderbird.)* Each type is one its
   application declares in its desktop entry. The file is not
   `boswas-mimeapps.list`: `boswas-compat-manager` already ships that one
   with the Windows programs and installers; the specification reads it
@@ -4875,7 +4958,10 @@ audit) *(done in ADR-0062, except Super+K)*:
   multicast DNS answers (UDP 5353) that discovery waits for, so finding
   network printers needs a firewall rule as well: a policy decision left for
   later. A printer added by its address (CUPS's own page) works without
-  either.
+  either. *(Decided in ADR-0067: CUPS, `avahi-daemon` and `ipp-usb` are on
+  the image, and the firewall accepts mDNS answers and WS-Discovery
+  replies from the local link only. "Install printing support" stays for
+  systems where CUPS was removed.)*
 - **Verified:** the toolkit (152 tests at the merge of this work, 148
   before), Control Center (716, 5 skipped), `boswas-sysops` (123, 121
   before), the applications (2,342 in 15 suites); the session's
@@ -5656,3 +5742,1190 @@ the interface first), Task View at 144 Hz and 200 % matters (the
 shell's wallpaper as XRGB, which pixman would copy instead of blending),
 or the compositor's memory after Task View does (the mmap threshold for
 the compositor too).
+
+## ADR-0065 Work and school accounts: domain sign-in on the device, single sign-on for the dashboard
+
+Changes ADR-0015 (no user identity), ADR-0024 (five new operations of the
+privileged helper) and ADR-0030 (the login screen gains "Other user" and
+expired passwords). Round 8 of 2026-12-06, on the request "fix all the
+gaps of Boswas OS to industry top production level" after a buyer compared
+Boswas OS with Windows 11 and refused it.
+
+**Context.** The buyer: "Your docs say there is 'no identity provider, SSO,
+OAuth/OIDC, user directory or account linking'. We run Entra ID, Intune,
+Conditional Access and Autopilot. Boswas would be a second island with
+local accounts and its own dashboard." Second in their list of the five
+largest gaps: "Identity: sign-in with Entra ID, LDAP or another single
+sign-on". Until this round a device knew its local accounts only, and the
+Control Plane's dashboard knew only the API tokens of its own operators.
+
+**Decision.**
+
+- **Joining a domain** (Active Directory, Samba AD, Microsoft Entra Domain
+  Services, FreeIPA) with Debian's realmd, SSSD and adcli, through five
+  typed, polkit-checked operations of `boswas-sysops`
+  (`boswas_sysops/realm.py`; the contract is
+  `docs/architecture/platform-contracts.md`, section 1):
+  - `realm-discover DOMAIN` and `realm-status` are read-only (polkit
+    `yes`, no password); `realm-join DOMAIN USER [--computer-ou=DN]
+    [--computer-name=NAME]`, `realm-leave DOMAIN` and `realm-permit DOMAIN
+    all|none|listed user:N|group:N...` need an administrator
+    (`auth_admin_keep`). Each runs the `realm` command (and `sssctl`,
+    `systemctl`, `dpkg-query`) with a fixed argument list; the domain, the
+    names, the organisational unit and the computer name are validated
+    first.
+  - **The joining account's password** is the first line of the helper's
+    standard input, which `realm join` reads through a pipe and turns into
+    a Kerberos ticket. The runner refuses a secret for any other command;
+    the password is never in arguments, the environment, a message,
+    `data` or `/var/log/boswas/sysops.log`, and is masked in
+    `data.detail` should a tool print it. A failed join says why in plain
+    words (`data.reason`: credentials, permission, clock, unreachable,
+    packages, already-joined, unsupported, other).
+  - **Active Directory joins use adcli only** (`--membership-software=adcli`).
+    realmd lists `samba-common-bin` as required for every Active Directory
+    domain; an adcli join never runs Samba's `net` (the lab below joined and
+    signed in with it hidden), so it is not asked for and `samba-common-bin`
+    and `python3-samba` stay off the image.
+  - **What a join adds**, each file marked and removed by `realm-leave`
+    only when it carries the mark:
+    `/etc/sssd/conf.d/50-boswas-DOMAIN.conf` (0600): cached credentials,
+    so that people who signed in before can sign in without the network
+    (`cache_credentials`, `krb5_store_password_if_offline`; they never
+    expire, `offline_credentials_expiration = 0`, and five failed offline
+    attempts make the next one wait five minutes); for Active Directory
+    `ad_gpo_map_interactive = +greetd, +boswas-lock`, so that SSSD's Group
+    Policy logon check (left enforcing) treats the login and lock screens
+    like the console's `login` ("Allow log on locally" of the domain
+    decides), and the InfoPipe responder for the online check.
+    `/etc/firefox-esr/boswas-sso.js`: Kerberos sign-in (SPNEGO) to web
+    sites under `.DOMAIN` with the ticket from signing in, never
+    delegating credentials. `/var/lib/boswas/identity/domain.conf`
+    (0644): the domain's name, for the login screen and Control Center.
+- **A new package, `boswas-identity`** (`packages/boswas-identity`, built
+  like the other Boswas packages, listed in
+  `boswas-identity.list.chroot`). It depends on `realmd`, `sssd`,
+  `sssd-tools`, `sssd-dbus`, `libnss-sss`, `libpam-sss`, `adcli`,
+  `krb5-user`, `libpam-modules`, `libpam-runtime` and `boswas-sysops`, and
+  suggests `freeipa-client` (Control Center offers to install it when a
+  FreeIPA domain needs it). It ships `/etc/realmd.conf` (realmd never
+  installs packages itself, SSSD is the client, the device reports itself
+  as Boswas OS, the home of `user@domain` is `/home/user@domain`), the
+  pam-auth-update profile `boswas-mkhomedir` (a missing home is created
+  at the first sign-in with mode 0700, and only below `/home`), and
+  `/etc/pam.d/boswas-password` (`pam_sss` alone, then `pam_deny`).
+- **Control Center, Accounts > Access work or school.** Without a domain:
+  "Add a work or school account", Connect, a dialog for the domain, an
+  account that may join devices, its password and optionally the
+  organisational unit and the computer name. Join first runs
+  `realm-discover`, offers Install for missing software (`apt-install`),
+  then `realm-join` with the password on the helper's standard input (in
+  `JobSpec.secret`, kept out of its text and comparisons). Joined: Check
+  (`realm-status`), Who can sign in (everyone, listed users and groups,
+  nobody) and Disconnect, each after a question. A card says what can be
+  joined and why Entra ID accounts reach the device through Entra Domain
+  Services. Showing the page reads `realm list` and `domain.conf`
+  unprivileged and starts nothing privileged.
+- **The login screen** (`crates/boswas-shell/src/otheruser.rs`, small
+  hunks in `lock.rs`, `greetd.rs`, `pam.rs`, `main.rs`, `input.rs`):
+  - **Other user** takes `name@domain`, `DOMAIN\name` and `.\name` (an
+    account of this device) and passes on the name as the password
+    database knows it (SSSD's `name@domain`); on a joined device the line
+    under the fields says "Sign in to: corp.example.com
+    (name@corp.example.com or CORP\name)".
+  - The domain's people who signed in here before (their
+    `/home/name@domain` folders, newest first) are listed after the
+    device's own accounts: at most six, after at most eight local ones.
+  - **An expired password.** greetd 0.10.3 never calls `pam_chauthtok`.
+    The login screen recognises its `NEW_AUTHTOK_REQD`, asks for the new
+    password twice, changes it unprivileged (as `_greetd`) through
+    `/etc/pam.d/boswas-password`, which reaches SSSD only, so the domain's
+    own password rules apply, and then signs in. The lock screen does the
+    same as the signed-in user; before, it said "incorrect" for an
+    expired password. An account of the device cannot change an expired
+    password there: the service reaches SSSD only, and changing a local
+    password needs root, so an administrator resets it.
+- **Single sign-on for the dashboard** (`control-plane/boswas_cp/oidc.py`;
+  routes and settings in `platform-contracts.md`, section 5): OpenID
+  Connect, authorization code flow with PKCE (S256), any provider that
+  signs ID tokens with RS256 (Microsoft Entra ID, Okta, Google, Keycloak).
+  - **Checks:** the state is single-use, expires after ten minutes and is
+    bound to the browser by an HttpOnly, Secure, SameSite=Lax cookie; the
+    code is exchanged over verified TLS; the ID token's RS256 signature
+    against the provider's keys, issuer, audience and `azp`, `exp`, `iat`,
+    `nbf` (60 seconds of leeway) and nonce. RS256 is verified with the
+    standard library (modular exponentiation and a comparison of the
+    whole encoded block); nothing is signed or decrypted.
+  - **Roles** come from a claim (`groups` or `roles`) whose values are
+    mapped to viewer, operator or admin in the configuration; the highest
+    mapped role wins, none means no access. Entra's "too many groups"
+    answer is named, with the advice to map application roles.
+  - **Sessions:** `bcs_...` tokens, kept in memory as SHA-256 hashes, 8
+    hours by default (1 to 24), handed to the dashboard once through a
+    two-minute HttpOnly, Secure, SameSite=Strict cookie that only `POST
+    /api/v1/auth/oidc/session` reads, and sent as bearer tokens like
+    operator tokens; signing out revokes them. A restart signs everyone
+    out.
+  - **The client secret** comes from systemd's credential store
+    (`ImportCredential=boswas-cp.oidc-client-secret`, root only), else a
+    file only root and the service's group may read; it is never in
+    `control-plane.conf`.
+  - **The local operator tokens stay** as the break-glass access when the
+    provider cannot be reached. Sign-ins are audited (`OPERATOR_CHANGED`,
+    `signed-in`) and so are refusals (`SECURITY_EVENT`,
+    `sign-in-refused`, with the reason's code only); refusals count
+    towards the existing throttle per address.
+- **Microsoft Entra ID sign-in on the device: the recommendation.** What
+  Debian 13 has: realmd 0.17.1, SSSD 2.10.1 (whose `sssd-idp` package is
+  only FreeIPA's external-provider plugin), freeipa-client 4.12.4,
+  python3-msal. It has no Himmelblau, no Intune agent or identity broker,
+  and no SSSD `idp` provider (that came upstream after 2.10).
+  - **Now: Microsoft Entra Domain Services,** joined like any Active
+    Directory domain (implemented and tested above). People sign in with
+    their Entra name and password and get Kerberos single sign-on; the
+    supply chain is Debian's alone. Its limits: an Entra Domain Services
+    subscription, password hash synchronisation must be on (cloud-only
+    users change their password once before it reaches Domain Services),
+    and no MFA, Conditional Access or Intune compliance at the device's
+    sign-in.
+  - **Later, after a security review:** Himmelblau rebuilt reproducibly by
+    Boswas (a real Entra join, MFA and Hello PIN, but root daemons that
+    talk to Microsoft with a third-party crate tree); or SSSD's `idp`
+    provider once Debian has it; or Red Hat IdM with Entra as its external
+    provider (Debian's freeipa-client can join it), for which the login
+    screen would first have to show PAM's information messages and
+    visible prompts, which it does not.
+  - **Rejected:** Microsoft Intune for Linux (Ubuntu and RHEL only, from a
+    proprietary repository).
+
+**Alternatives rejected.**
+
+| Rejected | Why |
+|----------|-----|
+| winbind | Two clients for one job; SSSD is realmd's default and covers Active Directory and FreeIPA |
+| realmd's D-Bus API | The `realm` command takes the password on standard input; the D-Bus path would put it in a D-Bus message |
+| Letting realmd install packages (PackageKit) | PackageKit is pinned out of the image; software comes through `apt-install` after the person agreed |
+| Debian's own mkhomedir profile | Off by default, homes 0755, and it would create homes outside `/home` (such as `/nonexistent` for `nobody`) |
+| An SSSD `conf.d` file shipped in the package | systemd's `ConditionDirectoryNotEmpty` would then start SSSD on every device, where it fails without a domain |
+| `samba-common-bin` as a dependency | About 90 MB more, not used by an adcli join |
+| `python3-jwt` or `python3-cryptography` for the ID token | A new dependency tree on the Control Plane (ADR-0017); one signature algorithm needs a few lines of the standard library |
+| A cookie-authenticated dashboard API | Cross-site request forgery; the dashboard keeps sending bearer tokens |
+| Sessions in the database | Kept in memory: nothing to steal from a backup, at the price of signing everyone out on a restart |
+
+**Left out.**
+
+- Zero-touch enrolment like Autopilot: the device agent already takes
+  `boswas-device enroll --token-file` with `CONTROL_PLANE_URL` and
+  `CONTROL_PLANE_CA`; the installer or the first boot reading an
+  enrolment file from the medium, and a one-shot enrolment unit, are not
+  built.
+- Multi-tenant Entra issuers (`/common`, `/organizations`) for the
+  dashboard: one tenant's issuer only.
+- Browsing Kerberos file shares in Files: Files lists mounted CIFS volumes
+  and does not browse `smb://`; `cifs-utils` with `pam_mount` or autofs
+  would be the follow-up.
+- `realm-leave` keeps the computer account in the directory (an
+  administrator deletes it there), and the domain users' home folders stay
+  on the device.
+- `boswas-identity` is in its own package list but not yet in
+  `boswas-os`'s dependencies or `boswas-components.list.chroot`.
+- MFA, Conditional Access and Intune compliance at the device's sign-in
+  (see the recommendation).
+
+**Consequences.**
+
+- **New privileged paths:** five sysops operations, one polkit action
+  each. The two read-only ones run without a password for the active
+  session, and `realm-discover` sends DNS and LDAP queries to whatever
+  domain the person typed. `realm-join` changes SSSD, NSS, PAM
+  (through realmd) and Kerberos configuration and creates a computer
+  account in the directory, with its Kerberos keys in a root-only keytab
+  (adcli's).
+- **New secrets and where they live:** the joining account's password
+  passes through the helper's memory and the pipe to `realm` only. SSSD's
+  cache of the credentials of people who signed in (root-only, in SSSD's
+  database) never expires, so a stolen laptop's cache can be attacked
+  offline as on Windows; guessing at the device is slowed to one try per
+  five minutes after five failures. The dashboard's client secret is in
+  systemd's credential store; session tokens exist only as hashes in the
+  Control Plane's memory.
+- **New outgoing traffic:** DNS, LDAP and Kerberos from the device to the
+  domain's controllers once joined (and for discovery); HTTPS from the
+  Control Plane to the provider's discovery document, keys and token
+  endpoint. No new listener on the device; the Control Plane's new routes
+  are on its operator port only.
+- **Sign-in rights:** Group Policy logon rights stay enforced; the login
+  and lock screens are mapped as interactive logons. Firefox offers
+  Kerberos only to `.DOMAIN` sites and never delegates. Domain homes are
+  0700 and only below `/home`.
+- **The login screen** runs PAM's password change as `_greetd` through a
+  service that reaches SSSD only; nothing else changes about its
+  privileges.
+- **Verified:** on the merged tree (0fb784b) `boswas-sysops` 149 tests
+  (the realm operations with stand-ins of `realm`, `sssctl`, `systemctl`
+  and `dpkg-query`), `boswas-identity` 8, Control Center 791 (6 skipped),
+  the Control Plane 102 (25 OIDC tests against a stand-in provider over
+  HTTPS with openssl-signed tokens: every refusal, wrong audience, issuer,
+  nonce, algorithm and key, expired tokens, reused states, the hand-off),
+  the desktop workspace 725 passed, none failed, 11 ignored (the login
+  screen's Other user, the name formats, the listed domain users and the
+  password change through `pam.rs`), `cargo +1.85.0 check --locked
+  --workspace --all-targets` clean, the static checks 88. **A real Samba
+  AD lab** (the identity worker, in this container): a Samba 4.19 domain
+  controller from the Ubuntu archive and a client, each in private
+  namespaces with their own `/etc`, driven through the real sysops code:
+  `realm-discover`, `realm-join` (a wrong password reported as "The user
+  name or the password is not correct."), `realm-status` (reachable,
+  online, cache time), all four `realm-permit` modes and `realm-leave`
+  worked, and the password never appeared in the log. Through greetd's
+  PAM stack `alice@...` and `BOSWAS\alice` signed in, the home was created
+  0700 with 0600 files, the sign-in produced a Kerberos ticket that opened
+  the controller's `netlogon` share; the lock screen's PAM service let the
+  user in online and with the controller stopped (cached credentials) and
+  refused wrong passwords and never-seen users offline; the expired
+  password was changed through `boswas-password` as uid 65534, and by the
+  shell's own `pam.rs` as uid 65534. The lab found four things now in
+  the code: Group Policy refused greetd and the lock screen until they
+  were mapped, an adcli join needs no `samba-common-bin`, `realm permit`
+  needs `--realm=DOMAIN` and `user@domain`, and the online check needs
+  InfoPipe. The packages installed for the lab were purged and the
+  container's NSS and PAM restored.
+- **Not verified:** a FreeIPA join (no IdM server here; `freeipa-server`
+  is not in Debian 13); Firefox's Negotiate sign-in itself (only the
+  ticket and an SMB share with it); the login and lock screens on a real
+  boot; the dashboard in a browser (its script passes `node --check` and
+  the static tests); multi-tenant issuers; the package build, lintian,
+  the package stage, the image build and any boot.
+
+**Revisit when** Debian ships SSSD's `idp` provider or Himmelblau (Entra
+ID sign-in with MFA), the login screen shows PAM's messages (IdM with an
+external provider), or a fleet needs zero-touch enrolment.
+
+## ADR-0066 Network sign-in, VPNs, Bluetooth pairing and choosing a screen to share
+
+Changes ADR-0035 (a pairing agent that could show and ask for nothing;
+enterprise Wi-Fi refused), ADR-0037 (screen sharing of the first monitor,
+no chooser) and ADR-0049 (VPNs that ask for a secret left out). Round 8 of
+2026-12-06 (see ADR-0065).
+
+**Context.** The buyer: "Office Wi-Fi (802.1X): cannot be set up from the
+desktop. VPN that asks for a password or one-time code: cannot connect
+from the desktop (nothing asks for the secret). Bluetooth devices that need
+a PIN: cannot be paired. Screen sharing shares only the first monitor."
+All four were documented limits: the desktop had no secret agent for
+NetworkManager, the pairing agent declared that it could neither show nor
+ask for a code, and xdg-desktop-portal-wlr ran without a chooser.
+
+**Decision.**
+
+- **The shell is NetworkManager's secret agent**
+  (`crates/boswas-services/src/secrets.rs`; the desktop shell only, not the
+  lock screen, the login screen or Settings' bridge). It registers as
+  `org.boswas.shell` with the VPN-hints capability and answers only the
+  current owner of `org.freedesktop.NetworkManager`. NetworkManager asks
+  it for what a connection lacks: Wi-Fi passphrases (WPA, SAE, WEP, LEAP),
+  an 802.1X user name and password or a key's passphrase (from
+  NetworkManager's hints where it gives them), the secrets of the
+  OpenVPN, vpnc and L2TP plugins and one-time codes, a WireGuard private
+  key, a mobile broadband PIN. Without NetworkManager's "allow interaction"
+  flag it answers NoSecrets at once.
+  - **The prompt** (`crates/boswas-shell/src/netprompt.rs`) is a glass
+    dialog like Windows' network sign-in: the network's or VPN's name,
+    the fields asked for, show password, "Remember my sign-in info",
+    progress and errors. One at a time, up to eight waiting; NetworkManager's
+    `CancelGetSecrets`, the person's Cancel, three minutes without an
+    answer and NetworkManager restarting each end a request. It is refused
+    at once while the session is locked, while another dialog is open or
+    when the shell is not on the desktop, and locking closes it
+    (`connect.rs`).
+  - **Where secrets are kept is NetworkManager's.** The image has no
+    keyring, so the agent stores nothing itself: "Remember" changes the
+    secret's flag in the profile, 0 (NetworkManager keeps it, readable by
+    administrators only) or 2 (asked every time), and only once the
+    connection is up, because NetworkManager 1.52 ends an activation whose
+    profile changes during it. The copies the agent makes are wiped; the
+    copy inside the D-Bus reply belongs to zbus and is not.
+  - **OpenConnect** (Cisco AnyConnect and compatible servers, GlobalProtect,
+    Pulse, Fortinet, F5 and others) signs in without the plugin's GTK
+    dialog: the agent runs `openconnect --authenticate --passwd-on-stdin
+    --protocol=P --user=U -- GATEWAY` (`vpnauth.rs`) with a cleared
+    environment, the password and one optional second code on its
+    standard input, the server's certificate checked against the system's
+    authorities, at most 90 seconds, and hands NetworkManager the cookie,
+    gateway, certificate fingerprint and address it prints.
+- **Enterprise (802.1X) Wi-Fi from quick settings.** Access points carry an
+  `enterprise` flag (WPA3-Enterprise 192-bit recognised); choosing one opens
+  a sign-in: PEAP or TTLS with MSCHAPv2, PAP or GTC inside, the server
+  certificate checked against the system's authorities with a domain to
+  match, or "Don't check" with a warning, an anonymous identity, and a link
+  to Settings for certificate files and smart cards. The service builds the
+  profile (`profile.rs`).
+- **Control Center** (`nmprofiles.py`, `ui/settings/netprofiles.py`):
+  - **Wi-Fi:** an enterprise network opens the 802.1X dialog (PEAP, TTLS,
+    or TLS with a user certificate; CA from the system, a file, or not
+    checked with a warning; domain; anonymous identity); a saved one has
+    Edit.
+  - **Ethernet:** an "802.1X authentication" card, Set up or Edit, saved
+    over the adapter's existing profile (its Ethernet setting kept).
+  - **VPN:** "Add VPN" for OpenConnect, L2TP/IPsec with a pre-shared key,
+    Cisco IPsec (vpnc) and OpenVPN with a user name and password, beside
+    "From a file" (WireGuard and OpenVPN, as before) and Edit. The page no
+    longer says that the desktop cannot ask for secrets.
+  - **Profiles are saved through the bridge** (`profile-save`, answered by
+    `profile-saved`), never with `nmcli`, so that no secret reaches a
+    command line. The bridge accepts only allowlisted settings and keys,
+    each with its type and check, never `connection.permissions` or the
+    UUID, and reads certificate and key files itself: as the user, without
+    following a link, regular files of at most 256 KiB that are PEM, DER or
+    PKCS#12 by their structure; NetworkManager gets their bytes and keeps
+    them in its own storage. Editing reads the 802.1X and VPN settings
+    back with `nmcli`'s terse output; secrets are never read.
+- **The shell is BlueZ's interactive default agent** (`bluetooth.rs`,
+  `crates/boswas-shell/src/btagent.rs`), with the capability
+  `KeyboardDisplay`: it asks for a PIN or passkey, shows one, compares
+  numbers ("Does this code match the one on the device?"), and asks
+  before authorising a device or a service. Only BlueZ may ask; a second
+  request while one is shown is refused; an unanswered one ends after 60
+  seconds; a device the person declined is refused without a question for
+  20 seconds; a device the person agreed to is marked Trusted. "Pair" or
+  "Allow" without a typed code is never the default button and works only
+  after the dialog was visible for 0.7 seconds, like the capture question.
+  A toast says when a Bluetooth device connected after pairing. Settings'
+  bridge registers no agent, so pairing started from Control Center's
+  "Add device" is answered by the shell's dialog.
+- **Choosing a screen to share.** xdg-desktop-portal-wlr's chooser is the
+  shell: `chooser_type=dmenu`,
+  `chooser_cmd=/usr/libexec/boswas/boswas-shell --choose-output`
+  (`session/xdg-desktop-portal-wlr.conf`). The portal writes the monitors
+  it can share to that program's standard input; the program asks the
+  running shell over the session bus (`org.boswas.ScreenChooser1`,
+  `crates/boswas-services/src/chooser.rs`), the shell shows "Choose a
+  screen to share" (a map of the monitor layout and a list with each
+  monitor's name, model and size; `crates/boswas-shell/src/chooser.rs`),
+  and the program prints the answer: one of the names it was offered, or
+  nothing. One question at a time, 120 seconds. The compositor's own
+  capture question (ADR-0037) still follows for the program that
+  captures.
+- **Quick settings** gains, once there is a VPN profile, a VPN tile (a
+  drawn shield; it disconnects the VPN that is on or connects the first)
+  and a VPN page that connects and disconnects each profile.
+- **Packages** (`boswas-connect.list.chroot`, checked against Debian 13):
+  `wpasupplicant` (NetworkManager only recommends it), and the VPN
+  plugins without their GNOME parts: `network-manager-openvpn`,
+  `network-manager-openconnect` with `openconnect`,
+  `network-manager-vpnc`, `network-manager-l2tp` (which brings strongSwan
+  or Libreswan and xl2tpd). WireGuard is built into NetworkManager.
+- **The shell's accessibility tree** (ADR-0068) names the four connection
+  dialogs by their question: the secret prompt, the enterprise sign-in,
+  pairing and the screen chooser (added after the two pieces of work were
+  merged, with a test).
+
+**Alternatives rejected.**
+
+| Rejected | Why |
+|----------|-----|
+| The VPN plugins' GNOME dialogs (`network-manager-*-gnome`) | They bring GTK 3, GTK 4 and libnma, and WebKit for OpenConnect, and draw their own windows outside the desktop's dialogs |
+| gnome-keyring, so that the agent could keep secrets itself | A second secret store with its own unlock; NetworkManager's system storage (readable by administrators) or "ask every time" cover the cases |
+| Building profiles with `nmcli` | Secrets would be on a command line |
+| A Qt or toplevel window for the screen chooser | Only the shell may draw overlays and take the keyboard for a question (ADR-0037) |
+| Changing a secret's flag while the connection starts | NetworkManager 1.52 ends the activation |
+
+**Left out.**
+
+- **Sharing one window:** xdg-desktop-portal-wlr 0.7.1, the version in
+  Debian 13, captures through wlr-screencopy, whole outputs only; what the
+  compositor might offer does not change that.
+- **OpenConnect sign-ins beyond a password and one code:** group selection,
+  single sign-on or web sign-in and token-generator setups fail. The
+  plugin that does them (`network-manager-openconnect-gnome`) needs GTK and
+  WebKit.
+- **Agent-owned secrets:** without a keyring "Remember" always means
+  NetworkManager's own storage.
+- `openconnect` and `wpasupplicant` in `boswas-desktop`'s Recommends (they
+  are in the image's list).
+- The chooser's monitor icon: the installed icon theme has no
+  `video-display-symbolic`, and a placeholder square shows.
+
+**Consequences.**
+
+- **New prompt surfaces** in the shell for NetworkManager's secrets,
+  pairing and the screen choice. Each answers only its own daemon
+  (NetworkManager, BlueZ) or offers nothing but names it was given (the
+  chooser), is bounded in number and time, and is refused while the
+  session is locked. Any program of the session can make the shell ask
+  which screen to share; the answer is only an output's name, and seeing
+  the screen still needs the capture question's "Allow".
+- **Pairing** uses passkeys and number comparison instead of "just works",
+  and a device that asks to pair on its own gets a question instead of an
+  automatic refusal; declining keeps it quiet for 20 seconds.
+- **Secrets:** typed secrets go to NetworkManager through zbus's buffers,
+  which are not wiped (as for Wi-Fi before); remembered secrets live in
+  NetworkManager's root-only storage; the OpenConnect password travels on
+  a pipe to `openconnect`, never in its arguments or environment.
+  Certificate files are read as the user and handed over as bytes.
+- **New outgoing traffic:** `openconnect --authenticate` contacts the VPN
+  server the profile names, when the person connects.
+- **Rust:** no new crate; `libc` (already in the lock file) became a
+  dependency of `boswas-services` for `O_NOFOLLOW`.
+- **Verified:** on the merged tree the desktop workspace 725 passed, none
+  failed, 11 ignored, among them the services' new suites on private
+  `dbus-daemon`s with stand-in NetworkManager and BlueZ (registration and
+  re-registration, each secret kind, the person's and NetworkManager's
+  cancel, a queued second request, wrong callers, OpenConnect with a
+  stand-in `openconnect`: a wrong then a right password, never in its
+  arguments; Remember waiting until the connection is up and keeping the
+  setting's other secrets; every pairing request kind and the 20-second
+  quiet period; the enterprise profile; VPN state, connect and
+  disconnect; profile add and update; the chooser), the bridge's
+  commands and events, and the shell's dialogs, which fit and offer their
+  answers at 100 and 200 %; Control Center 791 (6 skipped), with the
+  NetworkManager settings of every sign-in method and VPN type;
+  `cargo +1.85.0 check --locked --workspace --all-targets` clean; the
+  static checks 88. Every dialog was looked at in pictures, both schemes
+  at 100 and 200 %, and the chooser with two monitors. The protocols were
+  read in Debian's sources: NetworkManager 1.52.1 and its OpenVPN,
+  OpenConnect, vpnc and L2TP plugins, openconnect 9.12,
+  xdg-desktop-portal-wlr 0.7.1.
+- **Not verified:** a real NetworkManager (the build machine has none, and
+  running one as root there would have touched the other workers'
+  network): nothing was created with it or read back with `nmcli`. The
+  largest risks: certificate bytes sent inline, the flag change after
+  activation, 802.1X user names returned through the agent. A real BlueZ,
+  a real portal, the chooser end to end (the picture of two monitors comes
+  from the picture test), hardware, the package build, lintian, the
+  package stage, the image build and any boot.
+
+**Revisit when** a real NetworkManager or BlueZ shows a difference, the
+portal back end can share windows, or a VPN needs web sign-in.
+
+## ADR-0067 Printing, scanning, security keys, an office suite, mail and web apps
+
+Changes ADR-0040 ("printing means a PDF file", the Document Viewer reads
+PDF only), ADR-0049 (scanners left out), ADR-0053 (Start's first pins),
+ADR-0054 (the default applications) and ADR-0061 (printing support
+installed on request; the firewall rule for printer discovery left as an
+open decision). Round 8 of 2026-12-06 (see ADR-0065).
+
+**Context.** The buyer: "Printing: no print service in the image; print to
+PDF only. Documents and email: no office suite and no mail client; the
+document viewer opens PDF only. Excel with macros, Outlook, Teams desktop;
+Acrobat for signing; the USB digital-signature tokens we use for tax
+filings; Zebra label printers; barcode scanners, document scanners and
+signature pads ship with Windows drivers." The image had no CUPS, the host
+firewall dropped the multicast DNS answers that printer discovery waits
+for, and nothing on the image opened an office document.
+
+**Decision.**
+
+- **Printing in the image** (`boswas-office.list.chroot`): `cups`,
+  `cups-client`, `cups-bsd`, `cups-pk-helper`, `ipp-usb`, `avahi-daemon`,
+  `libnss-mdns`. Driverless printers (IPP Everywhere, AirPrint) on the
+  network and over USB (IPP over USB through `ipp-usb`) need no driver;
+  CUPS 2.4 makes temporary queues for them itself, so `cups-browsed`
+  stays pinned out. Drivers for the rest: `printer-driver-hpcups`,
+  `-postscript-hp`, `-brlaser`, `-splix`, `-foo2zjs`, `-escpr`,
+  `-gutenprint`, `-ptouch`, `-dymo`, `openprinting-ppds`,
+  `foomatic-db-compressed-ppds`. **Zebra** label printers (ZPL, EPL2,
+  CPCL) need no package of their own: CUPS's `rastertolabel` filter (in
+  `cups`) with the Zebra descriptions of `sample.drv` (in `cups-common`).
+- **Printers & scanners in Control Center** (`printing.py`,
+  `ui/settings/printing.py`; the page was "Printers"): Add a printer (the
+  printers found on the network and on USB, or one typed by its address;
+  driverless first, else a driver from CUPS's list, with suggestions for
+  the make and model; a name), each printer's state and queue (cancel a
+  document), Set as default, Print a test page, Remove. **Reading** uses
+  CUPS's own clients as the user, in the C locale, with fixed arguments
+  (`lpstat -l -e`, `lpq`, `lpinfo -m`, `lpoptions`). **Changing** goes
+  through `cups-pk-helper`, Debian's polkit-checked D-Bus service for
+  CUPS, activated only when called (`DevicesGet`, `PrinterAdd`,
+  `PrinterSetEnabled`, `PrinterSetAcceptJobs`, `PrinterSetShared`,
+  `PrinterDelete`, `JobCancelPurge`, through `busctl` with checked
+  values, checked again by the command builder): an administrator for
+  printers and other people's jobs, nobody for one's own. A new printer is
+  enabled, accepts jobs and is **never shared**. The default printer is
+  the user's own (`lpoptions -d`), as on Windows. What a printer reports
+  about itself (names, make and model, device IDs, document names) is
+  shortened, stripped of control characters and never reaches a command
+  line except as a checked value. Without CUPS the page still offers
+  "Install printing support" (for systems where it was removed). The Qt
+  print dialogs of the Boswas applications list CUPS's printers.
+- **Printer and scanner discovery through the firewall**
+  (`security/firewall/nftables.conf`): accepted from the local link only,
+  - multicast DNS **answers** (the DNS header's QR bit set) to
+    224.0.0.251 and ff02::fb, UDP 5353, which no router forwards;
+  - unicast answers to port 5353 only with an IP TTL or hop limit of 255,
+    which no packet keeps across a router (RFC 6762, section 11);
+  - WS-Discovery replies (UDP source port 3702) only to a local port that
+    sent a probe to 239.255.255.250 or ff02::c in the last 10 seconds (the
+    output chain records it in a set with a timeout, at most 256 ports).
+  Other hosts' mDNS **queries** are dropped silently, after the local
+  `input.d` additions: the computer finds printers but answers no query,
+  so it is not listed on the network (avahi still announces its own name
+  when it starts). Everything else inbound is dropped as before.
+- **Scanning:** `sane-utils`, `sane-airscan` (driverless eSCL and WSD, over
+  the network and with `ipp-usb` over USB) and `libsane1` (SANE's own
+  backends). A new **Scanner** application in `boswas-apps`
+  (`boswas_apps/scanner/`, like Windows Scan): the scanner, the source
+  (flatbed or feeder) and the mode as the device lists them, resolution,
+  a preview, several pages; saved as PNG, JPEG or a multi-page PDF with
+  each page at its paper size. It drives `scanimage` with fixed arguments
+  and passes only values the device itself listed. Control Center's
+  Printers & scanners lists the scanners and opens it. Barcode scanners
+  type like a keyboard and need nothing; the page says so.
+- **Smart cards and USB signing tokens** (PKCS#11): `pcscd`, `libccid`,
+  `opensc`, `opensc-pkcs11`, `p11-kit`, `p11-kit-modules`, `pcsc-tools`,
+  `libnss3-tools`. Firefox ESR's enterprise policy (`boswas-branding`)
+  loads p11-kit's proxy module (`SecurityDevices`,
+  `/usr/lib/x86_64-linux-gnu/p11-kit-proxy.so`), which carries OpenSC
+  (smart cards, PIV, PKCS#15 tokens such as the Feitian ePass2003) and any
+  maker's module registered with p11-kit; LibreOffice signs through the
+  browser's NSS store. Control Center's new page **Security keys & smart
+  cards** (`securitykeys.py`) lists the readers (`opensc-tool
+  --list-readers`) and the modules and tokens (`p11-kit list-modules`),
+  never serial numbers, and registers a maker's module for the user
+  (`~/.config/pkcs11/modules/NAME.module`) only when the library and its
+  folders are owned by root and writable by nobody else, below `/usr/lib`,
+  `/usr/lib64`, `/usr/local/lib` or `/opt`. Watchdata ProxKey and Longmai
+  mToken tokens need their maker's Linux module.
+- **An office suite:** LibreOffice Writer, Calc, Impress and Draw with
+  `libreoffice-gtk3` and the Colibre icons, `fonts-crosextra-carlito` and
+  `-caladea` (metric equivalents of Calibri and Cambria, so that pages
+  break where they did). A registry layer from `boswas-branding`
+  (`/usr/lib/libreoffice/share/registry/boswas-defaults.xcd`, read after
+  the Writer, Calc and Impress fragments) makes Word, Excel and PowerPoint
+  2007 XML the default save formats, without the question about leaving
+  OpenDocument; a user's own choice still wins.
+- **Mail:** Thunderbird (IMAP, SMTP, CalDAV and CardDAV; Microsoft 365 and
+  Exchange Online through IMAP with OAuth2). Spelling, hyphenation and a
+  thesaurus: `hunspell-en-us`, `-en-gb`, `-hi`, `hyphen-en-us`, `-hi`,
+  `mythes-en-us`.
+- **The default applications** (`boswas-apps`' `mimeapps.list`): Word,
+  Excel, PowerPoint, OpenDocument and Visio types open in the matching
+  LibreOffice application; `mailto:` and saved mail in Thunderbird.
+  **Document Viewer**, asked to open an office file, starts `libreoffice
+  --view FILE` (read-only until Edit Document) with an argument list,
+  rather than converting it to PDF in the background
+  (`document_viewer/handoff.py`). **Start's first pins** (ADR-0053) gain
+  LibreOffice Writer, Calc and Impress and Thunderbird after the browser,
+  Files, the Software Center and Settings, as Windows pins its Office
+  applications.
+- **Web apps** (Microsoft 365, Teams, Outlook on the web, Google
+  Workspace, Zoho): Chromium is on the image, with a managed policy
+  (`/etc/chromium/policies/managed/boswas.json`: no background mode, no
+  default-browser question, no browser sign-in or sync, no usage
+  statistics, no promotions). Control Center's new page **Apps > Web
+  apps** (`webapps.py`) lists twelve suggestions and installs one only on
+  a click: a desktop entry in the user's applications folder
+  (`com.boswas.WebApp.ID.desktop`) running `chromium --app=URL
+  --user-data-dir=~/.local/share/boswas/web-apps/ID
+  --class=com.boswas.WebApp.ID`, so that each app has its own window,
+  entry in Start and on the taskbar, and its own cookies and sign-in.
+  Only `https` addresses with a public-looking host name are accepted (no
+  IP address, no user name or password, no characters a desktop entry or
+  a shell would read specially); uninstalling removes the entry and the
+  profile without following links. The icon is Boswas's own
+  `boswas-web-app`, never a vendor's logo.
+- **Windows applications: a compatibility report kit** (`boswas-compat`,
+  `boswas-compat-report`): for each installer the person tests (their top
+  20 applications, say), it inspects it, installs it into a fresh sandbox
+  of its own, searches the prefix for kernel drivers (`.sys`) that Wine
+  cannot load, launches it on a private headless compositor started for
+  the test (its own 0700 run directory, `privileged_protocols = "all"`,
+  which only the kit can reach), waits for a window, takes a screenshot,
+  removes the application and writes a row to `report.json` and
+  `report.html` (installed, starts, window, title, screenshot, drivers,
+  timings, notes). The person's session is never touched, and nothing is
+  sent anywhere.
+- **Pinned out of the image** after the merge
+  (`boswas-exclude.pref.chroot`, and refused by `boswas-sysops`'s policy):
+  `system-config-printer`, `system-config-printer-udev` and
+  `system-config-printer-common` (recommended by `chromium-common`: a second
+  printer administration program, whose udev part adds USB printers as
+  root without asking) and `notification-daemon` (also recommended by
+  `chromium-common`: a second notification server beside the shell, which
+  owns `org.freedesktop.Notifications`).
+
+**Why, and the alternatives rejected.**
+
+- **cups-pk-helper rather than new sysops operations or pycups.** It is
+  Debian's audited mechanism for exactly this (GNOME uses it), asks
+  polkit for each action and runs only when called; new sysops
+  operations would duplicate it. pycups would need CUPS's own password
+  prompt or `lpadmin` group membership for administration, and its read
+  side is a C extension in the settings process. `lpadmin` and `lpinfo
+  -v` are refused to ordinary users anyway (checked with a real cupsd).
+- **The firewall rule**, decided now: discovery needs the answers; only
+  answers, only from the link, and no answer from this computer keeps the
+  exposure to what DNS-SD needs.
+- **LibreOffice with GTK 3** rather than KF6 or Qt 6: GTK 3 is on the
+  image already for the portal, dark mode and the accent reach GTK
+  programs through the settings the shell writes (ADR-0062), and it is
+  LibreOffice's best-tested Wayland back end. KF6 would bring the KDE
+  Frameworks back (ADR-0043); Qt 6 would draw with Fusion, since Boswas
+  ships no Qt style for other programs. The package stage checks that
+  the KF and Qt variants stay out of the list.
+- **`libreoffice --view` rather than a PDF made in the background:** a
+  converted copy loses editing, comments and macro warnings, and
+  LibreOffice would parse the untrusted file just the same, unseen.
+- **A Chromium profile per web app** rather than one shared profile:
+  signing out of one does not sign out of the others, and one site's
+  cookies are not another's.
+
+**Left out.**
+
+- Microsoft Office's desktop applications, Outlook, Teams' desktop client
+  and Acrobat: they are Windows programs (the report kit shows what Wine
+  makes of them); the web apps and LibreOffice stand in. Excel macros run
+  as far as LibreOffice's VBA support goes, untested here.
+- Web apps from the Control Plane's catalog; Chromium with signing tokens
+  (Chromium does not use p11-kit by default, and OpenSC 0.26's
+  `pkcs11-register` skips Chrome and Firefox by default); a Thunderbird
+  policy for tokens (a maker's module is loaded in Thunderbird's own
+  settings); cropping and text recognition in Scanner.
+- Signature pads and other hardware with Windows-only drivers: the Linux
+  device must be supported by Linux itself.
+- The optional pins the office worker suggested
+  (`gstreamer1.0-plugins-bad`, `gstreamer1.0-plugins-ugly`, `afdko-bin`,
+  about 165 MiB) were not applied.
+
+**Consequences.**
+
+- **Image size.** The office worker summed the Installed-Size of the
+  trixie index over the new lists' dependency closure with Recommends, as
+  live-build installs them: about **317 packages and 1,543 MiB
+  installed** (Chromium 381 MiB, Thunderbird 302, LibreOffice 299, CUPS and
+  drivers 41, SANE 20, smart cards 13; the rest from Recommends, such as
+  GStreamer's plugins-bad pulling onnxruntime and pocketsphinx), about
+  1,377 MiB with all the pins suggested. With the pins applied the
+  figure lies between the two; compressed, the worker estimated
+  +500 to 600 MB on the ISO. Nothing was measured on a built image.
+- **New services and listeners:** cupsd, avahi-daemon, `ipp-usb` and
+  pcscd with Debian's configuration (not changed by Boswas, and not seen
+  running on an image), and cups-pk-helper, a second root D-Bus service
+  beside sysops, started when Control Center calls it. Inbound, the
+  firewall lets in only the discovery answers above; whatever these
+  services listen on is not reachable from the network otherwise.
+- **Risks the firewall rule accepts:** a host on the same link can send
+  forged mDNS answers, for example a fake printer that collects print
+  jobs; within the 10 seconds after a WS-Discovery probe a spoofed reply
+  to the probe's port is accepted. These are the usual risks of DNS-SD on
+  a local network.
+- **Administration:** any administrator's session can add and remove
+  printers after polkit's question; anybody may cancel their own jobs.
+- **New outgoing traffic:** avahi's mDNS queries and announcement on the
+  local link; IPP to printers; WS-Discovery probes and eSCL to scanners;
+  Chromium, Thunderbird and LibreOffice to whatever the person uses them
+  for (Chromium with usage statistics, sign-in and sync off).
+- **Verified:** on the merged tree `boswas-apps` 2,362 tests in 16 suites
+  (Scanner 14 new, with a stand-in `scanimage` and **SANE's real test
+  backend**: a scan and a 10-sheet feeder batch; Document Viewer with the
+  hand-off), Control Center 791 (6 skipped), `boswas-compat` 124 (2
+  skipped), the icons 52 (`boswas-scanner`, `boswas-web-app`), the
+  firewall 9 (1 skipped: no IPv6 in this kernel), the static checks 88,
+  the desktop workspace 725 (the default pins and default applications).
+  **A real CUPS 2.4.7** (Ubuntu's, a private cupsd, the tests as an
+  unprivileged user): `lpstat -l -e`, `lpinfo -m` (with the Zebra driver),
+  a test page printed to a 981 KB PCL file, `lpq`, `lpoptions -d`, a ZPL
+  label printed to a file; `lpinfo -v` and `lpadmin` refused without
+  privileges; Document Viewer's print dialog listed the test printers.
+  **The firewall** with real datagrams in network namespaces (a host, a
+  peer on a bridge, a remote host behind a router): answers from the link
+  arrive (multicast at TTL 1 and 255, unicast at TTL 255); queries,
+  unicast answers at TTL 64, routed answers and unsolicited WS-Discovery
+  replies are dropped; a WS-Discovery reply after a probe arrives; the
+  old ruleset fails the same test. The report kit ran the real
+  `boswas-winapp` on an `.exe` built with mingw-w64 (inspected as
+  x86_64, installation refused: no Wine here) and, opt-in, its private
+  desktop with a real compositor and `foot` (the window found and
+  pictured). Screenshots of every new page and of Scanner in both
+  schemes were looked at. Package names and paths were checked against
+  the trixie `.deb` files.
+- **Not verified:** the cups-pk-helper calls against the real service (no
+  system D-Bus or polkit here; their signatures and the reply format of
+  `DevicesGet` come from cups-pk-helper and system-config-printer as
+  documented); discovery on a real LAN with avahi, and the IPv6 rules;
+  a real token in Firefox, LibreOffice signing through NSS, OpenSC with an
+  ePass2003; LibreOffice itself (the `.xcd` defaults, GTK 3 on the Boswas
+  compositor); a web app's Wayland application ID
+  (`chrome-HOST_PATH-Default`, the entry's `StartupWMClass`) and camera and
+  screen sharing in Teams or Meet; the report kit with Wine; a scanner,
+  `ipp-usb` or a USB printer; APT resolving the lists in a trixie chroot;
+  the package build, lintian, the package stage, the image build and any
+  boot.
+
+**Revisit when** cups-pk-helper or discovery behave differently on the
+image, the image's size matters more than its contents (then: the optional
+pins), or Chromium web apps need tokens or the Control Plane's catalog.
+
+## ADR-0068 A screen reader for the whole desktop, contrast themes, and colour filters without a GPU
+
+Changes ADR-0026 (a fourth program named only by the system files, now
+with the keyboard), ADR-0036 ("a screen reader interface for what the
+compositor draws" missing; colour filters on OpenGL ES only), ADR-0032
+(new crates) and ADR-0049 (contrast themes left out; colour filters
+disabled with pixman). Round 8 of 2026-12-06 (see ADR-0065).
+
+**Context.** The buyer: "Screen reader: Narrator, NVDA, JAWS on Windows,
+none for the desktop, which blocks us on accessibility obligations." The
+documentation said: "No screen reader interface exists for the shell or
+for what the compositor draws", "No contrast themes for the shell", and
+colour filters only on OpenGL ES. Orca 48, the screen reader in Debian 13,
+needs on Wayland what Mutter 48 gives it: a D-Bus interface through which
+it receives the keyboard and grabs its own keys.
+
+**Decision.**
+
+- **Orca on the image** (`boswas-a11y.list.chroot`): `orca`,
+  `speech-dispatcher`, `speech-dispatcher-espeak-ng`, `espeak-ng`,
+  `espeak-ng-data` (English and Hindi voices among about a hundred),
+  `python3-speechd`, `at-spi2-core`, `libatk-adaptor`. Not `brltty`: it is
+  a root service started at every boot that probes USB devices for braille
+  displays, generic USB serial chips among them; Orca brings BrlAPI and
+  liblouis, so a display works once `brltty` is installed from the
+  Software Center, as Windows downloads braille support on demand.
+- **The compositor serves the keyboard monitor**
+  (`crates/boswas-compositor/src/a11y/`): Mutter 48's
+  `org.freedesktop.a11y.KeyboardMonitor`, on the session bus as
+  `org.freedesktop.a11y.Manager`, on threads of its own (zbus 5, already
+  in the lock file), so the event loop never waits for the bus. Watching
+  tells the caller every key, which still reaches the focused program;
+  grabbing the keyboard, the screen reader's modifier (Insert, or Caps
+  Lock in the laptop layout) or a keystroke sends those keys to the caller
+  alone. `keys.rs` carries Mutter's rules without D-Bus: exact modifier
+  masks, every key pressed while a grabbed modifier is held, and the
+  double press (a lone grabbed modifier does nothing else, and does not
+  change Caps Lock; pressed twice within the key repeat delay, its second
+  press is an ordinary key). Limits: 16 modifiers and 2048 keystrokes per
+  caller, 1024 key events waiting to be sent. The interface is described
+  in `docs/architecture/platform-contracts.md` ("Keyboard monitor for the
+  screen reader").
+- **Who may call it, exactly as the code does it.** Every keystroke passes
+  through this interface, so it is a key logger in the wrong hands. A call
+  is answered only when the caller's process is the screen reader the
+  compositor itself started: the process ID the bus daemon recorded for
+  the caller's connection when it was made (`GetConnectionUnixProcessID`,
+  from the kernel's peer credentials; kept per unique name, which a bus
+  never reuses) must equal the process ID of the child the compositor
+  started as `[screen_reader] command`. The compositor does not reap that
+  child until it has stopped allowing it, under the same lock the bus
+  threads compare process IDs with, so the ID cannot pass to another
+  process in between. Every other caller gets `AccessDenied`, and the
+  refusal is logged. `[screen_reader] command` is read from the system
+  files only (default `/usr/bin/orca`), like the shell, lock and input
+  method commands. Grabs end when the screen reader is stopped, exits or
+  leaves the bus. Super+Ctrl+Enter is never grabbed. Rejected: Mutter's
+  rule, which answers whoever owns the bus name
+  `org.gnome.Orca.KeyboardMonitor`, a name any process can take.
+- **The remaining risk.** Orca runs Python that the user can write
+  (`~/.local/share/orca/orca-customizations.py` and its scripts
+  folder), so any unsandboxed program of the same user can run code inside
+  the trusted Orca and read the keyboard through it; GNOME has the same
+  exposure. Sandboxed (Flatpak) applications that are not given the home
+  folder or the session bus can do neither. With the baseline's
+  `kernel.yama.ptrace_scope = 1`, only Orca's own descendants (and root)
+  can attach a debugger to it. On the login screen Orca runs as the
+  greeter's account and hears the keystrokes of the password, as GDM's
+  Orca does; the password field exposes bullets only. A user's Orca
+  started any other way (from a terminal) gets no keys at all; since
+  `orca --setup` and `--replace` end a running Orca, Settings' "Narrator
+  settings" asks the compositor to restart its own Orca with `--setup`.
+- **Starting and stopping.** Super+Ctrl+Enter (Windows' Narrator shortcut,
+  `Action::ScreenReader`) starts and stops the screen reader also while
+  the session is locked, on the login screen, and while a program has
+  taken the other shortcuts; `[screen_reader] shortcut` (default true)
+  turns it off. `[screen_reader] enabled` starts it with the session
+  (Settings' "Start Narrator after sign-in"). The public control command
+  `screen-reader` (`on`, `query`, `preferences`) starts only the program
+  the system files name, which the shortcut lets anyone at the keyboard
+  do anyway; a same-user program can stop the reader through it, as it
+  could kill it. A stopped reader gets SIGTERM, and SIGKILL after five
+  seconds. On the login screen Orca keeps its settings in the runtime
+  directory, gets an empty `DISPLAY` (Orca 48 stops when `DISPLAY` is not
+  set at all), and the login screen's start script wraps the compositor
+  in `dbus-run-session` when the greeter's account has no session bus.
+- **The compositor's own surfaces are announced.** The window switcher
+  (Alt+Tab), Task View and the window menu send what they select to the
+  shell as an `announce` event ("Terminal, 1 of 1"), only while the screen
+  reader runs.
+- **The shell becomes accessible through AccessKit**
+  (`crates/boswas-shell/src/a11y.rs`; `accesskit` 0.25 with
+  `accesskit_unix` 0.23): one adapter per surface, each an AT-SPI window of
+  the application `boswas-shell` (layer-shell surfaces included: the
+  adapter reports their activation, which is how Orca follows the focus
+  into them). The tree is built from what the surface draws: every control
+  the drawing code registers (`ui::Frame`) becomes a node with role, name,
+  state, bounds and default action; other text becomes labels; text boxes
+  expose their text and caret, a password as bullets. The keyboard's
+  control is the focused node, and the screen reader's click or focus
+  reaches the control. Toasts, the on-screen displays and the
+  compositor's announcements are live regions. Nothing is built until
+  accessibility is turned on on the session's AT-SPI bus. After the merge
+  the four connection dialogs of ADR-0066 are named by their question.
+- **The session for screen readers:** `boswas-session` exports
+  `QT_ACCESSIBILITY=1` and `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1` and removes
+  `NO_AT_BRIDGE`; `boswas-session-ready` passes the Qt variables to the
+  user manager and D-Bus activation.
+- **Contrast themes like Windows'**, with Boswas's own names and colours:
+  Lagoon, Dune (light), Dusk and Starlight, a `contrast` section of
+  `desktop/ui/tokens.json` with the system colours of a high-contrast
+  interface (background and text, hyperlink, disabled text, selected text
+  on selected background, button text on button face). Every text has at
+  least 7:1 against what it is drawn on (WCAG 2.1 AAA, 1.4.6) and the
+  selected background at least 3:1; the token tests, `boswas-ui` and the
+  toolkit measure it. `[accessibility] contrast_theme` chooses one; the
+  shell and the compositor's own surfaces (`boswas-ui`'s `Theme::contrast`,
+  `Theme::chosen`) and the Qt applications (`boswas_fluent`'s
+  `Theme(..., contrast=)`) make their roles from it, draw outlines and
+  focus in the text colour and hover as an outline in the selected
+  background, and turn glass off. The key lives in `[accessibility]`, not
+  `[appearance]`, so applying a preset does not end it; no KDE colour
+  scheme is generated for the themes (ADR-0042).
+- **Settings, Accessibility > Contrast themes and Narrator** (Control
+  Center): a preview drawn in the theme's own colours and Apply; Narrator
+  on or off now (the `screen-reader` command), start after sign-in, the
+  shortcut, and "Narrator settings" (Orca's own preferences, through the
+  compositor). Start's search finds both. The compositor configuration's
+  schema in Control Center knows the new keys, so other pages keep them.
+- **Colour filters without a GPU** (`effects.rs`): with pixman the frame
+  is drawn into memory, every pixel goes through the filter's matrix in
+  fixed point (as the shader does, the offset scaled by the coverage of
+  premultiplied pixels), and the result is shown: a pass over the whole
+  output each time its picture changes while a filter is on. `version`'s
+  `color_filters` is now true on every back end that draws, so Settings
+  no longer disables the page.
+
+**Alternatives rejected.**
+
+| Rejected | Why |
+|----------|-----|
+| Mutter's caller rule (the owner of `org.gnome.Orca.KeyboardMonitor`) | Any process can own that name |
+| A hand-written AT-SPI server in the shell | AccessKit already speaks AT-SPI correctly; a second implementation would be a second thing to keep right |
+| Annotating every control in every module of the shell | The drawing code already knows each control's place, label and state; building the tree from it covers every surface at once |
+| Contrast themes in `[appearance]` | A preset rewrites `appearance.toml` as a whole and would end the theme |
+| `brltty` on the image | A root service probing USB devices at every boot, on every device, for the few that need it |
+
+**Left out.**
+
+- Speech on the login screen may need more: speech-dispatcher's default
+  output is PulseAudio or PipeWire, which the greeter's account does not
+  run (in the test sound went to ALSA's null device).
+- Braille was not tried. High contrast does not reach GTK, libadwaita and
+  Firefox (the GNOME high-contrast setting is not written). The
+  snap-layout flyout and Task View's desktop strip are not announced. The
+  bounds in the accessibility tree are relative to each surface's monitor,
+  so screen coordinates are wrong with several monitors.
+- Underlined access keys, a pointer colour.
+
+**Consequences.**
+
+- **A program with the keyboard.** The compositor now gives every
+  keystroke to one more program, the screen reader it started, under the
+  rule above; that is the purpose of a screen reader and the source of the
+  risk above.
+- **The accessibility tree is readable by the user's programs.** Once
+  accessibility is on (`IsEnabled` on the AT-SPI bus, which a screen
+  reader sets and which any program of the session can set), the shell's
+  tree carries what its surfaces show: notifications, Start's search, the
+  clipboard and emoji panels while open, quick settings, dialogs; never a
+  password, only its bullets. With `QT_LINUX_ACCESSIBILITY_ALWAYS_ON`
+  every Qt program publishes its tree on that bus whether or not a screen
+  reader runs. AT-SPI has no access control between programs of the same
+  user; it is not a boundary, as on any Linux desktop
+  (`docs/security/privacy.md`).
+- **The login screen** runs a private `dbus-daemon` for every start, and
+  a screen reader there runs as the greeter's account.
+- **Crash risk:** `accesskit_unix` panics on two internal D-Bus errors
+  (`InterfaceExists`, `MissingParameter`); with `panic = "abort"` in the
+  release profile that ends the shell, which the compositor starts again.
+- **Cost:** with pixman and a colour filter on, a full pass over the
+  output per changed frame; not measured.
+- **Packages:** Orca's dependency `xkbset` recommends `perl-tk`, which the
+  image installs with Recommends.
+- **Rust:** the lock file of `boswas-desktop` grows from 366 to 384
+  packages: `accesskit` 0.25.0, `accesskit_atspi_common` 0.20.0,
+  `accesskit_consumer` 0.39.0, `accesskit_unix` 0.23.0, `atspi` 0.29.0,
+  `atspi-common` and `atspi-proxies` 0.13.0, `phf`, `phf_generator`,
+  `phf_macros` and `phf_shared` 0.14.0, `foldhash` 0.2.0, `futures-macro`
+  0.3.34, `quick-xml` 0.38.4 (beside 0.41.0), `static_assertions` 1.1.0,
+  `zbus-lockstep` and `zbus-lockstep-macros` 0.5.2, `zbus_xml` 5.1.0; all
+  MIT, Apache-2.0 or Zlib, building with Rust 1.85. Newer `accesskit`
+  releases need Rust 1.87.
+- **Verified:** on the merged tree the desktop workspace 725 passed, none
+  failed, 11 ignored, with the new end-to-end test
+  `tests/screen_reader.rs` (a private `dbus-daemon`: watched keys reach
+  both the screen reader and the window, grabbed keys and the modifier
+  only the screen reader, any other process gets `AccessDenied`, and
+  Super+Ctrl+Enter stops a reader that grabbed the whole keyboard), the
+  shell's trees of the real taskbar, Start, quick settings and lock
+  screen drawings, the config keys and their layering, and the pixman
+  filter against the shader's arithmetic; the Qt toolkit 186, the token
+  tests 13, Control Center 791 (6 skipped); every generator's `--check`
+  unchanged; `cargo +1.85.0 check --locked --workspace --all-targets`
+  clean; the static checks 88. **Real Orca 48.1** (Debian's, with Debian's
+  libatspi 2.56, on the build machine's Ubuntu 24.04 with Python 3.12,
+  speech to a null device) against the headless compositor and the real
+  shell: its log shows "Screen reader on." on Super+Ctrl+Enter, the
+  Start search entry, the applications under the arrow keys, typed
+  characters, quick settings' frame and buttons, Insert+T reading the
+  time (Orca's modifier through the grab), "Terminal, 1 of 1" for Alt+Tab,
+  and "Screen reader off."; on the lock screen "Lock screen frame",
+  "Password password text" and bullets for typed characters, and the
+  shortcut stopping Orca while locked; on the login screen "Sign in
+  frame", the password field and bullets; Orca's preferences window opened
+  through Settings' button. AT-SPI tree dumps of the desktop, Start, quick
+  settings, a menu and the notification centre (with a python3-gi client)
+  showed tiles as toggle buttons with their state, sliders with values,
+  menus with focus and selection, and a name on every button. Screenshots
+  of every contrast theme on the desktop, Start, quick settings, a menu,
+  the switcher and Control Center, and of the three filters with pixman,
+  were looked at.
+- **Not verified:** a Debian 13 image and hardware; speech for the
+  greeter's account; braille; Orca inside Qt and GTK applications; once
+  the first Tab in quick settings was not spoken (a timing race in Orca);
+  the per-frame cost of the pixman filter; the package build, lintian,
+  the package stage, the image build and any boot.
+
+**Revisit when** the greeter's speech needs a sound server, GTK programs
+must follow the contrast themes, several monitors need correct screen
+coordinates, or Debian's Orca reads the keyboard another way.
+
+## ADR-0069 Trust in what ships and in the fleet: signed releases, SBOM, certificate renewal, audit checkpoints, direct Wine, EDR and the benchmark
+
+Changes ADR-0012 (running Wine directly was not mediated), ADR-0016 (the
+tooling of milestone M9, signed releases), ADR-0017 (a second Ed25519 key
+on the Control Plane), ADR-0020 (three optional policy settings) and
+ADR-0032 (an SBOM of the Rust crates). Round 8 of 2026-12-06 (see
+ADR-0065).
+
+**Context.** The buyer: "No external security review. Unsigned releases:
+signing of your own packages is a planned milestone (M9), and tamper
+detection for the audit trail is still planned. Device certificates expire
+after a year, and renewing means enrolling the device again. Running Wine
+directly bypasses the Windows-app sandbox. No endpoint detection and
+response: our SOC and insurer require one on every machine. No benchmarks:
+our auditors use CIS benchmarks. No published support period, no service
+agreement."
+
+**Decision.**
+
+- **A signed APT repository and signed release files**
+  (`build/scripts/release-repo.py`; `docs/security/release-signing.md`).
+  `publish`, `promote`, `resign`, `sign-artifacts`, `export-key`,
+  `verify` and `verify-artifacts`. One suite per update channel,
+  `trixie-dev`, `trixie-qa` and `trixie-stable`, matching `update.conf`'s
+  channels (`dev`, `qa`, `stable`; the brief said stable, beta and dev,
+  and renaming is one constant). A published `.deb` can never be
+  replaced by other content; promotion re-signs the same files; every
+  `Release` carries `Valid-Until`, 14 days by default, so old metadata
+  cannot be replayed for ever; indexes are also published by hash.
+  `InRelease` and `Release.gpg` are signed with an OpenPGP signing subkey
+  by `gpg`, from a key file imported into a private GnuPG home (0700) for
+  the one command, or from a smartcard or HSM through gpg-agent; every
+  signature is verified at once with the public key, by `sqv` (Debian 13's
+  apt verifier) where it is installed, else `gpgv`. The release files of a
+  build (the ISO, its SBOM and manifest, the Control Plane package) get
+  `SHA256SUMS`, `SHA512SUMS` and detached signatures. **Key custody:** an
+  offline Ed25519 primary key (certify only, five years, two offline
+  copies, a revocation certificate elsewhere) and a one-year Ed25519
+  signing subkey on a smartcard or HSM of the signing host; the ceremony,
+  rotation and revocation are written down in `release-signing.md`.
+- **Devices trust the repository through `boswas-os`.** The new
+  `boswas-apt-sources` and its root unit write
+  `/etc/apt/sources.list.d/boswas.sources` from `/etc/boswas/update.conf`
+  (`REPOSITORY`, `https://` only, from the new `BOSWAS_REPOSITORY` of
+  `config/boswas/release.conf`; `CHANNEL`) or the channel of the device's
+  signed policy, always `Signed-By:
+  /usr/share/keyrings/boswas-archive-keyring.pgp`; a policy chooses the
+  channel, never the address or the key; anything invalid removes the
+  source. The keyring ships once `config/apt/boswas-archive-keyring.pgp`
+  is committed after the key ceremony; until then no Boswas source is
+  written and devices use Debian's archive only. Unattended upgrades still
+  install Debian security updates only.
+- **An SBOM** (`build/scripts/generate-sbom.py`): CycloneDX 1.5 JSON with
+  every Debian package of the image (from the chroot's dpkg status, else
+  the package lists) and its licences from its copyright file, every
+  `boswas-*` package with its SHA-256, every Rust crate of both
+  `Cargo.lock` files with its checksum and licence, and the dependencies;
+  the same inputs give the same output. It is signed with the release
+  files.
+- **Device certificates are renewed without enrolling again.** The agent
+  renews after two thirds of its certificate's life (of 365 days: after
+  about 243), over its existing mutual-TLS connection, with a new EC P-256 key
+  made on the device (`POST /api/v1/devices/{id}/certificate`, message
+  `boswas-certificate-renewal/1`), and retries hourly after a failure. The
+  Control Plane refuses a CSR for the current key (`KEY_REUSED`), a retired
+  device and an expired certificate (`CERTIFICATE_EXPIRED`: enroll again),
+  issues the same kind of certificate (subject forced, client
+  authentication only) and records `CERTIFICATE_RENEWED`. The replaced
+  certificate keeps working until the device first presents the new one,
+  so a renewal lost on the way does not lock the device out. The agent
+  swaps key and certificate in an order it can always complete after a
+  crash (`credentials.recover()` at start). An expired certificate stops
+  all contact and asks for re-enrolment. `boswas-device status` shows the
+  validity and when renewal is due; the dashboard shows the last renewal.
+- **Signed audit checkpoints** (`control-plane/boswas_cp/audit.py`). A
+  separate Ed25519 audit key signs the head of the event hash chain (the
+  sequence, the time, the event count, the last event's ID and hash, and
+  the hash of the previous checkpoint) every 100 events, or hourly while
+  there are new events (`CHECKPOINT_EVERY_EVENTS`,
+  `CHECKPOINT_INTERVAL_SECONDS`; the sweeper makes them). Each checkpoint
+  goes to the database, to `audit/checkpoints.jsonl` and to the journal as
+  an `AUDIT_CHECKPOINT` line, so that a SIEM keeps copies the Control
+  Plane host cannot change afterwards. `boswas-cp audit
+  verify|checkpoint|export|public-key`; `verify` (also `events verify`
+  and `GET /api/v1/events/verify`) checks the chain, every checkpoint's
+  signature and sequence, and that the trail still holds exactly the events
+  each checkpoint covered; with the SIEM's copies and the published public
+  key (`--checkpoints`, `--public-key`) it also detects deleted checkpoints
+  and a database rolled back or rewritten on the server. The dashboard's
+  audit page shows the result. Database schema version 2 adds the table
+  and the renewal columns.
+- **Direct Wine is denied outside the sandbox**
+  (`security/apparmor/boswas-wine-direct`, installed by `boswas-compat` as
+  `/usr/share/boswas/compat/apparmor/boswas-wine-direct`, deliberately not
+  in `/etc/apparmor.d`). The profile attaches to the four Wine loaders
+  (`/usr/lib/wine/wine`, `wine64`, `wineserver32`, `wineserver64`) and
+  grants nothing but the caller's terminal and standard streams: started
+  by an unconfined process (`wine setup.exe`, a script, Debian's wrapper
+  scripts), a loader cannot load a single library and stops with
+  "Permission denied", and the kernel logs an `apparmor="DENIED"` line.
+  Inside the sandbox the `boswas-winapp` profile starts the same loaders
+  with `ix`, so they stay in `boswas-winapp` and never enter this profile.
+  `boswas-wine-policy.service` (root, `CapabilityBoundingSet=CAP_MAC_ADMIN`,
+  after `apparmor.service` and before `systemd-user-sessions.service`)
+  loads the profile at boot unless `DIRECT_WINE="allow"` in the WinCompat
+  policy (local, or managed from the Control Plane's
+  `compat.direct_wine`), and unloads it when allowed; the prerm script
+  unloads it. `boswas-winapp` now reads Wine's version from the package
+  database instead of running Wine outside the sandbox.
+- **Three optional settings of the signed policy**: `compat.direct_wine`,
+  `updates.channel` and `security.required_edr`, left out unless an
+  administrator sets them; the agent writes `managed-update.conf` and
+  `managed-security.conf` and starts the two root units. The dashboard's
+  policy editor and policy view show them.
+- **EDR as a requirement that is checked**, not a product shipped. The
+  `boswas status` check `edr` passes when the required agent's service is
+  installed and active (`mdatp`, `wazuh-agent`, `falcon-sensor`, or any
+  systemd service name) and fails, making the device non-compliant in the
+  Control Plane's Compliance panel, when it is required and missing or
+  stopped. The requirement comes from the signed policy or, unmanaged,
+  from `/etc/boswas/edr.conf` (shipped empty). `docs/security/edr.md`
+  describes deploying Defender for Endpoint, Wazuh and Falcon and
+  forwarding the journal and the audit log to a SIEM
+  (`systemd-journal-upload`, rsyslog over TLS, the EDR's own collector);
+  none of these forwarders is shipped enabled.
+- **A hardening benchmark mapped to the CIS Debian Linux Benchmark**
+  (`docs/security/benchmark.md`, section numbers and titles only, no CIS
+  text) and six new `boswas status` checks for it: `kernel-hardening`,
+  `password-policy`, `ssh-hardening`, `core-dumps`, `time-sync`,
+  `wine-direct`.
+- **`SECURITY.md`** (how to report a vulnerability, with the contact left
+  as `<security contact>` for the owner; proposed time limits for
+  acknowledgement, triage, fixes and disclosure; scope) and
+  **`docs/security/support-lifecycle.md`** (3.x follows Debian 13's
+  security support, regular and LTS, the dates marked to be confirmed
+  against debian.org; the update cadence; a placeholder for the
+  commercial support and service levels the owner defines).
+- **Seeded fuzz-style tests** of the parsers of untrusted input, without
+  new crates: the shell's background file, desktop entries, the emoji and
+  clipboard files, the desktop layout, control messages and the
+  compositor's configuration, 400 random lines to the real compositor's
+  public control socket; on the Python side policies, commands, the
+  privacy allowlists, the Control Plane's API and the release tools'
+  parsers. They found two bugs, fixed: a heartbeat with a number above 64
+  bits made the Control Plane answer HTTP 500 (the privacy check now
+  refuses numbers outside 64 bits), and a `schema` that was not a string
+  raised `TypeError` in the privacy check instead of being refused.
+
+**Alternatives rejected.**
+
+| Rejected | Why |
+|----------|-----|
+| reprepro or aptly | Another tool, with less control over the immutable pool and the checks after signing |
+| Signatures on each package | apt ignores them; the signed `Release` with hashes is what apt verifies |
+| A static sources file as a conffile | It cannot follow a channel chosen by policy |
+| SPDX | CycloneDX's official schema could be obtained to validate against here |
+| ACME or EST for renewal | Another server; the mutual-TLS channel already authenticates the device |
+| Renewal with the same key | A key that leaked once would stay good for ever |
+| Automatic re-enrolment | It needs a standing enrolment secret on the device |
+| A signature on every audit event | Too costly per event; a checkpoint covers all events before it |
+| `dpkg-statoverride` making Wine `root:group 0750` with a setgid helper | bubblewrap sets no-new-privileges, so a setgid helper cannot work, and the tests forbid setgid files |
+| Diverting `/usr/bin/wine` | Cosmetic: the loaders can be called directly |
+
+**Left out, and what cannot be done from here.**
+
+- **The key ceremony and the repository server:** until the public key is
+  committed and a server serves the repository, releases are not signed
+  and devices have no Boswas source. `build.sh` does not call
+  `generate-sbom.py` or `sign-artifacts` (the signing key is deliberately
+  not on the builder); the release manager runs them on the signing host.
+  The builder image needs `gpg` (and, optionally, the CycloneDX schema
+  files with `python3-jsonschema`), otherwise the release tests are
+  skipped.
+- **An external security review or penetration test:** none has taken
+  place; it needs an outside party.
+- **A service agreement:** the owner's to define
+  (`support-lifecycle.md`, placeholders).
+- **CIS certification:** Boswas OS has not been assessed by CIS or with
+  CIS-CAT; the section numbers follow the Debian 12 benchmark v1.1.0 and
+  are marked to be confirmed.
+- **A user's own Wine binary** (copied or downloaded into the home folder)
+  is not blocked: that would need home folders mounted `noexec` or
+  application allow-listing.
+- **SIEM forwarding drop-ins** shipped disabled (they would belong in
+  `boswas-security`); `edr.md` documents the settings instead.
+- **TPM-backed device keys:** the device key stays a root-only file.
+
+**Consequences.**
+
+- **New privileged paths:** two root units, `boswas-apt-sources.service`
+  (writes one file in `/etc/apt/sources.list.d`, no network, no
+  capabilities) and `boswas-wine-policy.service` (runs `apparmor_parser`
+  with fixed arguments, `CAP_MAC_ADMIN` only); the agent starts both after
+  applying a policy. The Control Plane gains a route on the device port
+  (renewal) and a second private key (audit).
+- **Renewal:** a stolen device key and certificate can keep renewing
+  until the device is retired, as they could keep working before; two
+  certificates are valid for the short hand-over.
+- **Checkpoints do not detect** changes after the newest checkpoint that
+  an external copy holds (at most one interval), or changes by someone who
+  holds the audit key and every copy of the checkpoints.
+- **Compatibility:** an older agent refuses a policy that uses the new
+  settings and keeps its current one; policies without them stay valid.
+- **Privacy:** a new outgoing message (`boswas-certificate-renewal/1`:
+  the device ID and a CSR) and seven new posture check IDs in the
+  compliance report (`docs/security/privacy.md`).
+- **Verified:** on the merged tree build/scripts 27 tests, `boswas-os` 7
+  (1 skipped), `boswas-compat` 124 (2 skipped), the device agent 118, the
+  Control Plane 102, the CLI 47, the Compatibility Manager 111, the
+  desktop workspace 725 (the Rust fuzz tests among them, with Rust 1.85),
+  the static checks 88. **apt itself** (2.8, with `gpgv`), with a private
+  configuration and the `.pgp` keyring, over `file:` and local HTTP:
+  accepted the signed repository and fetched indexes by hash; refused
+  another key (`NO_PUBKEY`), one changed byte of `InRelease` (`BADSIG`), a
+  changed `.deb` (hash mismatch) and expired metadata. **The SBOM**
+  validates against the official CycloneDX 1.5 schema, and the validator
+  rejects a wrong licence ID. **Renewal** end to end over real mutual TLS
+  between the real agent and the real Control Plane: renewed, the old
+  certificate working until the new one was used and then refused with
+  `CERTIFICATE_REVOKED`, expiry leading to re-enrolment. **Tampering** made
+  directly in the SQLite file was detected: edited, removed and reordered
+  events, a recomputed chain, deleted checkpoints, a forged checkpoint,
+  and a rewrite re-signed on the server (caught by the external copy).
+  Both AppArmor profiles compile. Screenshots of the real dashboard in a
+  headless browser (the device page with EDR and renewal, the policy
+  editor, audit verified and tampered) were looked at.
+- **Not verified:** Debian 13's apt with `sqv` (a downloaded `sqv` could
+  not be run here; the tests switch to it where it is installed, as in the
+  Debian 13 builder); real AppArmor enforcement (this kernel has none; a
+  live test is ready: the compat tests as root with
+  `BOSWAS_WINE_DIRECT_LIVE=1`), and whether `CAP_MAC_ADMIN` alone is
+  enough for the unit; the two units under systemd; the EDR vendors'
+  support of Debian 13; the CIS section numbers; Debian 13's end-of-support
+  dates; a real SIEM; the package build, lintian, the package stage, the
+  image build and any boot.
+
+**Revisit when** the key ceremony has taken place and the repository is
+served (then: unattended upgrades for the Boswas suite, signing in the
+release pipeline), the first device runs with AppArmor enforcing, an
+auditor names the CIS edition, or the owner defines the service levels.
