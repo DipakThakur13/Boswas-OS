@@ -28,7 +28,28 @@ Scenario "serial"
     Windows test application with boswas-winapp under the real kernel's
     AppArmor (the boswas-winapp profile enforcing). Finally powers the VM off.
 
-Uses KVM when /dev/kvm is available, TCG otherwise (much slower).
+Scenario "tpm" (device encryption, ADR-0070 and ADR-0072)
+    A software TPM 2.0 (swtpm, QEMU's CRB interface), OVMF with Secure Boot
+    and the Microsoft keys, the ISO as a USB stick and an NVMe disk, no
+    network but the test preseed. The offline installation shows the
+    recovery key once with its ID (the test answers the note, then "Yes" to
+    "Have you written down the recovery key?"); the first start asks for the
+    installer's passphrase and seals the TPM protector to PCR 7 with the
+    passphrase removed, and the initramfs has the TPM unlock step, clevis and
+    the crypttab; the second start needs no passphrase and boswas status
+    passes; the key is in no log, debconf database or journal; with Secure
+    Boot turned off in the firmware variables (virt-fw-vars) the boot screen
+    asks for the recovery key, the key opens the disk, and tpm-reseal brings
+    TPM unlock back. Every start is a cold start. Needs swtpm, qemu-img and
+    OVMF's Secure Boot firmware (SKIP otherwise); the recovery part is
+    skipped without virt-fw-vars. Part of "full" (./test.sh --install-test).
+
+"all" runs serial, uefi and usb; "full" adds install, install-offline and
+tpm; android runs only when asked for (--scenario).
+
+Uses KVM when /dev/kvm is available, TCG otherwise (much slower). Under TCG
+the guest gets "-cpu max", whose AVX2 meets a QEMU defect: masked loads fault
+on lanes a processor ignores, which can end a Qt program (ADR-0073).
 
 Results are printed as "PASS|FAIL|SKIP<TAB>description" and appended to
 $BOSWAS_TEST_REPORT. Exit status is non-zero if anything failed.
