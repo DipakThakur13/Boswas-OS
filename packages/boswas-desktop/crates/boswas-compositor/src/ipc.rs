@@ -495,7 +495,9 @@ impl Boswas {
             // shortcut lets anyone at the keyboard do anyway; the answer
             // says whether it runs.
             "screen-reader" => {
-                if let Some(on) = request.get("on").and_then(Value::as_bool) {
+                if request.get("preferences").and_then(Value::as_bool) == Some(true) {
+                    self.screen_reader_preferences();
+                } else if let Some(on) = request.get("on").and_then(Value::as_bool) {
                     self.set_screen_reader(on);
                 } else if request.get("query").and_then(Value::as_bool) != Some(true) {
                     self.toggle_screen_reader();

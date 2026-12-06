@@ -147,6 +147,97 @@ if shared.HAVE_QT:
             self.assertEqual(accessibility.seconds_text(1000), "1 second")
             self.assertEqual(accessibility.seconds_text(0), "Off")
 
+    class Reading(shared.FakeCompositor):
+        """The model compositor, answering ``screen-reader`` like the real one."""
+
+        def __init__(self, installed: bool = True) -> None:
+            super().__init__(shared.HEADLESS)
+            self.installed = installed
+            self.reading = False
+            self.asked: list[dict] = []
+
+        def request(self, command: str, **arguments) -> object:
+            self._check()
+            if command != "screen-reader":
+                raise cc.ControlError("failed", "unknown command")
+            self.asked.append(dict(arguments))
+            if arguments.get("preferences"):
+                self.reading = True
+            elif "on" in arguments:
+                self.reading = bool(arguments["on"])
+            elif not arguments.get("query"):
+                self.reading = not self.reading
+            return {"running": self.reading, "shortcut": True, "available": self.installed}
+
+    class ContrastThemesTest(base.DesktopCase):
+        def test_a_theme_is_previewed_and_applied(self):
+            section = self.open(accessibility.ContrastThemesSection(config=self.settings), 420)
+            self.assertEqual(section.choice.currentText(), "None")
+            self.assertFalse(section.apply_button.isEnabled())
+            self.assertEqual([section.choice.itemText(i) for i in range(section.choice.count())],
+                             ["None", "Lagoon", "Dune", "Dusk", "Starlight"])
+            shared.choose(section.choice, "dusk")
+            self.assertEqual(section.preview.theme_name, "dusk")
+            colours = section.preview.colours()
+            self.assertEqual(colours["background"], fluent.Theme("dark", contrast="dusk").system_colour("background"))
+            self.assertEqual(self.get("accessibility", "contrast_theme"), "none", "choosing alone changes nothing")
+            self.pictures(section, "contrast-themes-dusk")
+            testing.click(section.apply_button)
+            shared.settle(section)
+            self.assertEqual(self.written(), {"accessibility": {"contrast_theme": "dusk"}})
+            self.assertFalse(section.apply_button.isEnabled())
+            shared.choose(section.choice, "none")
+            testing.click(section.apply_button)
+            shared.settle(section)
+            self.assertEqual(self.get("accessibility", "contrast_theme"), "none")
+
+    class NarratorTest(base.DesktopCase):
+        def open_narrator(self, installed: bool = True):
+            self.compositor = Reading(installed)
+            self.settings = shared.make_settings(self.compositor)
+            return self.open(accessibility.NarratorSection(config=self.settings), 480)
+
+        def test_on_off_sign_in_shortcut_and_its_own_settings(self):
+            section = self.open_narrator()
+            self.assertFalse(section.running.isChecked())
+            self.assertTrue(section.running.isEnabled() and section.unavailable.isHidden())
+            self.assertFalse(section.signin.isChecked())
+            self.assertTrue(section.shortcut.isChecked(), "Super+Ctrl+Enter is on out of the box")
+            testing.click(section.running)
+            shared.settle(section)
+            self.assertIn({"on": True}, self.compositor.asked)
+            self.assertTrue(section.running.isChecked(), "it shows that Narrator runs")
+            testing.click(section.signin)
+            shared.settle(section)
+            testing.click(section.shortcut)
+            shared.settle(section)
+            self.assertEqual(self.written(), {"screen_reader": {"enabled": True, "shortcut": False}})
+            testing.click(section.settings_button)
+            shared.settle(section)
+            self.assertIn({"preferences": True}, self.compositor.asked)
+            testing.click(section.running)
+            shared.settle(section)
+            self.assertIn({"on": False}, self.compositor.asked)
+            self.assertFalse(section.running.isChecked())
+            self.pictures(section, "narrator")
+
+        def test_without_orca_it_says_so(self):
+            section = self.open_narrator(installed=False)
+            self.assertFalse(section.unavailable.isHidden())
+            self.assertIn("not installed", section.unavailable.message())
+            self.assertFalse(section.running.isEnabled() or section.settings_button.isEnabled())
+
+        def test_without_a_desktop_the_settings_still_apply_at_sign_in(self):
+            section = self.open_narrator()
+            self.compositor.running = False
+            section.refresh()
+            shared.settle(section)
+            self.assertFalse(section.running.isEnabled())
+            self.assertIn("next sign-in", section.unavailable.message())
+            testing.click(section.signin)
+            shared.settle(section)
+            self.assertTrue(self.get("screen_reader", "enabled"))
+
     class FontTest(base.DesktopCase):
         def test_the_preview_starts_from_the_normal_size_at_any_text_size(self):
             manager = fluent.manager()

@@ -641,8 +641,10 @@ uses when none is set), position, rotation and
 on) and
 \fBcapture\fR (opens the capture screen; "mode": "screen" or "region") and
 \fBscreen\-reader\fR ("on": true or false starts or stops the screen reader,
-"query": true only asks, nothing switches it over; the answer says whether
-it runs, whether the shortcut is on and whether the program is installed).
+"query": true only asks, nothing switches it over, "preferences": true starts
+it again with its preferences window open, \fB\-\-setup\fR added to its command;
+the answer says whether it runs, whether the shortcut is on and whether the
+program is installed).
 The window list, window control, desktops, thumbnails, screenshots, the
 answer to a program that asks to see the screen, \fBpaste\fR and \fBquit\fR
 are available to the shell only, on the descriptor the compositor hands it.

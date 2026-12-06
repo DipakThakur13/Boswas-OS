@@ -107,8 +107,26 @@ impl Boswas {
         self.screen_reader.running()
     }
 
+    /// Starts the screen reader again with its preferences window open
+    /// (Orca's `--setup`): voice, speed, pitch, what it reads while typing.
+    /// It is the same program, started by the compositor, so it keeps the
+    /// keyboard.
+    pub fn screen_reader_preferences(&mut self) {
+        if self.screen_reader.running() {
+            self.stop_screen_reader();
+        }
+        self.start_screen_reader_with(&["--setup"]);
+    }
+
     fn start_screen_reader(&mut self) {
-        let command = self.config.screen_reader.command.clone();
+        self.start_screen_reader_with(&[]);
+    }
+
+    fn start_screen_reader_with(&mut self, extra: &[&str]) {
+        let mut command = self.config.screen_reader.command.clone();
+        if !command.is_empty() {
+            command.extend(extra.iter().map(|arg| (*arg).to_owned()));
+        }
         let Some((program, args)) = command.split_first() else {
             warn!("screen reader: [screen_reader] command is empty; nothing to start");
             return;
