@@ -297,9 +297,8 @@ def _compositor_outputs() -> list[dict] | None:
         doc = json.loads(out)
     except ValueError:
         return None
-    doc = doc.get("result", doc) if isinstance(doc, dict) else doc
-    if isinstance(doc, dict):
-        doc = doc.get("outputs")
+    # The control socket answers {"id": 1, "ok": true, "data": [outputs]}.
+    doc = doc.get("data") if isinstance(doc, dict) and doc.get("ok") is True else None
     return [o for o in doc if isinstance(o, dict)] if isinstance(doc, list) else None
 
 

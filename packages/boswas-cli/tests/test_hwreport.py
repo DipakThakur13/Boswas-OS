@@ -273,6 +273,22 @@ class LaptopReportTest(HwReportCase):
         self.assertEqual(monitor["edid"]["preferred"]["refresh_hz"], 144.9)
         self.assertEqual(monitor["edid"]["refresh_range_hz"], [48, 165])
 
+    def test_the_compositor_reports_the_modes_in_use_inside_a_session(self):
+        answer = {"id": 1, "ok": True, "data": [
+            {"name": "DP-1", "mode": {"width": 2560, "height": 1440, "refresh": 143998}, "scale": 1.25,
+             "adaptive_sync": "off", "modes": [{"width": 2560, "height": 1440, "refresh": 164956},
+                                               {"width": 2560, "height": 1440, "refresh": 59951}]},
+            {"name": "HDMI-A-1", "enabled": False}]}
+        self.run_table({("boswas-compositor", "--send", "outputs"): (0, json.dumps(answer))})
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": "/run/user/1000", "WAYLAND_DISPLAY": "wayland-1"}):
+            displays = {d["connector"]: d for d in hwreport.collect()["displays"]}
+        self.assertEqual(displays["DP-1"]["compositor"], {"mode": "2560x1440", "refresh_hz": 144.0,
+                                                          "max_refresh_hz": 164.96, "scale": 1.25,
+                                                          "adaptive_sync": "off"})
+        self.assertNotIn("compositor", displays["eDP-1"])
+        self.assertIn("in use 2560x1440 at 144.0 Hz",
+                      hwreport.to_markdown({**self.report, "displays": list(displays.values())}))
+
     def test_storage_network_and_radios(self):
         disks = {d["name"]: d for d in self.report["storage"]}
         self.assertEqual(sorted(disks), ["nvme0n1", "sda"])
