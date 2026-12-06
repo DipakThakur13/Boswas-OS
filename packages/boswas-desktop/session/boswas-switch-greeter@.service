@@ -1,0 +1,17 @@
+# Boswas OS: a sign-in screen for switching user, while another session stays
+# signed in and locked. (Installed as
+# /usr/lib/systemd/system/boswas-switch-greeter@.service.) Started only by
+# boswas-sysops switch-user (instances 1 to 4), never at boot.
+[Unit]
+Description=Sign-in screen for switching user (%i)
+Documentation=man:boswas-sysops(8)
+After=systemd-user-sessions.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/greetd --config /usr/share/boswas/greetd-switch.toml
+# greetd ends with status 1 when its sign-in screen goes away without
+# starting a session: the person went back to a session that was signed in
+# already. That is how this sign-in screen ends normally.
+SuccessExitStatus=1
+Restart=no
