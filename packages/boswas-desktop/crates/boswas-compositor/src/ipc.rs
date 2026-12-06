@@ -439,6 +439,8 @@ impl Boswas {
                     "rotation": rotation,
                     "mode": current.map(|m| json!({ "width": m.size.w, "height": m.size.h, "refresh": m.refresh })),
                     "adaptive_sync": adaptive_sync_json(crate::backend::AdaptiveSync::of(output)),
+                    // What the monitor says about HDR; never "enabled" yet.
+                    "hdr": crate::backend::HdrInfo::json(output),
                     "modes": modes.iter().map(|m| json!({
                         "width": m.size.w,
                         "height": m.size.h,

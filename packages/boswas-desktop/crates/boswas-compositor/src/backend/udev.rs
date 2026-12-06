@@ -1710,9 +1710,9 @@ fn connect(
     let modes: Vec<drm::control::Mode> = info.modes().to_vec();
     let chosen = configured_mode(&modes, &settings).ok_or("the monitor reports no mode")?;
     let (width_mm, height_mm) = info.size().unwrap_or((0, 0));
-    let (make, model) = read_edid(device.gpu.drm(), info)
-        .map(|edid| super::edid::make_and_model(&edid))
-        .unwrap_or((None, None));
+    let edid = read_edid(device.gpu.drm(), info);
+    let (make, model) = edid.as_deref().map(super::edid::make_and_model).unwrap_or((None, None));
+    let hdr = edid.as_deref().and_then(super::edid::hdr);
     let output = Output::new(
         name.clone(),
         PhysicalProperties {
@@ -1722,6 +1722,8 @@ fn connect(
             model: model.unwrap_or_else(|| "Unknown".into()),
         },
     );
+    // HDR: reported (outputs), not used yet.
+    super::HdrInfo::record(&output, hdr);
     // The modes Settings may offer: every one that can be chosen.
     for offered in modes.iter().filter(|mode| usable(mode)) {
         output.add_mode(OutputMode::from(*offered));
