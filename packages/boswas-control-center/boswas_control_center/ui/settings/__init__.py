@@ -48,7 +48,7 @@ log = logging.getLogger("boswas_control_center.settings")
 MODULES = ("connectivity", "sound_power", "accounts", "system", "display", "input", "personalize", "maintenance",
            "cleanup", "peripherals", "netadmin", "fonts", "apps", "permissions", "updates", "colors", "taskbar",
            "multitasking", "notifications", "accessibility", "clipboard", "workaccess", "printing",
-           "securitykeys", "webapps", "shortcuts")
+           "securitykeys", "webapps", "shortcuts", "x11apps")
 
 _sections: list[type] | None = None
 _problems: dict[str, str] = {}
@@ -108,6 +108,8 @@ def _import(name: str):
         from . import webapps as module
     elif name == "shortcuts":
         from . import shortcuts as module
+    elif name == "x11apps":
+        from . import x11apps as module
     else:
         raise ImportError(f"{name} is not a settings module")
     return module

@@ -77,6 +77,10 @@ and
 .IR ~/.config/boswas/appearance.toml ,
 and asks the compositor to load it again; see
 .BR boswas\-compositor (1).
+Display's "Older apps" switch chooses how X11 programs meet a scaled monitor
+(\fB[xwayland] scaling\fR): on, they draw at the monitor's own resolution and
+are told the scale (sharp); off, they draw at 100 % and are enlarged (soft,
+for a program that comes out too small).
 .PP
 Date and time and Language and region (Time & language) use
 .BR timedatectl (1)
