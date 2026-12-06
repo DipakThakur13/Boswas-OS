@@ -280,6 +280,16 @@ check "installer disk-protect: templates are loaded into the running debconf fro
 	bash -c "f='$BOSWAS_REPO_ROOT/installer/disk-encryption/disk-protect'
 		grep -q '^db_x_loadtemplatefile ' \"\$f\" && ! grep -qE '^[^#]*debconf-loadtemplate' \"\$f\""
 rm -rf "${dp_work:?}"
+# The installer's last step, the boot screen's initramfs hook and the login screen's language
+# (tests/static/installer_initramfs.sh runs each against stand-ins).
+check "installer: the installed initramfs takes this machine's graphics drivers; the live packages (live-tools' update-initramfs diversion) go before finish-install" \
+	bash tests/static/installer_initramfs.sh late-command
+check "boot screen initramfs hook: GRAPHICS_DRIVERS=present is read from its file, never run" \
+	bash tests/static/installer_initramfs.sh graphics-choice
+check "boot screen initramfs hook: the drivers of the display controllers present, by modalias, and every driver when none is found" \
+	bash tests/static/installer_initramfs.sh present-modules
+check "login screen: the system language from /etc/default/locale (locale variables only, plain values, read not run)" \
+	bash tests/static/installer_initramfs.sh greeter-locale
 # build.sh and build-packages.sh run these scripts directly: they must be
 # executable in the repository (lib.sh is sourced).
 check "build/scripts/*.sh (except lib.sh) are executable in git" \
