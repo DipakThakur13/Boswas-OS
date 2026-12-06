@@ -33,6 +33,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import re
 import secrets
@@ -59,7 +60,11 @@ MAX_ID_TOKEN = 16 * 1024
 HTTP_TIMEOUT = 10.0
 DISCOVERY_TTL = 3600.0
 JWKS_REFRESH_MIN = 60.0
-MAX_PENDING = 1000
+# Sign-ins in progress: at most MAX_PENDING_PER_CLIENT for one client (an IPv4 address or an IPv6 /64), and
+# MAX_PENDING in all. A new sign-in pushes out the oldest one (of its client, then of all) instead of being
+# refused, so starting sign-ins without credentials cannot lock everyone else out of single sign-on.
+MAX_PENDING = 10000
+MAX_PENDING_PER_CLIENT = 10
 MAX_SESSIONS = 10000
 SECRET_CREDENTIAL = "boswas-cp.oidc-client-secret"
 SESSION_TOKEN_RE = re.compile(r"^bcs_([0-9a-f]{12})_([A-Za-z0-9_-]{43})$")
@@ -263,6 +268,26 @@ def role_for(claims: dict, settings: OidcSettings) -> str:
     return max(granted, key=lambda role: RANK[role])
 
 
+def client_key(address: str | None) -> str:
+    """Whom pending sign-ins are counted for: an IPv4 address, or the /64 of an IPv6 address (one machine can use
+    any address of its /64)."""
+    try:
+        ip = ipaddress.ip_address((address or "").strip())
+    except ValueError:
+        return (address or "")[:64]
+    if ip.version == 6:
+        if ip.ipv4_mapped is not None:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    return str(ip)
+
+
+def subject_ref(issuer: str, subject: str) -> str:
+    """A short, stable reference to one account of one provider (the ID token's iss and sub): the first 16 hex
+    digits of SHA-256("iss#sub"). Display claims (name, e-mail) can be edited and shared; this cannot."""
+    return hashlib.sha256(f"{issuer}#{subject}".encode("utf-8")).hexdigest()[:16]
+
+
 def display_name(claims: dict) -> str:
     for key in ("preferred_username", "email", "upn", "name", "sub"):
         value = claims.get(key)
@@ -410,6 +435,7 @@ class Pending:
     verifier: str
     binding: str          # SHA-256 of the browser's state cookie
     created: float
+    client: str = ""      # client_key() of the address that started it
 
 
 @dataclass(frozen=True)
@@ -493,17 +519,25 @@ class OidcLogin:
         for key in [k for k, (created, _t) in self._handoffs.items() if now - created > HANDOFF_TTL]:
             del self._handoffs[key]
 
-    def start(self) -> tuple[str, str]:
-        """(the provider's authorization URL, the value of the state cookie for this browser)."""
+    def start(self, client: str | None = None) -> tuple[str, str]:
+        """(the provider's authorization URL, the value of the state cookie for this browser).
+
+        ``client`` is the address the request came from. A client with MAX_PENDING_PER_CLIENT sign-ins in progress
+        loses its oldest one; when MAX_PENDING are in progress, the oldest of all goes. Nobody is refused."""
         state, nonce, binding = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         verifier = secrets.token_urlsafe(64)
         challenge = b64url_encode(hashlib.sha256(verifier.encode("ascii")).digest())
         url = self.provider.authorization_url(state, nonce, challenge)
+        key = client_key(client)
         with self._lock:
             self._expire()
-            if len(self._pending) >= MAX_PENDING:
-                raise OidcError("BUSY", "Too many sign-ins are in progress. Try again in a few minutes.")
-            self._pending[state] = Pending(nonce, verifier, _digest(binding), self.clock())
+            mine = [s for s, p in self._pending.items() if p.client == key]
+            # Dicts keep insertion order, and entries are inserted in time order: the first ones are the oldest.
+            for old in mine[:max(0, len(mine) - MAX_PENDING_PER_CLIENT + 1)]:
+                del self._pending[old]
+            while len(self._pending) >= MAX_PENDING:
+                del self._pending[next(iter(self._pending))]
+            self._pending[state] = Pending(nonce, verifier, _digest(binding), self.clock(), key)
         return url, binding
 
     def callback(self, state: str | None, code: str | None, cookie: str | None) -> tuple[str, Session, str]:
@@ -519,7 +553,8 @@ class OidcLogin:
             raise OidcError("PROVIDER_ERROR", "The provider sent no authorization code.")
         claims = self.provider.verify(self.provider.exchange(code, pending.verifier), pending.nonce)
         role = role_for(claims, self.settings)
-        actor = f"oidc:{display_name(claims)}"
+        # The display claim for people, the stable account reference for the audit trail.
+        actor = f"oidc:{display_name(claims)}#{subject_ref(claims['iss'], claims['sub'])}"
         token, session = self.sessions.issue(actor, role, f"{claims['iss']}#{claims['sub']}",
                                              self.settings.session_hours)
         handoff = secrets.token_urlsafe(32)

@@ -26,6 +26,7 @@ import subprocess
 import threading
 import unittest
 import urllib.parse
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -183,13 +184,13 @@ class OidcCase(ControlPlaneCase):
         return jwt(getattr(self, "signer", self.key), self.header, {k: v for k, v in claims.items() if v is not None})
 
     def request(self, method: str, path: str, *, query=None, headers=None, body: bytes = b"",
-                listener: str = OPERATOR) -> tuple:
+                listener: str = OPERATOR, client: str = "192.0.2.10") -> tuple:
         data = [body]
 
         def read(size: int) -> bytes:
             chunk, data[0] = data[0][:size], data[0][size:]
             return chunk
-        req = Request(method, path, query or {}, {k.lower(): v for k, v in (headers or {}).items()}, "192.0.2.10",
+        req = Request(method, path, query or {}, {k.lower(): v for k, v in (headers or {}).items()}, client,
                       None, read, len(body) if body or method == "POST" else None, listener)
         return self.api.dispatch(req)
 
@@ -200,16 +201,21 @@ class OidcCase(ControlPlaneCase):
         value, _, attributes = header.partition(";")
         return value.split("=", 1)[1], attributes
 
-    def sign_in(self) -> tuple:
+    @property
+    def actor(self) -> str:
+        """The audit actor of the signed-in account: its display claim and its stable iss#sub reference."""
+        return f"oidc:{self.claims['preferred_username']}#{oidc.subject_ref(self.claims['iss'], self.claims['sub'])}"
+
+    def sign_in(self, client: str = "192.0.2.10") -> tuple:
         """start -> the provider -> callback: (callback response, state cookie)."""
-        start, _ = self.request("GET", "/api/v1/auth/oidc/start")
+        start, _ = self.request("GET", "/api/v1/auth/oidc/start", client=client)
         self.assertEqual(start.status, 302)
         state_cookie, _ = self.cookie_of(start, oidc.STATE_COOKIE)
         location = start.headers["Location"]
         code = self.idp.authorize(location)
         state = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(location).query))["state"]
         callback, _ = self.request("GET", "/api/v1/auth/oidc/callback", query={"code": [code], "state": [state]},
-                                   headers={"Cookie": f"{oidc.STATE_COOKIE}={state_cookie}"})
+                                   headers={"Cookie": f"{oidc.STATE_COOKIE}={state_cookie}"}, client=client)
         return callback, state_cookie, state, code
 
     def refused(self, code: str) -> None:
@@ -250,7 +256,8 @@ class SignInTest(OidcCase):
         self.assertEqual(session.status, 200)
         doc = json.loads(session.body)
         self.assertRegex(doc["token"], oidc.SESSION_TOKEN_RE)
-        self.assertEqual((doc["actor"], doc["role"]), ("oidc:alice@example.org", "admin"))
+        self.assertEqual((doc["actor"], doc["role"]), (self.actor, "admin"))
+        self.assertRegex(doc["actor"], r"^oidc:alice@example\.org#[0-9a-f]{16}$")
         self.assertIn("Max-Age=0", session.headers["Set-Cookie"])
         again, _ = self.request("POST", "/api/v1/auth/oidc/session", headers={
             "Cookie": f"{oidc.HANDOFF_COOKIE}={handoff}", "Content-Type": "application/json"}, body=b"{}")
@@ -258,13 +265,15 @@ class SignInTest(OidcCase):
 
         bearer = {"Authorization": f"Bearer {doc['token']}"}
         me, actor = self.request("GET", "/api/v1/me", headers=bearer)
-        self.assertEqual(json.loads(me.body), {"actor": "oidc:alice@example.org", "role": "admin"})
-        self.assertEqual(actor, "oidc:alice@example.org")
+        self.assertEqual(json.loads(me.body), {"actor": self.actor, "role": "admin"})
+        self.assertEqual(actor, self.actor)
         self.assertEqual(self.request("GET", "/api/v1/operators", headers=bearer)[0].status, 200)
         secret = doc["token"].split("_")[2]
         self.assertNotIn(secret, repr(self.sessions._sessions), "sessions are kept as hashes")
         signed_in = [e for e in self.events("OPERATOR_CHANGED") if e["detail"].get("action") == "signed-in"]
-        self.assertEqual(signed_in[0]["actor"], "oidc:alice@example.org")
+        self.assertEqual(signed_in[0]["actor"], self.actor)
+        self.assertEqual((signed_in[0]["detail"]["issuer"], signed_in[0]["detail"]["subject"]),
+                         (self.idp.issuer, "00u1a2b3"))
         self.assertNotIn(doc["token"], json.dumps(self.cp.events(limit=1000)))
 
         out, _ = self.request("POST", "/api/v1/auth/logout", headers={**bearer, "Content-Type": "application/json"},
@@ -404,6 +413,62 @@ class RefusalTest(OidcCase):
         self.assertEqual(self.request("GET", "/api/v1/auth/oidc/start")[0].status, 429)
 
 
+class AbuseTest(OidcCase):
+    """Security review, round 8 (identity findings 2 and 3): the reviewer's proofs, turned around."""
+
+    def location_of(self, response) -> str:
+        self.assertEqual(response.status, 302)
+        return response.headers["Location"]
+
+    def test_unauthenticated_starts_do_not_lock_others_out(self):
+        # One client, no credentials: more starts than the whole table held before, within the ten minutes.
+        for _ in range(1000):
+            self.location_of(self.request("GET", "/api/v1/auth/oidc/start", client="203.0.113.66")[0])
+        self.assertLessEqual(len(self.login._pending), oidc.MAX_PENDING_PER_CLIENT)
+        self.clock[0] += 300
+        # A real administrator, five minutes later, from elsewhere: sent to the provider, and signed in.
+        callback, *_ = self.sign_in(client="198.51.100.7")
+        self.assertEqual(self.location_of(callback), "/#/signed-in")
+        self.assertEqual([e for e in self.events("SECURITY_EVENT") if e["detail"].get("reason") == "BUSY"], [])
+
+    def test_a_client_keeps_only_its_newest_sign_ins(self):
+        first, _ = self.request("GET", "/api/v1/auth/oidc/start", client="203.0.113.66")
+        state = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(first.headers["Location"]).query))["state"]
+        cookie, _ = self.cookie_of(first, oidc.STATE_COOKIE)
+        for _ in range(oidc.MAX_PENDING_PER_CLIENT):
+            self.request("GET", "/api/v1/auth/oidc/start", client="203.0.113.66")
+        callback, _ = self.request("GET", "/api/v1/auth/oidc/callback", query={"code": ["x"], "state": [state]},
+                                   headers={"Cookie": f"{oidc.STATE_COOKIE}={cookie}"}, client="203.0.113.66")
+        self.assertEqual(self.location_of(callback), "/#/signin-error/UNKNOWN_STATE")
+        # One IPv6 client is its /64: rotating addresses does not give it more.
+        for host in range(3 * oidc.MAX_PENDING_PER_CLIENT):
+            self.request("GET", "/api/v1/auth/oidc/start", client=f"2001:db8:1:2::{host + 1:x}")
+        self.assertEqual(sum(p.client == "2001:db8:1:2::/64" for p in self.login._pending.values()),
+                         oidc.MAX_PENDING_PER_CLIENT)
+
+    def test_a_full_table_pushes_out_the_oldest_not_the_newest(self):
+        with mock.patch.object(oidc, "MAX_PENDING", 40):
+            for client in range(60):                         # many clients, a few starts each
+                for _ in range(2):
+                    self.request("GET", "/api/v1/auth/oidc/start", client=f"10.0.{client}.1")
+            self.assertEqual(len(self.login._pending), 40)
+            callback, *_ = self.sign_in(client="198.51.100.7")
+            self.assertEqual(self.location_of(callback), "/#/signed-in")
+
+    def test_two_accounts_with_the_same_display_claim_are_two_actors(self):
+        self.claims = {**self.claims, "sub": "victim-sub", "preferred_username": "alice@example.org"}
+        self.sign_in()
+        self.claims = {**self.claims, "sub": "mallory-sub", "preferred_username": "alice@example.org",
+                       "groups": ["cp-ops"]}
+        self.sign_in()
+        signed_in = [e for e in self.events("OPERATOR_CHANGED") if e["detail"].get("action") == "signed-in"]
+        self.assertEqual(len({e["actor"] for e in signed_in}), 2, [e["actor"] for e in signed_in])
+        self.assertEqual(sorted(e["detail"]["subject"] for e in signed_in), ["mallory-sub", "victim-sub"])
+        for event in signed_in:
+            self.assertEqual(event["actor"], f"oidc:alice@example.org#"
+                                             f"{oidc.subject_ref(self.idp.issuer, event['detail']['subject'])}")
+
+
 class PiecesTest(OidcCase):
     def test_rs256(self):
         key = (self.key.n, self.key.e)
@@ -446,6 +511,14 @@ class PiecesTest(OidcCase):
             oidc.settings_from({**self.values, "OIDC_CLIENT_SECRET_FILE": str(readable)})
         public = oidc.settings_from({**self.values, "OIDC_CLIENT_SECRET_FILE": str(self.tmp / "absent")})
         self.assertIsNone(public.client_secret, "no secret: a public client with PKCE")
+
+    def test_client_keys_and_subject_references(self):
+        self.assertEqual(oidc.client_key("192.0.2.10"), "192.0.2.10")
+        self.assertEqual(oidc.client_key("2001:db8::1"), "2001:db8::/64")
+        self.assertEqual(oidc.client_key("::ffff:192.0.2.10"), "192.0.2.10")
+        self.assertEqual(oidc.subject_ref("https://idp.example", "a"), oidc.subject_ref("https://idp.example", "a"))
+        self.assertNotEqual(oidc.subject_ref("https://idp.example", "a"), oidc.subject_ref("https://idp2.example", "a"))
+        self.assertRegex(oidc.subject_ref("https://idp.example", "a"), r"^[0-9a-f]{16}$")
 
     def test_display_names_are_plain_text(self):
         self.assertEqual(oidc.display_name({"preferred_username": "<script>alice\n"}), "scriptalice")
