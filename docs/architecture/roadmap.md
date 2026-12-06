@@ -52,18 +52,22 @@ its tests in the development environment: unit tests, for the compositor
 also end-to-end tests on the headless back end, for the service backends
 integration tests against stand-ins of the system daemons. *Not
 boot-tested* = it has not run in the built image, in QEMU or on hardware.
-No ISO has been built from this manifest yet, its dependency resolution
-on Debian 13 has not been checked, and nothing has run against a real
-NetworkManager, BlueZ, PipeWire, UPower or polkit. 1.0~alpha3 (Plasma) is
-the last release that booted. [verification.md](verification.md) has the
-full account.
+In round 8 the first ISO of this manifest was built from Debian 13's
+mirrors (APT resolved every list) and booted, installed with disk
+encryption and unlocked by a software TPM in QEMU, drawing with pixman
+(ADR-0072); its bugs are fixed in the tree and not yet in an image
+(ADR-0073). Nothing has run on hardware, and nothing against a real
+BlueZ, PipeWire, UPower or polkit; the shell's secret agent registered
+with NetworkManager there and was asked for no secret. Before it, the
+last image that booted was the KDE Plasma image of 2026-11-12.
+[verification.md](verification.md) has the full account.
 
 ### Compositor milestones (plan section 5)
 
 | Milestone | Plan result | Status |
 |-----------|-------------|--------|
 | **C0** | Runs in a window on the developer machine and shows one client | **Implemented** (`--backend winit`; also `headless`) |
-| **C1** | Runs on real hardware with one monitor, keyboard and mouse | **Implemented, not boot-tested**: `udev` back end (DRM/KMS, GBM, OpenGL ES, libinput, libseat) |
+| **C1** | Runs on real hardware with one monitor, keyboard and mouse | **Implemented, booted in QEMU only**: `udev` back end (DRM/KMS, GBM, OpenGL ES, libinput, libseat); on the image in QEMU it drove one virtual display on `bochs-drm` with pixman (ADR-0072), not real hardware or OpenGL ES |
 | **C2** | Complete window protocol support; the Boswas Shell runs on it | **Implemented**: xdg-shell with popups and decorations, layer shell, selections and drag-and-drop, dmabuf, viewporter, presentation time, pointer constraints and gestures, activation, idle inhibit and idle notification, security context, touch, tablets, text input, xdg-foreign, alpha modifier, content type, the system bell and the background effect for live blur (ADR-0063); input method and virtual keyboard for the configured input method only (ADR-0036); the shell runs on it. Not offered: an output-management protocol (monitors are set in the configuration file) |
 | **C3** | Multiple monitors, hotplug, fractional scaling, XWayland | **Implemented, not boot-tested**: several monitors on the primary GPU with hotplug, and mode, scale, position, rotation and on or off per monitor (ADR-0036), each starting at the scale recommended for its size and resolution (ADR-0055); X11 applications through Xwayland (ADR-0034), sharp at the monitors' scale since ADR-0071; monitors on a second graphics device as copies of the primary's frames (ADR-0071, compile-checked only) |
 | **C4** | Materials, shadows, rounded corners, full animation set, snap layouts | **Implemented, with one decision against the plan** (ADR-0036): Fluent window frames with 8 px corners and shadows, client content clipped to the rounded corners on OpenGL ES, animations for opening, closing, minimising, restoring and switching desktops, snap layouts by dragging, by keys and from the maximise button. The shell and the compositor's own surfaces are Boswas glass, blurring the windows behind them live on OpenGL ES and drawn from the wallpaper with pixman (ADR-0063); not yet seen on a real GPU |
@@ -252,8 +256,9 @@ In rough order of what a user misses first:
 
 - Installed-system boot branding:
   - the boot screen and the graphical LUKS passphrase prompt are
-    `boswas-bootsplash` (ADR-0029); they still have to be verified on a
-    real boot
+    `boswas-bootsplash` (ADR-0029); they ran on the image in QEMU with
+    the passphrase and recovery-key prompts (ADR-0072) and still have to
+    be verified on hardware
   - a GRUB background on `/boot`
 - USB storage enforcement: udev authorisation plus udisks2 polkit rules,
   driven by `/etc/boswas/usb-policy/policy.conf`.
