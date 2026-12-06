@@ -1060,15 +1060,23 @@ def tpm_machine(vars_file: Path, disk: Path) -> list[str]:
 
 
 def recovery_note(path: Path) -> bool:
-    """The installer's recovery-key note: a light Debian Installer page without a progress bar whose middle
-    holds a long line of digits (the key, monospaced) -- told apart from the progress pages by the missing bar
-    (a wide band of the bar's grey at its height)."""
+    """A note of the graphical installer (the recovery key is the only one an automatic installation shows):
+    a light page with the blue information sign at the top left of its frame. Progress pages and questions
+    have no sign (measured on the installer's 1280x800 pages of this round)."""
     w, h, px = read_ppm(path)
-    bar_row = int(h * 0.24)
-    grey = sum(1 for i in range(bar_row * w, bar_row * w + w)
-               if 200 <= px[3 * i] <= 225 and 195 <= px[3 * i + 1] <= 215 and 180 <= px[3 * i + 2] <= 205)
-    light = analyse(path)["luma"] > 180
-    return light and grey < 0.3 * w
+    if analyse(path)["luma"] < 180:
+        return False
+
+    def blue_share(x0: float, x1: float) -> float:
+        blue = total = 0
+        for y in range(int(h * 0.165), int(h * 0.215)):
+            for x in range(int(w * x0), int(w * x1)):
+                r, g, b = px[3 * (y * w + x)], px[3 * (y * w + x) + 1], px[3 * (y * w + x) + 2]
+                total += 1
+                blue += b >= r + 40 and (299 * r + 587 * g + 114 * b) // 1000 < 140
+        return blue / total if total else 0.0
+    # The sign, and light page right of it (the main menu's selected row is blue across the page).
+    return blue_share(0.020, 0.052) >= 0.4 and blue_share(0.30, 0.60) < 0.05
 
 
 def wait_unlock_screen(vm: "VM", limit: float, label: str, outdir: Path) -> tuple[str, Path | None]:
@@ -1153,10 +1161,12 @@ def scenario_tpm(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
                 if note is None:
                     note = shot
                     to_png(shot, outdir / "tpm-install-recovery-key.png")
-                # The note: Continue. The question "written down?": Yes (the first choice), Continue.
+                # The note: Continue. The question "Have you written down the recovery key?" has "No" chosen
+                # (which shows the key again): Down chooses "Yes", Enter continues.
                 vm.key("ret")
                 time.sleep(20)
-                vm.key("up")
+                vm.key("down")
+                time.sleep(2)
                 vm.key("ret")
                 answered += 1
         check(note is not None, f"{what}: the installer shows the recovery key once with its ID "
