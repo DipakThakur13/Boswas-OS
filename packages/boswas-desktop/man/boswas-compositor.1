@@ -506,10 +506,11 @@ in the runtime directory.
 differences a person cannot see where they can: "deuteranopia" and
 "protanopia" (red-green), "tritanopia" (blue-yellow); \fBshortcut\fR
 (Super+Ctrl+C turns the filter on and off). The whole picture is drawn
-through the filter, which needs the OpenGL ES renderer: with pixman (see
-\fBSTARTING ON REAL HARDWARE\fR) and on the headless backend colour filters
-are not available. Screenshots and screen capture show the picture without
-the filter.
+through the filter: with OpenGL ES in a shader; with pixman (see
+\fBSTARTING ON REAL HARDWARE\fR, and the headless backend) on the
+processor, a pass over every pixel of an output each time its picture
+changes while the filter is on. Screenshots and screen capture show the
+picture without the filter.
 .TP
 .B [magnifier]
 \fBenabled\fR (the screen under the pointer is enlarged), \fBzoom\fR (100

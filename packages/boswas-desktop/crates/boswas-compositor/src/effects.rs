@@ -47,16 +47,18 @@ where
     const FILTERS_COLOR: bool = false;
 
     /// Draws `elements` into a texture of `size` (physical pixels, the
-    /// output's own orientation), to be shown through a colour filter.
-    /// `None`: the renderer cannot.
+    /// output's own orientation), to be shown through `filter` (a renderer
+    /// with shaders applies it in [`BoswasRenderer::draw_filtered`], pixman
+    /// here). `None`: the renderer cannot.
     fn color_filter_frame<E: RenderElement<Self>>(
         &mut self,
         size: Size<i32, Physical>,
         scale: Scale<f64>,
         elements: &[E],
         clear: Color32F,
+        filter: &ColorMatrix,
     ) -> Option<Self::TextureId> {
-        let _ = (size, scale, elements, clear);
+        let _ = (size, scale, elements, clear, filter);
         None
     }
 
@@ -122,6 +124,38 @@ where
 }
 
 impl BoswasRenderer for PixmanRenderer {
+    /// Without a GPU the frame is drawn into memory, every pixel is put
+    /// through the filter there, and the result is shown as it is: a pass
+    /// over the whole output each time it changes while a filter is on.
+    const FILTERS_COLOR: bool = true;
+
+    fn color_filter_frame<E: RenderElement<Self>>(
+        &mut self,
+        size: Size<i32, Physical>,
+        scale: Scale<f64>,
+        elements: &[E],
+        clear: Color32F,
+        filter: &ColorMatrix,
+    ) -> Option<smithay::backend::renderer::pixman::PixmanTexture> {
+        if size.w <= 0 || size.h <= 0 {
+            return None;
+        }
+        let mut pixels = crate::backend::render_offscreen::<_, smithay::reexports::pixman::Image<'static, 'static>, _>(
+            self,
+            smithay::backend::allocator::Fourcc::Argb8888,
+            size,
+            scale.x,
+            elements,
+            clear,
+        )
+        .map_err(|err| tracing::warn!("colour filter: {err}"))
+        .ok()?;
+        filter.apply_to_rgba(&mut pixels);
+        self.import_memory(&pixels, smithay::backend::allocator::Fourcc::Abgr8888, Size::from((size.w, size.h)), false)
+            .map_err(|err| tracing::warn!("colour filter: {err}"))
+            .ok()
+    }
+
     fn read_back<E: RenderElement<Self>>(&mut self, size: Size<i32, Physical>, scale: Scale<f64>, elements: &[E]) -> Option<Vec<u8>> {
         crate::backend::render_offscreen::<_, smithay::reexports::pixman::Image<'static, 'static>, _>(
             self,
@@ -201,6 +235,23 @@ impl ColorMatrix {
             *value = (row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2] + self.offset[channel]).clamp(0.0, 1.0);
         }
         out
+    }
+
+    /// Filters premultiplied RGBA pixels (bytes R, G, B, A) in place, as
+    /// the shader does: the matrix on the colour and the offset scaled by
+    /// the coverage, in fixed point.
+    pub fn apply_to_rgba(&self, pixels: &mut [u8]) {
+        const ONE: f32 = 4096.0;
+        let m = self.matrix.map(|row| row.map(|v| (v * ONE).round() as i32));
+        let offset = self.offset.map(|v| (v * ONE).round() as i32);
+        for pixel in pixels.chunks_exact_mut(4) {
+            let (r, g, b, a) = (i32::from(pixel[0]), i32::from(pixel[1]), i32::from(pixel[2]), i32::from(pixel[3]));
+            for (channel, out) in pixel.iter_mut().take(3).enumerate() {
+                let row = m[channel];
+                let value = (row[0] * r + row[1] * g + row[2] * b + offset[channel] * a + 2048) >> 12;
+                *out = value.clamp(0, a) as u8;
+            }
+        }
     }
 
     /// The matrix column by column, as GLSL's `mat3` takes it.
@@ -724,6 +775,7 @@ void main() {
             scale: Scale<f64>,
             elements: &[E],
             clear: Color32F,
+            _filter: &ColorMatrix,
         ) -> Option<GlesTexture> {
             let compiled = self.egl_context().user_data().get::<FilterProgram>().is_some_and(|p| p.0.is_some());
             if !compiled || size.w <= 0 || size.h <= 0 {
@@ -910,6 +962,27 @@ mod tests {
             assert_ne!(filter.apply(a), filter.apply(b));
         }
         assert!(ColorMatrix::named("sepia").is_none());
+        // Without a GPU the same filter is applied to the pixels, in fixed
+        // point: the same colours within a step, and the offset scaled by
+        // the coverage of premultiplied pixels.
+        for name in crate::config::COLOR_FILTERS {
+            let filter = ColorMatrix::named(name).unwrap();
+            for rgb in [[255u8, 0, 0], [0, 128, 255], [30, 200, 90], [255, 255, 255], [0, 0, 0]] {
+                let mut pixel = [rgb[0], rgb[1], rgb[2], 255];
+                filter.apply_to_rgba(&mut pixel);
+                let want = filter.apply(rgb.map(|v| f32::from(v) / 255.0)).map(|v| (v * 255.0).round() as i32);
+                for channel in 0..3 {
+                    assert!((i32::from(pixel[channel]) - want[channel]).abs() <= 1, "{name} {rgb:?}: {pixel:?} against {want:?}");
+                }
+                assert_eq!(pixel[3], 255);
+            }
+        }
+        let mut clear = [0u8, 0, 0, 0];
+        ColorMatrix::named("inverted").unwrap().apply_to_rgba(&mut clear);
+        assert_eq!(clear, [0, 0, 0, 0], "nothing stays nothing");
+        let mut half = [0u8, 0, 0, 128];
+        ColorMatrix::named("inverted").unwrap().apply_to_rgba(&mut half);
+        assert_eq!(half, [128, 128, 128, 128], "half-covered black inverts to half-covered white");
         for name in crate::config::COLOR_FILTERS {
             assert!(ColorMatrix::named(name).is_some(), "{name}");
         }

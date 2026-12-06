@@ -172,7 +172,7 @@ impl Boswas {
             None => scene.into_iter().map(|element| DisplayElement::Scene(Wrap::from(element))).collect(),
         };
         if let Some(filter) = self.active_color_filter().filter(|_| R::FILTERS_COLOR) {
-            if let Some(texture) = renderer.color_filter_frame(size, Scale::from(scale), &elements, clear) {
+            if let Some(texture) = renderer.color_filter_frame(size, Scale::from(scale), &elements, clear, &filter) {
                 self.filter_commit.increment();
                 let frame = FilteredFrame::new(texture, filter, size, self.filter_id.clone(), self.filter_commit);
                 return (vec![DisplayElement::Filtered(frame)], clear);
