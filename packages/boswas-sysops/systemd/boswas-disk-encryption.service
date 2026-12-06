@@ -12,9 +12,10 @@ ConditionPathExists=/usr/libexec/boswas/disk-encryption
 Type=oneshot
 ExecStart=/usr/libexec/boswas/disk-encryption boot
 # It works on the block device of the root volume and on the TPM: no PrivateDevices. It writes only its
-# state, the sysops log and the lock files of cryptsetup and of its own.
+# state, the sysops log and the lock files of cryptsetup and of its own. A folder that does not exist
+# yet ("-": the live system has no /var/log/boswas) must not stop the unit from starting.
 ProtectSystem=strict
-ReadWritePaths=/var/lib/boswas /var/log/boswas /run
+ReadWritePaths=-/var/lib/boswas -/var/log/boswas /run
 ProtectHome=yes
 PrivateTmp=yes
 PrivateNetwork=yes

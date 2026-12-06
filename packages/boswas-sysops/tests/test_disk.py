@@ -498,6 +498,20 @@ class EntryPointTest(unittest.TestCase):
         self.assertIn("op=disk-encryption-boot", Path(h.path(audit.LOG_FILE)).read_text())
 
 
+class UnitTest(unittest.TestCase):
+    def test_a_missing_state_or_log_folder_does_not_stop_the_units(self):
+        """Boot test on the live image: systemd refused to start boswas-disk-encryption.service
+        (226/NAMESPACE) because /var/log/boswas did not exist. Every ReadWritePaths= entry the
+        system may not have yet is optional ("-")."""
+        units = Path(__file__).resolve().parents[1] / "systemd"
+        for name in ("boswas-disk-encryption.service", "boswas-recovery-key-rotate.service"):
+            lines = [line.split("=", 1)[1].split() for line in (units / name).read_text().splitlines()
+                     if line.startswith("ReadWritePaths=")]
+            self.assertTrue(lines, name)
+            for path in (p for words in lines for p in words):
+                self.assertTrue(path == "/run" or path.startswith("-/"), f"{name}: {path}")
+
+
 class RunnerKeyTest(unittest.TestCase):
     def test_which_commands_get_key_material(self):
         dump = [CRYPTSETUP, "luksDump", "--dump-json-metadata", DEVICE]
