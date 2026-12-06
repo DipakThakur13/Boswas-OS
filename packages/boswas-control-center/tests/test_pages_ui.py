@@ -14,6 +14,7 @@ Run: QT_QPA_PLATFORM=offscreen python3 -B -m unittest discover -s tests
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -30,7 +31,7 @@ SHOTS = os.environ.get("BOSWAS_TEST_SHOTS")
 SCHEME = "light" if os.environ.get("BOSWAS_TEST_SCHEME") == "light" else "dark"
 
 try:
-    from PySide6.QtCore import QCoreApplication, QEvent, qInstallMessageHandler
+    from PySide6.QtCore import QCoreApplication, QEvent, Qt, qInstallMessageHandler
     from PySide6.QtWidgets import QApplication
     PYSIDE = True
 except ImportError:                       # PySide6 is not a build dependency: skip the widget tests
@@ -280,18 +281,173 @@ class CleanupTest(PageCase):
 
 
 class PrintersTest(PageCase):
-    def test_printers_and_a_test_page(self):
+    def admin(self, method, *values, answer=""):
+        """The canned answer of one cups-pk-helper call."""
+        text = answer if method == "DevicesGet" else json.dumps({"type": "s", "data": [answer]})
+        self.cmd.outputs[tuple(commands.cups_admin_argv(method, *values))] = fx.completed(text)
+
+    def test_printers_found_printers_and_a_test_page(self):
         w = self.window()
         section = self.section(w, "printers", "printers")
         self.assertTrue(section.missing.isHidden())
+        self.assertEqual(section.list.keys(), ["Office_Laser", "Home_Inkjet"])
         office, home = section.list.row("Office_Laser"), section.list.row("Home_Inkjet")
-        self.assertEqual(office.description(), "Stopped · Default printer")
-        self.assertFalse(office.control().isEnabled())
-        self.assertEqual(home.description(), "Ready")
-        home.control().click()
+        self.assertEqual(office.title(), "Office Laser")
+        self.assertEqual(office.header.description(), "Stopped · Default printer · Network")
+        self.assertFalse(office.test_button.isEnabled())
+        self.assertFalse(office.default_button.isEnabled(), "it is the default already")
+        self.assertEqual(home.header.description(), "Ready · Network · 2 documents waiting")
+        self.assertEqual(section.found.keys(), ["HP_LaserJet_M404", "Brother_MFC_L2710"])
+        self.assertEqual(section.found.row("Brother_MFC_L2710").description(),
+                         "USB · Driverless · Prints without being added")
+        home.test_button.click()
         self.settle(w)
-        self.assertEqual(self.questions[-1][0], "Print a test page on Home_Inkjet?")
+        self.assertEqual(self.questions[-1][0], "Print a test page on Home Inkjet?")
         self.assertEqual(self.ran("lp"), [[E["lp"], "-d", "Home_Inkjet", "/usr/share/cups/data/testprint"]])
+        self.assertIn([E["lpq"], "-P", "Home_Inkjet"], self.ran("lpq"))
+
+    def test_set_default_and_remove(self):
+        self.cmd.outputs[tuple(commands.lpoptions_default_argv("Home_Inkjet"))] = fx.completed("copies=1\n")
+        self.admin("PrinterDelete", "Home_Inkjet")
+        w = self.window()
+        section = self.section(w, "printers", "printers")
+        home = section.list.row("Home_Inkjet")
+        home.default_button.click()
+        self.settle(w)
+        self.assertEqual(self.ran("lpoptions"), [[E["lpoptions"], "-d", "Home_Inkjet"]])
+        self.assertIn("is your default printer", section.notice.message())
+        home.remove_button.click()
+        self.settle(w)
+        self.assertEqual(self.questions[-1][0], "Remove Home Inkjet?")
+        self.assertIn(commands.cups_admin_argv("PrinterDelete", "Home_Inkjet"), self.cmd.ran)
+
+    def test_the_queue_and_cancelling_a_document(self):
+        self.admin("JobCancelPurge", 12, False)
+        w = self.window()
+        section = self.section(w, "printers", "printers")
+        section.list.row("Home_Inkjet").queue_button.click()
+        self.settle(w)
+        dialog = section.queue_dialog
+        self.assertIsNotNone(dialog)
+        self.assertEqual(dialog.list.keys(), [12, 13])
+        self.assertEqual(dialog.list.row(12).title(), "Quarterly report.pdf")
+        self.assertEqual(dialog.list.row(12).description(), "Printing · alice · 121 KB · job 12")
+        self.assertEqual(dialog.list.row(13).title(), "A document of another person")
+        dialog.list.row(12).control().click()
+        self.settle(w)
+        self.assertIn(commands.cups_admin_argv("JobCancelPurge", 12, False), self.cmd.ran)
+        dialog.reject()
+        self.settle(w)
+        self.assertIsNone(section.queue_dialog)
+
+    def test_add_a_driverless_printer_found_on_the_network(self):
+        for method, values in (("PrinterAdd", ("HP_LaserJet_M404", "ipps://HP%20LaserJet%20M404._ipps._tcp.local/",
+                                                "everywhere", "HP LaserJet M404", "")),
+                               ("PrinterSetEnabled", ("HP_LaserJet_M404", True)),
+                               ("PrinterSetAcceptJobs", ("HP_LaserJet_M404", True, "")),
+                               ("PrinterSetShared", ("HP_LaserJet_M404", False))):
+            self.admin(method, *values)
+        w = self.window()
+        section = self.section(w, "printers", "printers")
+        section.found.row("HP_LaserJet_M404").control().click()
+        self.settle(w)
+        dialog = section.dialog
+        self.assertIsNotNone(dialog)
+        self.assertEqual(dialog.candidate()[1], "ipps://HP%20LaserJet%20M404._ipps._tcp.local/")
+        self.assertEqual(dialog.name_box.text(), "HP_LaserJet_M404")
+        self.assertEqual(dialog.driver(), "everywhere")
+        self.assertFalse(dialog.driverless_label.isHidden())
+        self.assertTrue(dialog.driver_list.isHidden())
+        self.assertTrue(dialog.primary_button.isEnabled())
+        dialog.primary_button.click()
+        self.settle(w)
+        busctl = [c for c in self.cmd.ran if c[0] == E["busctl"]]
+        self.assertEqual([c[9] for c in busctl], ["PrinterAdd", "PrinterSetEnabled", "PrinterSetAcceptJobs",
+                                                 "PrinterSetShared"])
+        self.assertEqual(busctl[0][11:], ["HP_LaserJet_M404", "ipps://HP%20LaserJet%20M404._ipps._tcp.local/",
+                                          "everywhere", "HP LaserJet M404", ""])
+        self.assertEqual(busctl[-1][11:], ["HP_LaserJet_M404", "false"], "never shared")
+        self.assertIsNone(section.dialog)
+        self.assertIn("HP LaserJet M404 was added", section.notice.message())
+
+    def test_search_usb_and_add_with_a_driver(self):
+        self.admin("DevicesGet", answer=fx.DEVICES_GET)
+        uri = "usb://Brother/HL-L2350DW%20series?serial=E78123"
+        for method, values in (("PrinterAdd", ("Brother_HL-L2350DW_series", uri,
+                                                "brlaser:0/cups/model/brlaser/br2350.ppd",
+                                                "Brother HL-L2350DW series", "")),
+                               ("PrinterSetEnabled", ("Brother_HL-L2350DW_series", True)),
+                               ("PrinterSetAcceptJobs", ("Brother_HL-L2350DW_series", True, "")),
+                               ("PrinterSetShared", ("Brother_HL-L2350DW_series", False))):
+            self.admin(method, *values)
+        w = self.window()
+        section = self.section(w, "printers", "printers")
+        section.add_button.click()
+        self.settle(w)
+        dialog = section.dialog
+        self.assertEqual([c[1] for c in dialog.candidates], ["ipps://HP%20LaserJet%20M404._ipps._tcp.local/",
+                                                             "dnssd://Brother%20MFC-L2710%20(USB)._ipp._tcp.local/"])
+        dialog.search_button.click()
+        self.settle(w)
+        self.assertIn(commands.cups_admin_argv("DevicesGet"), self.cmd.ran)
+        uris = [c[1] for c in dialog.candidates]
+        self.assertIn(uri, uris)
+        self.assertIn("dnssd://Zebra%20ZD421._pdl-datastream._tcp.local/", uris)
+        self.assertNotIn("socket", uris)
+        self.assertNotIn("cups-pdf:/", uris)
+        dialog.select_uri(uri)
+        self.settle(w)
+        self.assertEqual(self.ran("lpinfo"), [[E["lpinfo"], "-m"]])
+        self.assertFalse(dialog.driver_list.isHidden(), "a USB printer without IPP needs a driver")
+        shown = [dialog.driver_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(dialog.driver_list.count())]
+        self.assertEqual(shown[:2], ["brlaser:0/cups/model/brlaser/br2350.ppd",
+                                     "gutenprint.5.3://brother-hl-l2350dw/expert"])
+        self.assertNotIn("everywhere", shown)
+        self.assertEqual(dialog.name_box.text(), "Brother_HL-L2350DW_series")
+        tooltip = dialog.found.selectedItems()[0].toolTip()
+        self.assertNotIn("serial", tooltip, "no serial number is shown")
+        dialog.primary_button.click()
+        self.settle(w)
+        self.assertIn(commands.cups_admin_argv("PrinterAdd", "Brother_HL-L2350DW_series", uri,
+                                               "brlaser:0/cups/model/brlaser/br2350.ppd",
+                                               "Brother HL-L2350DW series", ""), self.cmd.ran)
+
+    def test_add_a_label_printer_by_address_and_a_refusal(self):
+        self.admin("PrinterAdd", "192.168.1.77", "socket://192.168.1.77:9100", "drv:///sample.drv/zebra.ppd",
+                   "192.168.1.77", "", answer="client-error-not-possible")
+        w = self.window()
+        section = self.section(w, "printers", "printers")
+        section.add_button.click()
+        self.settle(w)
+        dialog = section.dialog
+        dialog.address.setText("192.168.1.77; reboot")
+        dialog.address_button.click()
+        self.assertFalse(dialog.problem.isHidden())
+        self.assertEqual(len(dialog.candidates), 2)
+        dialog.address.setText("192.168.1.77")
+        dialog.protocol.setCurrentIndex(dialog.protocol.findData("socket"))
+        dialog.address_button.click()
+        self.settle(w)
+        self.assertEqual(dialog.candidate()[1], "socket://192.168.1.77:9100")
+        dialog.driver_search.setText("zebra zpl")
+        self.settle(w)
+        self.assertEqual(dialog.driver(), "drv:///sample.drv/zebra.ppd")
+        self.assertEqual(dialog.name_box.text(), "192.168.1.77")
+        dialog.primary_button.click()
+        self.settle(w)
+        self.assertIsNotNone(section.dialog, "the dialog stays open after a refusal")
+        self.assertIn("client-error-not-possible", dialog.problem.message())
+        dialog.name_box.setText("bad name")
+        self.assertFalse(dialog.primary_button.isEnabled())
+
+    def test_without_cups_pk_helper_nothing_is_administered(self):
+        os.unlink(self.rig.root / "usr/share/dbus-1/system-services/org.opensuse.CupsPkHelper.Mechanism.service")
+        w = self.window()
+        section = self.section(w, "printers", "printers")
+        self.assertFalse(section.add_button.isEnabled())
+        self.assertFalse(section.list.row("Home_Inkjet").remove_button.isEnabled())
+        section.open_add_dialog()
+        self.assertIsNone(section.dialog)
 
     def test_install_printing_support_without_cups(self):
         os.unlink(self.rig.root / "usr/sbin/cupsd")
@@ -299,12 +455,92 @@ class PrintersTest(PageCase):
         section = self.section(w, "printers", "printers")
         self.assertFalse(section.missing.isHidden())
         self.assertTrue(section.web.isHidden())
+        self.assertTrue(section.add_card.isHidden())
         self.assertEqual(self.ran("lpstat"), [])
         section.install_button.click()
         self.settle(w)
         self.assertIn("cups", self.questions[-1][1])
         self.assertEqual(self.cmd.streamed, [commands.sysops_argv("apt-install", "--no-recommends", "cups")],
                          "cups-daemon recommends cups-browsed, which policy excludes")
+
+    def test_scanners(self):
+        w = self.window()
+        section = self.section(w, "printers", "scanners")
+        self.assertEqual(section.list.keys(), ["airscan:e0:HP LaserJet MFP M426fdw", "epson2:libusb:001:004"])
+        self.assertEqual(section.list.row("epson2:libusb:001:004").title(), "Epson Perfection V39")
+        self.assertEqual(section.list.row("airscan:e0:HP LaserJet MFP M426fdw").description(),
+                         "Network · eSCL network scanner")
+        section.open_button.click()
+        self.settle(w)
+        self.assertEqual(self.cmd.started, [[E["boswas-scanner"]]])
+        runs = len(self.ran("scanimage"))
+        section.reload()
+        self.settle(w)
+        self.assertEqual(len(self.ran("scanimage")), runs + 1)
+
+
+class SecurityKeysTest(PageCase):
+    def test_readers_tokens_and_a_module(self):
+        w = self.window()
+        section = self.section(w, "security-keys", "readers-and-tokens")
+        self.assertEqual([section.readers.row(k).title() for k in section.readers.keys()],
+                         ["Feitian ePass2003 00 00", "Generic Smart Card Reader 01 00"])
+        self.assertEqual(section.readers.row(1).description(), "Empty · PIN pad")
+        tokens = [section.tokens.row(k) for k in section.tokens.keys()]
+        self.assertEqual([(t.title(), t.description()) for t in tokens],
+                         [("ePass2003 (User PIN)", "EnterSafe · PKCS#15 · OpenSC smartcard framework")])
+        self.assertNotIn("2B2C3D4E5F", " ".join(t.description() for t in tokens), "no serial number")
+        modules = self.section(w, "security-keys", "token-makers-modules")
+        library = self.rig.root / "opt" / "vendor" / "libtoken.so"
+        self.chosen = str(library)
+        modules.register_button.click()
+        self.settle(w)
+        self.assertIn("must be installed in the system", modules.error.message(),
+                      "a library inside the test's folder is not below /usr/lib or /opt")
+        self.assertFalse((self.home / ".config/pkcs11").exists())
+
+
+class WebAppsTest(PageCase):
+    def test_install_open_and_uninstall(self):
+        w = self.window()
+        section = self.section(w, "web-apps", "web-apps")
+        self.assertEqual(section.list.keys(), [])
+        self.assertFalse(section.empty.isHidden())
+        self.assertEqual(section.suggested.keys()[:3], ["outlook", "teams", "word"])
+        section.suggested.row("teams").control().click()
+        self.settle(w)
+        entry = self.home / ".local/share/applications/com.boswas.WebApp.teams-web.desktop"
+        self.assertTrue(entry.is_file())
+        text = entry.read_text(encoding="utf-8")
+        self.assertIn('Exec=/usr/bin/chromium "--app=https://teams.microsoft.com/"', text)
+        self.assertIn("StartupWMClass=chrome-teams.microsoft.com__-Default", text)
+        self.assertTrue((self.home / ".local/share/boswas/web-apps/teams-web").is_dir())
+        section.reload()
+        self.settle(w)
+        self.assertEqual(section.list.keys(), ["teams-web"])
+        self.assertEqual(section.suggested.row("teams").control().text(), "Installed")
+        self.assertFalse(section.suggested.row("teams").control().isEnabled())
+        section.list.row("teams-web").open_button.click()
+        self.settle(w)
+        self.assertEqual(self.cmd.started, [[E["gio"], "launch", str(entry)]])
+        section.name_box.setText("Intranet")
+        section.url_box.setText("http://intranet.example.com")
+        section.install_button.click()
+        self.settle(w)
+        self.assertIn("https", section.error.message())
+        section.list.row("teams-web").remove_button.click()
+        self.settle(w)
+        self.assertEqual(self.questions[-1][0], "Uninstall Teams (web)?")
+        self.assertFalse(entry.exists())
+        self.assertFalse((self.home / ".local/share/boswas/web-apps/teams-web").exists())
+
+    def test_without_chromium(self):
+        os.unlink(self.rig.root / "usr/bin/chromium")
+        w = self.window()
+        section = self.section(w, "web-apps", "web-apps")
+        self.assertIn("Chromium", section.notice.message())
+        self.assertFalse(section.install_button.isEnabled())
+        self.assertFalse(section.suggested.row("outlook").control().isEnabled())
 
 
 class DevicesTest(PageCase):

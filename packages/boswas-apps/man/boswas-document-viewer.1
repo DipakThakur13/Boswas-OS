@@ -104,6 +104,15 @@ F5|Presentation
 Alt+Enter|Document properties
 Esc|Leave full screen, close the find bar, drop the selection
 .TE
+.PP
+Office documents (Word, Excel and PowerPoint files, OpenDocument and RTF
+files, by their extension unless the content is a PDF) are not shown here:
+Document Viewer starts LibreOffice with the file in read\-only view mode
+.RB ( "libreoffice \-\-view" " \fIfile\fP" ,
+with the absolute path, without a shell), where the document can be read
+at once and edited after Edit Document, and says so in its window. The file
+is not converted to a PDF in the background. Without LibreOffice it says
+that LibreOffice is needed.
 .SH OPTIONS
 .TP
 .B \-\-new\-window

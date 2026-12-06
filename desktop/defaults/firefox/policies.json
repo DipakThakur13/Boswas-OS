@@ -2,6 +2,11 @@
   "policies": {
     "SearchEngines": {
       "Remove": ["Debian packages"]
+    },
+    "SecurityDevices": {
+      "Add": {
+        "Smart cards and tokens (p11-kit)": "/usr/lib/x86_64-linux-gnu/p11-kit-proxy.so"
+      }
     }
   }
 }

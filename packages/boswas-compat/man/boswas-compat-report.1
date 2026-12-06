@@ -1,0 +1,108 @@
+.TH BOSWAS-COMPAT-REPORT 1 "December 2026" "boswas-compat 3.0~alpha1" "Boswas OS"
+.SH NAME
+boswas-compat-report \- test Windows installers and write a compatibility report
+.SH SYNOPSIS
+.B boswas-compat-report
+.RB [ \-\-out
+.IR folder ]
+.RB [ \-\-wait
+.IR seconds ]
+.RB [ \-\-interactive ]
+.RB [ \-\-keep ]
+.RB [ \-\-name
+.IR name ]
+.IR installer ...
+.br
+.B boswas-compat-report
+.B \-\-list
+.I file
+.RI [ options ]
+.SH DESCRIPTION
+.B boswas-compat-report
+tests the Windows applications a business depends on, on the computer it
+runs on, and writes what it found to
+.I report.json
+and
+.I report.html
+in the output folder (default:
+.IR compat-report ).
+Rows of earlier runs in the same folder are kept, so a list of
+applications can be tested one by one; testing an installer again replaces
+its row.
+.PP
+For each installer it
+.IP 1. 4
+inspects it with
+.B boswas-winapp inspect
+(type, architecture, catalog match and the device policy's decision);
+.IP 2. 4
+installs it with
+.B boswas-winapp install
+into a fresh sandbox of its own, under a new application ID
+.RI local.compat\-report\- name \- xxxx ,
+silently unless
+.B \-\-interactive
+is given;
+.IP 3. 4
+looks for kernel drivers (.sys files that are not Wine's own) the installer
+put into the prefix: Wine cannot load kernel drivers;
+.IP 4. 4
+starts the application with
+.B boswas-winapp launch
+on a private desktop: a headless Boswas compositor started for the test
+only, with its own run directory and a screen of 1920x1080, which trusts
+its own clients so that the window list can be read and the screen pictured
+without any access to the person's session;
+.IP 5. 4
+waits for a window (up to
+.B \-\-wait
+seconds, default 90) and writes a screenshot of the private screen next to
+the report;
+.IP 6. 4
+stops the application and removes it, unless
+.B \-\-keep
+is given.
+.PP
+Each row says whether the application installed, started and showed a
+window, the window's title, the kernel drivers found, how long each step
+took and notes. Nothing is sent anywhere.
+.SH WHAT WINE CANNOT DO
+Kernel\-mode drivers (anti\-cheat, copy protection, USB dongles, VPN
+clients, some printer and scanner tools), Windows services that need the
+Windows kernel, DRM that refuses Wine, Microsoft Office's activation and
+the Teams desktop client. Microsoft 365, Outlook and Teams are used on the
+web instead (Control Center, Apps, Web apps). Devices are driven by Linux
+drivers, never by a Windows driver in Wine.
+.SH OPTIONS
+.TP
+.BI \-\-out " folder"
+Where report.json, report.html and the screenshots are written.
+.TP
+.BI \-\-list " file"
+A text file with one installer per line, optionally followed by a tab and
+the application's name; lines starting with # are skipped.
+.TP
+.BI \-\-name " name"
+The application's name (with one installer); otherwise it is made from the
+file name.
+.TP
+.BI \-\-wait " seconds"
+How long to wait for a window.
+.TP
+.BI \-\-install\-timeout " seconds"
+How long an installer may take (default 1800).
+.TP
+.B \-\-interactive
+Show the installers' own dialogs, on the person's desktop.
+.TP
+.B \-\-keep
+Keep the applications installed after the test.
+.TP
+.B \-\-json
+Also print the rows of this run as JSON.
+.SH EXIT STATUS
+0 when every installer could be tested (whatever the result), 1 when one
+could not be tested, 2 for a usage error, 4 when run as root.
+.SH SEE ALSO
+.BR boswas-winapp (1),
+.BR boswas-compositor (1)

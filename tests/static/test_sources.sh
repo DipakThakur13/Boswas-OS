@@ -359,4 +359,9 @@ from boswas_agent.commands import CommandType
 schema = json.load(open("packages/boswas-device-agent/schemas/device-command-v2.schema.json"))
 assert schema["properties"]["type"]["enum"] == [c.value for c in CommandType]'
 
+# Host firewall: printer and scanner discovery answers from the local link only (the ruleset's text, nft's
+# own check, and real datagrams in network namespaces where the tests run as root).
+check "firewall: inbound default drop; mDNS answers and WS-Discovery replies from the local link only" \
+	python3 -B -m unittest discover -s security/firewall/tests
+
 finish

@@ -16,6 +16,9 @@
   <data>/Trash/files, <data>/Trash/info                  the user's Trash (emptied; downloads moved into it)
   <Downloads>/<item>                                     items the user picked, moved to the Trash
   <data>/fonts/<file>                                    fonts the user installed (added, removed)
+  <data>/applications/com.boswas.WebApp.<id>.desktop     web apps the user installed (webapps.py)
+  <data>/boswas/web-apps/<id>/                           their Chromium profiles (created empty; removed with them)
+  ~/.config/pkcs11/modules/<name>.module                 token makers' PKCS#11 modules registered for this user
 
 <config> is $XDG_CONFIG_HOME when that is an absolute path, else ~/.config;
 <data> is $XDG_DATA_HOME when that is an absolute path, else ~/.local/share;
@@ -892,3 +895,212 @@ def remove_font(environ, path: str) -> None:
         os.unlink(path)
     except OSError as exc:
         raise UserFileError(f"The font could not be removed ({_reason(exc)}).") from None
+
+
+# --- web apps (webapps.py) and PKCS#11 modules registered for this user (securitykeys.py) ------------------------
+
+def _open_below(base: str, parts: list[str], create: bool) -> int | None:
+    """An open descriptor of base/<parts...> (no part a symbolic link), or None when missing and not ``create``.
+
+    Missing folders are created with mode 0700 (0755 for applications/, which other programs read)."""
+    try:
+        if create:
+            os.makedirs(base, mode=0o700, exist_ok=True)
+        current = os.open(base, _DIR_FLAGS)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise UserFileError(f"The folder {base} cannot be used ({_reason(exc)}).") from None
+    shown = base
+    try:
+        for part in parts:
+            shown = os.path.join(shown, part)
+            kind = _kind(part, current)
+            if kind == "missing":
+                if not create:
+                    os.close(current)
+                    return None
+                os.mkdir(part, mode=0o755 if part == "applications" else 0o700, dir_fd=current)
+            elif kind == "link":
+                raise UserFileError(f"{shown} is a symbolic link; refusing to write through it.")
+            elif kind != "dir":
+                raise UserFileError(f"{shown} is not a folder.")
+            following = os.open(part, _DIR_FLAGS | os.O_NOFOLLOW, dir_fd=current)
+            os.close(current)
+            current = following
+    except UserFileError:
+        os.close(current)
+        raise
+    except OSError as exc:
+        os.close(current)
+        raise UserFileError(f"The folder {shown} cannot be used ({_reason(exc)}).") from None
+    return current
+
+
+def web_app_profile(environ, app_id: str) -> str:
+    """The Chromium profile folder of a web app: <data>/boswas/web-apps/<id>."""
+    from . import webapps
+    if not webapps.valid_id(app_id):
+        raise UserFileError("Unknown web app.")
+    return os.path.join(data_dir(environ), "boswas", "web-apps", app_id)
+
+
+def list_web_apps(environ) -> list:
+    """The web apps Control Center installed (entries in <data>/applications it wrote, read with a size cap)."""
+    from . import webapps
+    dir_fd = _open_below(data_dir(environ), ["applications"], create=False)
+    if dir_fd is None:
+        return []
+    found = []
+    try:
+        for name in sorted(os.listdir(dir_fd))[:MAX_SCAN]:
+            app_id = webapps.id_of_entry(name)
+            if not app_id or _kind(name, dir_fd) != "file":
+                continue
+            try:
+                descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+                with os.fdopen(descriptor, "rb") as handle:
+                    text = handle.read(webapps.MAX_ENTRY_BYTES + 1).decode("utf-8", errors="replace")
+            except OSError:
+                continue
+            app = webapps.parse_entry(app_id, text)
+            if app is not None:
+                found.append(app)
+    finally:
+        os.close(dir_fd)
+    return found
+
+
+def install_web_app(environ, app_id: str, name: str, url: str):
+    """Write the desktop entry of a web app (mode 0644) and create its empty profile folder (mode 0700)."""
+    from . import webapps
+    profile = web_app_profile(environ, app_id)
+    try:
+        text = webapps.desktop_entry(app_id, name, url, profile)
+    except ValueError as exc:
+        raise UserFileError(str(exc)) from None
+    entries = _open_below(data_dir(environ), ["applications"], create=True)
+    try:
+        file_name = webapps.entry_name(app_id)
+        if _kind(file_name, entries) != "missing":
+            raise UserFileError(f"A web app named {name} is installed already.")
+        profiles = _open_below(data_dir(environ), ["boswas", "web-apps"], create=True)
+        try:
+            if _kind(app_id, profiles) == "missing":
+                os.mkdir(app_id, mode=0o700, dir_fd=profiles)
+            elif _kind(app_id, profiles) != "dir":
+                raise UserFileError(f"{profile} is in the way; remove it first.")
+        except OSError as exc:
+            raise UserFileError(f"The web app's folder could not be made ({_reason(exc)}).") from None
+        finally:
+            os.close(profiles)
+        _replace_file(entries, file_name, text.encode("utf-8"), 0o644,
+                      os.path.join(data_dir(environ), "applications", file_name))
+    finally:
+        os.close(entries)
+    return webapps.WebApp(app_id, webapps.check_name(name), webapps.check_url(url), webapps.entry_name(app_id))
+
+
+def remove_web_app(environ, app_id: str) -> None:
+    """Delete a web app's desktop entry and its profile (cookies, sign-in, cache): never through a link."""
+    from . import webapps
+    profile = web_app_profile(environ, app_id)
+    entries = _open_below(data_dir(environ), ["applications"], create=False)
+    if entries is not None:
+        try:
+            file_name = webapps.entry_name(app_id)
+            kind = _kind(file_name, entries)
+            if kind in ("file", "link"):
+                os.unlink(file_name, dir_fd=entries)
+        except OSError as exc:
+            raise UserFileError(f"The web app's entry could not be removed ({_reason(exc)}).") from None
+        finally:
+            os.close(entries)
+    profiles = _open_below(data_dir(environ), ["boswas", "web-apps"], create=False)
+    if profiles is None:
+        return
+    try:
+        kind = _kind(app_id, profiles)
+        if kind == "link" or kind == "file":
+            os.unlink(app_id, dir_fd=profiles)
+        elif kind == "dir":
+            shutil.rmtree(app_id, dir_fd=profiles)           # descriptor-based: no symbolic link is followed
+    except OSError as exc:
+        raise UserFileError(f"The web app's data in {profile} could not be removed ({_reason(exc)}).") from None
+    finally:
+        os.close(profiles)
+
+
+PKCS11_USER_DIR = (".config", "pkcs11", "modules")          # p11-kit reads ~/.config/pkcs11/modules (not XDG)
+
+
+def pkcs11_user_dir(environ) -> str:
+    """The folder of this user's PKCS#11 module files (~/.config/pkcs11/modules)."""
+    return os.path.join(_home(environ), *PKCS11_USER_DIR)
+
+
+def list_pkcs11_modules(environ) -> list[tuple[str, str]]:
+    """(name, library) of the module files Control Center registered for this user."""
+    dir_fd = _open_below(_home(environ), list(PKCS11_USER_DIR), create=False)
+    if dir_fd is None:
+        return []
+    found = []
+    try:
+        for name in sorted(os.listdir(dir_fd))[:200]:
+            if not name.endswith(".module") or _kind(name, dir_fd) != "file":
+                continue
+            try:
+                descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+                with os.fdopen(descriptor, "rb") as handle:
+                    text = handle.read(8192).decode("utf-8", errors="replace")
+            except OSError:
+                continue
+            if "Registered in Boswas Control Center" not in text:
+                continue
+            library = next((line.split(":", 1)[1].strip() for line in text.splitlines()
+                            if line.startswith("module:")), "")
+            found.append((name[:-len(".module")], library[:400]))
+    finally:
+        os.close(dir_fd)
+    return found
+
+
+def register_pkcs11_module(environ, library: str) -> str:
+    """Register a token maker's PKCS#11 library for this user (~/.config/pkcs11/modules/NAME.module, mode 0644);
+    the library is checked by securitykeys.check_module_path. Returns the module's name."""
+    from . import securitykeys
+    try:
+        library = securitykeys.check_module_path(library)
+    except ValueError as exc:
+        raise UserFileError(str(exc)) from None
+    name = securitykeys.module_name_for(library)
+    dir_fd = _open_below(_home(environ), list(PKCS11_USER_DIR), create=True)
+    try:
+        file_name = f"{name}.module"
+        if _kind(file_name, dir_fd) != "missing":
+            raise UserFileError(f"A module named {name} is registered already. Remove it first.")
+        _replace_file(dir_fd, file_name, securitykeys.module_file_text(library).encode("utf-8"), 0o644,
+                      os.path.join(_home(environ), *PKCS11_USER_DIR, file_name))
+    finally:
+        os.close(dir_fd)
+    return name
+
+
+def unregister_pkcs11_module(environ, name: str) -> None:
+    """Delete a module file Control Center registered for this user."""
+    from . import securitykeys
+    if not isinstance(name, str) or not securitykeys.MODULE_NAME_RE.fullmatch(name):
+        raise UserFileError("Unknown module.")
+    if name not in [found for found, _library in list_pkcs11_modules(environ)]:
+        raise UserFileError("Only modules registered here can be removed here.")
+    dir_fd = _open_below(_home(environ), list(PKCS11_USER_DIR), create=False)
+    if dir_fd is None:
+        return
+    try:
+        os.unlink(f"{name}.module", dir_fd=dir_fd)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        raise UserFileError(f"The module could not be removed ({_reason(exc)}).") from None
+    finally:
+        os.close(dir_fd)

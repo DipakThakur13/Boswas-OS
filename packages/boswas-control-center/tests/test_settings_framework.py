@@ -128,7 +128,7 @@ class RegistryTest(unittest.TestCase):
                                             "personalize", "maintenance", "cleanup", "peripherals", "netadmin",
                                             "fonts", "apps", "permissions", "updates", "colors", "taskbar",
                                             "multitasking", "notifications", "accessibility", "clipboard",
-                                            "workaccess"))
+                                            "workaccess", "printing", "securitykeys", "webapps"))
         self.assertEqual(settings.problems(), {})
         # Every page of the catalog that is not a category and has no content of its own has a section.
         from boswas_control_center.ui.main_window import PAGE_CLASSES

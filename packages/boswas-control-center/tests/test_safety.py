@@ -71,6 +71,9 @@ EXPECTED_EXECUTABLES = {
     "boswas-camera": "/usr/bin/boswas-camera", "udisksctl": "/usr/bin/udisksctl",
     "dbus-update-activation-environment": "/usr/bin/dbus-update-activation-environment",
     "realm": "/usr/sbin/realm",
+    "lpinfo": "/usr/sbin/lpinfo", "lpq": "/usr/bin/lpq", "lpoptions": "/usr/bin/lpoptions",
+    "scanimage": "/usr/bin/scanimage", "boswas-scanner": "/usr/bin/boswas-scanner",
+    "opensc-tool": "/usr/bin/opensc-tool", "p11-kit": "/usr/bin/p11-kit",
 }
 EXPECTED_SYSOPS = {"apt-refresh", "apt-upgrade", "apt-install", "apt-remove", "apt-install-local", "apt-clean",
                    "journal-vacuum", "firmware-report", "flatpak-remote-enable", "flatpak-remote-disable",

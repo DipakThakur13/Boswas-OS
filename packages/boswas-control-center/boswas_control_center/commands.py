@@ -43,7 +43,12 @@ device of /dev (udisksctl_argv(): the USB page's Eject; UDisks2 asks polkit),
 and boswas-files opens a folder by its absolute path (files_argv()).
 fc-list and fc-cache only in their fixed forms (the font list; the cache of
 the user's own font folder), lpstat only to list printers, lp only to print CUPS's own test page
-(TEST_PAGE) on a validated printer, dpkg-query only to read which package
+(TEST_PAGE) on a validated printer, lpinfo only to list the drivers, lpq only
+for one printer's queue, lpoptions only to set the user's own default
+printer, scanimage only to list the scanners, opensc-tool and p11-kit only to
+list card readers and PKCS#11 tokens; busctl changes printers only through
+cups-pk-helper with the methods and checked values of cups_admin_argv()
+(cups-pk-helper asks polkit), dpkg-query only to read which package
 owns a file and which packages are installed, flatpak's permission store only
 to list and to remove one application's permission (permission_argv()).
 
@@ -114,6 +119,14 @@ EXECUTABLES = {
     "dbus-update-activation-environment": "/usr/bin/dbus-update-activation-environment",
     # dbus-bin: only XCURSOR_SIZE=N (cursor_environment_argv())
     "realm": "/usr/sbin/realm",                                   # realmd: only `realm list` (read-only)
+    # Printers, scanners and security keys (printing.py, securitykeys.py): read-only queries as the user.
+    "lpinfo": "/usr/sbin/lpinfo",                                 # cups-client: only `lpinfo -m` (the drivers)
+    "lpq": "/usr/bin/lpq",                                        # cups-bsd: only `lpq -P PRINTER` (lpq_argv())
+    "lpoptions": "/usr/bin/lpoptions",                            # cups-client: only the user's default printer
+    "scanimage": "/usr/bin/scanimage",                            # sane-utils: only the list of scanners
+    "boswas-scanner": "/usr/bin/boswas-scanner",                  # Scanner (boswas-apps)
+    "opensc-tool": "/usr/bin/opensc-tool",                        # opensc: only `opensc-tool --list-readers`
+    "p11-kit": "/usr/bin/p11-kit",                                # p11-kit: only `p11-kit list-modules`
 }
 ALLOWED_PATHS = frozenset(EXECUTABLES.values())
 
@@ -203,7 +216,25 @@ CURSOR_SIZES = (16, 96)
 FONT_LIST_FORMAT = "--format=%{family[0]}\\t%{style[0]}\\t%{file}\\n"
 TEST_PAGE = "/usr/share/cups/data/testprint"
 PRINTER_RE = re.compile(r"^[A-Za-z0-9_.@][A-Za-z0-9_.@+-]{0,126}$")
-LPSTAT_FORMS = frozenset({("-e",), ("-p", "-d")})
+LPSTAT_FORMS = frozenset({("-e",), ("-p", "-d"), ("-l", "-e")})
+LPINFO_FORMS = frozenset({("-m",)})
+SCANIMAGE_FORMS = frozenset({("-f", "%d\t%v\t%m\t%t%n")})       # printing.SCANNER_FORMAT
+OPENSC_TOOL_FORMS = frozenset({("--list-readers",)})
+P11_KIT_FORMS = frozenset({("list-modules",)})
+# cups-pk-helper: the printer administration Control Center asks for, each method with its D-Bus signature.
+# The service asks polkit (cups-pk-helper's own actions: an administrator for printers, nobody for one's own
+# print jobs). DevicesGet runs CUPS's backends for USB and the network; its arguments are fixed.
+CUPS_PK_SERVICE = "org.opensuse.CupsPkHelper.Mechanism"
+CUPS_PK_PATH = "/"
+CUPS_PK_METHODS = {"PrinterAdd": "sssss", "PrinterDelete": "s", "PrinterSetEnabled": "sb",
+                   "PrinterSetAcceptJobs": "sbs", "PrinterSetShared": "sb", "JobCancelPurge": "ib",
+                   "DevicesGet": "iiasas"}
+CUPS_DEVICES_TIMEOUT = 15
+# Backends DevicesGet does not run: virtual printers, faxes, legacy ports, SNMP broadcasts (whose answers the
+# firewall drops) and the bare schemes; usb and dnssd (with avahi) find the printers.
+CUPS_DEVICES_EXCLUDE = ("beh", "cups-brf", "cups-pdf", "driverless", "driverless-fax", "fax", "http", "https",
+                        "parallel", "serial", "smb", "snmp")
+CUPS_INFO_MAX = 127
 
 # dpkg-query: who owns a file (-S), and the state and size of packages (-W with this format).
 DPKG_STATUS_FORMAT = "--showformat=${Package}\\t${db:Status-Abbrev}\\t${Installed-Size}\\t${Version}\\n"
@@ -266,6 +297,18 @@ def argv(name: str, *args: str) -> list[str]:
         raise ValueError("fc-list is only used with its fixed format")
     if name == "lpstat" and tuple(args) not in LPSTAT_FORMS:
         raise ValueError("lpstat is only used to list printers")
+    if name == "lpinfo" and tuple(args) not in LPINFO_FORMS:
+        raise ValueError("lpinfo is only used to list the drivers (-m)")
+    if name == "scanimage" and tuple(args) not in SCANIMAGE_FORMS:
+        raise ValueError("scanimage is only used to list the scanners")
+    if name == "opensc-tool" and tuple(args) not in OPENSC_TOOL_FORMS:
+        raise ValueError("opensc-tool is only used to list the card readers")
+    if name == "p11-kit" and tuple(args) not in P11_KIT_FORMS:
+        raise ValueError("p11-kit is only used to list the PKCS#11 modules and their tokens")
+    if name in ("lpq", "lpoptions"):
+        raise ValueError(f"{name} is started only through its builder")
+    if name == "boswas-scanner" and args:
+        raise ValueError("Scanner is started without arguments")
     if name in ("hostnamectl", "fc-cache", "lp", "dpkg-query", "udisksctl", "dbus-update-activation-environment"):
         raise ValueError(f"{name} is started only through its builder")
     if name in ("timedatectl", "localectl"):
@@ -508,6 +551,99 @@ def lp_test_page_argv(printer: str) -> list[str]:
     return [EXECUTABLES["lp"], "-d", printer, TEST_PAGE]
 
 
+def lpq_argv(printer: str) -> list[str]:
+    """lpq -P PRINTER: the queue of one printer, with the names of the user's own documents."""
+    if not valid_printer(printer):
+        raise ValueError("not a printer name")
+    return [EXECUTABLES["lpq"], "-P", printer]
+
+
+def lpoptions_default_argv(printer: str) -> list[str]:
+    """lpoptions -d PRINTER: the user's own default printer (written to ~/.cups/lpoptions by lpoptions)."""
+    if not valid_printer(printer):
+        raise ValueError("not a printer name")
+    return [EXECUTABLES["lpoptions"], "-d", printer]
+
+
+def _cups_text_ok(value: object, limit: int) -> bool:
+    return (isinstance(value, str) and len(value) <= limit and not value.startswith("-") and "\0" not in value
+            and all(ch.isprintable() for ch in value))
+
+
+def _cups_values_ok(method: str, values: tuple) -> bool:
+    """The values of one cups-pk-helper call, checked before anything is sent (printing.py's rules)."""
+    from . import printing
+    if method == "PrinterAdd":
+        name, uri, driver, info, location = values
+        return (printing.valid_printer_name(name) and printing.valid_device_uri(uri) and printing.valid_driver(driver)
+                and _cups_text_ok(info, CUPS_INFO_MAX) and _cups_text_ok(location, CUPS_INFO_MAX))
+    if method == "PrinterDelete":
+        return printing.valid_printer_name(values[0])
+    if method in ("PrinterSetEnabled", "PrinterSetShared"):
+        name, flag = values
+        return (printing.valid_printer_name(name) and isinstance(flag, bool)
+                and (method != "PrinterSetShared" or flag is False))
+    if method == "PrinterSetAcceptJobs":
+        name, flag, reason = values
+        return printing.valid_printer_name(name) and isinstance(flag, bool) and reason == ""
+    if method == "JobCancelPurge":
+        job, purge = values
+        return isinstance(job, int) and not isinstance(job, bool) and 1 <= job <= 2 ** 31 - 1 and purge is False
+    return False
+
+
+def cups_admin_argv(method: str, *values) -> list[str]:
+    """busctl --system --json=short --timeout=N -- call org.opensuse.CupsPkHelper.Mechanism / ... METHOD SIG VALUES.
+
+    PrinterAdd(name, device URI, driver, description, location), PrinterDelete(name), PrinterSetEnabled(name,
+    bool), PrinterSetAcceptJobs(name, bool, ""), PrinterSetShared(name, false) and JobCancelPurge(job, false);
+    DevicesGet takes no values here (its arguments are fixed). cups-pk-helper asks polkit; no value is a secret.
+    """
+    signature = CUPS_PK_METHODS.get(method)
+    if signature is None:
+        raise ValueError(f"cups-pk-helper {method!r} is not allowed")
+    timeout = "180"
+    if method == "DevicesGet":
+        if values:
+            raise ValueError("DevicesGet takes fixed arguments")
+        words = [str(CUPS_DEVICES_TIMEOUT), "0", "0", str(len(CUPS_DEVICES_EXCLUDE)), *CUPS_DEVICES_EXCLUDE]
+        timeout = "120"
+    else:
+        if len(values) != len(signature) or not _cups_values_ok(method, tuple(values)):
+            raise ValueError(f"cups-pk-helper {method}{values!r} is not allowed")
+        words = ["true" if v is True else "false" if v is False else str(v) for v in values]
+    return [EXECUTABLES["busctl"], "--system", "--json=short", f"--timeout={timeout}", "--", "call", CUPS_PK_SERVICE,
+            CUPS_PK_PATH, CUPS_PK_SERVICE, method, signature, *words]
+
+
+def _cups_admin_expected(command: list[str]) -> list[str] | None:
+    """The command cups_admin_argv() builds for what ``command`` asks (None when it is not one of them)."""
+    if len(command) < 11 or command[9] not in CUPS_PK_METHODS or command[10] != CUPS_PK_METHODS[command[9]]:
+        return None
+    method, words = command[9], command[11:]
+    if method == "DevicesGet":
+        return cups_admin_argv(method)
+    signature = CUPS_PK_METHODS[method]
+    if len(words) != len(signature):
+        return None
+    values: list = []
+    for kind, word in zip(signature, words):
+        if kind == "b":
+            if word not in ("true", "false"):
+                return None
+            values.append(word == "true")
+        elif kind == "i":
+            if not re.fullmatch(r"[0-9]{1,10}", word):
+                return None
+            values.append(int(word))
+        else:
+            values.append(word)
+    try:
+        return cups_admin_argv(method, *values)
+    except ValueError:
+        return None
+
+
 def dpkg_query_argv(mode: str, *names: str) -> list[str]:
     """dpkg-query -S PATH... (the packages that own these files) or dpkg-query -W -f=FORMAT PACKAGE... (read-only)."""
     if not 1 <= len(names) <= MAX_DPKG_ARGS:
@@ -655,6 +791,9 @@ def _check(command: list[str]) -> None:
     if command[0] == EXECUTABLES["busctl"] and len(command) == 10 and command[6] == LOGIND_SERVICE:
         if command != logind_argv(command[9]):
             raise ValueError("busctl only asks logind the questions of logind_argv()")
+    elif command[0] == EXECUTABLES["busctl"] and len(command) > 6 and command[6] == CUPS_PK_SERVICE:
+        if command != _cups_admin_expected(command):
+            raise ValueError("busctl only makes the printer changes of cups_admin_argv()")
     elif command[0] == EXECUTABLES["busctl"]:
         fixed = [command[0], "--system", "--json=short"]
         if (len(command) < 10 or command[:3] != fixed or not re.fullmatch(r"--timeout=[0-9]{1,3}", command[3])
@@ -704,7 +843,13 @@ def _check(command: list[str]) -> None:
     elif command[0] == EXECUTABLES["flatpak"] and args[:1] == ["permission-remove"]:
         if len(args) != 4 or command != permission_remove_argv(*args[1:]):
             raise ValueError("flatpak permission-remove takes a table, an object and an application")
-    elif name in ("systemctl", "fc-list", "lpstat", "locale", "ip", "gio", "realm") and command != argv(name, *args):
+    elif command[0] == EXECUTABLES["lpq"] and command != lpq_argv(args[1] if len(args) == 2 else ""):
+        raise ValueError("lpq only lists the queue of one printer")
+    elif command[0] == EXECUTABLES["lpoptions"] and command != lpoptions_default_argv(
+            args[1] if len(args) == 2 else ""):
+        raise ValueError("lpoptions only sets the user's default printer")
+    elif name in ("systemctl", "fc-list", "lpstat", "locale", "ip", "gio", "realm", "lpinfo", "scanimage",
+                  "opensc-tool", "p11-kit", "boswas-scanner") and command != argv(name, *args):
         raise ValueError(f"{name} is used in its fixed forms only")
 
 

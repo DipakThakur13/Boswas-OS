@@ -87,6 +87,10 @@ check "boswas-compat depends on Wine 10, bubblewrap and AppArmor" \
 	bash -c "grep -q 'wine64 (>= 10' <<<'$compat_depends' && grep -q bubblewrap <<<'$compat_depends' && grep -q apparmor <<<'$compat_depends'"
 check "boswas-winapp command and in-sandbox runner are executable" \
 	bash -c "grep -qE '^-rwxr-xr-x root/root .* \./usr/bin/boswas-winapp$' <\"\$1\" && grep -qE '^-rwxr-xr-x root/root .* \./usr/lib/boswas/compat/winapp-exec$' <\"\$1\"" _ "$listing_file"
+check "the compatibility report kit is shipped: boswas-compat-report (0755), its module and manual page" \
+	bash -c "grep -qE '^-rwxr-xr-x root/root .* \./usr/bin/boswas-compat-report$' <\"\$1\" &&
+		grep -qE ' \./usr/lib/boswas/python/boswas_compat/report\.py$' <\"\$1\" &&
+		grep -qE ' \./usr/share/man/man1/boswas-compat-report\.1\.gz$' <\"\$1\"" _ "$listing_file"
 check "Wine AppArmor profile and WinCompat policy shipped (0644 conffiles)" \
 	bash -c "grep -qE '^-rw-r--r-- root/root .* \./etc/apparmor.d/boswas-winapp$' <\"\$1\" && grep -qE '^-rw-r--r-- root/root .* \./etc/boswas/compat/policy.conf$' <\"\$1\"" _ "$listing_file"
 ctl="$(mktemp -d)"
@@ -155,6 +159,10 @@ check "Control Center depends on PySide6, the CLI, the device agent and the bran
 	bash -c "d=\$(dpkg-deb -f '$cc_deb' Depends); for p in python3-pyside6.qtwidgets boswas-cli boswas-device-agent boswas-branding; do
 		grep -q \"\$p\" <<<\"\$d\" || exit 1; done
 		! dpkg-deb -f '$cc_deb' Depends Recommends | grep -qiE '(^|[ ,|:(])(libkf[0-9]|kde-cli-tools|systemsettings|plasma|kwin)'"
+check "Control Center recommends what its printers, scanners, security keys and web apps pages run (cups-pk-helper for printer administration; never cups-browsed)" \
+	bash -c "r=\$(dpkg-deb -f '$cc_deb' Recommends); for p in cups-client cups-bsd cups-pk-helper sane-utils opensc p11-kit chromium; do
+		grep -qE \"(^|[ ,])\$p([ ,(]|\$)\" <<<\"\$r\" || { echo \"\$p\"; exit 1; }; done
+		! dpkg-deb -f '$cc_deb' Depends Recommends | grep -q cups-browsed"
 
 # boswas-os: the installer's last step, the sources it writes, the required firmware list
 check "boswas-os ships the installer's finish step, the signed Debian sources template and the required firmware list" \
@@ -442,7 +450,7 @@ check "apps: every application has its launcher (0755), desktop entry, manual pa
 			calculator:Calculator:calculator task-manager:TaskManager:task_manager photos:Photos:photos \
 			media-player:MediaPlayer:media_player camera:Camera:camera document-viewer:DocumentViewer:document_viewer \
 			archive-manager:ArchiveManager:archive_manager clock:Clock:clock calendar:Calendar:calendar \
-			snipping-tool:SnippingTool:snipping_tool weather:Weather:weather; do
+			snipping-tool:SnippingTool:snipping_tool weather:Weather:weather scanner:Scanner:scanner; do
 			IFS=: read -r bin id mod <<<\"\$a\"
 			grep -qE \"^-rwxr-xr-x root/root .* \\./usr/bin/boswas-\$bin\$\" <<<\"\$1\" || { echo \"launcher \$bin\"; exit 1; }
 			grep -qE \"^Exec=boswas-\$bin( |\$)\" '$extract/usr/share/applications/com.boswas.'\$id.desktop || { echo \"entry \$id\"; exit 1; }
@@ -461,7 +469,12 @@ check "apps: default applications for the Boswas desktop (pictures open in Photo
 		grep -qx 'image/png=com.boswas.Photos.desktop' \"\$f\" &&
 		grep -qx 'inode/directory=com.boswas.Files.desktop' \"\$f\" &&
 		grep -qx 'x-scheme-handler/https=firefox-esr.desktop' \"\$f\" &&
-		for id in \$(sed -n 's/^[^#=]*=//p' \"\$f\" | tr ';' '\\n' | sort -u | grep -v '^firefox-esr.desktop\$'); do
+		grep -qx 'application/vnd.openxmlformats-officedocument.wordprocessingml.document=libreoffice-writer.desktop' \"\$f\" &&
+		grep -qx 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=libreoffice-calc.desktop' \"\$f\" &&
+		grep -qx 'application/vnd.openxmlformats-officedocument.presentationml.presentation=libreoffice-impress.desktop' \"\$f\" &&
+		grep -qx 'x-scheme-handler/mailto=thunderbird.desktop' \"\$f\" &&
+		for id in \$(sed -n 's/^[^#=]*=//p' \"\$f\" | tr ';' '\\n' | sort -u |
+				grep -vE '^(firefox-esr|libreoffice-(writer|calc|impress|draw)|thunderbird)\\.desktop\$'); do
 			test -s '$extract/usr/share/applications/'\"\$id\" || { echo \"no entry \$id\"; exit 1; }; done" _ "$apps_listing"
 check "apps: the weather update for the lock screen is a hardened user service, its timer enabled for every user with the Boswas session" \
 	bash -c "grep -qE ' \\./usr/lib/systemd/user/boswas-weather-update\\.service\$' <<<\"\$1\" &&
@@ -478,6 +491,19 @@ check "apps: desktop entries name icons of the Boswas Prism pack" \
 			icon=\$(sed -n 's/^Icon=//p' \"\$f\" | head -1); [ -n \"\$icon\" ] || continue
 			test -s '$extract/usr/share/icons/Boswas-Prism/scalable/apps/'\$icon.svg || { echo \"\$f: \$icon\"; exit 1; }
 		done"
+check "apps: Scanner runs scanimage and Document Viewer hands office documents to LibreOffice, each by a fixed absolute path" \
+	bash -c "grep -qx 'SCANIMAGE = \"/usr/bin/scanimage\"' '$extract/usr/lib/boswas/python/boswas_apps/scanner/sane.py' &&
+		grep -qx 'LIBREOFFICE = \"/usr/bin/libreoffice\"' '$extract/usr/lib/boswas/python/boswas_apps/document_viewer/handoff.py' &&
+		dpkg-deb -f '$apps_deb' Recommends | grep -q sane-utils"
+check "branding: Firefox ESR loads p11-kit's proxy (smart cards, signing tokens); Chromium and LibreOffice defaults are installed" \
+	bash -c "b=\$(mktemp -d) && dpkg-deb -x '$debs/boswas-branding_${BOSWAS_VERSION_ID}_all.deb' \"\$b\" &&
+		python3 -c 'import json, sys; p = json.load(open(sys.argv[1]))[\"policies\"];
+assert \"/usr/lib/x86_64-linux-gnu/p11-kit-proxy.so\" in p[\"SecurityDevices\"][\"Add\"].values()' \"\$b/usr/lib/firefox-esr/distribution/policies.json\" &&
+		python3 -c 'import json, sys; p = json.load(open(sys.argv[1])); assert p[\"BackgroundModeEnabled\"] is False and p[\"BrowserSignin\"] == 0' \"\$b/etc/chromium/policies/managed/boswas.json\" &&
+		grep -q '<value>MS Word 2007 XML</value>' \"\$b/usr/lib/libreoffice/share/registry/boswas-defaults.xcd\" &&
+		grep -q '<value>Calc MS Excel 2007 XML</value>' \"\$b/usr/lib/libreoffice/share/registry/boswas-defaults.xcd\" &&
+		grep -q '<value>Impress MS PowerPoint 2007 XML</value>' \"\$b/usr/lib/libreoffice/share/registry/boswas-defaults.xcd\";
+		r=\$?; rm -rf \"\$b\"; exit \$r"
 check "apps: the toolkit is installed by boswas-branding next to the applications' modules" \
 	bash -c "test -s '$extract/usr/lib/boswas/python/boswas_fluent/__init__.py' &&
 		test -s '$extract/usr/lib/boswas/python/boswas_fluent/widgets/navigation.py' &&
@@ -495,6 +521,18 @@ check_not "branding: the retired teal accent and Boswas Group gear logo are gone
 		test -e '$extract/usr/share/boswas/branding/boswas-group-logo.svg'"
 rm -rf "$extract"
 rm -f "$listing_file"
+
+# The office list of the image (boswas-office.list.chroot): printing with discovery and printer
+# administration, scanning, smart cards and tokens, the office suite, mail and Chromium; cups-browsed
+# stays out (CUPS makes the queues of driverless printers itself).
+office_list="$BOSWAS_REPO_ROOT/config/live-build/config/package-lists/boswas-office.list.chroot"
+check "image: the office list names printing, scanning, tokens, LibreOffice (GTK 3), Thunderbird and Chromium" \
+	bash -c "for p in cups cups-client cups-bsd cups-pk-helper ipp-usb avahi-daemon libnss-mdns sane-utils sane-airscan \
+			pcscd libccid opensc p11-kit-modules libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 \
+			fonts-crosextra-carlito thunderbird hunspell-hi chromium; do
+			grep -qx \"\$p\" '$office_list' || { echo \"\$p\"; exit 1; }; done"
+check_not "image: the office list names no excluded or KDE package (cups-browsed, libreoffice-kf6, libreoffice-qt6)" \
+	grep -qxE 'cups-browsed|libreoffice-kf6|libreoffice-qt6|libreoffice-kf5' "$office_list"
 
 # CLI unit tests (also run during the package build; repeated for a direct report)
 if out="$(cd "$BOSWAS_REPO_ROOT/packages/boswas-cli" && python3 -B -m unittest discover -s tests 2>&1)"; then

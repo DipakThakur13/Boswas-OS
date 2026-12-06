@@ -38,7 +38,14 @@ Recommends: boswas-desktop,
             pci.ids,
             usb.ids,
             udisks2,
-            dbus-bin
+            dbus-bin,
+            cups-client,
+            cups-bsd,
+            cups-pk-helper,
+            sane-utils,
+            opensc,
+            p11-kit,
+            chromium
 Description: Boswas OS Control Center, Security Center and Software Center
  The settings hub of Boswas OS. One window in categories (Home, System,
  Bluetooth & devices, Network & internet, Personalization, Apps, Accounts,
@@ -50,7 +57,12 @@ Description: Boswas OS Control Center, Security Center and Software Center
     recommended settings at a glance
   * System: rename the device, storage cleanup (temporary files, Trash,
     old downloads), troubleshooters, restart into the firmware settings
-  * Devices: printers (CUPS), cameras, USB devices
+  * Devices: printers and scanners (adding a printer found on the network
+    or USB, driverless or with a driver, the print queue, the default
+    printer; through CUPS and cups-pk-helper), security keys and smart
+    cards (OpenSC, p11-kit), cameras, USB devices
+  * Web apps: websites such as mail and meetings installed as applications
+    of their own, run by Chromium with a profile each
   * Network: VPN connections (WireGuard, OpenVPN) and network adapters
   * Fonts, installed apps, optional features, app permissions, update
     history

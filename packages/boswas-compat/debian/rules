@@ -21,6 +21,8 @@ endif
 override_dh_auto_install:
 	# Command and Python modules (private module directory, like boswas-cli)
 	install -D -m 0755 bin/boswas-winapp $(PKG)/usr/bin/boswas-winapp
+	# The compatibility report kit (test installers, report.json and report.html)
+	install -D -m 0755 bin/boswas-compat-report $(PKG)/usr/bin/boswas-compat-report
 	install -d -m 0755 $(PYDIR)
 	install -m 0644 boswas_compat/*.py $(PYDIR)/
 	# In-sandbox runner: the AppArmor profile attaches to this path

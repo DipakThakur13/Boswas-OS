@@ -1,0 +1,77 @@
+.TH BOSWAS-SCANNER 1 "December 2026" "boswas-apps 3.0~alpha1" "Boswas OS"
+.SH NAME
+boswas-scanner \- scan documents and pictures to PDF, PNG or JPEG
+.SH SYNOPSIS
+.B boswas-scanner
+.br
+.B boswas-scanner
+.BR \-\-version " | " \-\-help
+.SH DESCRIPTION
+.B boswas-scanner
+is Scanner, the scanning application of the Boswas desktop, laid out like
+Windows Scan: the preview on the left, the choices on the right.
+.PP
+It finds the scanners SANE finds: scanners on the network that support
+driverless scanning (eSCL and WSD, through sane\-airscan), scanners on USB
+of SANE's own backends, and multifunction printers on USB that offer
+scanning over IPP (ipp\-usb). Choose the scanner, its
+.B Source
+(the glass of a flatbed, the document feeder, the feeder scanning both
+sides), the
+.B File type
+(PDF document, PNG picture, JPEG picture), the
+.B Colour mode
+and the
+.BR "Resolution (DPI)" ;
+only what the scanner itself offers is listed, and resolutions from 50 to
+1200 DPI.
+.PP
+.B Preview
+scans the glass quickly at a coarse resolution and shows it.
+.B Scan
+saves a PNG or JPEG picture at once (a picture per sheet from the feeder),
+or adds the pages to a PDF document: scan more pages (from the glass or
+the feeder), then
+.BR "Save PDF" .
+Each PDF page has the paper size of its scan. Scans are saved in the
+folder
+.I Scans
+in the Pictures folder (XDG_PICTURES_DIR of user\-dirs.dirs), or in a
+folder chosen with
+.BR Change ,
+as "Scan
+.I date time\c
+\&.pdf"; no file is ever replaced.
+.B Cancel
+stops a scan.
+.PP
+Scanner runs
+.BR scanimage (1)
+with fixed argument lists, without a shell: a value it passes for the
+source or the colour mode is one the scanner listed, the resolution one it
+accepts, and pages are written to a private folder (mode 0700) in
+XDG_RUNTIME_DIR that is removed when the window closes. Pictures larger
+than 200 megapixels are refused. Scanner runs as the desktop user and
+refuses to start as root. It has one window, which comes forward when it is
+started again.
+.SH OPTIONS
+.TP
+.B \-\-new\-window
+Accepted, and the same as a start without it.
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.BR \-h ", " \-\-help
+Print a short help and exit.
+.SH FILES
+.TP
+.I ~/Pictures/Scans
+Where scans are saved unless another folder is chosen.
+.SH NOT INCLUDED
+Cropping an area of the preview, text recognition (OCR), and scanner
+options other than the source, the colour mode and the resolution.
+.SH SEE ALSO
+.BR scanimage (1),
+.BR sane\-airscan (5),
+.BR boswas-control-center (1)

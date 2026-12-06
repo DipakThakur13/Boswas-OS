@@ -1753,6 +1753,28 @@ def g_lock():
             [F(circle(160, 172, 10) + "M155 176L151 200H169L165 176Z", family("glass")["to"])])
 
 
+def g_scanner():
+    """Flatbed scanner: metal body, a dark glass lid lifted at the back, an azure scan light, a sheet going in."""
+    body = rr(20, 120, 216, 100, R)
+    lid = rr(28, 88, 200, 40, 14)
+    sheet = rr(70, 30, 116, 92, 8)
+    return ([shadow(128, 224, 104, 9)] + [part(sheet, "paper"), edge(sheet),
+             S(line((92, 58), (164, 58)) + line((92, 80), (150, 80)), family("azure")["from"], 8)] +
+            [shade(move(body, 0, -5))] + obj(body, "metal", "body", 12) + [edge(body, "metal")] +
+            [shade(move(lid, 0, 5), 1.2)] + obj(lid, "glass", "body", 10) +
+            [part(rr(44, 150, 168, 14, 7), "azure", "bright", (44, 150, 212, 164))] + light_dot(204, 196, 8))
+
+
+def g_web_app():
+    """Application window with an azure title bar, an azure globe badge (a website as an app)."""
+    cx, cy, r = 178, 176, 50
+    globe = (ellipse(cx, cy, r * 0.42, r - 8) + line((cx - r + 8, cy), (cx + r - 8, cy)) +
+             line((cx - r + 14, cy - 22), (cx + r - 14, cy - 22)) + line((cx - r + 14, cy + 22), (cx + r - 14, cy + 22)))
+    return ([shadow(120, 210, 100, 9)] + window(20, 36, 184, 150, "azure") +
+            [S(line((44, 104), (124, 104)) + line((44, 128), (108, 128)), family("azure")["from"], 9)] +
+            badge(cx, cy, r, "azure", [S(globe, white("azure"), 7, 0.85)]))
+
+
 APP_ICONS = [
     ("preferences-system", "Settings", g_settings, (), "slate"),
     ("boswas-hardware", "Hardware", g_info, (), "azure"),
@@ -1810,6 +1832,8 @@ APP_ICONS = [
     ("boswas-weather", "Weather", g_weather, (), "sun"),
     ("boswas-launcher", "Boswas Launcher", g_launcher, ("boswas-shell",), "azure"),
     ("boswas-lock", "Lock Screen", g_lock, (), "iris"),
+    ("boswas-scanner", "Scanner", g_scanner, (), "metal"),
+    ("boswas-web-app", "Web App", g_web_app, (), "azure"),
 ]
 
 

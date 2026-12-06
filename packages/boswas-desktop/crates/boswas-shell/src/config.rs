@@ -12,15 +12,22 @@ pub const DEFAULT_TASKBAR: &[&str] = &["com.boswas.Files", "firefox-esr", "com.b
 
 /// Applications pinned to Start for a new user, in order, grouped the way
 /// Windows groups its first pins: the browser, files, the store, Settings
-/// and the everyday applications first; then the tools and media; then the
-/// system's own utilities. With eight columns the first row is the first
-/// group. An application that is not installed is left out and Start
-/// fills its first rows with other installed applications.
+/// and the office applications and mail first (Windows pins Word, Excel,
+/// PowerPoint and Outlook there; here LibreOffice Writer, Calc and Impress
+/// and Thunderbird, by their Debian desktop file ids); then the everyday
+/// applications, the tools and media; then the system's own utilities.
+/// With eight columns the first row is the first group. An application that
+/// is not installed is left out and Start fills its first rows with other
+/// installed applications.
 pub const DEFAULT_START: &[&str] = &[
     "firefox-esr",
     "com.boswas.Files",
     "com.boswas.SoftwareCenter",
     "com.boswas.ControlCenter",
+    "libreoffice-writer",
+    "libreoffice-calc",
+    "libreoffice-impress",
+    "thunderbird",
     "com.boswas.Photos",
     "com.boswas.Calendar",
     "com.boswas.Weather",
@@ -493,6 +500,9 @@ mod tests {
         assert_eq!(DEFAULT_TASKBAR, ["com.boswas.Files", "firefox-esr", "com.boswas.SoftwareCenter"]);
         // Start: the browser first, then files, the store and Settings.
         assert_eq!(&DEFAULT_START[..4], ["firefox-esr", "com.boswas.Files", "com.boswas.SoftwareCenter", "com.boswas.ControlCenter"]);
+        // Then the office suite and mail, as Windows pins its Office applications.
+        assert_eq!(&DEFAULT_START[4..8], ["libreoffice-writer", "libreoffice-calc", "libreoffice-impress", "thunderbird"]);
+        assert!(DEFAULT_START.len() <= 24, "three rows of eight at most");
         let mut unique = DEFAULT_START.to_vec();
         unique.sort_unstable();
         unique.dedup();

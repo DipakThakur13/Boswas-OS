@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFrame
 
 import boswas_fluent as fluent
 
-from . import APP_ID, DISPLAY_NAME, layout as lay, printing
+from . import APP_ID, DISPLAY_NAME, handoff, layout as lay, printing
 from .document import READY
 from .presentation import Presentation
 from .render import Request
@@ -23,7 +23,9 @@ from .store import Store
 from .tab import DocumentTab
 from .view import HAND, SELECT
 
-OPEN_FILTER = "PDF documents (*.pdf);;All files (*)"
+OPEN_FILTER = ("PDF documents (*.pdf);;Office documents, opened in LibreOffice (*.docx *.doc *.odt *.rtf *.xlsx "
+               "*.xls *.ods *.pptx *.ppt *.odp);;All files (*)")
+SAVE_FILTER = "PDF documents (*.pdf);;All files (*)"
 _ZOOM_CHOICES = (("Fit width", lay.FIT_WIDTH), ("Fit page", lay.FIT_PAGE), ("Actual size", 1.0), ("50 %", 0.5),
                  ("75 %", 0.75), ("100 %", 1.0), ("125 %", 1.25), ("150 %", 1.5), ("200 %", 2.0), ("400 %", 4.0))
 _RECENT_THUMB = QSize(132, 176)
@@ -113,6 +115,8 @@ class ViewerWindow(fluent.FluentWindow):
         self.choose_save = self._choose_save
         self.run_print_dialog = printing.ask if printing.AVAILABLE else None
         self.open_url = fluent.open_url
+        self.hand_off = handoff.hand_off                 # office documents go to LibreOffice
+        self.office_available = handoff.available
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(1500)
@@ -398,7 +402,7 @@ class ViewerWindow(fluent.FluentWindow):
         return list(files)
 
     def _choose_save(self, suggestion: str) -> str | None:
-        path, _filter = QFileDialog.getSaveFileName(self, "Save a copy", suggestion, OPEN_FILTER)
+        path, _filter = QFileDialog.getSaveFileName(self, "Save a copy", suggestion, SAVE_FILTER)
         return path or None
 
     # --- messages ---
@@ -448,8 +452,13 @@ class ViewerWindow(fluent.FluentWindow):
             self.open_document(path)
 
     def open_document(self, path: str) -> DocumentTab | None:
-        """Show the document at ``path`` in a tab (the one it is already in, if any)."""
+        """Show the document at ``path`` in a tab (the one it is already in, if any); an office document is handed
+        to LibreOffice (handoff.py) and gets no tab."""
         path = os.path.abspath(path)
+        kind = handoff.office_kind(path)
+        if kind:
+            self.open_in_office(path, kind)
+            return None
         for index, tab in enumerate(self.tabs):
             if tab.path == path:
                 self.tab_bar.setCurrentIndex(index)
@@ -477,6 +486,20 @@ class ViewerWindow(fluent.FluentWindow):
         self._loaded(tab)
         self._tab_changed(self.tab_bar.currentIndex())
         return tab
+
+    def open_in_office(self, path: str, kind: str) -> None:
+        name = os.path.basename(path)
+        if not self.office_available():
+            self.notice("warning", f"{name} is a {kind}. Document Viewer shows PDF documents; office documents open "
+                                   "in LibreOffice, which is not installed.")
+            return
+        try:
+            self.hand_off(path)
+        except (OSError, ValueError) as exc:
+            self.notice("error", f"LibreOffice could not be started for {name} ({getattr(exc, 'strerror', '') or exc}).")
+            return
+        self.notice("info", f"{name} is a {kind}: it opens in LibreOffice, read-only until you choose Edit "
+                            "Document.")
 
     def _loaded(self, tab: DocumentTab) -> None:
         if tab.is_ready() and not getattr(tab, "_recorded", False):
