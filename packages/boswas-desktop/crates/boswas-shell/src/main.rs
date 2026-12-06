@@ -17,11 +17,14 @@
 mod action;
 mod agenda;
 mod apps;
+mod btagent;
 mod calendar;
 mod capture;
+mod chooser;
 mod clipboard;
 mod clipview;
 mod config;
+mod connect;
 mod control;
 mod damage;
 mod datacontrol;
@@ -37,6 +40,7 @@ mod input;
 mod lock;
 mod magnify;
 mod menu;
+mod netprompt;
 mod notify;
 mod open;
 mod osd;
@@ -66,6 +70,9 @@ mod projection;
 mod quicklinks;
 #[cfg(test)]
 mod round_pictures;
+// Connections that work in an office: network sign-in, pairing, sharing.
+#[cfg(test)]
+mod connect_pictures;
 mod security;
 
 use std::{
@@ -154,7 +161,7 @@ use crate::{
 };
 
 const USAGE: &str = "\
-Usage: boswas-shell [--lock | --greeter]
+Usage: boswas-shell [--lock | --greeter | --choose-output]
 
 The Boswas OS desktop shell: wallpaper, taskbar, Start, quick settings and
 notifications.
@@ -162,6 +169,10 @@ notifications.
 Options:
   --lock         show the lock screen and unlock after the user's password
   --greeter      show the login screen (run by greetd)
+  --choose-output
+                 ask the running shell which monitor to share (the screen
+                 sharing portal's chooser: names on standard input, the
+                 chosen one on standard output)
   -h, --help     show this help
   -V, --version  show the version
 ";
@@ -458,6 +469,8 @@ pub(crate) struct Shell {
     pub prewarm: prewarm::Prewarm,
     /// Single-pixel buffers for the surfaces of one colour.
     solid: solid::Solid,
+    /// What the connection prompts remember (connect.rs).
+    pub connect: connect::Connect,
 }
 
 /// The C library's memory settings the compositor starts the shell with
@@ -482,6 +495,10 @@ fn main() {
         match arg.as_str() {
             "--lock" => mode = Mode::Lock,
             "--greeter" => mode = Mode::Greeter,
+            "--choose-output" => {
+                chooser::run();
+                return;
+            }
             "-h" | "--help" => {
                 print!("{USAGE}");
                 return;
@@ -705,6 +722,7 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
         exit: None,
         prewarm: prewarm::Prewarm::default(),
         solid: solid::Solid::bind(&globals, &qh),
+        connect: connect::Connect::default(),
     };
 
     // The desktop shares the background it draws; the lock screen starts

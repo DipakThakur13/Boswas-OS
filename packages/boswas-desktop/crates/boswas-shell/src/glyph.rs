@@ -29,6 +29,8 @@ pub enum Glyph {
     Gauge,
     /// Performance.
     Bolt,
+    /// A shield with a keyhole: a VPN.
+    Shield,
 }
 
 /// Draws `glyph` centred in `rect` (a square is expected).
@@ -105,6 +107,10 @@ pub fn draw(canvas: &mut Canvas, glyph: Glyph, rect: Rect, color: Rgba) {
             line(canvas, &[(8.0, 11.0), (10.5, 7.0)]);
         }
         Glyph::Bolt => fill(canvas, &[(9.5, 1.5), (3.5, 9.0), (7.5, 9.0), (6.5, 14.5), (12.5, 7.0), (8.5, 7.0)]),
+        Glyph::Shield => {
+            line(canvas, &[(8.0, 1.5), (13.5, 3.5), (13.0, 8.5), (11.0, 12.0), (8.0, 14.5), (5.0, 12.0), (3.0, 8.5), (2.5, 3.5), (8.0, 1.5)]);
+            fill(canvas, &[(7.0, 5.0), (9.0, 5.0), (9.5, 6.5), (8.8, 7.6), (9.2, 10.5), (6.8, 10.5), (7.2, 7.6), (6.5, 6.5)]);
+        }
     }
 }
 
@@ -117,7 +123,7 @@ mod tests {
         let all = [
             Glyph::ChevronRight, Glyph::ChevronUp, Glyph::ChevronDown, Glyph::ArrowLeft,
             Glyph::ArrowRight, Glyph::Close, Glyph::Check, Glyph::Dot, Glyph::Play, Glyph::Pause, Glyph::Next,
-            Glyph::Previous, Glyph::TaskView, Glyph::Leaf, Glyph::Gauge, Glyph::Bolt,
+            Glyph::Previous, Glyph::TaskView, Glyph::Leaf, Glyph::Gauge, Glyph::Bolt, Glyph::Shield,
         ];
         for glyph in all {
             for scale in [1.0, 2.0] {

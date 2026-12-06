@@ -225,6 +225,7 @@ impl Shell {
                     Page::Wifi => self.st.sys.network.access_points.len(),
                     Page::Bluetooth => self.st.sys.bluetooth.devices.len(),
                     Page::Outputs => self.st.sys.audio.outputs.len(),
+                    Page::Vpn => self.st.sys.network.vpns.len(),
                     Page::Main => 0,
                 };
                 let scroll = (self.st.quick.scroll as i64 + i64::from(steps)).clamp(0, count.saturating_sub(1) as i64) as usize;
@@ -442,10 +443,14 @@ impl Shell {
                 dialogs::Act::Reveal => {
                     if let Some(Dialog::Auth(auth)) = self.st.dialog.as_mut() {
                         auth.reveal = !auth.reveal;
+                    } else {
+                        return self.connect_act(dialogs::Act::Reveal);
                     }
                     self.mark(Role::Dialog);
                 }
                 dialogs::Act::User(user) => self.dialog_choose_user(user),
+                // The connection dialogs' own controls (connect.rs).
+                act => self.connect_act(act),
             },
             Action::Capture(_) => {}
             Action::Lock(act) => self.lock_action(act, index),
@@ -604,6 +609,20 @@ impl Shell {
                 self.service(Command::BluetoothDiscover(true));
             }
             Act::OutputsPage => self.st.quick.open_page(Page::Outputs),
+            Act::VpnPage => self.st.quick.open_page(Page::Vpn),
+            Act::VpnToggle | Act::Vpn(_) => {
+                let vpns = &sys.network.vpns;
+                let vpn = match act {
+                    Act::Vpn(index) => vpns.get(index),
+                    _ => vpns.iter().find(|vpn| vpn.active || vpn.connecting).or_else(|| vpns.first()),
+                };
+                if let Some(vpn) = vpn {
+                    let uuid = vpn.uuid.clone();
+                    // NetworkManager asks for a password through the
+                    // secret agent while it connects.
+                    self.service(if vpn.active || vpn.connecting { Command::VpnDisconnect { uuid } } else { Command::VpnConnect { uuid } });
+                }
+            }
             Act::Back => {
                 if self.st.quick.page == Page::Bluetooth {
                     self.service(Command::BluetoothDiscover(false));
@@ -679,6 +698,10 @@ impl Shell {
         let Some(ap) = self.st.sys.network.access_points.iter().find(|ap| ap.ssid == ssid) else {
             return;
         };
+        // An enterprise network signs in with a user name: its own dialog.
+        if quick::needs_sign_in(ap) {
+            return self.open_enterprise(&ssid);
+        }
         let passphrase = if quick::needs_passphrase(ap) {
             if self.st.quick.passphrase.len() < 8 {
                 return;
@@ -1077,17 +1100,24 @@ impl Shell {
             Keysym::Return | Keysym::KP_Enter => {
                 // Enter on a focused button presses that button. Without
                 // one it is the dialog's default, except where there is
-                // none: nobody allows a screen capture by a stray Enter.
-                if !self.activate_focus(Role::Dialog) && !matches!(self.st.dialog, Some(Dialog::Screen { .. })) {
+                // none: nobody allows a screen capture (or pairing that
+                // types no code) by a stray Enter.
+                if !self.activate_focus(Role::Dialog) && self.st.dialog.as_ref().is_some_and(Dialog::enter_answers) {
                     self.dialog_primary();
                 }
                 return;
             }
             Keysym::Tab | Keysym::ISO_Left_Tab => {
-                let nav = if shift || event.keysym == Keysym::ISO_Left_Tab { Nav::Previous } else { Nav::Next };
+                let back = shift || event.keysym == Keysym::ISO_Left_Tab;
+                // Through the text fields first, then the buttons.
+                if self.st.focus.is_none() && self.st.dialog.as_mut().is_some_and(|dialog| dialog.next_field(back)) {
+                    return self.mark(Role::Dialog);
+                }
+                let nav = if back { Nav::Previous } else { Nav::Next };
                 self.navigate(Role::Dialog, nav);
                 return;
             }
+            Keysym::Up | Keysym::Down if self.connect_arrow(event.keysym == Keysym::Down) => return,
             Keysym::Up | Keysym::Down => {
                 if let Some(Dialog::Run(run)) = self.st.dialog.as_mut() {
                     run.browse(&self.st.run_history.entries, event.keysym == Keysym::Up);

@@ -217,7 +217,7 @@ pub mod fake {
     }
 
     fn ap(ssid: &str, strength: u8, secured: bool, known: bool, connected: bool) -> AccessPoint {
-        AccessPoint { ssid: ssid.into(), strength, secured, known, connected, connecting: false }
+        AccessPoint { ssid: ssid.into(), strength, secured, known, connected, connecting: false, enterprise: false }
     }
 
     impl Default for Fake {
@@ -504,7 +504,7 @@ mod tests {
             wifi_enabled: true,
             wifi_connected: Some("Home".into()),
             connectivity: Connectivity::Portal,
-            access_points: vec![AccessPoint { ssid: "Home".into(), strength: 45, secured: true, known: true, connected: true, connecting: false }],
+            access_points: vec![AccessPoint { ssid: "Home".into(), strength: 45, secured: true, known: true, connected: true, connecting: false, enterprise: false }],
             ..NetworkState::default()
         };
         assert_eq!(sys.network_icon(), "network-wireless-signal-ok-symbolic");

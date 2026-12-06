@@ -27,6 +27,11 @@ pub enum Act {
     Volume,
     Mute,
     OutputsPage,
+    /// The VPN tile: disconnects the VPN that is on, or connects the first.
+    VpnToggle,
+    VpnPage,
+    /// Connects or disconnects the nth VPN.
+    Vpn(usize),
     Back,
     /// Opens a page of Boswas Control Center.
     Settings(&'static str),
@@ -58,6 +63,7 @@ pub enum Page {
     Wifi,
     Bluetooth,
     Outputs,
+    Vpn,
 }
 
 #[derive(Default)]
@@ -112,7 +118,14 @@ impl Quick {
 
 /// Whether connecting to this network needs a passphrase typed now.
 pub fn needs_passphrase(ap: &AccessPoint) -> bool {
-    ap.secured && !ap.known && !ap.connected
+    ap.secured && !ap.known && !ap.connected && !ap.enterprise
+}
+
+/// Whether connecting to this network needs the enterprise sign-in (a new
+/// 802.1X network; a saved one connects, and NetworkManager asks through
+/// the secret agent if it needs more).
+pub fn needs_sign_in(ap: &AccessPoint) -> bool {
+    ap.enterprise && !ap.known && !ap.connected
 }
 
 const PAD: f32 = 20.0;
@@ -130,7 +143,8 @@ const MAX_PLAYERS: usize = 2;
 pub fn main_height(st: &State) -> f32 {
     let media = st.sys.media.len().min(MAX_PLAYERS) as f32 * (MEDIA_H + 8.0);
     let brightness = if st.sys.brightness.is_some() { SLIDER_ROW } else { 0.0 };
-    PAD + media + 2.0 * TILE_ROW + 4.0 + brightness + SLIDER_ROW + 12.0 + FOOTER_H
+    let vpn = if st.sys.network.vpns.is_empty() { 0.0 } else { TILE_ROW };
+    PAD + media + 2.0 * TILE_ROW + vpn + 4.0 + brightness + SLIDER_ROW + 12.0 + FOOTER_H
 }
 
 /// The size of the panel for the current page.
@@ -152,6 +166,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
         Page::Wifi => draw_wifi(f, st, panel),
         Page::Bluetooth => draw_bluetooth(f, st, panel),
         Page::Outputs => draw_outputs(f, st, panel),
+        Page::Vpn => draw_vpn(f, st, panel),
     }
 }
 
@@ -336,7 +351,22 @@ fn draw_main(f: &mut Frame, st: &State, panel: Rect) {
         toggle: Act::Dnd,
         more: None,
     });
-    y += 2.0 * TILE_ROW + 4.0;
+    // A VPN tile once there is a VPN profile, as Windows has.
+    let mut rows = 2.0;
+    if !net.vpns.is_empty() {
+        let active = net.vpns.iter().find(|vpn| vpn.active || vpn.connecting);
+        tile(f, cell(0, 2), Tile {
+            on: active.is_some(),
+            enabled: net.available,
+            icon: None,
+            glyph: Some(Glyph::Shield),
+            label: active.map_or("VPN", |vpn| vpn.name.as_str()),
+            toggle: Act::VpnToggle,
+            more: Some(Act::VpnPage),
+        });
+        rows += 1.0;
+    }
+    y += rows * TILE_ROW + 4.0;
 
     // Sliders.
     if let Some(brightness) = sys.brightness {
@@ -451,6 +481,7 @@ fn draw_wifi(f: &mut Frame, st: &State, panel: Rect) {
             (true, _, _, _) => "Connected",
             (_, true, _, _) => "Connecting…",
             (_, _, true, _) => "Saved",
+            (_, _, _, true) if ap.enterprise => "Secured · sign in with your organisation's account",
             (_, _, _, true) => "Secured",
             _ => "Open",
         };
@@ -573,6 +604,41 @@ fn draw_bluetooth(f: &mut Frame, st: &State, panel: Rect) {
     f.scrollbar(view, bt.devices.len() as f32 * LIST_ROW, scroll as f32 * LIST_ROW);
 }
 
+/// The VPN profiles, each with Connect or Disconnect.
+fn draw_vpn(f: &mut Frame, st: &State, panel: Rect) {
+    let theme = f.theme();
+    let radius = tokens().radius_control;
+    let mut y = page_header(f, panel, "VPN", None);
+    let footer = page_footer(f, panel, "VPN settings", "vpn");
+    let vpns = &st.sys.network.vpns;
+    if vpns.is_empty() {
+        return message(f, panel, y, "No VPN connection is set up. Add one in VPN settings.");
+    }
+    for (index, vpn) in vpns.iter().enumerate().skip(st.quick.scroll) {
+        if y + LIST_ROW > footer.y - 4.0 {
+            break;
+        }
+        let row = Rect::new(panel.x + 8.0, y, panel.w - 16.0, LIST_ROW - 4.0);
+        f.glyph(Glyph::Shield, Rect::new(row.x + 12.0, row.y + (row.h - 16.0) / 2.0, 16.0, 16.0), if vpn.active { theme.accent } else { theme.text });
+        let button_w = 104.0;
+        f.text_left(&vpn.name, Rect::new(row.x + 40.0, row.y + 2.0, row.w - button_w - 56.0, 20.0), &ramp("body", theme.text));
+        let status = if vpn.active {
+            format!("{} · Connected", vpn.kind)
+        } else if vpn.connecting {
+            format!("{} · Connecting…", vpn.kind)
+        } else {
+            vpn.kind.clone()
+        };
+        let color = if vpn.active { theme.accent } else { theme.text_muted };
+        f.text_left(&status, Rect::new(row.x + 40.0, row.y + 22.0, row.w - button_w - 56.0, 18.0), &ramp("caption", color));
+        let button = Rect::new(row.right() - button_w - 4.0, row.y + (row.h - 32.0) / 2.0, button_w, 32.0);
+        let (label, kind) = if vpn.active || vpn.connecting { ("Disconnect", ButtonKind::Standard) } else { ("Connect", ButtonKind::Accent) };
+        f.button(button, label, kind, st.sys.network.available, Action::Quick(Act::Vpn(index)));
+        let _ = radius;
+        y += LIST_ROW;
+    }
+}
+
 fn draw_outputs(f: &mut Frame, st: &State, panel: Rect) {
     let theme = f.theme();
     let radius = tokens().radius_control;
@@ -609,6 +675,7 @@ mod tests {
             known,
             connected,
             connecting: false,
+            enterprise: false,
         }
     }
 

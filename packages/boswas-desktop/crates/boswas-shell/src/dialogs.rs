@@ -21,6 +21,18 @@ pub enum Act {
     Reveal,
     /// Authenticate as this one of the request's users (an index).
     User(usize),
+    /// A text field of a dialog with several (puts the keyboard there).
+    Input(usize),
+    /// The dialog's check box ("Remember my sign-in info").
+    Check,
+    /// A choice in the enterprise sign-in.
+    Choose(crate::netprompt::Choice),
+    /// More (or fewer) options.
+    More,
+    /// Opens Settings at the page the dialog is about.
+    OpenSettings,
+    /// A monitor in the screen chooser.
+    Output(usize),
 }
 
 /// Ways of leaving the session that are confirmed first.
@@ -195,6 +207,14 @@ pub enum Dialog {
     Run(RunDialog),
     /// A program asks to see the screen (`id` is the compositor's question).
     Screen { id: u64, program: String, opened: std::time::Instant },
+    /// NetworkManager needs a secret (netprompt.rs).
+    Secret(crate::netprompt::SecretDialog),
+    /// The first sign-in to an enterprise Wi-Fi network (netprompt.rs).
+    Enterprise(crate::netprompt::EnterpriseDialog),
+    /// Bluetooth pairing asks something (btagent.rs).
+    Pairing(crate::btagent::PairingDialog),
+    /// Which monitor to share (chooser.rs).
+    Chooser(crate::chooser::ChooserDialog),
 }
 
 /// How long a screen capture question must have been on screen before
@@ -210,6 +230,10 @@ impl Dialog {
             Dialog::Confirm { .. } => (400.0, 176.0),
             Dialog::Screen { .. } => (440.0, 232.0),
             Dialog::Run(_) => (420.0, 204.0),
+            Dialog::Secret(secret) => (crate::netprompt::WIDTH, secret.height()),
+            Dialog::Enterprise(sign_in) => (crate::netprompt::WIDTH, sign_in.height()),
+            Dialog::Pairing(pairing) => (crate::btagent::WIDTH, pairing.height()),
+            Dialog::Chooser(chooser) => (crate::chooser::WIDTH, chooser.height()),
         }
     }
 
@@ -224,9 +248,57 @@ impl Dialog {
         match self {
             Dialog::Auth(auth) if !auth.busy && !auth.prompt.is_empty() => Some(&mut auth.field),
             Dialog::Run(run) => Some(&mut run.field),
+            Dialog::Secret(secret) => secret.field(),
+            Dialog::Enterprise(sign_in) => sign_in.field(),
+            Dialog::Pairing(pairing) if pairing.typed() => Some(&mut pairing.field),
             _ => None,
         }
     }
+
+    /// Tab in a dialog with several fields: the next (or previous) one.
+    /// False when there is none in that direction (the buttons are next).
+    pub fn next_field(&mut self, back: bool) -> bool {
+        match self {
+            Dialog::Secret(secret) => secret.next_field(back),
+            Dialog::Enterprise(sign_in) => sign_in.next_field(back),
+            _ => false,
+        }
+    }
+
+    /// Whether Enter alone answers the dialog: never where agreeing is a
+    /// deliberate click (screen capture, pairing without a typed code).
+    pub fn enter_answers(&self) -> bool {
+        match self {
+            Dialog::Screen { .. } => false,
+            Dialog::Pairing(pairing) => pairing.typed(),
+            _ => true,
+        }
+    }
+}
+
+/// A dialog's footer with its two buttons; the second one cancels.
+/// `accent`: the first is the default button.
+pub fn footer(f: &mut Frame, panel: Rect, primary: &str, secondary: &str, enabled: bool, accent: bool) {
+    let t = tokens();
+    let footer = Rect::new(panel.x, panel.bottom() - 72.0, panel.w, 72.0);
+    let tint = boswas_ui::Rgba::BLACK.alpha(if f.theme().scheme == boswas_ui::Scheme::Dark { 0.16 } else { 0.03 });
+    f.canvas.fill_rounded_rect4(footer.x + 1.0, footer.y, footer.w - 2.0, footer.h - 1.0, [0.0, 0.0, t.radius_flyout, t.radius_flyout], tint);
+    f.divider(footer.x + 1.0, footer.y, footer.w - 2.0);
+    let width = (panel.w - 48.0 - 8.0) / 2.0;
+    let kind = if accent { ButtonKind::Accent } else { ButtonKind::Standard };
+    f.button(Rect::new(panel.x + 24.0, footer.y + 20.0, width, 32.0), primary, kind, enabled, Action::Dialog(Act::Primary));
+    f.button(Rect::new(panel.x + 24.0 + width + 8.0, footer.y + 20.0, width, 32.0), secondary, ButtonKind::Standard, true, Action::Dialog(Act::Cancel));
+}
+
+/// A dialog's footer with only a button that cancels.
+pub fn footer_cancel(f: &mut Frame, panel: Rect, label: &str) {
+    let t = tokens();
+    let footer = Rect::new(panel.x, panel.bottom() - 72.0, panel.w, 72.0);
+    let tint = boswas_ui::Rgba::BLACK.alpha(if f.theme().scheme == boswas_ui::Scheme::Dark { 0.16 } else { 0.03 });
+    f.canvas.fill_rounded_rect4(footer.x + 1.0, footer.y, footer.w - 2.0, footer.h - 1.0, [0.0, 0.0, t.radius_flyout, t.radius_flyout], tint);
+    f.divider(footer.x + 1.0, footer.y, footer.w - 2.0);
+    let width = (panel.w - 48.0 - 8.0) / 2.0;
+    f.button(Rect::new(panel.right() - 24.0 - width, footer.y + 20.0, width, 32.0), label, ButtonKind::Standard, true, Action::Dialog(Act::Cancel));
 }
 
 /// Splits a Run command into program and arguments: words separated by
@@ -379,6 +451,10 @@ pub fn draw(f: &mut Frame, st: &State, dialog: &Dialog, panel: Rect) {
             }
             buttons(f, panel, "OK", !run.field.text().trim().is_empty());
         }
+        Dialog::Secret(secret) => crate::netprompt::draw_secret(f, secret, panel),
+        Dialog::Enterprise(sign_in) => crate::netprompt::draw_enterprise(f, sign_in, panel),
+        Dialog::Pairing(pairing) => crate::btagent::draw(f, pairing, panel),
+        Dialog::Chooser(chooser) => crate::chooser::draw(f, chooser, panel),
     }
 }
 

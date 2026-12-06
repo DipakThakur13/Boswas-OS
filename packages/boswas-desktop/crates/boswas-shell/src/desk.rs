@@ -308,6 +308,7 @@ impl Shell {
                         let cookie = auth.request.cookie.clone();
                         self.service(Command::AuthCancel { cookie });
                     }
+                    self.connect_lock();
                     self.drop_overlays();
                     self.st.notes.hide_toasts();
                     self.sync_toasts();
@@ -434,6 +435,9 @@ impl Shell {
         if changed.media && self.st.flyout == Some(Flyout::Quick) {
             self.sync_flyout();
         }
+        // Network secrets, the enterprise sign-in, pairing and the screen
+        // chooser (connect.rs).
+        self.connect_event(&event);
         match event {
             Event::Notify(note) => {
                 if self.st.mode == Mode::Desktop {
@@ -1277,7 +1281,7 @@ impl Shell {
                 let id = *id;
                 self.capture_answer(id, false);
             }
-            _ => {}
+            _ => self.connect_cancel(),
         }
         self.close_dialog();
     }
@@ -1310,6 +1314,9 @@ impl Shell {
     }
 
     pub fn dialog_primary(&mut self) {
+        if self.connect_primary() {
+            return;
+        }
         match self.st.dialog.as_mut() {
             Some(Dialog::Auth(auth)) => {
                 if !auth.ready() {
@@ -1365,7 +1372,7 @@ impl Shell {
                     }
                 }
             }
-            None => {}
+            Some(_) | None => {}
         }
     }
 
