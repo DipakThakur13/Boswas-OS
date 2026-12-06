@@ -5934,6 +5934,7 @@ Control Plane's dashboard knew only the API tokens of its own operators.
 
 **Consequences.**
 
+- **Security review (internal, round 8): see ADR follow-up.**
 - **New privileged paths:** five sysops operations, one polkit action
   each. The two read-only ones run without a password for the active
   session, and `realm-discover` sends DNS and LDAP queries to whatever
@@ -6148,6 +6149,7 @@ ask for a code, and xdg-desktop-portal-wlr ran without a chooser.
 
 **Consequences.**
 
+- **Security review (internal, round 8): see ADR follow-up.**
 - **New prompt surfaces** in the shell for NetworkManager's secrets,
   pairing and the screen choice. Each answers only its own daemon
   (NetworkManager, BlueZ) or offers nothing but names it was given (the
@@ -6390,6 +6392,7 @@ for, and nothing on the image opened an office document.
 
 **Consequences.**
 
+- **Security review (internal, round 8): see ADR follow-up.**
 - **Image size.** The office worker summed the Installed-Size of the
   trixie index over the new lists' dependency closure with Recommends, as
   live-build installs them: about **317 packages and 1,543 MiB
@@ -6618,6 +6621,7 @@ it receives the keyboard and grabs its own keys.
 
 **Consequences.**
 
+- **Security review (internal, round 8): see ADR follow-up.**
 - **A program with the keyboard.** The compositor now gives every
   keystroke to one more program, the screen reader it started, under the
   rule above; that is the purpose of a screen reader and the source of the
@@ -6878,6 +6882,7 @@ agreement."
 
 **Consequences.**
 
+- **Security review (internal, round 8): see ADR follow-up.**
 - **New privileged paths:** two root units, `boswas-apt-sources.service`
   (writes one file in `/etc/apt/sources.list.d`, no network, no
   capabilities) and `boswas-wine-policy.service` (runs `apparmor_parser`
