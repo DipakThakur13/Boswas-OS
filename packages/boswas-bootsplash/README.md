@@ -19,10 +19,11 @@ programs take the place of Plymouth and of the Plymouth theme in
 **Status.** Everything that can run without a graphics device is tested
 here (see [Tests](#tests)). The DRM/KMS back end, the initramfs scripts and
 the systemd units have been booted in a virtual machine (QEMU, emulated
-`bochs` graphics, with and without a firmware frame buffer first). Nothing
-has run on real graphics hardware yet, and not with Debian 13's own
-initramfs-tools. [What is verified](#what-is-verified-and-what-is-not) lists
-both sides.
+`bochs` graphics, with and without a firmware frame buffer first), and
+the round-8 image ran them in QEMU under Debian 13's own initramfs-tools,
+with the passphrase and recovery-key prompts on an encrypted disk
+(ADR-0072). Nothing has run on real graphics hardware yet.
+[What is verified](#what-is-verified-and-what-is-not) lists both sides.
 
 ## What the user sees
 
@@ -403,7 +404,7 @@ dashes.
 
 | File | Does |
 |------|------|
-| `initramfs/hook` | Copies both programs into the initramfs, links the client as `/bin/plymouth` there, and copies the graphics drivers: every DRM driver with its firmware (`copy_modules_dir kernel/drivers/gpu/drm`, without `mga r128 savage sis tdfx via panfrost`, as Debian's Plymouth hook does), plus the firmware frame buffer drivers and the small drivers of virtual machines by name. With `MODULES=dep` only the drivers of the machine's own graphics devices are taken; with `MODULES=list`, none beyond the named ones |
+| `initramfs/hook` | Copies both programs into the initramfs, links the client as `/bin/plymouth` there, and copies the graphics drivers: every DRM driver with its firmware (`copy_modules_dir kernel/drivers/gpu/drm`, without `mga r128 savage sis tdfx via panfrost`, as Debian's Plymouth hook does), plus the firmware frame buffer drivers and the small drivers of virtual machines by name. With `MODULES=dep` only the drivers of the machine's own graphics devices are taken; with `MODULES=list`, none beyond the named ones. An installed system says `GRAPHICS_DRIVERS=present` in `/etc/boswas/bootsplash.conf` (written by the installer; read, never run): then, with the default `MODULES=most`, only the drivers of the PCI display controllers present (class 03, bound or not) are taken, by modalias, and every driver when none is found. The live medium has no such file and takes every driver (ADR-0073) |
 | `initramfs/conf-hook` | `FRAMEBUFFER=y`. Ubuntu's initramfs-tools adds its own frame buffer drivers and set-up script for it; Debian's ignores it, which is why the hook copies the drivers itself. Nothing of this package depends on the option |
 | `initramfs/init-premount` | Starts the daemon after udev has loaded the drivers and before the root device is unlocked |
 | `initramfs/init-bottom` | `new-root $rootmnt`: the worker follows the system to its real root |
@@ -597,6 +598,14 @@ read from inside the machine):
   the device the daemon stops using it at once (it unmaps and closes it)
   and continues on the new DRM device.
 
+Verified on the round-8 image in QEMU (ADR-0072: QEMU 8.2 without KVM,
+OVMF with Secure Boot, swtpm, standard VGA, Debian 13's kernel 6.12.118
+and initramfs-tools): this version of the picture, the passphrase prompt
+at the first start of an installed system, the recovery-key prompt with
+a wrong and the right key, and the LUKS unlock that followed, with a
+142 MB initramfs. The list below is as of the boots above, apart from
+these.
+
 Not verified:
 
 * this version of the picture (vector mark, bloom, ring, intro, glides and
@@ -616,11 +625,16 @@ Not verified:
   machine's login screen does not start; the rule that the daemon never
   takes a display or console back is tested with a mock display and with
   the stand-in above);
-* Debian 13's initramfs-tools: the hook was run by Ubuntu's, where the
-  initramfs grew from 65 MB to 143 MB because Ubuntu's `linux-firmware`
-  contains every driver's firmware (41 MB of it for `nouveau` alone); what
-  Debian's builds with the firmware packages of the Boswas image has not
-  been measured. `MODULES=dep` has not been run;
+* Debian 13's initramfs-tools, in the boots above: the hook was run by
+  Ubuntu's, where the initramfs grew from 65 MB to 143 MB because Ubuntu's
+  `linux-firmware` contains every driver's firmware (41 MB of it for
+  `nouveau` alone). *(Since then the round-8 image ran it under Debian
+  13's initramfs-tools in QEMU, with a 142 MB initramfs and the
+  passphrase and recovery-key prompts on an encrypted disk (ADR-0072).
+  `GRAPHICS_DRIVERS=present` was measured in a chroot of Debian 13 only:
+  138 MB with every driver, 66 MB for QEMU's standard VGA, 73 MB Intel,
+  86 MB AMD, 109 MB NVIDIA, 116 MB Intel and NVIDIA; not yet in an
+  installation (ADR-0073).)* `MODULES=dep` has not been run;
 * how the animation looks in motion on a real display (it has been seen as
   still frames and as a 25-frames-a-second preview made from them, not at a
   display's refresh rate), and how long the intro takes to draw on a slow

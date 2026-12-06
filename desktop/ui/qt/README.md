@@ -268,7 +268,11 @@ tint (acrylic), so they stay readable over any content.
   `RESIZE_PAUSE` (0.15 s), and until then the kept one shows, centred, with
   its mean colour beyond it (ADR-0064); glass surfaces (and with glass off
   the opaque surfaces) are drawn once per size and state into a pixmap and
-  copied.
+  copied. Each such pixmap keeps `paint.GLASS_PAD_BYTES` (32) bytes of
+  transparent rows above and below and is drawn from the rows between, so
+  that Qt's AVX2 blend, which reads a few pixels beyond each row, stays
+  inside its buffer: QEMU's emulation without KVM faults there where a
+  processor does not (ADR-0073).
 * **Where a window is.** A Wayland client does not know its position, so a
   window shows the part of the picture that a window of its size centred on
   the screen covers. It does not move with the window or zoom when it is
@@ -399,7 +403,8 @@ colour names; `clear_glass_cache()`.
 | `fluent.SingleInstance(app_id)` | `start(arguments) -> bool` (False: another instance was told), signal `message_received(list)`, `close()`. Socket: `$XDG_RUNTIME_DIR/boswas-fluent/<app_id>.sock` |
 | `fluent.Worker(parent=None, max_threads=4)` | `submit(fn, *args, on_done=None, on_error=None, key=None, **kwargs)`, `busy(key)`, `pending()`, `wait(timeout)`, `discard(task_id)`, `shutdown()` |
 | `fluent.run_in_thread(fn, on_done=None, on_error=None)` | One call on a shared Worker |
-| `fluent.notify(summary, body="", *, app_name=None, icon="", timeout_ms=-1, replaces_id=0, desktop_entry=None) -> int` | org.freedesktop.Notifications; returns the ID, 0 (and does nothing) without a service |
+| `fluent.notify(summary, body="", *, app_name=None, icon="", timeout_ms=-1, replaces_id=0, desktop_entry=None) -> int` | org.freedesktop.Notifications through `notifications` (below); returns the ID, 0 (and does nothing) without a service or when the call cannot be made with the right types. The body is sent as plain text (markup escaped); waits at most 3 s |
+| `fluent.notifications` | `Notify` and `CloseNotification` with exactly the specification's types (`susssasa{sv}i`), which a zbus or GLib service such as the shell's requires and plain QtDBus calls do not give. `proxy(bus=None, parent=None)`: the service's interface on a connection of its own (`CONNECTION`, or `bus`), typed by declaring the interface locally first; raises `NotificationError` when it cannot be typed. `notify(interface, *, app_name, summary, body="", icon="", replaces_id=0, actions=(), hints=None, timeout_ms=-1) -> int` (actions: key, label pairs, at most 16; hints: `str`, `bool`, `int` or `urgency_byte(level)`, the urgency as a D-Bus byte, `None` where this PySide cannot build one; raises `NotificationError` when nothing was shown); `close(interface, id)`. Every call waits at most `TIMEOUT_MS` (3 s); subscribe to `ActionInvoked` on `interface.connection()`. Tests: `tests/notification_service.py` is a strict stand-in service |
 | `fluent.open_url(url)`, `fluent.open_path(path)` | Through the desktop portal, else `xdg-open` with one argument. `open_url` takes `http`, `https`, `mailto` only. Return whether the request was handed over |
 | `fluent.config_dir(app_id)`, `state_dir`, `cache_dir`, `data_dir`, `runtime_dir()` | The XDG directories of an application (created, mode 0700) |
 | `fluent.add_shortcut(widget, keys, slot)`, `fluent.add_shortcuts(widget, find=..., refresh=..., quit=...)` | Standard names: `new`, `open`, `save`, `save_as`, `print`, `close`, `quit`, `undo`, `redo`, `cut`, `copy`, `paste`, `select_all`, `delete`, `find`, `find_next`, `find_previous`, `replace`, `refresh`, `zoom_in`, `zoom_out`, `zoom_reset`, `back`, `forward`, `help`, `fullscreen`, `preferences`, `rename`, `properties`, `new_tab`, `next_tab`, `previous_tab` |
@@ -460,9 +465,9 @@ white and saturated pictures in both schemes.
 * **Tick marks of a styled `QSlider`**, the arrows of scroll bars, and
   whole-row hover in a `QTableView` (a table that selects rows has no hover
   highlight; one that selects cells highlights the cell).
-* **The urgency of a notification** and its action buttons: the hint needs
-  a D-Bus byte, which PySide's QtDBus cannot send. `notify` waits up to
-  1.5 s for the service's answer.
+* **The urgency of a notification** and its action buttons through
+  `fluent.notify`: it takes neither. `fluent.notifications.notify` sends
+  both (the urgency as a byte, from `urgency_byte`).
 * **Activating the first window on a second start** is requested with the
   second start's `XDG_ACTIVATION_TOKEN`; whether the window comes to the
   front is the compositor's decision.
