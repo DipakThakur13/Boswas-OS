@@ -2,7 +2,8 @@
 
 `boswas-sysops` is the only Boswas component that changes the system as root
 on behalf of a desktop user. Boswas Control Center (software, updates,
-storage, hardware, Android pages) and `boswas-android` start it as
+storage, hardware, Android and Access work or school pages) and
+`boswas-android` start it as
 
     pkexec /usr/libexec/boswas/sysops <operation> [arguments...]
 
@@ -16,9 +17,10 @@ section 1. This page covers administration and the security design.
 | Property | How |
 |----------|-----|
 | No standing privilege | Not setuid, no daemon, no D-Bus service. It runs only for the duration of one pkexec call and refuses to run unless it is root **and** `PKEXEC_UID` is set. |
-| Per-operation authorisation | One polkit action per operation (`com.boswas.sysops.<operation>`), selected by pkexec through the `exec.path` + `exec.argv1` annotations (supported by Debian 13's polkit 126). Read-only operations (`firmware-report`, `android-service`): active local session. Everything else: administrator password (`auth_admin_keep`). Remote and inactive sessions: never. |
-| No arbitrary commands | The operation table in `boswas_sysops/cli.py` is the whole feature set. Child processes come only from `boswas_sysops/runner.py`, from ten fixed absolute paths, never through a shell, with stdin from `/dev/null`, a fixed environment and a timeout. Tests enforce all of this (`tests/test_policy_safety.py`). |
-| Validated arguments | Package names `^[a-z0-9][a-z0-9+.-]{0,99}(:(amd64\|i386\|all))?$`, at most 50; Flatpak remote names; absolute normalised paths. |
+| Per-operation authorisation | One polkit action per operation (`com.boswas.sysops.<operation>`), selected by pkexec through the `exec.path` + `exec.argv1` annotations (supported by Debian 13's polkit 126). Read-only operations (`firmware-report`, `android-service`, `realm-discover`, `realm-status`): active local session. Everything else: administrator password (`auth_admin_keep`). Remote and inactive sessions: never. |
+| No arbitrary commands | The operation table in `boswas_sysops/cli.py` is the whole feature set. Child processes come only from `boswas_sysops/runner.py`, from twelve fixed absolute paths (`realm` and `sssctl` since ADR-0065), never through a shell, with stdin from `/dev/null` (the one exception: `realm join` gets the joining account's password through a pipe), a fixed environment and a timeout. Tests enforce all of this (`tests/test_policy_safety.py`). |
+| Validated arguments | Package names `^[a-z0-9][a-z0-9+.-]{0,99}(:(amd64\|i386\|all))?$`, at most 50; Flatpak remote names; absolute normalised paths; domain names, account and group names, organisational units and computer names (ADR-0065). |
+| Secrets | Only `realm-join` takes one: the joining account's password, the first line of standard input (at most 1024 bytes). It is never in arguments, the environment, messages, results or the log, and is masked in tool output that is passed on. |
 | Signature verification kept | `APT::Get::AllowUnauthenticated=false`; no `--allow-*` option, no dpkg `--force-*` except conffile handling (`--force-confdef`, `--force-confold`). Flatpak remotes carry their signing key; the Waydroid keyring must match a pinned fingerprint. |
 | Policy | Every change is simulated first (`apt-get -s`). Refused: installing packages Boswas excludes (the image build's exclusion list), removing protected packages directly or as a side effect (Boswas components, Essential/required packages, kernel, GRUB, shim, cryptsetup, desktop core, security baseline, APT, dpkg). |
 | Local packages | `apt-install-local` opens the file without following symlinks, requires a regular file owned by the requesting user (or root), at most 2 GB, starting with the `.deb` magic, copies it into a fresh root-only directory under `/var/cache/boswas/sysops` (0700) and inspects and installs only that copy. The result states that its origin was not verified. Policy `LOCAL_DEB` can turn it off. |
@@ -34,6 +36,27 @@ section 1. This page covers administration and the security design.
 
 Any value other than `allow` counts as `deny`. The file is a conffile of the
 `boswas-sysops` package.
+
+## Work and school domain (ADR-0065)
+
+`realm-discover DOMAIN`, `realm-status`, `realm-join DOMAIN USER
+[--computer-ou=DN] [--computer-name=NAME]`, `realm-leave DOMAIN` and
+`realm-permit DOMAIN all|none|listed user:NAME|group:NAME...` drive
+realmd, SSSD and adcli; Control Center's Accounts > Access work or school
+starts them. The software comes with `boswas-identity`, which realmd never
+installs itself. A join writes, besides realmd's own configuration:
+
+| File | Mode | What |
+|------|------|------|
+| `/etc/sssd/conf.d/50-boswas-DOMAIN.conf` | 0600 | Cached credentials (offline sign-in; 5 failures, then 5 minutes), Group Policy logon rights for the login and lock screens (Active Directory), InfoPipe for `realm-status` |
+| `/etc/firefox-esr/boswas-sso.js` | 0644 | Kerberos sign-in in Firefox ESR to sites under `.DOMAIN` (where Firefox ESR is installed) |
+| `/var/lib/boswas/identity/domain.conf` | 0644 | The domain's name for the login screen and Control Center |
+
+`realm-leave` removes these three only where they carry the helper's
+mark; the computer account stays in the directory until an administrator
+deletes it there. A failed join says why in `data.reason` (credentials,
+permission, clock, unreachable, packages, already-joined, unsupported,
+other). The contract is in `platform-contracts.md`, section 1.
 
 ## Flatpak remotes
 
@@ -93,6 +116,7 @@ before the entries were hidden).
 | `LOCKED` | another package manager (often `unattended-upgrades`) is running; wait |
 | `NETWORK` | a download failed; `apt-refresh` lists the sources that failed in `data.errors` |
 | `UNTRUSTED` | a repository signature or a pinned key did not verify; nothing was installed |
-| `NOT_ALLOWED` | Boswas policy (excluded/protected package, `apps.conf`) |
+| `NOT_ALLOWED` | Boswas policy (excluded/protected package, `apps.conf`); `realm-join` while the device already belongs to a domain |
+| `UNSUPPORTED` | e.g. `realm-join` for a server that is neither Active Directory nor FreeIPA, or with software missing (`data.missing_packages`) |
 
 Every invocation is in `/var/log/boswas/sysops.log`.

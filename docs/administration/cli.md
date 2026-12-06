@@ -111,7 +111,7 @@ Check IDs are stable:
 
 | Category | Check IDs |
 |----------|-----------|
-| Security | `secure-boot`, `tpm`, `disk-encryption`, `firewall`, `apparmor`, `audit`, `ssh-server`, `root-account`, `apt-trust`, `screen-lock`, `usb-policy`, `winapp-confinement` |
+| Security | `secure-boot`, `tpm`, `disk-encryption`, `firewall`, `apparmor`, `audit`, `ssh-server`, `root-account`, `apt-trust`, `screen-lock`, `usb-policy`, `winapp-confinement`; since ADR-0069 `kernel-hardening`, `password-policy`, `ssh-hardening`, `core-dumps`, `time-sync`, `wine-direct`, `edr` |
 | Updates | `updates` |
 | Management | `agent`, `enrollment` |
 
@@ -149,6 +149,37 @@ which only root can read:
 | Profile loaded in enforce mode | PASS |
 | Profile in complain mode, or not loaded on an installed system | WARN. Windows applications refuse to start in that case |
 | Live session | INFO: Debian does not load AppArmor profiles on live media |
+
+### The benchmark's checks (ADR-0069)
+
+What `docs/security/benchmark.md` maps to the CIS sections. Each reads
+configuration and kernel state only.
+
+| Check | PASS | Otherwise |
+|-------|------|-----------|
+| `kernel-hardening` | Every kernel parameter of `/usr/lib/sysctl.d/60-boswas-hardening.conf` is in effect | WARN lists those that differ |
+| `password-policy` | pwquality: at least 12 characters and 2 classes, `enforce_for_root`, `pam_pwquality` in `common-password` | WARN names what is weaker |
+| `ssh-hardening` | No SSH server, or one with no root login, no passwords, no keyboard-interactive login, no X11 forwarding and at most 4 tries (the first value of each keyword counts, as for sshd) | FAIL for root, password or empty-password logins; WARN for the rest |
+| `core-dumps` | `fs.suid_dumpable = 0` | WARN |
+| `time-sync` | systemd-timesyncd, chrony, ntpsec, ntp or openntpd is active | WARN |
+| `wine-direct` | The `boswas-wine-direct` AppArmor profile is enforcing (as root) | WARN when `DIRECT_WINE="allow"` or the profile is not loaded or not enforcing; INFO without Wine or in the live session; UNKNOWN without root |
+
+### `edr`
+
+Whether the endpoint detection and response agent the organisation
+requires is installed and running (`docs/security/edr.md`). The
+requirement is `REQUIRED_EDR` of the signed Control Plane policy
+(`/var/lib/boswas/agent/managed-security.conf`, which must be a root-owned
+file no one else may write) or, on an unmanaged device, of
+`/etc/boswas/edr.conf` (shipped empty): `mdatp`, `wazuh-agent`,
+`falcon-sensor` or any systemd service name.
+
+| Situation | Result |
+|-----------|--------|
+| Nothing required | INFO, unscored (a known agent that runs is named) |
+| The required agent's unit is installed and active | PASS |
+| Required, but not installed, not active, an invalid name, or an untrusted managed file | FAIL: the device is `NON_COMPLIANT` |
+| systemd is not running | UNKNOWN |
 
 ## boswas-winapp (WinCompat)
 
@@ -246,6 +277,24 @@ PROBE connect 127.0.0.1:47011 ALLOWED
 
 (The progress lines go to stderr.)
 
+## boswas-compat-report (WinCompat)
+
+Installed by `boswas-compat` (ADR-0067).
+
+```
+boswas-compat-report [--out FOLDER] [--wait SECONDS] [--interactive] [--keep] [--name NAME] INSTALLER...
+boswas-compat-report --list FILE [options]
+```
+
+Tests Windows installers on this computer, one by one, and writes
+`report.json` and `report.html` to the output folder (rows of earlier runs
+there are kept): for each, `boswas-winapp inspect`, an installation into a
+fresh sandbox of its own, a search of the prefix for kernel drivers
+(`.sys`, which Wine cannot load), a launch on a private headless
+compositor started for the test, a screenshot of the first window, then
+removal. Run it as the desktop user. Nothing is sent anywhere. Reference:
+`boswas-compat-report(1)`.
+
 ## boswas-device (device agent)
 
 Installed by `boswas-device-agent`. Details:
@@ -263,7 +312,7 @@ boswas-device [--json] unenroll --yes | sync | maintenance on|off
 
 | Command | Shows or does |
 |---------|---------------|
-| `status` | Device state, agent version, Control Plane connection, last contact and error, applied policy, pending messages. Works without the service (last published status) |
+| `status` | Device state, agent version, Control Plane connection, last contact and error, applied policy, pending messages, and since ADR-0069 the device certificate's validity and when it is renewed (`certificate`: `valid`, `renewal-due` or `expired`). Works without the service (last published status) |
 | `identity` | Device ID, creation, source (generated or provisioned), ephemeral or persistent, certificate fingerprint |
 | `config validate` | Checks `/etc/boswas/device.conf` (or `--file`); exit 1 on errors |
 | `inventory` | Exactly what would be reported; `--refresh` collects now (root) |
