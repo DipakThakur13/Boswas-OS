@@ -10,10 +10,10 @@ Results are a **local self-assessment**, not remote attestation.
 
 | Control | v3 alpha implementation | Status check | Alpha level |
 |---------|-------------------------|--------------|-------------|
-| Boot chain | Debian-signed shim → GRUB → kernel. The ISO boots with Secure Boot enforced | `secure-boot` | WARN if disabled (required for production) |
-| Hardware root of trust | TPM 2.0 detected and reported. Not yet used for keys | `tpm` | WARN if absent |
-| Disk encryption | Installer policy: guided LVM inside LUKS2 (cryptsetup default), passphrase asked interactively | `disk-encryption` | **FAIL** if root is not encrypted, WARN on LUKS1 |
-| Host firewall | nftables: inbound default drop, forward drop, outbound allowed; rate-limited drop log. Since ADR-0067 it accepts the answers of printer and scanner discovery from the local link only: multicast DNS answers (not queries) to 224.0.0.251 and ff02::fb, unicast mDNS answers with a TTL or hop limit of 255, and WS-Discovery replies to a port that sent a probe in the last 10 seconds; other hosts' mDNS queries are dropped, so the device answers none | `firewall` | **FAIL** if inactive |
+| Boot chain | Debian-signed shim → GRUB → kernel. The ISO boots with Secure Boot enforced. A signed Control Plane policy can require Secure Boot (`security.require_secure_boot`, ADR-0070) | `secure-boot` | WARN if disabled (required for production); **FAIL** on an installed system when the signed policy requires it and it is off (or the boot is legacy BIOS, or the variable cannot be read) |
+| Hardware root of trust | TPM 2.0: seals the key of the system disk's TPM protector (clevis, PCR 7 in the sha256 bank; PCRs 4, 9 and 14 can be added by local configuration or signed policy), so the disk unlocks at boot without a passphrase (ADR-0070). Not used for the device's own key or for attestation | `tpm` | PASS when a TPM protector unlocks the system disk; WARN when there is no TPM 2.0, when it is not used for the disk, or when the last boot needed the recovery key |
+| Disk encryption | Installer policy: guided LVM inside LUKS2 (cryptsetup default), passphrase asked interactively. Since ADR-0070 like BitLocker: the installer adds a 48-digit recovery key in its own keyslot and shows it once; the first boot seals a TPM protector and removes the installer's passphrase (policy); a root-only copy of the recovery key stays on the encrypted disk; on a managed device the key is escrowed to the Control Plane, encrypted to its escrow key | `disk-encryption` | **FAIL** if root is not encrypted; WARN on LUKS1, without a recovery key, or on an enrolled device whose recovery key is not escrowed |
+| Host firewall | nftables: inbound default drop, forward drop, outbound allowed; rate-limited drop log. Since ADR-0067 it accepts the answers of printer and scanner discovery from the local link only: multicast DNS answers (not queries) to 224.0.0.251 and ff02::fb, unicast mDNS answers with a TTL or hop limit of 255, and WS-Discovery replies to a port that sent a probe in the last 10 seconds; other hosts' mDNS queries are dropped, so the device answers none. Since the security review of round 8: WS-Discovery replies only from private and link-local addresses (`LOCAL_NET4`, `LOCAL_NET6`), probe ports recorded only from 32768 up, and every discovery rule only on Ethernet-like interfaces (`meta iiftype ether`: Ethernet, Wi-Fi, bridges, VLANs, tap), never through a tun, WireGuard or PPP tunnel | `firewall` | **FAIL** if inactive |
 | Mandatory access control | AppArmor (Debian kernel default LSM) with Debian's shipped profiles | `apparmor` | **FAIL** if disabled or profiles not loaded on an installed system. WARN in the live session: Debian skips profile loading on live media |
 | Audit | auditd + rules for identity, privilege and security-config changes, kernel modules, time | `audit` | **FAIL** if inactive |
 | Remote access | No SSH server installed. A fresh install of openssh-server is not enabled automatically (systemd preset). If provisioned: keys only, no root, 3 tries | `ssh-server`, `ssh-hardening` | WARN if running; `ssh-hardening` **FAIL** for root or password logins (ADR-0069) |
@@ -22,14 +22,14 @@ Results are a **local self-assessment**, not remote attestation.
 | Screen lock | Owned by the compositor (ADR-0028): locks after at most 10 minutes without input, before suspend and hibernate, and on Super+L. The maximum is a `[policy]` value that a user's configuration cannot raise. A crashed lock screen leaves the session locked and blank | `screen-lock` | WARN if the lock is off or users may turn it off |
 | Desktop isolation | The compositor offers ordinary applications the application protocols only: no window list, no clipboard control, no panels or overlays, no input injection. Privileged protocols go only to programs the compositor starts itself; sandboxed clients never get them (ADR-0026). A program gets pictures of the screen only after the user has allowed it in a dialog of the shell, and a mark on the taskbar shows while it may (ADR-0037). X11 applications share one X server and are not isolated from each other (ADR-0034) | test suite | (none) |
 | Login | greetd with the Boswas greeter, which runs as the unprivileged user `_greetd`; authentication by PAM in greetd. No automatic login on installed systems; text-login fallback (ADR-0030) | test suite | (none) |
-| Boot screen and disk passphrase prompt | `boswas-bootsplash` (ADR-0029): root-only control socket with peer check; after start-up `no_new_privs`, a Landlock domain and three capabilities; the passphrase is wiped after use and never logged. Falls back to the text console | test suite | (none) |
+| Boot screen and disk passphrase prompt | `boswas-bootsplash` (ADR-0029): root-only control socket with peer check; after start-up `no_new_privs`, a Landlock domain and three capabilities; the passphrase is wiped after use and never logged. Falls back to the text console. When the TPM did not unlock the disk it asks for the recovery key (digits only, its key ID shown) and wipes it the same way (ADR-0070) | test suite | (none) |
 | Kernel hardening | kptr/dmesg restrict, no unprivileged BPF, ptrace scope 1, no kexec, restricted SysRq, no ICMP redirects, no core dumps of set-user-ID programs. **User namespaces stay enabled** (Flatpak and browser sandboxes) | `kernel-hardening`, `core-dumps` | WARN on any difference (ADR-0069) |
 | Time | systemd-timesyncd | `time-sync` | WARN if no time service runs (ADR-0069) |
 | Updates | unattended-upgrades: daily, Debian-Security origin only, no automatic reboot | `updates` | WARN if disabled or lists >7 days old |
 | Repository trust | Only Debian archive sources signed by the Debian archive keyring. live-build's unsigned boot-medium source is removed by the installer (`preseed/late_command`). The Boswas repository, once its key and server exist, only through `/etc/apt/sources.list.d/boswas.sources`, `Signed-By` the Boswas archive key and HTTPS, written by `boswas-apt-sources` (ADR-0069; until then no Boswas source is written) | `apt-trust` | **FAIL** for any `trusted=yes` source on an installed system; INFO for the boot medium in the live session |
 | Logging | Persistent journal, 1 GB / 90 days maximum | (none) | (none) |
 | Removable media | Policy file and reporting only (`MODE=allow`) | `usb-policy` | INFO, not enforced |
-| Windows applications | `boswas-winapp`: one prefix per application, never as root, bubblewrap sandbox (no home, D-Bus, other prefixes; network and devices only when granted), `boswas-winapp` AppArmor profile enforced or nothing runs, catalog statuses incl. `blocked`, fail-closed policy ([details](../compatibility/README.md#security-model)). Wine's loaders started outside the sandbox are denied by the `boswas-wine-direct` AppArmor profile unless the policy's `DIRECT_WINE` is `allow` (ADR-0069) | `winapp-confinement`, `wine-direct` (as root) | WARN if a profile is not enforcing on an installed system, or direct Wine is allowed |
+| Windows applications | `boswas-winapp`: one prefix per application, never as root, bubblewrap sandbox (no home, D-Bus, other prefixes; network and devices only when granted), `boswas-winapp` AppArmor profile enforced or nothing runs, catalog statuses incl. `blocked`, fail-closed policy ([details](../compatibility/README.md#security-model)). The profile attaches only to `/run/boswas-winapp/winapp-exec`, where bubblewrap binds the runner inside the sandbox (since the security review of round 8). Wine's loaders started outside the sandbox are denied by the `boswas-wine-direct` AppArmor profile unless the policy's `DIRECT_WINE` is `allow` (ADR-0069); this stops casual use, not a determined user (see Known gaps) | `winapp-confinement`, `wine-direct` (as root) | WARN if a profile is not enforcing on an installed system, or direct Wine is allowed |
 | Device management | `boswas-device-agent.service` sandboxed (ProtectSystem=strict, one capability, no new privileges, system-call filter). Control Plane traffic over mutual TLS with a pinned CA. Only typed commands, no remote shell (ADR-0019). Policies Ed25519-signed and verified before use; they can never disable AppArmor (ADR-0020). Local API authorised by kernel peer credentials. Privacy allowlists on every message. Device certificates renewed over mutual TLS with a new key after two thirds of their life; the Control Plane's audit trail has signed checkpoints (ADR-0069). Standalone without a Control Plane ([details](../device-management/README.md)) | `agent`, `enrollment` (informational) | (none) |
 | Endpoint detection and response | No EDR product is shipped; the agent the organisation requires (signed policy or `/etc/boswas/edr.conf`) must be installed and running ([edr.md](edr.md), ADR-0069) | `edr` | **FAIL** if required and missing or stopped; INFO when none is required |
 | Work and school accounts | Optional domain membership through realmd, SSSD and adcli, joined by an administrator through `boswas-sysops` (ADR-0065); see [Work and school accounts](#work-and-school-accounts) | (none) | (none) |
@@ -195,17 +195,29 @@ to NetworkManager, BlueZ, UPower, logind and the sound server.
   NetworkManager's root-only storage, otherwise it is asked every time.
   Passphrases and secrets are wiped from the shell's memory after use; the
   copy inside the D-Bus message to NetworkManager is not. OpenConnect
-  passwords go to `openconnect --authenticate` on its standard input,
-  with a cleared environment, never in its arguments. Profiles that
+  passwords go to `openconnect --authenticate --non-inter` on its
+  standard input, with a cleared environment, never in its arguments, so
+  a certificate that fails the check ends the sign-in. Profiles that
   Settings saves pass an allowlist of settings and keys, and certificate
-  files are read as the user, never through a link, at most 256 KiB.
+  files are read as the user, never through a link, at most 256 KiB;
+  content NetworkManager would read as a path (`file://`, `pkcs11:`) is
+  refused. 802.1X trusts the system's authorities only together with a
+  domain of at least two labels, and editing a saved profile keeps its
+  CA certificate unless the person chooses another (security review of
+  round 8). Dialogs that something else opened (a network asking for its
+  password again, a pairing request, the screen chooser, the capture
+  question, polkit) drop every key but Escape for their first 0.7
+  seconds.
 - **Bluetooth** (ADR-0066). Pairing asks the person: a PIN or passkey is
   typed or shown, numbers are compared, a device or a service is
   authorised. Only BlueZ may ask; one request at a time, 60 seconds each;
   a declined device is refused without a question for 20 seconds. "Pair"
   without a typed code is never the default and works only after the
   dialog was visible for 0.7 seconds. (Before ADR-0066 a device that asked
-  on its own was refused.)
+  on its own was refused.) Since the security review: at most three
+  requests nobody asked for are shown a minute, from all devices together,
+  none for 20 seconds after one was turned down, and allowing one service
+  does not make a device Trusted.
 - **The screen chooser** (ADR-0066). Any program of the session may make
   the shell ask which monitor to share; the answer is only one of the
   output names it offered, and the capture question still follows.
@@ -237,46 +249,75 @@ installation.
   input and `realm join` through a pipe; it is never in arguments, the
   environment or a log.
 - **Signing in without the network.** SSSD keeps the credentials of the
-  people who signed in (root-only, in its cache); they do not expire, and
-  after five failed offline attempts the next one waits five minutes.
+  people who signed in (root-only, in its cache); since the security
+  review of round 8 they work without the domain for
+  `OFFLINE_SIGN_IN_DAYS` (`/etc/boswas/identity.conf`, 30 by default, 0
+  for no limit, applied when the device joins), and after five failed
+  offline attempts the next one waits five minutes. While offline the
+  password is kept in the user's kernel keyring
+  (`krb5_store_password_if_offline`).
 - **Logon rights.** SSSD's Group Policy check stays enforcing; the login
   and lock screens count as interactive logons. Who may sign in is set
   with `realm-permit` (everyone, listed users and groups, nobody).
 - **Homes** of domain accounts are created at the first sign-in with mode
-  0700, only below `/home` (`/home/user@domain`).
-- **Kerberos single sign-on in Firefox** only to sites under the domain,
-  without delegation.
+  0700, only below `/home` (`/home/user@domain`, whatever the directory
+  says: `override_homedir`), never for a path that contains `/..`.
+- **Kerberos single sign-on in Firefox** only to https sites under the
+  domain (`https://DOMAIN`), without delegation.
+- **What the domain controller reports** (the domain's and the realm's
+  names) is validated, and a join goes ahead only when the discovered
+  domain is the one the administrator typed.
 - **Expired passwords** of domain accounts are changed at the login and
   lock screens through `/etc/pam.d/boswas-password`, which reaches SSSD
   only, so the domain's password rules apply.
 - **The dashboard's single sign-on** (Control Plane): OpenID Connect with
   PKCE, RS256 only, every claim checked; sessions in memory as hashes;
   the client secret in systemd's credential store; local operator tokens
-  stay as the break-glass access.
+  stay as the break-glass access. The audit trail names an operator as
+  `oidc:NAME#REF`, REF a hash of the provider's issuer and subject;
+  sign-ins in progress are limited per client (security review).
 
 ### Screen reader
 
 ADR-0068. The screen reader (Orca, `[screen_reader] command`, system
 files only) is the one program that receives keys through the compositor
 outside Wayland, through `org.freedesktop.a11y.KeyboardMonitor` on the
-session bus. A call is answered only when the caller's process ID, as the
-bus daemon recorded it for the connection from the kernel's peer
-credentials, is that of the child the compositor started as the screen
-reader and has not yet reaped; everyone else gets `AccessDenied`. Grabs
-end when it stops or leaves the bus, and Super+Ctrl+Enter is never
-grabbed.
+session bus. A call is answered only when the caller is the child the
+compositor started as the screen reader and has not yet reaped,
+identified on every call by the process descriptor the bus daemon took
+when the connection was made (`ProcessFD`, dbus 1.16 in Debian 13; since
+the security review of round 8), whose process ID reads -1 once the
+process that made the connection has ended; everyone else gets
+`AccessDenied`. Grabs end when it stops or leaves the bus;
+Super+Ctrl+Enter is never grabbed, Super and Ctrl are never granted as
+grabbed modifiers, and while the screen reader runs the combination
+always stops it. The screen reader starts without the session's Python,
+loader, GTK, GIO, GObject introspection, GdkPixbuf and GStreamer
+code-path variables, with `PYTHONNOUSERSITE=1`. On the login screen only
+the greeter's and the screen reader's own windows are shown.
 
-**Remaining risk:** Orca runs Python files the user can write
-(`~/.local/share/orca/`), so an unsandboxed program of the same user can
-run code inside it and read the keyboard, as on GNOME. On the login
-screen Orca runs as the greeter's account and hears the password's
-keystrokes, as GDM's Orca does.
+**Remaining risk, as the review's fix states it:** a program of the user
+can still run code inside Orca, through `orca-customizations.py`, a
+module in Orca's settings folder (`~/.local/share/orca`, first on its
+import path) or a GTK module named in `~/.config/gtk-3.0/settings.ini`,
+then start Orca (the shortcut, Settings' switch, the control socket or
+`[screen_reader] enabled`) and read every keystroke while it runs, the
+lock screen's and polkit's passwords included, as with Orca on GNOME.
+Closing it needs the screen reader to run as another account or where
+the user's programs cannot write. On the login screen Orca runs as the
+greeter's account and hears the password's keystrokes, as GDM's Orca
+does.
 
 **The accessibility tree.** Once accessibility is on, the shell publishes
-what its surfaces show over AT-SPI (passwords only as bullets), and every
-Qt program publishes its tree whether or not a screen reader runs
-(`QT_LINUX_ACCESSIBILITY_ALWAYS_ON`). AT-SPI does not separate the
-programs of one user: any of them can read those trees.
+what its surfaces show over AT-SPI (passwords only as bullets, also while
+the person has a password shown), and every Qt program publishes its tree
+whether or not a screen reader runs (`QT_LINUX_ACCESSIBILITY_ALWAYS_ON`).
+AT-SPI does not separate the programs of one user: any of them can read
+those trees and move the shell's focus. Since the security review a
+screen reader's click on a control that reveals a password or gives
+consent (capture, pairing, sharing, polkit, network sign-in) only moves
+the keyboard there, and a key presses it only after the person moved
+there with Tab or the arrows.
 
 ### Printing, scanning and security keys
 
@@ -288,10 +329,42 @@ user. What printers and scanners report about themselves is untrusted:
 shortened, stripped of control characters, never on a command line except
 as a checked value. A token maker's PKCS#11 module is registered for a
 user only when the library and its folders are owned by root and writable
-by nobody else. The firewall's discovery rule accepts forged mDNS answers
-from a host on the same link (a fake printer could collect print jobs)
-and, for 10 seconds after a probe, a spoofed WS-Discovery reply: the usual
-risks of DNS-SD on a local network.
+by nobody else, and is registered by its resolved path. The firewall's
+discovery rule accepts forged mDNS answers from a host on the same link (a
+fake printer could collect print jobs) and, for 10 seconds after a probe,
+a spoofed WS-Discovery reply from a private or link-local address: the
+usual risks of DNS-SD on a local network. Since the security review it
+also accepts such replies from a private network behind a router and
+over a tap VPN, a local program can open its own dynamic-range port to
+LAN hosts sending from port 3702 for 10 seconds or fill the 256-entry
+probe set, and a WS-Discovery scanner with a public address on the link
+is found only through mDNS.
+
+### Device encryption
+
+ADR-0070. The system disk's LUKS2 volume has a TPM protector (clevis,
+PCR 7 by default), a 48-digit recovery key in its own keyslot with a key
+ID in a LUKS2 token, and, by default, no passphrase after the first boot.
+Keys reach `cryptsetup` and `clevis` only on standard input or a pipe;
+they are never in arguments, the environment, a log or a temporary file.
+A root-only copy of the recovery key stays on the encrypted root
+(`/var/lib/boswas/disk/private/recovery-key.json`); `recovery-key-show`
+needs an administrator's password every time. Escrow sends only RSA-OAEP
+ciphertext bound to device, volume and key ID; retrieval on the Control
+Plane is for administrators, needs a reason, is audited before the key is
+released and makes the device replace the key.
+
+**Remaining risks:** with PCR 7 alone the TPM does not check the kernel
+or the initramfs, which lies unsigned in the unencrypted `/boot`, so
+someone with physical access who can write it can make the next boot hand
+them the disk key (adding PCR 9 closes it, and makes every kernel or
+initramfs update ask for the recovery key until the protector is sealed
+again). Unlock needs no PIN, like BitLocker without one: the disk is
+unlocked at boot and the login and lock screens protect it from then on.
+Root on the unlocked system can read the stored recovery key. Whoever
+holds the Control Plane's escrow private key and its database can read
+every escrowed key. Not examined: whether the key's way from a discrete
+TPM chip can be read on its bus.
 
 ### System applications and Settings
 
@@ -458,9 +531,16 @@ the portal, and the confinement of Weather's update under a real systemd
 user manager. Round 8 (ADR-0065 to ADR-0069) added runs against a Samba AD
 domain controller, a private CUPS, Orca 48.1, apt with signatures and the
 Control Plane over mutual TLS in the sandbox; NetworkManager, BlueZ, the
-portal, cups-pk-helper and AppArmor enforcement still have not run. No
-external security review has taken place. The full list
-is in [verification.md](../architecture/verification.md).
+portal, cups-pk-helper and AppArmor enforcement still have not run. Its
+second batch (ADR-0070, ADR-0071) ran LUKS2 with a software TPM and the
+initramfs script in the sandbox (no device-mapper there, so no mapping was
+opened), escrow over mutual TLS, and Switch user up to the helper's
+refusal on the headless compositor; no real boot, TPM, logind seat or
+virtual terminal. An internal security review of the first batch found
+two high, five medium and fifteen low issues, all confirmed and fixed or
+partly fixed, with the remaining risks stated in ADR-0065 to ADR-0069. No
+external security review has taken place. The full list is in
+[verification.md](../architecture/verification.md).
 
 ## Live session
 
@@ -481,8 +561,12 @@ installed system never inherits the live user.
 - **USB storage:** not enforced.
 - **AppArmor:** Boswas profile for Windows applications only (`boswas-winapp`);
   browsers use Debian's profiles.
-- **Secure Boot:** not enforced as a policy; the device only reports its state.
-- **TPM:** not yet used to protect LUKS or device keys.
+- **Secure Boot:** required only where a signed Control Plane policy says
+  so (then `secure-boot` fails and the device is non-compliant);
+  unmanaged devices report it as a warning (ADR-0070).
+- **TPM:** seals the disk key; not used for the device's key, attestation
+  or a PIN; PCR 7 alone does not check the kernel or the initramfs (see
+  [Device encryption](#device-encryption)).
 - **Release artifacts:** not yet signed. The tooling exists (a signed
   repository per channel, signed release files, an SBOM; ADR-0069); the
   key ceremony and the repository server have not taken place, so no
@@ -500,9 +584,19 @@ installed system never inherits the live user.
   updates must keep current.
 - **Direct Wine use:** Debian's Wine loaders are denied outside the
   sandbox by the `boswas-wine-direct` AppArmor profile unless policy
-  allows it (ADR-0069); a Wine binary a user copies into the home folder
-  is not blocked, and the profile has not yet run on a kernel with
-  AppArmor enforcing.
+  allows it (ADR-0069). It stops casual use, not a determined user: three
+  routes stay open, Debian's loader started through the dynamic loader
+  (`/lib64/ld-linux-x86-64.so.2 /usr/lib/wine/wine64`), user namespaces
+  (`unshare` or `bwrap` binding the loader elsewhere, or the runner at
+  `/run/boswas-winapp/winapp-exec` with the user's own mounts, which gives
+  `boswas-winapp` confinement outside the catalog and policy), and a Wine
+  build a user copies in. Closing them needs `noexec` home and temporary
+  directories, restricted unprivileged user namespaces, or application
+  allow-listing. The profiles have not yet run on a kernel with AppArmor
+  enforcing.
+- **Update channels:** one signing key signs every channel; the channel
+  pin (`/etc/apt/preferences.d/boswas-channel.pref`) stops a mirror from
+  swapping channels, not a compromise of that key.
 - **Desktop, same-user programs:** the trust model separates applications
   from the shell at the protocol level. It is not a boundary against a
   program that runs **unsandboxed as the same user**. The configuration
@@ -527,7 +621,9 @@ installed system never inherits the live user.
   delay (offline domain sign-ins are slowed by SSSD).
 - **Desktop, screen reader and AT-SPI:** see [Screen reader](#screen-reader).
 - **External review:** no external security review or penetration test
-  has taken place.
+  has taken place. The project's own reviewers reviewed round 8's first
+  batch; its remaining risks are in ADR-0065 to ADR-0069 and in
+  [verification.md](../architecture/verification.md#known-not-to-work-or-left-out).
 - **Desktop, verification:** the native desktop and the boot screen have
   not run on a real boot yet, and the shell's services and its polkit
   agent have not run against the real daemons (see above). Their Rust

@@ -44,7 +44,8 @@ TLS, exactly as listed in "Device agent messages" below.
 | Category | Examples | Collected locally | Sent centrally | Who may see it |
 |----------|----------|-------------------|----------------|----------------|
 | Device management | OS build, device ID, enrollment state, hardware model, agent version, device state | `boswas-device status`, `boswas device status` | Enrolled devices: heartbeat, inventory (see below) | Control Plane operators (viewer and above), audited |
-| Security posture | Secure Boot, TPM, encryption, firewall, AppArmor and audit state; since ADR-0069 also kernel hardening, the password policy, SSH hardening, core dumps, time synchronisation, direct Wine and whether the required EDR agent runs (the result, never what the EDR product records) | `boswas status` (on demand; the agent assesses it with each inventory) | Enrolled devices with `TELEMETRY_POLICY=security`: check results only | Control Plane operators |
+| Security posture | Secure Boot, TPM, encryption, firewall, AppArmor and audit state; since ADR-0069 also kernel hardening, the password policy, SSH hardening, core dumps, time synchronisation, direct Wine and whether the required EDR agent runs (the result, never what the EDR product records). Since ADR-0070 `tpm` says whether the TPM unlocks the disk, `disk-encryption` whether there is a recovery key and, on an enrolled device, whether it is escrowed, and `secure-boot` fails where the signed policy requires Secure Boot; the detail text (protectors, the key's ID) stays on the device | `boswas status` (on demand; the agent assesses it with each inventory) | Enrolled devices with `TELEMETRY_POLICY=security`: check results only (`PASS`, `WARN`, `FAIL`, ...) | Control Plane operators |
+| Disk recovery key | The 48-digit key that unlocks the encrypted system disk when the TPM does not (ADR-0070) | Root only, on the encrypted disk itself (`/var/lib/boswas/disk/private/recovery-key.json`); shown on the device only after an administrator's password, every time | Enrolled devices whose Control Plane has an escrow key: the key encrypted to that key (RSA-OAEP), with its ID and the volume's UUID (`boswas-recovery-key-escrow/1`) | Control Plane administrators only, each time with a reason, recorded in the audit trail before the key is shown; the device then replaces the key. Viewers see IDs and dates, never the key |
 | Security events | Changes to identity files, sudoers, security config, kernel modules, clock | auditd log (root-only), max retention set by the journal policy | **Not forwarded** in 1.0~alpha3 (only the agent's own management and security events) | Local administrators |
 | Application inventory | Boswas packages and Windows apps | dpkg database; per-user WinCompat records (`~/.local/share/boswas/wine/<id>/app.json`) | Enrolled devices: application IDs, versions, statuses, states and installation **counts**, never user names | Control Plane operators |
 | User content | Documents, browser history, e-mail, files in /home | Never by Boswas OS | **Never** | Only the user (and company-approved backup, once defined) |
@@ -158,10 +159,19 @@ it when it starts.
   they are open, dialogs; passwords only as bullets) on the session's
   AT-SPI bus, and every Qt program publishes its tree there always. Any
   program of the same user can read that bus; nothing is sent off the
-  device. The screen reader receives every keystroke while it runs, by
-  its purpose; on the login screen it runs as the greeter's account and
-  keeps its settings in memory only (the runtime directory). Boswas OS
-  does not record any of it.
+  device. The tree never carries a secret: a password is bullets, also
+  while the person has it shown on screen; any program of the user can
+  still read the other text the shell shows, as on any Linux desktop. The
+  screen reader receives every keystroke while it runs, by its purpose; on
+  the login screen it runs as the greeter's account and keeps its settings
+  in memory only (the runtime directory). Boswas OS does not record any of
+  it.
+- **Switch user** (ADR-0071): the login screen started for switching
+  marks the people who are signed in on this device ("Signed in") to
+  whoever stands at it, as Windows' does; the sessions themselves stay
+  locked. The shortcut editor records one key combination only while
+  Settings' window has the keyboard, and keeps nothing but the
+  configuration file.
 - **Printing and scanning** (ADR-0067): Control Center shows the queue
   with the names of the user's own documents (other people's as
   "unknown") and sends nothing anywhere; the default printer is the
@@ -254,6 +264,7 @@ anything outside the list.
 | Inventory | OS versions, Boswas package versions, Windows applications aggregated over users (ID, version, status, architecture, state, number of installations, number running; **no user names**), Windows runtime health; with `standard` also CPU, memory, model, firmware version and disk size | `INVENTORY_POLICY` (off, minimal, standard) |
 | Status and compliance | Posture check IDs and results (`firewall: PASS`, …; since ADR-0069 also `kernel-hardening`, `password-policy`, `ssh-hardening`, `core-dumps`, `time-sync`, `wine-direct`, `edr`), compliance counts, OS versions, uptime, update channel (the policy's, else `update.conf`'s) | `TELEMETRY_POLICY` (none, security) |
 | Certificate renewal (ADR-0069) | Device ID and a certificate request for a new key made on the device (`boswas-certificate-renewal/1`); once two thirds of the certificate's life have passed (with 365-day certificates about every eight months) | Always, while enrolled |
+| Recovery key escrow (ADR-0070) | Device ID, the LUKS UUID of the system disk, the recovery key's ID and creation time, the escrow key's ID, the algorithm, and the recovery key **only as RSA-OAEP ciphertext** to the Control Plane's escrow key, bound to the device, volume and key ID (`boswas-recovery-key-escrow/1`); the one message that carries key material, on purpose. Sent once per key, when the Control Plane has an escrow key; the heartbeat's answer may ask the device to replace a key an administrator retrieved | While enrolled and the system disk has a recovery key; the Control Plane decides by having an escrow key (`boswas-cp escrow init`) |
 | Events | Management actions and security events: remote installs, removals, launches and repairs, policy changes, policy refusals of remote commands | Always (only for management actions) |
 | Command results | Command ID, status, short typed facts (application ID, version, state, booleans), error code and message; **never program output or logs** | Always |
 
@@ -269,9 +280,14 @@ never reported.
 with its actor in the Control Plane's hash-chained audit trail, which has
 signed checkpoints since ADR-0069. An operator who signs in through the
 organisation's OpenID Connect provider (ADR-0065) appears as
-`oidc:NAME`, the name taken from the ID token (`preferred_username`,
-`email`, `upn`, `name` or the subject); the sign-in and each refused
-sign-in (with its reason's code only) are recorded. Dashboard sessions are
+`oidc:NAME#REF`, the name taken from the ID token (`preferred_username`,
+`email`, `upn`, `name` or the subject) and REF the first 16 hex digits of
+the SHA-256 of the provider's issuer and subject, which a display claim
+cannot change (since the security review of round 8); the sign-in, with
+the issuer and subject, and each refused sign-in (with its reason's code
+only) are recorded. Every retrieval of a disk recovery key is recorded
+with the administrator, the key's short ID and the reason given
+(ADR-0070); audit events never contain a key. Dashboard sessions are
 kept in the Control Plane's memory as hashes, for 8 hours by default, and
 end when the person signs out or the service restarts; no ID token is
 stored. On the

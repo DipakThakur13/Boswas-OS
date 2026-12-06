@@ -95,10 +95,10 @@ release's), **N/A** (does not apply to Boswas OS).
 
 | Control | Boswas OS default | `boswas status` |
 |---------|-------------------|-----------------|
-| Full-disk encryption | LUKS2 for `/` (installer policy) | `disk-encryption` |
-| Secure Boot, TPM | Secure Boot enforced on the ISO; TPM 2.0 detected | `secure-boot`, `tpm` |
+| Full-disk encryption | LUKS2 for `/` (installer policy), with a 48-digit recovery key, a TPM protector sealed at the first boot, and on managed devices the recovery key escrowed to the Control Plane (ADR-0070) | `disk-encryption` |
+| Secure Boot, TPM | Secure Boot enforced on the ISO, and required on installed devices where the signed policy says so (`security.require_secure_boot`); the TPM 2.0 unlocks the disk (PCR 7 by default) | `secure-boot`, `tpm` |
 | Screen lock | at most 10 minutes, enforced by policy | `screen-lock` |
-| Windows applications | one sandbox per application (bubblewrap + `boswas-winapp` AppArmor profile); Wine cannot be run directly outside it | `winapp-confinement`, `wine-direct` |
+| Windows applications | one sandbox per application (bubblewrap + `boswas-winapp` AppArmor profile, attached only inside the sandbox); Debian's Wine loaders started directly outside it are denied, which stops casual use, not a determined user (the dynamic loader, user namespaces and a copied Wine remain ways around it) | `winapp-confinement`, `wine-direct` |
 | Endpoint detection and response | the EDR agent the organisation requires must run (signed policy) | `edr` |
 | Signed updates | Debian archive and Boswas repository, `Signed-By`, `Valid-Until` | `apt-trust`, `updates` |
 | Device management | mutual TLS, signed policies, certificates renewed before expiry | `agent`, `enrollment` (informational) |
@@ -112,7 +112,7 @@ release's), **N/A** (does not apply to Boswas OS).
 | `ssh-hardening` | no SSH server, or one with no root login, no passwords, no keyboard-interactive login, no X11 forwarding and at most 4 tries (the first value of each keyword counts, as for sshd) | FAIL for root, password or empty-password logins; WARN for the rest |
 | `core-dumps` | `fs.suid_dumpable=0` | WARN otherwise |
 | `time-sync` | systemd-timesyncd, chrony, ntpsec, ntp or openntpd active | WARN if none |
-| `wine-direct` | the `boswas-wine-direct` profile is enforcing (as root) | WARN if allowed by policy or not loaded |
+| `wine-direct` | the `boswas-wine-direct` profile is enforcing (as root); the text says it stops casual use, not a determined user, and that the dynamic loader, user namespaces and a copied Wine are not blocked | WARN if allowed by policy or not loaded, or when `/run/boswas-winapp` exists on the host (it should exist only inside the sandbox) |
 | `edr` | the required EDR agent's service is installed and active | FAIL if required and missing or stopped |
 
 Tests: `packages/boswas-cli/tests/test_hardening.py`.

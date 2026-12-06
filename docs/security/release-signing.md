@@ -60,6 +60,32 @@ Properties of the repository the tool enforces:
     policy** selects (`updates.channel`, applied by the device agent through
     `/var/lib/boswas/agent/managed-update.conf`).
   - A policy chooses the channel only, never the address or the key.
+  - **The channel pin** (since the internal security review of round 8):
+    before the source, `boswas-apt-sources` writes
+    `/etc/apt/preferences.d/boswas-channel.pref`, which gives Boswas
+    packages from the release named `<codename>-<channel>` priority 500
+    and every other Boswas release priority -1:
+
+    ```
+    Package: *
+    Pin: release o=Boswas,n=trixie-stable
+    Pin-Priority: 500
+
+    Package: *
+    Pin: release o=Boswas
+    Pin-Priority: -1
+    ```
+
+    One key signs every channel, and apt alone does not tie a source to
+    its suite: without the pin a compromised mirror could serve the dev
+    channel's validly signed release under the stable path, and apt would
+    only warn until it had cached a release for that source (a device's
+    first update, or the first after a channel change). With the pin the
+    swapped release has no candidate (tested with apt 2.7). The pin goes
+    with the source, and `boswas-os` removes it on purge. **What it does
+    not cover:** a compromise of the signing key itself, which signs every
+    channel; per-channel signing subkeys (and a keyring per channel) are
+    the follow-up.
   - Without a repository, without the keyring, or with any invalid value,
     the source is removed: there is never an unsigned or `trusted=yes`
     Boswas source. `boswas status` (`apt-trust`) fails for any `trusted=yes`

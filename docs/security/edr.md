@@ -113,10 +113,15 @@ name (`REQUIRED_EDR="<service>"`).
 - **Secure Boot:** an agent that loads its own kernel module needs that
   module signed with a key the firmware trusts (MOK); agents that use eBPF
   do not. Boswas OS is built to boot with Secure Boot on (the device
-  reports its state, `secure-boot`; it does not enforce it as a policy).
+  reports its state, `secure-boot`; a signed Control Plane policy can
+  require it, `security.require_secure_boot`, and the check then fails on
+  an installed device with Secure Boot off, ADR-0070).
 - **AppArmor:** Boswas confines Windows applications (`boswas-winapp`) and
-  denies running Wine outside that sandbox (`boswas-wine-direct`); an EDR
-  agent runs outside both and is not affected by them.
+  denies running Debian's Wine loaders outside that sandbox
+  (`boswas-wine-direct`); an EDR agent runs outside both and is not
+  affected by them. That denial stops casual use, not a determined user
+  (the dynamic loader, user namespaces and a copied Wine get around it):
+  an EDR agent that records process starts would show them.
 - **Privacy:** an EDR agent records process, file and network activity of
   the employees using the device. `docs/security/privacy.md` states what
   Boswas OS itself collects; an EDR deployment is the organisation's
