@@ -10,6 +10,8 @@
   boswas-cp policy publish POLICY.json | list
   boswas-cp device list | retire DEVICE_ID
   boswas-cp events list [--limit N] | verify
+  boswas-cp audit verify [--checkpoints FILE] [--public-key FILE] | checkpoint | export [--output FILE]
+                  | public-key
   boswas-cp ca-certificate          the CA devices pin (CONTROL_PLANE_CA)
   boswas-cp sweep
 
@@ -36,6 +38,7 @@ from pathlib import Path
 
 from . import __version__
 from .api import DEVICE, OPERATOR, Api
+from .audit import AuditError, read_checkpoint_file
 from .auth import LocalTokenAuthenticator, Principal
 from .pki import Pki
 from .server import serve
@@ -47,7 +50,8 @@ CONFIG = Path("/etc/boswas-control-plane/control-plane.conf")
 DEFAULTS = {"LISTEN_ADDRESS": "0.0.0.0", "LISTEN_PORT": "8443", "PUBLIC_URL": "",
             "OPERATOR_LISTEN_ADDRESS": "0.0.0.0", "OPERATOR_LISTEN_PORT": "9443",
             "DATA_DIR": "/var/lib/boswas-control-plane", "DASHBOARD_DIR": "/usr/share/boswas-control-plane/dashboard",
-            "DEVICE_CERT_DAYS": "365", "OFFLINE_AFTER_SECONDS": "180", "MAX_UPLOAD_MB": "4096", "LOG_LEVEL": "info"}
+            "DEVICE_CERT_DAYS": "365", "OFFLINE_AFTER_SECONDS": "180", "MAX_UPLOAD_MB": "4096", "LOG_LEVEL": "info",
+            "CHECKPOINT_EVERY_EVENTS": "100", "CHECKPOINT_INTERVAL_SECONDS": "3600"}
 LOCAL_ADMIN = Principal("local-admin:boswas-cp", "admin")
 
 
@@ -91,7 +95,9 @@ def open_control_plane(settings: Settings) -> ControlPlane:
     return ControlPlane(Store(data / "control-plane.db"), Pki(data), public_url=settings["PUBLIC_URL"] or "https://unset",
                         artifacts_dir=data / "artifacts", device_cert_days=settings.number("DEVICE_CERT_DAYS"),
                         offline_floor=settings.number("OFFLINE_AFTER_SECONDS"),
-                        max_artifact_bytes=settings.number("MAX_UPLOAD_MB") * 1024 * 1024)
+                        max_artifact_bytes=settings.number("MAX_UPLOAD_MB") * 1024 * 1024,
+                        checkpoint_every=max(1, settings.number("CHECKPOINT_EVERY_EVENTS")),
+                        checkpoint_interval=max(60, settings.number("CHECKPOINT_INTERVAL_SECONDS")))
 
 
 def emit(args, payload, text: str) -> None:
@@ -237,13 +243,51 @@ def cmd_device(args, settings: Settings) -> int:
 def cmd_events(args, settings: Settings) -> int:
     cp = open_control_plane(settings)
     if args.action == "verify":
-        result = cp.verify_events()
-        emit(args, result, f"audit trail {'intact' if result['valid'] else 'BROKEN at event ' + str(result['first_invalid_event'])}"
-                           f" ({result['events']} events)")
-        return 0 if result["valid"] else 1
+        return audit_verify(args, cp)
     events = cp.events(limit=args.limit)
     emit(args, {"events": events}, "\n".join(f"{e['occurred_at']} {e['type']:24} {e['actor']:30} "
                                              f"{e['device_id'] or ''}" for e in events))
+    return 0
+
+
+def audit_verify(args, cp: ControlPlane) -> int:
+    external = read_checkpoint_file(Path(args.checkpoints)) if getattr(args, "checkpoints", None) else None
+    public = Path(args.public_key).read_text() if getattr(args, "public_key", None) else None
+    result = cp.verify_events(public_pem=public, external=external)
+    last = result["last_checkpoint"]
+    text = (f"audit trail {'intact' if result['valid'] else 'TAMPERED'}: {result['events']} events, "
+            f"{result['checkpoints']} signed checkpoint(s)")
+    if last:
+        text += (f"; the newest (#{last['sequence']}, {last['created_at']}) covers {last['event_count']} events, "
+                 f"{result['uncovered_events']} newer event(s) not yet covered")
+    text += "".join(f"\n  {p}" for p in result["problems"])
+    text += "".join(f"\n  warning: {w}" for w in result["warnings"])
+    if external is None:
+        text += "\n  (compare with the checkpoints your SIEM keeps: --checkpoints FILE --public-key FILE)"
+    emit(args, result, text)
+    return 0 if result["valid"] else 1
+
+
+def cmd_audit(args, settings: Settings) -> int:
+    cp = open_control_plane(settings)
+    if args.action == "verify":
+        return audit_verify(args, cp)
+    if args.action == "checkpoint":
+        made = cp.audit.checkpoint()
+        emit(args, made or {"checkpoint": None}, f"checkpoint {made['sequence']} signed ({made['event_count']} events)"
+             if made else "no new events since the last checkpoint")
+        return 0
+    if args.action == "public-key":
+        cp.audit.ensure_key()
+        sys.stdout.write(cp.audit.public_key())
+        return 0
+    lines = "".join(json.dumps(e, sort_keys=True, separators=(",", ":")) + "\n" for e in cp.audit.envelopes())
+    if args.output:
+        Path(args.output).write_text(lines, encoding="ascii")
+        emit(args, {"checkpoints": len(cp.audit.envelopes()), "output": args.output},
+             f"{len(cp.audit.envelopes())} checkpoint(s) written to {args.output}")
+    else:
+        sys.stdout.write(lines)
     return 0
 
 
@@ -307,6 +351,13 @@ def build_parser() -> argparse.ArgumentParser:
     s = add("events", cmd_events, "audit trail")
     s.add_argument("action", choices=("list", "verify"))
     s.add_argument("--limit", type=int, default=50)
+    s.add_argument("--checkpoints", help="checkpoints kept elsewhere (export file or journal lines)")
+    s.add_argument("--public-key", help="the audit public key (as published, not read from this server)")
+    s = add("audit", cmd_audit, "signed audit-trail checkpoints")
+    s.add_argument("action", choices=("verify", "checkpoint", "export", "public-key"))
+    s.add_argument("--checkpoints", help="checkpoints kept elsewhere (export file or journal lines)")
+    s.add_argument("--public-key", help="the audit public key (as published, not read from this server)")
+    s.add_argument("--output", help="export: write the checkpoints to this file")
     add("ca-certificate", cmd_ca, "print the CA certificate devices pin")
     add("sweep", cmd_sweep, "mark silent devices offline, expire commands")
     return p
@@ -330,6 +381,9 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"{args.command} {args.action} needs {needed.replace('_', ' ')}")
     try:
         return args.handler(args, settings)
+    except AuditError as exc:
+        sys.stderr.write(f"boswas-cp: {exc}\n")
+        return 1
     except ServiceError as exc:
         sys.stderr.write(f"boswas-cp: {exc.code}: {exc.message}\n")
         for detail in exc.details[:10]:

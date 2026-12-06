@@ -1,4 +1,4 @@
-"""Background maintenance: offline detection and command expiry."""
+"""Background maintenance: offline detection, command expiry, audit checkpoints."""
 
 from __future__ import annotations
 

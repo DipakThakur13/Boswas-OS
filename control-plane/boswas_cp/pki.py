@@ -5,6 +5,7 @@
   ca/device-ca.{key,crt}       signs device client certificates (mutual TLS)
   tls/server.{key,crt}         the TLS server certificate (serverAuth)
   keys/policy-signing.{key,pub} Ed25519 key that signs device policies
+  keys/audit-signing.{key,pub}  Ed25519 key that signs audit-trail checkpoints (audit.py)
 
 Device certificates are issued from the device's CSR with the subject forced
 to "O=Boswas OS device, CN=<device ID>" (whatever the CSR asks for), client
@@ -87,6 +88,8 @@ class Pki:
         self.server_crt = self.dir / "tls/server.crt"
         self.policy_key = self.dir / "keys/policy-signing.key"
         self.policy_pub = self.dir / "keys/policy-signing.pub"
+        self.audit_key = self.dir / "keys/audit-signing.key"
+        self.audit_pub = self.dir / "keys/audit-signing.pub"
 
     # --- setup ---------------------------------------------------------------------------
     def initialize(self, server_names: list[str], *, ca_days: int = 3650, server_days: int = 825) -> None:
@@ -103,6 +106,10 @@ class Pki:
             pub = policydoc.generate_signing_key(self.policy_key)
             self.policy_pub.write_text(pub)
             os.chmod(self.policy_pub, 0o644)
+        if not self.audit_pub.exists():
+            pub = policydoc.generate_signing_key(self.audit_key)
+            self.audit_pub.write_text(pub)
+            os.chmod(self.audit_pub, 0o644)
 
     def _make_ca(self, key: Path, crt: Path, name: str, days: int) -> None:
         old = os.umask(0o077)

@@ -2219,12 +2219,24 @@
   // ---------------------------------------------------------------------------
   function verifyResult(v) {
     const r = v.result || {};
+    const last = r.last_checkpoint;
+    const signed = last
+      ? h("p", null, `${r.checkpoints} signed ${r.checkpoints === 1 ? "checkpoint" : "checkpoints"}; the newest (#${last.sequence}, `,
+        timeEl(last.created_at), `) covers ${last.event_count} events, ${r.uncovered_events} newer not yet covered.`)
+      : null;
+    const warnings = (r.warnings || []).map((w) => h("p", { class: "hint" }, w));
     if (r.valid) {
       return alertBox("ok", `The audit trail is intact: ${r.events} ${r.events === 1 ? "event" : "events"} verified along the hash chain.`,
+        signed, ...warnings,
+        h("p", { class: "hint" }, "Compare with the checkpoints your log server keeps: boswas-cp audit verify --checkpoints FILE --public-key FILE."),
         h("p", { class: "hint" }, "Checked ", timeEl(v.at), "."));
     }
-    return alertBox("bad", `The audit trail is broken at event #${r.first_invalid_event}. Events from that point on may have been altered or removed.`,
-      h("p", null, `${r.events} events before it verified. Investigate before relying on later entries.`),
+    const head = r.first_invalid_event
+      ? `The audit trail is broken at event #${r.first_invalid_event}. Events from that point on may have been altered or removed.`
+      : "The audit trail does not match its signed checkpoints. Events may have been altered or removed.";
+    return alertBox("bad", head,
+      ...(r.problems || []).slice(0, 5).map((p) => h("p", null, p)),
+      h("p", null, "Investigate before relying on the audit trail."),
       h("p", { class: "hint" }, "Checked ", timeEl(v.at), "."));
   }
 

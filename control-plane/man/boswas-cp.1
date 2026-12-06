@@ -74,7 +74,26 @@ Also
 List devices or retire one (its certificate stops working).
 .TP
 .BR "events list" " | " "events verify"
-Show the audit trail or check its hash chain.
+Show the audit trail or check it (the same check as
+.BR "audit verify" ).
+.TP
+.BI "audit verify " "\fR[\fB\-\-checkpoints \fIFILE\fR] [\fB\-\-public\-key \fIFILE\fR]"
+Check the hash chain of the audit trail and its signed checkpoints: every
+checkpoint's Ed25519 signature and sequence, and that the trail still holds
+exactly the events each checkpoint covered with the same chain head. Any
+edited, removed or reordered event before the newest checkpoint is reported.
+With the checkpoints a log server collected
+.RB ( "AUDIT_CHECKPOINT" " journal lines or an export) and the published"
+audit public key, deleted checkpoints and a database rewritten on this server
+are detected as well. Exit status 1 if anything does not verify.
+.TP
+.BR "audit checkpoint" " | " "audit export" " [" "\-\-output" " \fIFILE\fR] | " "audit public\-key"
+Sign a checkpoint now (the service signs one after
+.B CHECKPOINT_EVERY_EVENTS
+events or every
+.B CHECKPOINT_INTERVAL_SECONDS
+while there are new events); write all checkpoints as JSON lines; print the
+audit public key.
 .TP
 .B ca\-certificate
 Print the CA certificate devices pin
@@ -91,9 +110,15 @@ Configuration (no secrets): device port
 .RB ( LISTEN_ADDRESS ", " LISTEN_PORT ", " PUBLIC_URL ),
 operator port
 .RB ( OPERATOR_LISTEN_ADDRESS ", " OPERATOR_LISTEN_PORT ;
-an empty port disables it), data and dashboard directories, limits.
+an empty port disables it), data and dashboard directories, limits,
+device certificate validity
+.RB ( DEVICE_CERT_DAYS ;
+devices renew after two thirds of it), checkpoint frequency.
 .TP
 .I /var/lib/boswas\-control\-plane/
-Database, CAs, server and policy keys, stored installers (0700).
+Database, CAs, server, policy and audit keys, stored installers (0700).
+.TP
+.I /var/lib/boswas\-control\-plane/audit/checkpoints.jsonl
+Signed audit checkpoints, one per line (also written to the journal).
 .SH SEE ALSO
 .BR boswas-device (1)

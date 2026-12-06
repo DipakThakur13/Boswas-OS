@@ -38,6 +38,7 @@ from boswas_compat import installer as compat_installer
 from boswas_compat import manifest as compat_manifest
 from boswas_compat.errors import WinAppError
 
+from .audit import AuditLog
 from .auth import Principal, new_token, split_token, verify_secret
 from .pki import Pki, PkiError, fingerprint_der
 from .store import Store
@@ -104,8 +105,11 @@ def redact(value, depth: int = 0):
 
 class ControlPlane:
     def __init__(self, store: Store, pki: Pki, *, public_url: str, artifacts_dir: Path, clock=time.time,
-                 device_cert_days: int = 365, offline_floor: int = 180, max_artifact_bytes: int = 4096 * 1024 ** 2):
+                 device_cert_days: int = 365, offline_floor: int = 180, max_artifact_bytes: int = 4096 * 1024 ** 2,
+                 checkpoint_every: int = 100, checkpoint_interval: int = 3600):
         self.store, self.pki = store, pki
+        self.audit = AuditLog(store, pki.audit_key, pki.audit_pub, export_path=pki.dir / "audit/checkpoints.jsonl",
+                              every_events=checkpoint_every, interval_seconds=checkpoint_interval, clock=clock)
         self.public_url = public_url.rstrip("/")
         self.artifacts_dir = Path(artifacts_dir)
         self.clock = clock
@@ -161,9 +165,9 @@ class ControlPlane:
         params.append(max(1, min(limit, 1000)))
         return [self._event(r) for r in self.store.query(sql, tuple(params))]
 
-    def verify_events(self) -> dict:
-        intact, count, broken = self.store.verify_events()
-        return {"valid": intact, "events": count, "first_invalid_event": broken}
+    def verify_events(self, *, public_pem: str | None = None, external: list[dict] | None = None) -> dict:
+        """The hash chain and its signed checkpoints (audit.py)."""
+        return self.audit.verify(public_pem=public_pem, external=external)
 
     # --- operators and enrollment tokens ------------------------------------------------------
     def add_operator(self, actor: str, name: str, role: str) -> dict:
@@ -1020,7 +1024,7 @@ class ControlPlane:
                 "security_events": security, "generated_at": self.stamp()}
 
     def sweep(self) -> dict:
-        """Mark silent devices offline and expire undelivered commands."""
+        """Mark silent devices offline, expire undelivered commands, sign an audit checkpoint when due."""
         now = self.now()
         offline = expired = 0
         for row in self.store.query("SELECT * FROM devices WHERE status = 'active' AND connection = 'online'"):
@@ -1046,4 +1050,5 @@ class ControlPlane:
                     self.record(EventType.COMMAND_FAILED, actor="system:sweeper", device_id=row["device_id"],
                                 command_id=row["command_id"], detail={"type": row["type"], "status": status})
                     expired += 1
-        return {"offline": offline, "expired": expired}
+        checkpoint = self.audit.maybe_checkpoint()
+        return {"offline": offline, "expired": expired, "checkpoint": checkpoint["sequence"] if checkpoint else None}
