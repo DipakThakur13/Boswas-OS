@@ -86,14 +86,16 @@ stage's pinned set still holds (`paste`, `project`, `projection` and
 `night-light` are trusted commands). The static stage passed 82 checks on
 the trees of ADR-0062 and ADR-0063, and of ADR-0064 (7f4b86b). Since
 ADR-0068 the pinned public set is `version`, `lock`, `reload-config`,
-`outputs`, `capture` and `screen-reader`; round 8 also added static
-checks that run the firewall's tests and check the release tools, and
-the static stage passed 88 on the merged tree (0fb784b). The package
-stage gained checks for every part of round 8 (the identity package and
-its PAM files, the chooser's configuration, the office and screen-reader
-lists and defaults, the Scanner, the report kit, the APT source, direct
-Wine, `edr.conf`, and the release tools' tests); it has not run on that
-tree.
+`outputs`, `capture` and `screen-reader`, and since ADR-0071 also
+`shortcuts` and `capture-keys`; round 8 also added static checks that run
+the firewall's tests and check the release tools, and the static stage
+passed 88 on the merged trees (0fb784b, 1026162). The package stage
+gained checks for every part of round 8 (the identity package and its PAM
+files, the chooser's configuration, the office and screen-reader lists
+and defaults, the Scanner, the report kit, the APT source, direct Wine,
+`edr.conf`, the release tools' tests; in the second batch device
+encryption, the second greetd, the NVIDIA option file, and the review's
+drop-ins and pin); it has not run on either tree.
 
 ### What the tests use in place of the real thing
 
@@ -465,6 +467,94 @@ machine, not Debian 13), by the workers:
   AppArmor profiles compiled (not enforced: this kernel has no AppArmor);
   the dashboard in a headless browser.
 
+## Round 8, second batch: device encryption, displays and sessions, the security review
+
+The work of ADR-0070 and ADR-0071, and the fixes of the internal security
+review of the first batch (recorded in ADR-0065 to ADR-0069), merged at
+1026162 (2026-12-06). The suites on the merged tree, as the coordinator
+ran them:
+
+| Suite | Result |
+|-------|--------|
+| Desktop workspace, `cargo test --locked --workspace` | 772 passed, 0 failed, 11 ignored |
+| Desktop workspace, `cargo +1.85.0 check --locked --workspace --all-targets` | clean |
+| `boswas-bootsplash` | 188 (167 + 1 + 20) |
+| Control Center | 826 (6 skipped) |
+| `boswas-sysops` | 194 |
+| Control Plane | 121 |
+| Device agent | 127 |
+| CLI | 55 |
+| `boswas-compat` | 132 (2 skipped) |
+| `boswas-identity` | 10 |
+| `boswas-os` | 9 (2 skipped) |
+| `build/scripts` | 28 |
+| Firewall (`security/firewall/tests`) | 16 (1 skipped: no IPv6 in this kernel) |
+| Static stage (`tests/static/test_sources.sh`) | 88 PASS |
+| Unchanged since 0fb784b | `boswas-apps` 2,362, Qt toolkit 186, Compatibility Manager 111 |
+
+Seen to fail once each under load and passed on reruns: the shell's
+clipboard end-to-end tests (they wait fixed times) and one test of the
+release tools in `build/scripts` (not identified). The boot screen's
+intro test now judges only the frames a busy machine let it take (the
+coordinator's commit after the merge of the disk work).
+
+**Not run yet for this batch:** the package build, lintian, the package
+stage (`tests/packages/test_packages.sh`, which gained checks for this
+batch), the image build and any boot.
+
+Run against real programs in the development sandbox (an Ubuntu 24.04
+machine, not Debian 13), by the workers:
+
+- **Device encryption (ADR-0070):** a LUKS2 volume on a loop file with
+  real cryptsetup 2.7, clevis, jose and tpm2-tools, bound to a software
+  TPM (swtpm over a socket), driven through the real `boswas-sysops` code:
+  the installer's step, the first boot's sealing and the removal of the
+  installer's passphrase, the TPM's unseal opening the volume, an extended
+  PCR 7 making the TPM refuse and the recovery key working instead,
+  resealing, rotation (also requested by the agent), showing the key, a
+  typed key with spaces accepted and a wrong one refused, and no key or
+  passphrase in any output, log, state file or audit text (29 of 29;
+  "opening" means `cryptsetup open --test-passphrase` against the real
+  keyslots). The initramfs script itself with Debian's
+  `/usr/lib/cryptsetup/functions`, cryptsetup, clevis, jose and swtpm
+  (10 of 10: TPM unlock before any prompt, the recovery request with the
+  key ID after a PCR change, with a passphrase, without a TPM, on the
+  console, a volume without a protector left alone, the record written).
+  Escrow between the real agent and the real Control Plane over mutual
+  TLS: upload, decryption check, list, retrieval with a reason and its
+  audit event, the rotation request, the new key superseding the old; a
+  policy requiring Secure Boot making the device `NON_COMPLIANT`. Pictures
+  of the boot screen's recovery prompt and the Device encryption page.
+- **Displays and sessions (ADR-0071):** Xwayland and xterm with an Xft
+  font and xclock at 200 %, enlarged and native (pictures: the native text
+  sharp, xclock half size); the end-to-end test of the X11 scale, DPI,
+  geometry and input mapping; the copy path between two pixman renderers,
+  byte for byte equal to drawing directly; greetd 0.10.3 from Debian
+  parsing `greetd-switch.toml`; `systemd-analyze` accepting the switch
+  unit; Switch user on the headless compositor with the real shell up to
+  the lock screen showing the helper's real refusal in this container;
+  pictures of the login screen with signed-in people, the Keyboard
+  shortcuts page and its recording dialog, and Older apps, in both schemes.
+- **The security review's fixes:** the AT-SPI attack against the headless
+  compositor and the real shell with a private AT-SPI bus (`at-spi2-core`
+  installed for the run and purged): a script that turned accessibility on
+  and clicked the lock screen's "Show password" read the typed password
+  from the old build and only bullets from the fixed one, where the click
+  only moved the focus and a following Enter revealed and submitted
+  nothing. The firewall's namespace harness with a private link subnet, a
+  routed private network and a tun device (a routed public host dropped, a
+  probe sent from port 5353 or 9999 opening nothing, traffic through the
+  tunnel dropped while link traffic passes; IPv4 only). The reviewers'
+  proofs as regression tests that fail on the code before each fix: the
+  forced renewal interleaving, 1,000 sign-in starts without credentials,
+  two single sign-on accounts with one display name, a hostile domain name
+  from a stand-in `realm`, the compressed EC key, the lost 802.1X CA
+  certificate, the report kit's FIFO and links. The channel pin with apt
+  2.7 (the swapped suite has no candidate). Both AppArmor profiles compiled
+  with `apparmor_parser` and the direct-Wine unit passed `systemd-analyze
+  verify`. This review was internal (the project's own reviewers); no
+  external review or penetration test has taken place.
+
 ## Booted in a virtual machine
 
 After the boot failure of 2026-11-16 the built packages were booted, and
@@ -733,23 +823,24 @@ environment.
 | Area | Not verified |
 |------|--------------|
 | Image | The ISO build with this manifest; whether Debian trixie resolves its dependencies and has every package under the name used (`xwayland`, `xdg-desktop-portal-wlr`, `pipewire-bin`, `wireplumber`, `upower`, `power-profiles-daemon`, `accountsservice`, the PySide6 modules); the verify hook; the QEMU boot test, whose checks were rewritten for the native desktop and have never run. Round 8's lists (`boswas-identity`, `boswas-connect`, `boswas-office`, `boswas-a11y`) were checked name by name against the trixie indices but never resolved by APT; the image's size with them (about 1.5 GiB more installed, an estimate from the index) was not measured; the pins of `system-config-printer` and `notification-daemon` never met APT |
-| Graphics hardware | The `udev` back end on real hardware. The drawing of ADR-0056 on a GPU: partial uploads of the kept buffers on OpenGL ES, the compositor's fades through `wp_alpha_modifier` at a real vertical blank. In the virtual machine it drove one output with software rendering; not seen anywhere: a mode change, rotation, several monitors, monitor hotplug, turning screens off, the gamma ramp of night light, OpenGL ES on a hardware driver (the clip shader, damage, direct scan-out), a pointing device. The recommended scale (ADR-0055) from a real monitor's EDID and the DRM driver's name read on a device (the virtual machine's boots ran before it); only the headless back end with a given size was tried. Live blur (ADR-0063) on a GPU, on the DRM back end, at scales other than 100 %, on several or rotated outputs, and what it costs there; the check for a gamma ramp that makes night light available, and Super+P switching real monitors (Duplicate, Second screen only and several monitors never ran: the headless back end has one) (ADR-0062). The spacers that keep the windows' places, the single-pixel buffers and Task View's single fading picture on OpenGL ES and on a GPU (only pixman was measured; the picture's likeness on OpenGL ES was tested on llvmpipe) (ADR-0064) |
+| Graphics hardware | The `udev` back end on real hardware. ADR-0071's monitors on a second graphics device (the DRM paths are compile-checked only; the copy was tested between two pixman renderers), a hybrid laptop, a USB dock, hotplug of a device, NVIDIA's driver with `libnvidia-egl-gbm1` and the modprobe option (not tested at all), the HDR facts from a real monitor's EDID. The drawing of ADR-0056 on a GPU: partial uploads of the kept buffers on OpenGL ES, the compositor's fades through `wp_alpha_modifier` at a real vertical blank. In the virtual machine it drove one output with software rendering; not seen anywhere: a mode change, rotation, several monitors, monitor hotplug, turning screens off, the gamma ramp of night light, OpenGL ES on a hardware driver (the clip shader, damage, direct scan-out), a pointing device. The recommended scale (ADR-0055) from a real monitor's EDID and the DRM driver's name read on a device (the virtual machine's boots ran before it); only the headless back end with a given size was tried. Live blur (ADR-0063) on a GPU, on the DRM back end, at scales other than 100 %, on several or rotated outputs, and what it costs there; the check for a gamma ramp that makes night light available, and Super+P switching real monitors (Duplicate, Second screen only and several monitors never ran: the headless back end has one) (ADR-0062). The spacers that keep the windows' places, the single-pixel buffers and Task View's single fading picture on OpenGL ES and on a GPU (only pixman was measured; the picture's likeness on OpenGL ES was tested on llvmpipe) (ADR-0064) |
 | Input hardware | libinput devices and their settings, touch screens, tablets and pens, touchpad gestures, keyboard LEDs; the shortcuts of ADR-0058 and ADR-0059 (Super+V, Super+., Super+;, Super+W) and the paste's key lookup on a real keyboard and with other layouts (keys were injected through the control socket, with the US layout); dragging desktop icons with a real pointing device (ADR-0060); the shortcuts of ADR-0062 on a real keyboard, the volume and brightness keys on the lock and login screens with real devices, the Num Lock light, and Ctrl+Alt+Del through a real program that takes the shortcuts (unit tests only) |
 | Icons | The order in which KDE's `KIconLoader` looks icons up (ADR-0052 assumes it searches `hicolor` last, as Qt's loader does); Qt's loader was checked with Qt 6.12, not with Debian 13's Qt 6.8 |
 | Pointer theme | Boswas-Cursors on a hardware cursor plane, at a fractional scale or on a HiDPI display; Xwayland, GTK and Qt clients picking it up in a real session; the `x-cursor-theme` alternative on a Debian 13 image (ADR-0043) |
-| Login and lock | The greetd login, the text-login fallbacks and the automatic login on Debian 13 and on the image (they were booted on another base system, see above); PAM on the image; the live session under the real live-config; suspend and resume; `loginctl lock-session` against the real logind; unlocking with the weather card shown, under real PAM (ADR-0051); the account picture from a real AccountsService on the login screen (ADR-0062); for the background the lock screen takes from the desktop (ADR-0064), the file's mode and the refusal of a link are in the code and not tested, and the lock screen's sign-in view was not timed; the login screen's Other user, its list of domain users and the change of an expired password on a real boot (they ran through PAM in the Samba AD lab and in pictures; ADR-0065); the login screen's private session bus and its screen reader on the image (ADR-0068) |
-| Boot screen | On hardware: DRM and frame-buffer output and the hand-over from the firmware frame buffer (seen in the virtual machine only). The initramfs hook and scripts under Debian 13's initramfs-tools, and the size of the initramfs there; a legacy frame buffer (`efifb`, `vesafb`: the test kernel has neither, and a frame buffer device emulated by a DRM driver showed nothing of what was drawn into it); a real LUKS unlock; Caps Lock on a real console; the animation in motion on a panel. The picture of ADR-0050 on any display or in the virtual machine (only still frames and a preview made from them); the cost of its intro on a slow machine with a large, fast display (0.45 s of the build machine's processor for the 1.6 s intro at 3840x2160 and 240 frames a second); its background on a 16-bit (RGB565) frame buffer, where it is not dithered |
-| System services | NetworkManager, BlueZ, PipeWire (`pw-dump`, `wpctl`), UPower, power-profiles-daemon, logind and polkit: every backend has run against stand-ins only. The polkit helper protocol, the shape of `pw-dump`'s JSON and NetworkManager's settings dictionaries were written without a real daemon to compare with. Round 8 (ADR-0066): the secret agent, the enterprise sign-in, the profiles Settings saves, the VPN connections and the interactive pairing agent have run against stand-ins of NetworkManager and BlueZ only; the largest risks are certificate bytes sent inline, the change of a secret's flag after activation and 802.1X user names returned through the agent. ADR-0067: no cups-pk-helper call (`DevicesGet`, `PrinterAdd`, `PrinterSetEnabled`, `PrinterSetAcceptJobs`, `PrinterSetShared`, `PrinterDelete`, `JobCancelPurge`) has reached the real service (no system bus or polkit here); avahi has not discovered a printer on a real network |
-| Authentication | A `pkexec` call answered by the shell's agent. Until that has run, no administrator action from the desktop is known to work. Work and school accounts (ADR-0065): the domain join and sign-in ran against a Samba AD lab in the sandbox, not on the image and not against Windows Server or Microsoft Entra Domain Services; a FreeIPA join was not tried (no IdM server; `freeipa-server` is not in Debian 13); Firefox's Kerberos sign-in itself was not tried (only the ticket, and an SMB share with it); the dashboard's single sign-on ran against a stand-in provider, not against Entra ID, Okta, Google or Keycloak, and not in a browser |
+| Login and lock | The greetd login, the text-login fallbacks and the automatic login on Debian 13 and on the image (they were booted on another base system, see above); PAM on the image; the live session under the real live-config; suspend and resume; `loginctl lock-session` against the real logind; unlocking with the weather card shown, under real PAM (ADR-0051); the account picture from a real AccountsService on the login screen (ADR-0062); for the background the lock screen takes from the desktop (ADR-0064), the file's mode and the refusal of a link are in the code and not tested, and the lock screen's sign-in view was not timed; the login screen's Other user, its list of domain users and the change of an expired password on a real boot (they ran through PAM in the Samba AD lab and in pictures; ADR-0065); the login screen's private session bus and its screen reader on the image (ADR-0068). Switch user (ADR-0071) on a real logind and real virtual terminals: the second greetd taking a terminal, `ActivateSession` bringing a locked session back, LockedHint set and cleared against a real logind, `pkexec` running the helper (here only a stand-in runner, and the headless flow up to the helper's refusal) |
+| Device encryption | ADR-0070: the container has no device-mapper, so no mapping was opened (the keyslots were checked with `cryptsetup open --test-passphrase`); no initramfs boot with a TPM, no QEMU with swtpm, no firmware measuring PCR 7, no Secure Boot switched in OVMF, no real `/dev/tpmrm0` (swtpm had no resource manager); the Debian Installer's debconf note with the recovery key and partman-crypto's key file there (written from the d-i sources, not run); Debian 13's OpenSSL 3.5 for escrow (tested with 3.0.13); the polkit dialogs, the desktop notice and the dashboard's Recovery keys pages in a browser |
+| Boot screen | The recovery-key prompt of ADR-0070 on a real boot (pictures and the protocol only). On hardware: DRM and frame-buffer output and the hand-over from the firmware frame buffer (seen in the virtual machine only). The initramfs hook and scripts under Debian 13's initramfs-tools, and the size of the initramfs there; a legacy frame buffer (`efifb`, `vesafb`: the test kernel has neither, and a frame buffer device emulated by a DRM driver showed nothing of what was drawn into it); a real LUKS unlock; Caps Lock on a real console; the animation in motion on a panel. The picture of ADR-0050 on any display or in the virtual machine (only still frames and a preview made from them); the cost of its intro on a slow machine with a large, fast display (0.45 s of the build machine's processor for the 1.6 s intro at 3840x2160 and 240 frames a second); its background on a 16-bit (RGB565) frame buffer, where it is not dithered |
+| System services | NetworkManager, BlueZ, PipeWire (`pw-dump`, `wpctl`), UPower, power-profiles-daemon, logind and polkit: every backend has run against stand-ins only. The polkit helper protocol, the shape of `pw-dump`'s JSON and NetworkManager's settings dictionaries were written without a real daemon to compare with. Round 8 (ADR-0066): the secret agent, the enterprise sign-in, the profiles Settings saves, the VPN connections and the interactive pairing agent have run against stand-ins of NetworkManager and BlueZ only; the largest risks are certificate bytes sent inline, the change of a secret's flag after activation and 802.1X user names returned through the agent. After the security review: the `{"keep": true}` update of a saved 802.1X profile and the domain rule have not met a real NetworkManager, the pairing limit and the untrusted service a real BlueZ, `--non-inter` a real `openconnect`; the keyboard monitor's `ProcessFD` check has not run end to end (this machine's dbus is 1.14, so the end-to-end test ran the fallback; dbus 1.16.2's source was read), nor Orca with its cleaned environment. ADR-0067: no cups-pk-helper call (`DevicesGet`, `PrinterAdd`, `PrinterSetEnabled`, `PrinterSetAcceptJobs`, `PrinterSetShared`, `PrinterDelete`, `JobCancelPurge`) has reached the real service (no system bus or polkit here); avahi has not discovered a printer on a real network |
+| Authentication | A `pkexec` call answered by the shell's agent. Until that has run, no administrator action from the desktop is known to work. Work and school accounts (ADR-0065): the domain join and sign-in ran against a Samba AD lab in the sandbox, not on the image and not against Windows Server or Microsoft Entra Domain Services; a FreeIPA join was not tried (no IdM server; `freeipa-server` is not in Debian 13); Firefox's Kerberos sign-in itself was not tried (only the ticket, and an SMB share with it), nor the `https://DOMAIN` form of `trusted-uris` the review chose (written from memory of Firefox's source; if wrong, it fails closed); the review's home-folder rule ran against glob matching standing in for PAM, not real PAM; the dashboard's single sign-on ran against a stand-in provider, not against Entra ID, Okta, Google or Keycloak, and not in a browser |
 | Screen capture | Screen sharing and screenshots through `xdg-desktop-portal-wlr`; capture of a rotated monitor end to end; what the consent dialog names for the portal back end; the screen chooser of ADR-0066 end to end (portal, `boswas-shell --choose-output`, the shell's question): only its parts ran, and its picture with two monitors comes from a picture test |
-| X11 | Xwayland on hardware; the clipboard between X11 and Wayland applications, and the clipboard history and the emoji panel with X11 programs (ADR-0058); Wine's Wayland driver on Debian 13 (the sandbox gives a Windows application the Wayland socket and no X11 socket, ADR-0034) |
+| X11 | Xwayland on hardware; X11 toolkits other than xterm and xclock reading the scale of ADR-0071 (Qt 5, GTK, Electron and Java from their documentation); the clipboard between X11 and Wayland applications, and the clipboard history and the emoji panel with X11 programs (ADR-0058); Wine's Wayland driver on Debian 13 (the sandbox gives a Windows application the Wayland socket and no X11 socket, ADR-0034) |
 | Input methods | No input method has been run on the compositor; none is in the image |
 | Applications on the desktop | No run of Firefox, Wine or Waydroid on the native compositor is recorded, and no real GTK, Qt or Electron program has read what the clipboard history or the emoji panel pasted, or the clipboard they gave back; no real password manager's copy was offered to the history (ADR-0058). Boswas glass (ADR-0057) has not been seen at a scale above 1, with a live tool tip, or while transparency, the wallpaper or a preset changed in a running session. Two windows of one application in a real session, and the desktop icons' clipboard and drag and drop with a real Files (ADR-0060, ADR-0061), were not tried; and Firefox ESR's own icon (ADR-0052) has not been seen there: the icon tests use stand-ins. Opening a screenshot ran with stand-ins for Photos and Files (ADR-0054); the shipped `mimeapps.list` has not yet been checked at its installed path by a package build. Weather has never reached the real Open-Meteo service (the build environment cannot). Weather's update for the lock screen has not run under a real systemd user manager (its sandboxing options need unprivileged user namespaces there, which Debian 13 enables by default), and that `boswas-session.target` starts its timer is not shown; nor locales where glibc and Qt choose differently between the 12- and the 24-hour clock (ADR-0051). The Boswas applications and Control Center have not been started in a real session on hardware (window activation, the primary selection, drag and drop between programs, an input method's window); see "Looked at by hand" for the headless run from the built packages. Applying a preset from Settings in a running session was not tried (since ADR-0063 it also turns the shell's and the compositor's glass off for Carbon; the path, `boswas-preset apply` writing its record and then sending `reload-config`, was read, not run). GTK programs and Firefox following the dark mode and accent the shell writes to GSettings: only a stand-in `gsettings` ran, and whether Debian 13's GTK portal passes `accent-color` on is not known (ADR-0062). The Qt applications do not ask for live blur yet; XWayland windows asking for it were not tried (ADR-0063). Resizing and scrolling Control Center and Files with glass on a running compositor: only the toolkit's backdrop store was timed (ADR-0064). LibreOffice, Thunderbird and Chromium have not run on the native compositor; whether the `.xcd` defaults take effect, LibreOffice's GTK 3 integration there, a web app's Wayland application ID (`chrome-HOST_PATH-Default`, used as the entry's `StartupWMClass`) and camera and screen sharing in Teams or Meet were not tried (ADR-0067) |
 | Applications and devices | See the next section: a camera, removable drives, sound, real documents. Printing (ADR-0067) ran against a private CUPS 2.4.7 of the sandbox, to files; no real printer, USB printer, `ipp-usb` device or scanner has been used (Scanner ran with SANE's test backend). Smart cards and signing tokens: no real reader or token, no ePass2003 with OpenSC, no signature in Firefox or LibreOffice through p11-kit. The compatibility report kit has never run with Wine. Ejecting a USB drive from Settings (`udisksctl`) has not met a real drive or UDisks2 |
 | Settings | Every section that talks to a system service ran against a stand-in: the real bridge reported "not available" here. Arranging several monitors is tested against a model only (the headless back end has one output and ignores a scale change on reload). `timedatectl` and `localectl` changes behind polkit. The pages of ADR-0049 against the real NetworkManager (VPN, adapters), CUPS, logind (advanced start-up), systemd-hostnamed (renaming), the Flatpak permission store and fontconfig; the output formats of `nmcli`, `lpstat`, `fc-list`, `dpkg-query` and `flatpak permission-list`, written from their documentation, and the terse output of `nmcli` for the Ethernet section of ADR-0061 (also whether `ipv6.dns` and `ipv6.ignore-auto-dns` are accepted with IPv6 turned off); the pointer size passed to a real systemd user manager and D-Bus activation environment; the pages of round 8 (Access work or school, the 802.1X and VPN dialogs, Printers & scanners, Security keys & smart cards, Web apps, Contrast themes, Narrator) against their real services, other than the Samba AD lab and the private CUPS above, and the output of `realm list`, `opensc-tool` and `p11-kit list-modules` from real programs; some package names of Optional features (`gstreamer1.0-plugins-ugly`, `gstreamer1.0-libav`, `printer-driver-cups-pdf`, `fonts-noto-cjk`, `fonts-crosextra-carlito`, `fonts-crosextra-caladea`, `build-essential`, `firefox-esr-l10n-*`, `cups`) against the Debian archive |
 | Performance | Frame times on a real GPU, and start-up time of the compositor and the shell. Frame costs and memory were measured on the build machine without a GPU and in the virtual machine only (ADR-0045, ADR-0056, ADR-0063, ADR-0064, above); the cost of live blur was not measured at all. For ADR-0064: the time from input to commit while the preparation runs, the release of spare canvases and of Task View's picture three minutes on, and more than one output |
-| Accessibility and review | The screen reader (ADR-0068) ran with Debian's Orca 48.1 on the build machine (Ubuntu 24.04, Python 3.12) against the headless compositor, with speech to a null device: not on a Debian 13 image or hardware. Not tried: speech for the login screen's account (speech-dispatcher's default output is a sound server the greeter's account does not run), braille, Orca inside Qt and GTK applications, contrast themes in GTK, libadwaita and Firefox (not wired), several monitors (the tree's bounds are per monitor). The colour filters with pixman were looked at in screenshots, their cost per frame not measured. The colour-filter pass and the magnifier through the DRM back end are compiled only; sticky and filter keys have unit tests and have not run in the real compositor; not every shell surface was looked at with 225 % text (Start of ADR-0053 neither). Start's smooth scrolling with a notched wheel on the live compositor (injected scrolling only). No external security review, penetration test or design review has taken place |
-| Release and fleet trust | Debian 13's apt with `sqv` (the tests ran with apt 2.8 and `gpgv`); the key ceremony, a repository server and a release signed with a real key (none exists); the SBOM of a real image (no image was built); AppArmor enforcing `boswas-wine-direct` (this kernel has no AppArmor; a live test is ready: the compat tests as root with `BOSWAS_WINE_DIRECT_LIVE=1`), and whether `CAP_MAC_ADMIN` alone is enough for `boswas-wine-policy.service`; `boswas-apt-sources.service` and `boswas-wine-policy.service` under systemd; an EDR agent (Defender for Endpoint, Wazuh, Falcon) on Debian 13; forwarding to a real SIEM; the CIS section numbers of `docs/security/benchmark.md` (from the Debian 12 benchmark v1.1.0) and Debian 13's end-of-support dates (`docs/security/support-lifecycle.md`), both marked to be confirmed (ADR-0069) |
+| Accessibility and review | The screen reader (ADR-0068) ran with Debian's Orca 48.1 on the build machine (Ubuntu 24.04, Python 3.12) against the headless compositor, with speech to a null device: not on a Debian 13 image or hardware. Not tried: speech for the login screen's account (speech-dispatcher's default output is a sound server the greeter's account does not run), braille, Orca inside Qt and GTK applications, contrast themes in GTK, libadwaita and Firefox (not wired), several monitors (the tree's bounds are per monitor). The colour filters with pixman were looked at in screenshots, their cost per frame not measured. The colour-filter pass and the magnifier through the DRM back end are compiled only; sticky and filter keys have unit tests and have not run in the real compositor; not every shell surface was looked at with 225 % text (Start of ADR-0053 neither). Start's smooth scrolling with a notched wheel on the live compositor (injected scrolling only). An internal security review of round 8's first batch took place (ADR-0065 to ADR-0069); no external security review, penetration test or design review has |
+| Release and fleet trust | Debian 13's apt with `sqv` (the tests ran with apt 2.8 and `gpgv`); the key ceremony, a repository server and a release signed with a real key (none exists); the SBOM of a real image (no image was built); AppArmor enforcing `boswas-wine-direct` (this kernel has no AppArmor; a live test is ready: the compat tests as root with `BOSWAS_WINE_DIRECT_LIVE=1`), and whether `CAP_MAC_ADMIN` alone is enough for `boswas-wine-policy.service`; the runner attaching at `/run/boswas-winapp/winapp-exec` under a real bubblewrap (not installed here) and the ordering drop-ins of logins, cron and at; `boswas-apt-sources.service` and `boswas-wine-policy.service` under systemd; the channel pin with Debian 13's apt 3.0 (tested with 2.7); the firewall's IPv6 paths (this kernel has no IPv6); that sane-airscan sends its WS-Discovery probes from a kernel-chosen port of 32768 or above (from memory of its source; a real scanner would show it, and it is the one assumption that could break WS-Discovery scanning); an EDR agent (Defender for Endpoint, Wazuh, Falcon) on Debian 13; forwarding to a real SIEM; the CIS section numbers of `docs/security/benchmark.md` (from the Debian 12 benchmark v1.1.0) and Debian 13's end-of-support dates (`docs/security/support-lifecycle.md`), both marked to be confirmed (ADR-0069) |
 
 ## The system applications and the settings, one by one
 
@@ -787,9 +878,12 @@ ADR.
   of the Qt applications is made from the desktop background, as a
   window of its size centred on the screen would cover it (ADR-0057);
   the toolkit does not ask for live blur yet.
-- X11 windows are drawn at scale 1 and enlarged on a scaled monitor,
-  which since the recommended scale (ADR-0055) is the default on many
-  laptops; X11 applications can observe each other (ADR-0034).
+- X11 applications that ignore every scaling hint (xclock, xeyes, old
+  Motif programs) come out small with the default `[xwayland] scaling =
+  "native"`; `"enlarge"` makes every X11 program of the session soft
+  again, since they share one X server; with monitors of different scales
+  X11 windows are drawn for the largest and shrunk on the others
+  (ADR-0071). X11 applications can observe each other (ADR-0034).
 - Tray icons of the older X11 kind are not shown (ADR-0035).
 - The screen-capture question names a process name that a program can
   choose, and allows everything or nothing (ADR-0037).
@@ -802,9 +896,13 @@ ADR.
   code (a group choice, single sign-on or a web sign-in, a token
   generator) cannot be signed in to; without a keyring, "Remember" always
   means NetworkManager's own storage (ADR-0066).
-- Outputs on a second GPU, HDR and the NVIDIA proprietary driver are not
-  supported (ADR-0036). Variable refresh rate exists (ADR-0048) and has not
-  run on a real monitor.
+- HDR is not shown: the `outputs` reply only says what a monitor's EDID
+  offers. Monitors on a second graphics device get a copy of each frame
+  through memory (no damage tracking yet, no variable refresh rate there),
+  and applications are not offloaded to a discrete GPU. NVIDIA's driver is
+  not on the image; without explicit sync Xwayland and GL clients may
+  flicker on it (ADR-0071). Variable refresh rate exists (ADR-0048) and has
+  not run on a real monitor.
 - The boot screen's text is ASCII and English (ADR-0038). On a 16-bit
   frame buffer its background is not dithered and may show bands
   (ADR-0050).
@@ -821,16 +919,32 @@ ADR.
   legacy frame buffer (ADR-0044).
 - Between the boot screen and the login screen the display is an empty
   console for the moment the compositor needs to start (ADR-0044).
-- The shortcuts are fixed; there is no shortcut editor.
+- Super+L and Ctrl+Alt+Del, Super alone, Super+1 to 9, Alt+Tab and
+  Ctrl+Alt+F1 to F12 cannot be changed in the shortcut editor; while
+  Settings records a combination, the window that has the keyboard must be
+  Settings' (ADR-0071).
 - The lock screen appears 72 to 117 ms after the lock request, not yet
   within one or two frames; on pixman Task View at 2560x1440, 200 % and
   144 Hz is about 1 ms a frame over the budget, and its first opening
   after the start or a change of wallpaper is slower than before glass
   (ADR-0064).
-- Super+K (Cast) does nothing; the Ctrl+Alt+Del screen has no Switch
-  user (greetd cannot keep a session while another person signs in);
+- Super+K (Cast) does nothing (ADR-0071 says what it would take);
   Uninstall in Start's menus opens Installed apps, not the application
   (ADR-0062).
+- Switch user: a second login screen left in the background (the person
+  went back with Ctrl+Alt+F1 to F12) runs until it hands over, at most
+  four at once; the way back into a session is only its lock screen; a
+  program of the signed-in person can set the session's LockedHint itself
+  and start a login screen in front of it, gaining nothing; Ctrl+Alt+F1 to
+  F12 switch terminals without locking, as before (ADR-0071).
+- Device encryption: no PIN with the TPM (clevis 20 has none), no FIDO2 or
+  network unlock, only the volume holding `/`. With the default PCR 7 the
+  TPM does not check the kernel or the initramfs, which lies unsigned in
+  the unencrypted `/boot`: someone with physical access who can write it
+  can make the next boot hand them the disk key (`TPM_PCRS="7 9"` closes
+  that, at the price of the recovery key after every kernel or initramfs
+  update until the protector is sealed again; nothing reseals by itself).
+  The Control Plane's escrow key is never replaced (ADR-0070).
 - Desktop icons are on the primary monitor only and cannot be dragged
   into other programs; an item on another drive cannot be moved to the
   Trash (ADR-0060). The widgets board shows no online feeds (ADR-0059).
@@ -856,7 +970,25 @@ ADR.
   tooling exists, the key ceremony and the repository server do not;
   `build.sh` does not make the SBOM or sign (ADR-0069).
 - Direct Wine is denied only for Debian's Wine loaders and only where
-  AppArmor runs; a Wine binary a user brings along is not blocked
-  (ADR-0069).
+  AppArmor runs, and stops casual use, not a determined user: Debian's
+  loader started through the dynamic loader
+  (`/lib64/ld-linux-x86-64.so.2 /usr/lib/wine/wine64`), user namespaces
+  (`unshare` or `bwrap` binding the loader elsewhere, or the runner at
+  `/run/boswas-winapp/winapp-exec` with the user's own mounts) and a Wine
+  build a user brings along are not blocked (ADR-0069 and its review).
+- The internal security review's remaining risks, as the fixes state them
+  (ADR-0065 to ADR-0069): any program of the user can still run code
+  inside Orca (`orca-customizations.py`, a module in Orca's settings
+  folder, a GTK module in `settings.ini`), start it and read every
+  keystroke while it runs, passwords included, as with Orca on GNOME;
+  any program of the user can read the shell's non-secret text over
+  AT-SPI and move its focus; 802.1X profiles made with `nmcli` or before
+  the fix are not checked for the domain rule; a VPN server with a
+  self-signed certificate cannot be signed in to; WS-Discovery replies are
+  accepted from private networks behind a router and over tap VPNs; one
+  key signs every update channel; the domain password sits in the kernel
+  keyring while offline, and offline sign-in lasts 30 days by default; a
+  stolen device key and certificate keep renewing until the device is
+  retired or re-enrolled.
 - No external security review or penetration test, no service agreement
   (the support terms are placeholders) and no CIS certification (ADR-0069).
