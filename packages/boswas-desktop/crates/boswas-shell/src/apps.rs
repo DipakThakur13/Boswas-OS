@@ -272,6 +272,10 @@ pub(crate) fn unescape(value: &str) -> String {
 /// Splits an `Exec` value into program and arguments following the desktop
 /// entry rules (double quotes, backslash escapes inside them) and removes
 /// field codes: the launcher starts applications without files or URLs.
+/// `%%` is a literal `%` everywhere, inside quotes too (the specification's
+/// rule for literal percent signs; GLib expands it before unquoting): a web
+/// app's address with `%20` in it is written `"--app=…%%20…"`. Other field
+/// codes inside quotes stay as they are.
 pub fn parse_exec(exec: &str) -> Option<Vec<String>> {
     let exec = unescape(exec);
     let mut args: Vec<String> = Vec::new();
@@ -304,6 +308,10 @@ pub fn parse_exec(exec: &str) -> Option<Vec<String>> {
                 // %f %F %u %U %i %c %k and the deprecated ones expand to nothing.
                 Some(_) | None => {}
             },
+            ('%', true) if chars.peek() == Some(&'%') => {
+                chars.next();
+                current.push('%');
+            }
             (other, _) => {
                 current.push(other);
                 has_current = true;
@@ -597,6 +605,12 @@ mod tests {
             "quoted arguments are literal"
         );
         assert_eq!(parse_exec("env A=1 prog --flag=%% %F %i %c %k").unwrap(), ["env", "A=1", "prog", "--flag=%"]);
+        // %% is a literal % inside quotes too: a web app's address (Control Center writes % as %%).
+        assert_eq!(
+            parse_exec(r#"/usr/bin/chromium "--app=https://a.example.com/x%%20y?q=%%25" "--class=web-%%%%""#).unwrap(),
+            ["/usr/bin/chromium", "--app=https://a.example.com/x%20y?q=%25", "--class=web-%%"]
+        );
+        assert_eq!(parse_exec(r#"sh -c "printf %s %%d""#).unwrap(), ["sh", "-c", "printf %s %d"]);
         assert_eq!(parse_exec(r#""/opt/My App/run" --x"#).unwrap(), ["/opt/My App/run", "--x"]);
         assert!(parse_exec("").is_none());
         assert!(parse_exec("%U").is_none());

@@ -355,7 +355,7 @@ class WorkAccountSection(ToolSection):
         self.dialog = dialog
         dialog.open()
 
-    def _find_then_join(self, domain: str, user: str, password: str, ou: str, computer: str) -> None:
+    def _find_then_join(self, domain: str, user: str, _password: str, ou: str, computer: str) -> None:
         window, dialog = window_of(self), self.dialog
         if window is None or dialog is None:
             return
@@ -372,9 +372,16 @@ class WorkAccountSection(ToolSection):
                 dialog.offer_install([p for p in data["missing_packages"] if commands.valid_package(p)],
                                      outcome.message + " Install it, then join again.")
             else:
+                # Read from the dialog's box only now: this callback is kept with the finished discovery (its
+                # Try Again), so it must not hold the password itself.
+                secret = dialog.password.text()
+                problem = wa.password_problem(secret)
+                if problem:
+                    dialog.fail(problem, dialog.password)
+                    return
                 dialog.set_busy(True, f"Joining {domain}…")
                 spec = jobs.JobSpec(jobs.SYSOPS, wa.join_words(domain, user, ou, computer), f"Joining {domain}",
-                                    self.page, secret=password)
+                                    self.page, secret=secret)
                 if not window.jobs.start(spec, joined):
                     dialog.fail(window.jobs.busy_reason() or "Another operation is running.")
 

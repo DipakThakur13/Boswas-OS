@@ -142,11 +142,13 @@ def module_name_for(path: str) -> str:
     return name if MODULE_NAME_RE.fullmatch(name or "") else "token-module"
 
 
-def check_module_path(path: str, lstat=os.lstat, stat_follow=os.stat) -> str:
+def check_module_path(path: str, lstat=os.lstat, stat_follow=os.stat, realpath=os.path.realpath) -> str:
     """The library a user may register: an absolute path below MODULE_PREFIXES ending in .so, a regular file owned
     by root and writable by nobody else (the file and its folders), so that what every program that loads
-    PKCS#11 modules will run cannot be swapped by the user or another program. Returns the path; raises
-    ValueError with the reason otherwise."""
+    PKCS#11 modules will run cannot be swapped by the user or another program. Returns the library's resolved
+    path (no symbolic link in it), which is what gets registered: the folders checked are the resolved path's,
+    and a link elsewhere (in a folder someone else may write) can be re-pointed later. Raises ValueError with
+    the reason otherwise."""
     if not isinstance(path, str) or not MODULE_PATH_RE.fullmatch(path) or ".." in path.split("/") \
             or os.path.normpath(path) != path:
         raise ValueError("Choose the token maker's PKCS#11 library: a file ending in .so.")
@@ -154,19 +156,23 @@ def check_module_path(path: str, lstat=os.lstat, stat_follow=os.stat) -> str:
         raise ValueError("The library must be installed in the system (below /usr/lib or /opt), not in a home "
                          "folder.")
     try:
-        info = stat_follow(path)
-        link = lstat(path)
+        lstat(path)
     except OSError:
         raise ValueError(f"{path} does not exist.") from None
-    if not stat.S_ISREG(info.st_mode):
+    target = realpath(path)
+    if not isinstance(target, str) or not MODULE_PATH_RE.fullmatch(target) or os.path.normpath(target) != target \
+            or not target.startswith(MODULE_PREFIXES):
+        raise ValueError(f"{path} points outside the system's library folders.")
+    try:
+        info = stat_follow(target)
+        link = lstat(target)
+    except OSError:
+        raise ValueError(f"{path} does not exist.") from None
+    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(link.st_mode):
         raise ValueError(f"{path} is not a library file.")
-    if stat.S_ISLNK(link.st_mode):
-        target = os.path.realpath(path)
-        if not target.startswith(MODULE_PREFIXES):
-            raise ValueError(f"{path} points outside the system's library folders.")
     if info.st_uid != 0 or info.st_mode & 0o022:
         raise ValueError(f"{path} is not a protected system file (owned by root, writable only by root).")
-    folder = os.path.dirname(os.path.realpath(path))
+    folder = os.path.dirname(target)
     while folder not in ("/", ""):
         try:
             folder_info = stat_follow(folder)
@@ -175,7 +181,7 @@ def check_module_path(path: str, lstat=os.lstat, stat_follow=os.stat) -> str:
         if folder_info.st_uid != 0 or folder_info.st_mode & 0o022:
             raise ValueError(f"The folder {folder} is not protected (owned by root, writable only by root).")
         folder = os.path.dirname(folder)
-    return path
+    return target
 
 
 def module_file_text(path: str) -> str:
