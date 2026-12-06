@@ -1,0 +1,25 @@
+[Unit]
+Description=Boswas WinCompat: direct Wine allowed or denied by policy (AppArmor)
+Documentation=man:boswas-winapp(1)
+# Loads the boswas-wine-direct profile (direct Wine denied) unless DIRECT_WINE
+# is "allow", after AppArmor is up and before anyone can log in.
+After=apparmor.service
+Before=systemd-user-sessions.service
+ConditionSecurity=apparmor
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/boswas/compat/boswas-wine-policy
+# Loading and removing AppArmor policy needs CAP_MAC_ADMIN and nothing else.
+CapabilityBoundingSet=CAP_MAC_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -21,6 +21,11 @@ APPARMOR_PROFILE = "boswas-winapp"
 BWRAP = "/usr/bin/bwrap"
 
 POLICY_FILE = "/etc/boswas/compat/policy.conf"
+DPKG_STATUS = "/var/lib/dpkg/status"
+# AppArmor profile that denies running the Wine loaders outside boswas-winapp
+# (security/apparmor/boswas-wine-direct); DIRECT_WINE in the policy.
+WINE_DIRECT_PROFILE = "boswas-wine-direct"
+WINE_DIRECT_PROFILE_FILE = "/usr/share/boswas/compat/apparmor/boswas-wine-direct"
 # Written only by the Boswas device agent from a verified, signed Control
 # Plane policy. When present it replaces POLICY_FILE (the device is managed).
 MANAGED_POLICY_FILE = "/var/lib/boswas/compat/policy.conf"

@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+	remove|deconfigure)
+		# Direct Wine is denied only while boswas-compat is installed: unload the
+		# boswas-wine-direct profile (it is not in /etc/apparmor.d, so it is not
+		# loaded again at the next boot).
+		profile=/usr/share/boswas/compat/apparmor/boswas-wine-direct
+		if [ -x /usr/sbin/apparmor_parser ] && [ -f "$profile" ] &&
+			grep -q '^boswas-wine-direct ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+			/usr/sbin/apparmor_parser --remove "$profile" || true
+		fi
+		;;
+esac
+
+#DEBHELPER#
+
+exit 0

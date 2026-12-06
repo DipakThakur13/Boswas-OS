@@ -135,12 +135,24 @@ def check_runtime(ctx: Context) -> None:
 
 
 def wine_version(ctx: Context) -> str | None:
+    """'wine-10.0 (Debian 10.0~repack-6)' from the package database.
+
+    Wine is never run outside a sandbox to ask it: direct execution of the
+    Wine loaders is denied by the boswas-wine-direct AppArmor profile.
+    """
     try:
-        out = subprocess.run([str(paths.system_path(ctx.runtime.loader)), "--version"], capture_output=True,
-                             text=True, timeout=30, stdin=subprocess.DEVNULL).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
+        with open(paths.system_path(paths.DPKG_STATUS), encoding="utf-8", errors="replace") as fh:
+            text = fh.read(64 * 1024 * 1024)
+    except OSError:
         return None
-    return out.splitlines()[0] if out else None
+    for stanza in text.split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in stanza.splitlines() if ": " in line and not line[0].isspace())
+        if fields.get("Package") == "wine64" and fields.get("Status", "").endswith(" installed"):
+            version = fields.get("Version", "")
+            upstream = version.split(":", 1)[-1].split("~", 1)[0].split("-", 1)[0]
+            if re.fullmatch(r"[0-9][0-9.]*", upstream or ""):
+                return f"wine-{upstream} (Debian {version[:64]})"
+    return None
 
 
 # --- architecture ------------------------------------------------------------------

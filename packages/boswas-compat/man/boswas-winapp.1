@@ -94,6 +94,21 @@ inside the sandbox.
 .TP
 .I /etc/boswas/compat/policy.conf
 Device policy (root).
+.B DIRECT_WINE="deny"
+(the default) keeps Windows programs inside
+.BR boswas-winapp :
+the Wine loaders cannot be started directly by an ordinary user (AppArmor
+profile
+.BR boswas-wine-direct ,
+loaded at boot by
+.BR boswas-wine-policy.service ).
+.B DIRECT_WINE="allow"
+is an administrator's opt-out; run
+.B systemctl start boswas-wine-policy.service
+after changing it.
+.TP
+.I /usr/share/boswas/compat/apparmor/boswas-wine-direct
+The AppArmor profile that denies direct Wine.
 .TP
 .I /var/lib/boswas/compat/policy.conf
 Managed device policy, written by the Boswas device agent from a verified,

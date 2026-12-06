@@ -1,0 +1,39 @@
+# Boswas OS: Windows programs run only in the boswas-winapp sandbox.
+#
+# Installed as /usr/share/boswas/compat/apparmor/boswas-wine-direct by
+# boswas-compat (deliberately not in /etc/apparmor.d) and loaded at boot,
+# before anyone can log in, by boswas-wine-policy.service unless DIRECT_WINE
+# in the WinCompat policy (/etc/boswas/compat/policy.conf, or the managed
+# policy of the device's Control Plane) is "allow". The default is "deny".
+#
+# What it does: it attaches to the Wine loaders and wineservers themselves.
+# Started by an unconfined process (a user typing `wine setup.exe`, a script,
+# the Debian wine wrapper scripts), a loader enters this profile, which
+# allows nothing but the terminal and the standard streams it was given: it
+# cannot load a single library, so it stops at once with "Permission denied"
+# and the kernel logs apparmor="DENIED" profile="boswas-wine-direct" (auditd,
+# the journal, and from there the SIEM).
+#
+# What it does not change: inside the sandbox the in-sandbox runner runs
+# under the boswas-winapp profile, which starts these same loaders with "ix"
+# (inherit): they stay in boswas-winapp and never enter this profile.
+#
+# Limits: this closes the direct, unmediated path to Wine for ordinary users.
+# It is not a boundary against a user who brings a Wine build of their own
+# (copied or downloaded binaries run from the home directory); that needs
+# noexec home directories or application allow-listing, which Boswas OS does
+# not enforce. Administrators who need Wine outside the sandbox set
+# DIRECT_WINE="allow" (by policy, audited: /etc/boswas is watched by auditd).
+
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile boswas-wine-direct /usr/lib/wine/{wine,wine64,wineserver32,wineserver64} {
+  # The streams the caller passed stay usable, so the loader's error message
+  # reaches the user. Nothing else is granted: no libraries, no files, no
+  # network, no capabilities, no execution.
+  /dev/null rw,
+  /dev/tty rw,
+  /dev/pts/[0-9]* rw,
+}
