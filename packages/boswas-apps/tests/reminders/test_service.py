@@ -24,6 +24,8 @@ from boswas_apps.reminders.service import ChimePlayer, Service  # noqa: E402
 
 APP = QCoreApplication.instance() or QCoreApplication(["test"])
 PACKAGE_ROOT = str(Path(__file__).resolve().parents[2])
+# The notifier calls org.freedesktop.Notifications through the toolkit (boswas_fluent.notifications).
+TOOLKIT = str(Path(__file__).resolve().parents[4] / "desktop" / "ui" / "qt")
 
 
 class FakeNotifier(QObject):
@@ -384,7 +386,7 @@ class ProgramTest(unittest.TestCase):
             self.env[f"XDG_{name.upper()}_HOME"] = str(self.tmp / name)
         (self.tmp / "run").mkdir(mode=0o700)
         self.env["XDG_RUNTIME_DIR"] = str(self.tmp / "run")
-        self.env["PYTHONPATH"] = PACKAGE_ROOT
+        self.env["PYTHONPATH"] = os.pathsep.join((PACKAGE_ROOT, TOOLKIT))
         self.env["TZ"] = "Europe/Berlin"
 
     def tearDown(self):
