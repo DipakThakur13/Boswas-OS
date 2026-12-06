@@ -13,10 +13,14 @@
 # (IPP over USB through ipp-usb), need no driver. CUPS creates their queues
 # itself; cups-browsed is not needed and stays out of the image.
 # cups-bsd: lpq, the queue with the documents' names for Control Center.
+# cups-pk-helper: the D-Bus service through which Control Center adds and
+# removes printers and cancels print jobs; it asks polkit (an administrator,
+# except for one's own print jobs) and is started only when called.
 # libnss-mdns: printer and scanner addresses ending in .local.
 cups
 cups-client
 cups-bsd
+cups-pk-helper
 ipp-usb
 avahi-daemon
 libnss-mdns
