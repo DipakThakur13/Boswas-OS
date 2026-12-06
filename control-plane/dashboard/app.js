@@ -2001,12 +2001,14 @@
       ["Blocked applications", listText(compat.blocked_applications)],
       ["Allow list", compat.allowed_applications === null || compat.allowed_applications === undefined
         ? "No allow list" : listText(compat.allowed_applications, "Empty: no application may run")],
+      ["Direct Wine", compat.direct_wine === "allow" ? "Allowed outside the sandbox" : "Denied (sandbox only)"],
     ]);
   }
 
-  function agentFacts(a, u) {
+  function agentFacts(a, u, s) {
     const agent = a || {};
     const updates = u || {};
+    const security = s || {};
     return facts([
       ["Heartbeat interval", agent.heartbeat_seconds ? `${agent.heartbeat_seconds} s` : null],
       ["Inventory interval", agent.inventory_seconds ? `${agent.inventory_seconds} s` : null],
@@ -2014,6 +2016,8 @@
         ? h("div", { class: "chips" }, agent.allowed_commands.map((t) => h("span", { class: "chip" }, humanize(t))))
         : "None"],
       ["Agent updates", humanize(updates.agent_updates)],
+      ["Update channel", updates.channel ? humanize(updates.channel) : "Device default (update.conf)"],
+      ["Required EDR agent", security.required_edr ? mono(security.required_edr) : "None"],
     ]);
   }
 
@@ -2089,7 +2093,7 @@
           ["Issued", timeEl(doc.issued_at)],
           ["Published by", policy.created_by],
         ])),
-        panel("Agent and updates", null, agentFacts(doc.agent, doc.updates)),
+        panel("Agent and updates", null, agentFacts(doc.agent, doc.updates, doc.security)),
         panel("Windows applications", { wide: true }, compatFacts(doc.compat))),
       panel("History", { wide: true }, dataTable("Policy history", [
         { label: "Version", cell: (v) => mono(v.version) },
@@ -2133,8 +2137,8 @@
       { value: "managed", label: "Managed (Update agent is accepted)" },
     ], updates.agent_updates);
     const directWine = selectEl([
-      { value: "deny", label: "Deny: Windows programs run only in their sandbox" },
-      { value: "allow", label: "Allow Wine outside the sandbox (administrators only)" },
+      { value: "deny", label: "Deny (sandbox only)" },
+      { value: "allow", label: "Allow outside the sandbox" },
     ], compat.direct_wine === "allow" ? "allow" : "deny");
     const updateChannel = selectEl([{ value: "", label: "Device default (update.conf)" }]
       .concat(UPDATE_CHANNELS.map((c) => ({ value: c, label: humanize(c) }))), updates.channel || "");
@@ -2167,7 +2171,7 @@
       commands.node,
       h("h3", null, "Device security and updates"),
       h("div", { class: "form-grid" },
-        field("Direct Wine", directWine, "Deny keeps every Windows program in boswas-winapp's sandbox."),
+        field("Direct Wine", directWine, "Deny keeps every Windows program in boswas-winapp's sandbox; allow is an administrators' opt-out."),
         field("Update channel", updateChannel, "The Boswas repository suite the device follows; the address and key stay the device's own."),
         field("Required EDR agent", requiredEdr, "mdatp, wazuh-agent, falcon-sensor or a systemd service name; empty: none. Devices without it running are non-compliant.")),
       errors,
