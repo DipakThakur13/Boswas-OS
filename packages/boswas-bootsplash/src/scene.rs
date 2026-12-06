@@ -6,8 +6,11 @@
 //! Fluent manner: an arc with round ends that lengthens and shortens while
 //! it turns, or shows a reported percentage. A message from the boot scripts
 //! is one line under the ring. To unlock a disk the mark glides up and the
-//! prompt slides in: a title, the name of the disk and a text box. While the
-//! system shuts down or restarts: the mark, the ring and one line of text.
+//! prompt slides in: a title, the name of the disk and a text box. When the
+//! TPM did not unlock the disk, the prompt asks for its recovery key instead:
+//! the key's ID under the title, and a wider box that shows the digits in
+//! groups of six as they are typed, like BitLocker's recovery screen. While
+//! the system shuts down or restarts: the mark, the ring and one line of text.
 //! How everything moves is [`crate::motion`]'s; a [`View`] is one moment.
 //!
 //! The picture is kept as a short list of items in fixed slots.
@@ -32,6 +35,27 @@ use crate::text::Font;
 /// Most dots the text box shows, so that a long passphrase does not reveal
 /// its exact length to someone watching the screen.
 pub const MAX_DOTS: usize = 24;
+
+/// Digits of a recovery key, and of one of its groups.
+pub const RECOVERY_DIGITS: usize = 48;
+pub const RECOVERY_GROUP: usize = 6;
+/// The digits with a dash between groups.
+pub const RECOVERY_TEXT: usize = RECOVERY_DIGITS + RECOVERY_DIGITS / RECOVERY_GROUP - 1;
+
+/// The digits typed so far in groups of six (`123456-789012-34`), into `out`;
+/// returns the length. Anything but a digit is skipped.
+pub fn group_digits(digits: &[u8], out: &mut [u8; RECOVERY_TEXT]) -> usize {
+    let mut len = 0;
+    for (count, &digit) in digits.iter().filter(|b| b.is_ascii_digit()).take(RECOVERY_DIGITS).enumerate() {
+        if count > 0 && count % RECOVERY_GROUP == 0 {
+            out[len] = b'-';
+            len += 1;
+        }
+        out[len] = digit;
+        len += 1;
+    }
+    len
+}
 
 /// Largest size of a logical pixel (`build.rs` flattens curves for it).
 pub const MAX_UNIT: f32 = 3.2;
@@ -136,7 +160,36 @@ pub enum Tone {
     Error,
 }
 
-/// The visible part of a passphrase prompt. Never holds the passphrase.
+/// What the unlock screen shows when the TPM did not unlock the disk.
+#[derive(Clone, Copy, PartialEq)]
+pub struct RecoveryView<'a> {
+    /// The line under the title: the recovery key's ID (and the disk's name
+    /// when its passphrase is taken as well).
+    pub detail: &'a str,
+    /// Why the TPM did not unlock it, in one short sentence.
+    pub reason: &'a str,
+    /// What to type.
+    pub hint: &'a str,
+    /// The digits typed so far, shown in groups (only a recovery key is
+    /// taken), like BitLocker's recovery screen; None when the disk's
+    /// passphrase is taken as well: then the box shows dots.
+    pub digits: Option<&'a [u8]>,
+    /// Enter was pressed before all digits were typed.
+    pub incomplete: bool,
+}
+
+impl std::fmt::Debug for RecoveryView<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecoveryView")
+            .field("detail", &self.detail)
+            .field("digits", &self.digits.map(<[u8]>::len))
+            .field("incomplete", &self.incomplete)
+            .finish()
+    }
+}
+
+/// The visible part of a passphrase prompt. Never holds the passphrase; a
+/// recovery key being typed is shown (and so held here) like BitLocker shows it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PromptView<'a> {
     /// What the client asked, for example `Please unlock disk sda3_crypt`.
@@ -148,12 +201,14 @@ pub struct PromptView<'a> {
     pub caret: bool,
     /// Horizontal offset of the text box in logical pixels (see [`shake_offset`]).
     pub shake: f32,
+    /// The recovery key is asked for (the TPM did not unlock the disk).
+    pub recovery: Option<RecoveryView<'a>>,
 }
 
 impl<'a> PromptView<'a> {
     /// An empty text box at rest.
     pub fn new(text: &'a str) -> Self {
-        Self { text, dots: 0, caps_lock: false, caret: true, shake: 0.0 }
+        Self { text, dots: 0, caps_lock: false, caret: true, shake: 0.0, recovery: None }
     }
 }
 
@@ -198,20 +253,33 @@ struct PromptLines<'a> {
 /// says what to do and the name goes on a line of its own. Any other prompt
 /// is shown as it came, under a neutral title.
 fn prompt_lines(text: &str) -> PromptLines<'_> {
-    let text = text.trim().trim_end_matches(':').trim_end();
-    // cryptsetup-initramfs, systemd-cryptsetup, cryptsetup itself.
-    for phrase in ["Please unlock disk ", "Please enter passphrase for disk ", "Enter passphrase for "] {
-        let name = text.strip_prefix(phrase).map(str::trim).filter(|name| !name.is_empty());
-        if let Some(detail) = name {
-            return PromptLines { title: "Unlock your disk", detail, hint: "Press Enter to unlock" };
-        }
+    if let Some(detail) = prompt_disk(text) {
+        return PromptLines { title: "Unlock your disk", detail, hint: "Press Enter to unlock" };
     }
+    let text = text.trim().trim_end_matches(':').trim_end();
     PromptLines { title: "Enter your passphrase", detail: text, hint: "Press Enter to continue" }
 }
+
+/// The name of the disk a disk-unlock prompt asks for, if it is one.
+pub fn prompt_disk(text: &str) -> Option<&str> {
+    let text = text.trim().trim_end_matches(':').trim_end();
+    // cryptsetup-initramfs, systemd-cryptsetup, cryptsetup itself.
+    ["Please unlock disk ", "Please enter passphrase for disk ", "Enter passphrase for "]
+        .iter()
+        .find_map(|phrase| text.strip_prefix(phrase).map(str::trim).filter(|name| !name.is_empty()))
+}
+
+/// What a rejected recovery key, or a rejected passphrase or recovery key, is
+/// reported as instead of [`REJECTED`].
+const RECOVERY_REJECTED: &str = "That recovery key did not work. Check its ID and try again.";
+const EITHER_REJECTED: &str = "That did not unlock the disk. Try again.";
 
 fn contains_ignore_case(text: &str, phrase: &str) -> bool {
     text.as_bytes().windows(phrase.len()).any(|window| window.eq_ignore_ascii_case(phrase.as_bytes()))
 }
+
+/// What a rejected passphrase is reported as.
+const REJECTED: &str = "That passphrase did not work. Try again.";
 
 /// The line shown for an error. What the disk-unlock scripts report after a
 /// passphrase did not open the disk becomes one short sentence; any other
@@ -219,7 +287,7 @@ fn contains_ignore_case(text: &str, phrase: &str) -> bool {
 fn error_line(text: &str) -> &str {
     let rejected = ["bad password", "bad passphrase", "incorrect pass", "wrong pass", "no key available"];
     if rejected.iter().any(|phrase| contains_ignore_case(text, phrase)) {
-        "That passphrase did not work. Try again."
+        REJECTED
     } else {
         text
     }
@@ -275,6 +343,42 @@ enum Kind<S> {
     Caret {
         alpha: u8,
     },
+    /// The wider text box of the recovery key, with the digits typed so far.
+    Digits {
+        typed: Typed,
+        shift: i32,
+        slide: i32,
+        alpha: u8,
+    },
+}
+
+/// The digits of a recovery key on screen: a fixed array, so that comparing
+/// and keeping them allocates nothing and leaves no copy behind on the heap.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Typed {
+    digits: [u8; RECOVERY_DIGITS],
+    count: u8,
+}
+
+impl Typed {
+    fn new(digits: &[u8]) -> Self {
+        let mut typed = Typed { digits: [0; RECOVERY_DIGITS], count: 0 };
+        for (slot, &digit) in typed.digits.iter_mut().zip(digits.iter().filter(|b| b.is_ascii_digit())) {
+            *slot = digit;
+            typed.count += 1;
+        }
+        typed
+    }
+
+    fn digits(&self) -> &[u8] {
+        &self.digits[..self.count as usize]
+    }
+}
+
+impl std::fmt::Debug for Typed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Typed({} digits)", self.count)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -312,6 +416,10 @@ fn same(shown: &Shown, fresh: &Fresh<'_>) -> bool {
                 Kind::Field { dots: b, shift: sb, slide: lb, alpha: ab },
             ) => a == b && sa == sb && la == lb && aa == ab,
             (Kind::Caret { alpha: a }, Kind::Caret { alpha: b }) => a == b,
+            (
+                Kind::Digits { typed: a, shift: sa, slide: la, alpha: aa },
+                Kind::Digits { typed: b, shift: sb, slide: lb, alpha: ab },
+            ) => a == b && sa == sb && la == lb && aa == ab,
             _ => false,
         }
 }
@@ -319,6 +427,10 @@ fn same(shown: &Shown, fresh: &Fresh<'_>) -> bool {
 /// Remember `fresh` as what is on screen. A label that replaces a label
 /// reuses its text buffer.
 fn keep(shown: &mut Shown, fresh: &Fresh<'_>) {
+    // Digits of a recovery key that leave the screen leave no copy behind.
+    if let Some(Item { kind: Kind::Digits { typed, .. }, .. }) = shown.as_mut() {
+        zeroize::Zeroize::zeroize(&mut typed.digits);
+    }
     let Some(fresh) = fresh else {
         *shown = None;
         return;
@@ -337,6 +449,7 @@ fn keep(shown: &mut Shown, fresh: &Fresh<'_>) {
         (&Kind::Ring { start, sweep, track, alpha }, _) => Kind::Ring { start, sweep, track, alpha },
         (&Kind::Field { dots, shift, slide, alpha }, _) => Kind::Field { dots, shift, slide, alpha },
         (&Kind::Caret { alpha }, _) => Kind::Caret { alpha },
+        (&Kind::Digits { typed, shift, slide, alpha }, _) => Kind::Digits { typed, shift, slide, alpha },
     };
     *shown = Some(Item { rect: fresh.rect, kind });
 }
@@ -386,6 +499,9 @@ pub struct Layout {
     pub field: Rect,
     /// The text box at rest.
     pub text_box: Rect,
+    /// The wider box of a recovery key, at rest and with its shake.
+    pub recovery_box: Rect,
+    pub recovery_field: Rect,
     pub prompt_line: Rect,
     pub prompt_second_line: Rect,
     /// Inside the text box: the padding left of the first dot, the distance
@@ -469,6 +585,11 @@ impl Layout {
         );
         let swing = (SHAKE_REACH * unit).ceil() as i32 + 1;
         let field = Rect::new(text_box.x - swing, text_box.y - 1, text_box.w + swing * 2, text_box.h + 2);
+        // Wide enough for 48 digits and 7 dashes of body text with the padding.
+        let recovery_w = u(500.0).min(w - u(32.0)).max(1.0);
+        let recovery_box = Rect::new((cx - recovery_w / 2.0).round() as i32, text_box.y, recovery_w as i32, text_box.h);
+        let recovery_field =
+            Rect::new(recovery_box.x - swing, recovery_box.y - 1, recovery_box.w + swing * 2, recovery_box.h + 2);
         let prompt_line = line(text_box.bottom() as f32 + u(8.0), assets::CAPTION);
         let prompt_second_line = line(prompt_line.bottom() as f32 + u(4.0), assets::CAPTION);
         // Dots from the left, 12 logical pixels in and 10 apart: all
@@ -496,6 +617,8 @@ impl Layout {
             detail,
             field,
             text_box,
+            recovery_box,
+            recovery_field,
             prompt_line,
             prompt_second_line,
             box_padding: box_padding as i32,
@@ -512,6 +635,14 @@ impl Layout {
         let b = self.text_box;
         let left = b.x + shift + self.box_padding + self.dot_pitch * dots.min(MAX_DOTS) as i32;
         Rect::new(left, b.y + (b.h - self.caret.1) / 2, self.caret.0, self.caret.1)
+    }
+
+    /// Where the caret is after the digits of a recovery key that take
+    /// `width` pixels, with the box moved sideways by `shift` pixels.
+    pub fn recovery_caret_rect(&self, width: f32, shift: i32) -> Rect {
+        let b = self.recovery_box;
+        let left = b.x + shift + self.box_padding + width.ceil() as i32 + (self.unit.round() as i32).max(1);
+        Rect::new(left.min(b.right() - self.box_padding), b.y + (b.h - self.caret.1) / 2, self.caret.0, self.caret.1)
     }
 
     /// The background of this display: the bloom behind the mark.
@@ -587,28 +718,69 @@ fn compose<'a>(l: &Layout, view: &View<'a>) -> [Fresh<'a>; SLOTS] {
     let unlock = view.prompt.filter(|_| prompt > 0.0);
     if let Some(p) = unlock {
         let lines = prompt_lines(p.text);
+        let recovery = p.recovery;
+        let digits = recovery.and_then(|r| r.digits);
         let opacity = text * prompt;
-        items[SLOT_TITLE] = label(moved(l.title, slide), lines.title, assets::SUBTITLE, assets::TEXT, opacity);
-        if !lines.detail.is_empty() {
-            items[SLOT_DETAIL] =
-                label(moved(l.detail, slide), lines.detail, assets::BODY, assets::TEXT_SECONDARY, opacity);
+        let (title, detail) = match recovery {
+            Some(r) if digits.is_some() => ("Enter the recovery key", r.detail),
+            Some(r) => (lines.title, r.detail),
+            None => (lines.title, lines.detail),
+        };
+        items[SLOT_TITLE] = label(moved(l.title, slide), title, assets::SUBTITLE, assets::TEXT, opacity);
+        if !detail.is_empty() {
+            items[SLOT_DETAIL] = label(moved(l.detail, slide), detail, assets::BODY, assets::TEXT_SECONDARY, opacity);
         }
         let shift = (p.shake.clamp(-SHAKE_REACH, SHAKE_REACH) * l.unit).round() as i32;
         let dots = p.dots.min(MAX_DOTS);
         let alpha = level(opacity);
         if alpha > 0 {
-            items[SLOT_FIELD] =
-                Some(Item { rect: moved(l.field, slide), kind: Kind::Field { dots, shift, slide, alpha } });
-            if p.caret {
-                let rect = moved(l.caret_rect(dots, shift), slide);
-                items[SLOT_CARET] = Some(Item { rect, kind: Kind::Caret { alpha } });
+            match digits {
+                Some(typed) => {
+                    let typed = Typed::new(typed);
+                    items[SLOT_FIELD] = Some(Item {
+                        rect: moved(l.recovery_field, slide),
+                        kind: Kind::Digits { typed, shift, slide, alpha },
+                    });
+                    if p.caret {
+                        let mut text = [0u8; RECOVERY_TEXT];
+                        let len = group_digits(typed.digits(), &mut text);
+                        let shown = std::str::from_utf8(&text[..len]).unwrap_or("");
+                        let px = l.text_px(DIGITS_STYLE);
+                        let width = Font::fitted_width(shown, DIGITS_STYLE.weight, px, l.recovery_box.w as f32);
+                        zeroize::Zeroize::zeroize(&mut text);
+                        let width = if len == 0 { 0.0 } else { width };
+                        let rect = moved(l.recovery_caret_rect(width, shift), slide);
+                        items[SLOT_CARET] = Some(Item { rect, kind: Kind::Caret { alpha } });
+                    }
+                }
+                None => {
+                    items[SLOT_FIELD] =
+                        Some(Item { rect: moved(l.field, slide), kind: Kind::Field { dots, shift, slide, alpha } });
+                    if p.caret {
+                        let rect = moved(l.caret_rect(dots, shift), slide);
+                        items[SLOT_CARET] = Some(Item { rect, kind: Kind::Caret { alpha } });
+                    }
+                }
             }
         }
-        let (hint, hint_colour) =
-            if p.caps_lock { ("Caps Lock is on", assets::WARNING) } else { (lines.hint, assets::TEXT_MUTED) };
+        let (hint, hint_colour) = match recovery {
+            Some(r) if r.incomplete => ("The recovery key has 48 digits.", assets::WARNING),
+            Some(_) if p.caps_lock && digits.is_none() => ("Caps Lock is on", assets::WARNING),
+            Some(r) => (r.hint, assets::TEXT_MUTED),
+            None if p.caps_lock => ("Caps Lock is on", assets::WARNING),
+            None => (lines.hint, assets::TEXT_MUTED),
+        };
         // A message belongs to the box, so it goes right under it and the
-        // hint moves down a line.
-        let hint_line = match message.filter(|_| reveal >= 0.5) {
+        // hint moves down a line. Without one, a recovery prompt says there
+        // why the TPM did not unlock the disk.
+        let upper = match message.filter(|_| reveal >= 0.5) {
+            Some((words, colour)) if words == REJECTED && recovery.is_some() => {
+                Some((if digits.is_some() { RECOVERY_REJECTED } else { EITHER_REJECTED }, colour))
+            }
+            Some(found) => Some(found),
+            None => recovery.map(|r| (r.reason, assets::TEXT_SECONDARY)).filter(|(words, _)| !words.is_empty()),
+        };
+        let hint_line = match upper {
             Some((words, colour)) => {
                 items[SLOT_MESSAGE] = label(moved(l.prompt_line, slide), words, assets::CAPTION, colour, opacity);
                 l.prompt_second_line
@@ -784,8 +956,14 @@ impl Scene {
             Kind::Label { text, progress, style, colour, alpha } => {
                 self.draw_label(&item.rect, text, progress, style, colour, opacity(alpha), clip)
             }
-            Kind::Field { dots, shift, slide, alpha } => self.draw_field(dots, shift, slide, opacity(alpha), clip),
+            Kind::Field { dots, shift, slide, alpha } => {
+                self.draw_field(self.layout.text_box, dots, shift, slide, opacity(alpha), clip)
+            }
             Kind::Caret { alpha } => self.canvas.fill_rect_faded(clip, assets::TEXT, opacity(alpha)),
+            Kind::Digits { typed, shift, slide, alpha } => {
+                self.draw_field(self.layout.recovery_box, 0, shift, slide, opacity(alpha), clip);
+                self.draw_digits(&typed, shift, slide, opacity(alpha), clip);
+            }
         }
     }
 
@@ -881,10 +1059,10 @@ impl Scene {
     /// along its bottom edge. One dot per typed character (at most
     /// [`MAX_DOTS`]) from the left. `shift` moves all of it sideways, `slide`
     /// down.
-    fn draw_field(&mut self, dots: usize, shift: i32, slide: i32, opacity: f32, clip: &Rect) {
+    fn draw_field(&mut self, base: Rect, dots: usize, shift: i32, slide: i32, opacity: f32, clip: &Rect) {
         let unit = self.layout.unit;
         let u = |v: f32| (v * unit).round();
-        let b = moved(self.layout.text_box, slide);
+        let b = moved(base, slide);
         let (x, y, w, h) = ((b.x + shift) as f32, b.y as f32, b.w as f32, b.h as f32);
         let radius = assets::RADIUS_CONTROL * unit;
         let stroke = u(1.0).max(1.0);
@@ -929,6 +1107,41 @@ impl Scene {
         }
     }
 }
+
+impl Scene {
+    /// The digits of a recovery key in their box, in groups of six from the
+    /// left, through a buffer on the stack that is wiped afterwards.
+    fn draw_digits(&mut self, typed: &Typed, shift: i32, slide: i32, opacity: f32, clip: &Rect) {
+        let mut text = [0u8; RECOVERY_TEXT];
+        let len = group_digits(typed.digits(), &mut text);
+        if len > 0 {
+            let b = moved(self.layout.recovery_box, slide);
+            let px = self.layout.text_px(DIGITS_STYLE);
+            let baseline = b.y as f32
+                + (b.h as f32 - Font::line_height(DIGITS_STYLE.weight, px)) / 2.0
+                + Font::ascent(DIGITS_STYLE.weight, px);
+            let x = (b.x + shift + self.layout.box_padding) as f32;
+            let room = (b.w - self.layout.box_padding * 2) as f32;
+            let shown = std::str::from_utf8(&text[..len]).unwrap_or("");
+            self.font.draw_fitted(
+                &mut self.canvas,
+                clip,
+                x,
+                baseline,
+                shown,
+                room,
+                DIGITS_STYLE.weight,
+                px,
+                assets::TEXT,
+                opacity,
+            );
+        }
+        zeroize::Zeroize::zeroize(&mut text);
+    }
+}
+
+/// The type of the digits of a recovery key in their box.
+const DIGITS_STYLE: TextStyle = assets::BODY;
 
 /// Make a client-supplied string safe to lay out: one line, no control
 /// characters, bounded length; appended to `out`.

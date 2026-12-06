@@ -18,6 +18,13 @@
 //!     prompt-empty, prompt    the unlock screen, empty and with nine characters
 //!     prompt-wrong            after a rejected passphrase, with Caps Lock on
 //!     prompt-shake            a tenth of a second into the shake of the box
+//!     recovery-empty          the TPM did not unlock the disk: the recovery key
+//!                             prompt with the key's ID, nothing typed yet
+//!     recovery                the same with 21 digits typed (shown in groups)
+//!     recovery-full           all 48 digits typed
+//!     recovery-short          Enter pressed before the last digit
+//!     recovery-wrong          after a rejected recovery key
+//!     recovery-passphrase     a disk with a passphrase too: dots, the key's ID
 //!     shutdown-fade-in        the shutdown screen a tenth of a second in
 //!     shutdown, reboot        the mark, the ring and the status line
 //!     fade-1, fade-2          `quit`: a third and two thirds into the fade
@@ -43,7 +50,7 @@ use boswas_bootsplash::assets::{self, Weight};
 use boswas_bootsplash::gfx::{Canvas, Rect, Rgb};
 use boswas_bootsplash::motion::{self, Choreography, Opening};
 use boswas_bootsplash::png;
-use boswas_bootsplash::scene::{self, Mode, PromptView, Scene, Tone, View};
+use boswas_bootsplash::scene::{self, Mode, PromptView, RecoveryView, Scene, Tone, View};
 use boswas_bootsplash::text::Font;
 
 const PROMPT: &str = "Please unlock disk nvme0n1p3_crypt";
@@ -148,6 +155,43 @@ fn stills(dir: &Path, w: u32, h: u32) {
     view.prompt = Some(wrong);
     scene.render(&view);
     save(scene.canvas(), dir, &format!("{tag}-prompt-shake.png"));
+
+    // The TPM did not unlock the disk: the recovery key, like BitLocker's recovery screen.
+    let recovery = RecoveryView {
+        detail: "Recovery key ID: 1A2B3C4D",
+        reason: "The TPM did not unlock the disk: the start-up changed since it was set up.",
+        hint: "Type the 48 digits; the dashes are added for you",
+        digits: Some(b""),
+        incomplete: false,
+    };
+    let digits = b"482019376512903847561029384756102938475610293847";
+    for (name, typed, incomplete, message) in [
+        ("recovery-empty", 0, false, None),
+        ("recovery", 21, false, None),
+        ("recovery-full", 48, false, None),
+        ("recovery-short", 33, true, None),
+        ("recovery-wrong", 0, false, Some((REJECTED, Tone::Error))),
+    ] {
+        let mut view = View::new(Mode::Boot).with_prompt(PromptView {
+            recovery: Some(RecoveryView { digits: Some(&digits[..typed]), incomplete, ..recovery }),
+            ..PromptView::new(PROMPT)
+        });
+        view.message = message;
+        scene.render(&view);
+        save(scene.canvas(), dir, &format!("{tag}-{name}.png"));
+    }
+    let view = View::new(Mode::Boot).with_prompt(PromptView {
+        dots: 6,
+        recovery: Some(RecoveryView {
+            detail: "nvme0n1p3_crypt, recovery key ID 1A2B3C4D",
+            hint: "Enter the disk's passphrase or its recovery key, then press Enter",
+            digits: None,
+            ..recovery
+        }),
+        ..PromptView::new(PROMPT)
+    });
+    scene.render(&view);
+    save(scene.canvas(), dir, &format!("{tag}-recovery-passphrase.png"));
 
     let down = Choreography::new(Opening::FadeIn, true, 0.0);
     scene.render(&at(&down, 0.1, Mode::Shutdown));

@@ -21,10 +21,10 @@ use crate::editor::{Key, KeyDecoder, Passphrase};
 use crate::motion::{Choreography, Opening};
 use crate::output::headless::HeadlessOutput;
 use crate::output::{open_display, reopen_display, Output};
-use crate::proto::{self, FrameReader, Request, Response};
+use crate::proto::{self, FrameReader, Recovery, RecoveryReason, Request, Response};
 use crate::runtime::{Lock, RunDir};
 use crate::sandbox;
-use crate::scene::{self, Mode, PromptView, Scene, Tone, View};
+use crate::scene::{self, Mode, PromptView, RecoveryView, Scene, Tone, View};
 use crate::sys;
 use crate::tty::{Console, DEFAULT_TTY};
 
@@ -49,6 +49,8 @@ const HELPER_WAIT: Duration = Duration::from_millis(500);
 /// Most clients served at once, and most prompts waiting.
 const MAX_CLIENTS: usize = 16;
 const MAX_ASKS: usize = 8;
+/// Most disks whose prompts ask for a recovery key.
+const MAX_RECOVERIES: usize = 8;
 
 /// How the daemon was asked to run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -237,6 +239,43 @@ struct Ask {
     prompt: String,
 }
 
+/// A disk the TPM did not unlock: its prompt asks for the recovery key.
+/// The lines are made once, when the initramfs reports it.
+struct RecoveryPrompt {
+    disk: String,
+    /// The disk has a passphrase too: either is taken, the box shows dots.
+    passphrase: bool,
+    detail: String,
+    reason: &'static str,
+    hint: &'static str,
+}
+
+impl RecoveryPrompt {
+    fn new(r: Recovery) -> Self {
+        let detail = if r.passphrase {
+            format!("{}, recovery key ID {}", r.disk, r.key_id)
+        } else {
+            format!("Recovery key ID: {}", r.key_id)
+        };
+        let reason = match r.reason {
+            RecoveryReason::TpmRefused => "The TPM did not unlock the disk: the start-up changed since it was set up.",
+            RecoveryReason::NoTpm => "The TPM did not unlock the disk: no TPM was found.",
+            RecoveryReason::TpmError => "The TPM did not unlock the disk: it did not answer.",
+        };
+        let hint = if r.passphrase {
+            "Enter the disk's passphrase or its recovery key, then press Enter"
+        } else {
+            "Type the 48 digits; the dashes are added for you"
+        };
+        Self { disk: r.disk, passphrase: r.passphrase, detail, reason, hint }
+    }
+
+    /// Only the recovery key is taken (the disk has no passphrase).
+    fn digits_only(&self) -> bool {
+        !self.passphrase
+    }
+}
+
 struct Message {
     text: String,
     tone: Tone,
@@ -261,6 +300,10 @@ pub struct Daemon {
     next_client: u64,
     asks: VecDeque<Ask>,
     passphrase: Passphrase,
+    /// Disks whose prompts ask for the recovery key (see [`RecoveryPrompt`]).
+    recoveries: Vec<RecoveryPrompt>,
+    /// Enter was pressed before all digits of a recovery key were typed.
+    incomplete: bool,
     decoder: KeyDecoder,
     mode: Mode,
     message: Option<Message>,
@@ -295,6 +338,40 @@ pub struct Daemon {
     /// Held while this process is the boot screen and no supervisor holds
     /// it (a worker in the foreground).
     lock: Option<Lock>,
+}
+
+/// The recovery prompt of the disk a prompt asks for, if the TPM did not unlock it.
+fn find_recovery<'a>(recoveries: &'a [RecoveryPrompt], prompt: &str) -> Option<&'a RecoveryPrompt> {
+    let disk = scene::prompt_disk(prompt)?;
+    recoveries.iter().find(|r| r.disk == disk)
+}
+
+/// What the unlock screen shows of a disk's recovery prompt.
+fn recovery_view<'a>(found: Option<&'a RecoveryPrompt>, typed: &'a [u8], incomplete: bool) -> Option<RecoveryView<'a>> {
+    found.map(|r| RecoveryView {
+        detail: &r.detail,
+        reason: r.reason,
+        hint: r.hint,
+        digits: r.digits_only().then_some(typed),
+        incomplete,
+    })
+}
+
+/// A recovery key as its keyslot holds it (`123456-...-345678`) when `typed`
+/// is 48 digits with or without spaces, dots or dashes between them; anything
+/// else is returned unchanged (it may be the disk's passphrase).
+fn recovery_key_form(typed: zeroize::Zeroizing<Vec<u8>>) -> zeroize::Zeroizing<Vec<u8>> {
+    let digits = typed.iter().filter(|b| b.is_ascii_digit()).count();
+    let only = typed.iter().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b'-' | b'.'));
+    if digits != scene::RECOVERY_DIGITS || !only {
+        return typed;
+    }
+    let mut text = [0u8; scene::RECOVERY_TEXT];
+    let len = scene::group_digits(&typed, &mut text);
+    let mut out = zeroize::Zeroizing::new(Vec::with_capacity(scene::RECOVERY_TEXT));
+    out.extend_from_slice(&text[..len]);
+    zeroize::Zeroize::zeroize(&mut text);
+    out
 }
 
 /// The time between animation frames on a display that refreshes
@@ -487,6 +564,8 @@ impl Daemon {
             next_client: 1,
             asks: VecDeque::new(),
             passphrase: Passphrase::new(),
+            recoveries: Vec::new(),
+            incomplete: false,
             decoder: KeyDecoder::new(),
             message: None,
             progress: None,
@@ -533,17 +612,24 @@ impl Daemon {
             _ => 0.0,
         };
         // The view borrows the prompt and the message; nothing is copied for a frame.
-        let (passphrase, caps_lock) = (&self.passphrase, self.caps_lock);
+        let (passphrase, caps_lock, incomplete) = (&self.passphrase, self.caps_lock, self.incomplete);
+        let recoveries = &self.recoveries;
         let asked = self.asks.front().map(|ask| PromptView {
             text: &ask.prompt,
             dots: passphrase.chars(),
             caps_lock,
             caret,
             shake,
+            recovery: recovery_view(find_recovery(recoveries, &ask.prompt), passphrase.bytes(), incomplete),
         });
-        // An answered prompt fades out with its dots, without a caret.
-        let fading =
-            self.fading.as_ref().map(|(text, dots)| PromptView { dots: *dots, caret: false, ..PromptView::new(text) });
+        // An answered prompt fades out with its dots (a recovery key's box
+        // empty), without a caret.
+        let fading = self.fading.as_ref().map(|(text, dots)| PromptView {
+            dots: *dots,
+            caret: false,
+            recovery: recovery_view(find_recovery(recoveries, text), &[], false),
+            ..PromptView::new(text)
+        });
         let view = View {
             mode: self.mode,
             prompt: asked.or(fading),
@@ -604,6 +690,16 @@ impl Daemon {
 
     fn prompting(&self) -> bool {
         !self.asks.is_empty()
+    }
+
+    /// The recovery prompt of the disk a prompt asks for, if the TPM did not unlock it.
+    fn recovery_for(&self, prompt: &str) -> Option<&RecoveryPrompt> {
+        find_recovery(&self.recoveries, prompt)
+    }
+
+    /// The open prompt takes only the digits of a recovery key.
+    fn digits_only(&self) -> bool {
+        self.asks.front().and_then(|ask| self.recovery_for(&ask.prompt)).is_some_and(RecoveryPrompt::digits_only)
     }
 
     /// Seconds on the choreography's clock at `now`.
@@ -868,6 +964,7 @@ impl Daemon {
     /// none is left, glide back to the boot screen.
     fn begin_prompt(&mut self) {
         self.passphrase.clear();
+        self.incomplete = false;
         self.shake_from = None;
         let now = Instant::now();
         self.choreo.prompt(!self.asks.is_empty(), self.clock(now));
@@ -959,6 +1056,14 @@ impl Daemon {
                     Err(e) => Response::Error(format!("{path}: {e}")),
                 })
             }
+            Request::Recovery(recovery) => {
+                self.recoveries.retain(|r| r.disk != recovery.disk);
+                if self.recoveries.len() >= MAX_RECOVERIES {
+                    self.recoveries.remove(0);
+                }
+                self.recoveries.push(RecoveryPrompt::new(recovery));
+                Some(Response::Ok)
+            }
             Request::Snapshot { name } => {
                 self.render();
                 let saved = match (self.output.as_mut(), self.scenes.first()) {
@@ -993,7 +1098,17 @@ impl Daemon {
                 }
                 Key::Enter if self.prompting() => self.finish_prompt(),
                 key if self.prompting() => {
-                    self.passphrase.apply(key);
+                    // A recovery key is digits only, 48 of them; the dashes
+                    // between the groups are the screen's.
+                    let accept = match key {
+                        Key::Byte(b) if self.digits_only() => {
+                            b.is_ascii_digit() && self.passphrase.chars() < scene::RECOVERY_DIGITS
+                        }
+                        _ => true,
+                    };
+                    if accept && self.passphrase.apply(key) {
+                        self.incomplete = false;
+                    }
                     // The caret is solid while typing, as in any text box.
                     self.caret_from = Instant::now();
                 }
@@ -1003,9 +1118,19 @@ impl Daemon {
     }
 
     fn finish_prompt(&mut self) {
+        // A recovery key is sent whole: Enter before the last digit only says so.
+        if self.digits_only() && self.passphrase.chars() != scene::RECOVERY_DIGITS {
+            self.incomplete = true;
+            self.shake_from = Some(Instant::now());
+            return;
+        }
+        let recovery = self.asks.front().is_some_and(|ask| self.recovery_for(&ask.prompt).is_some());
         let Some(ask) = self.asks.pop_front() else { return };
         let dots = self.passphrase.chars();
-        let response = Response::Password(self.passphrase.take());
+        let typed = self.passphrase.take();
+        // The disk's keyslot holds the recovery key with its dashes; what was
+        // typed as 48 digits (with or without separators) is sent that way.
+        let response = Response::Password(if recovery { recovery_key_form(typed) } else { typed });
         if !self.reply(ask.client, &response) {
             self.drop_client(ask.client);
         }
@@ -1796,6 +1921,53 @@ mod tests {
         assert_eq!(daemon.handle(8, Request::Message { text: REJECTED.into() }), Some(Response::Ok));
         type_keys(&mut daemon, &mut master, b"\r");
         assert!(daemon.message.is_none() && daemon.shake_from.is_none());
+        drop(daemon);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_typed_recovery_key_is_sent_with_its_dashes() {
+        let key = "123456-234567-345678-456789-567890-678901-789012-890123";
+        let form = |typed: &str| {
+            String::from_utf8(recovery_key_form(zeroize::Zeroizing::new(typed.as_bytes().to_vec())).to_vec())
+        };
+        assert_eq!(form(&key.replace('-', "")).unwrap(), key);
+        assert_eq!(form(&key.replace('-', " ")).unwrap(), key);
+        assert_eq!(form(key).unwrap(), key);
+        // Anything else may be a passphrase: unchanged.
+        for other in ["correct horse", "12345", &key[1..], &format!("{key}1"), &key.replace('1', "x")] {
+            assert_eq!(form(other).unwrap(), other);
+        }
+    }
+
+    #[test]
+    fn recovery_requests_are_remembered_per_disk_and_bounded() {
+        let Rig { mut daemon, dir, mut master, .. } = rig("recovery-requests");
+        let report = |disk: &str, passphrase: bool| {
+            Request::Recovery(proto::Recovery {
+                disk: disk.into(),
+                key_id: "00ABCDEF".into(),
+                passphrase,
+                reason: RecoveryReason::TpmRefused,
+            })
+        };
+        for n in 0..20 {
+            assert_eq!(daemon.handle(1, report(&format!("disk{n}"), false)), Some(Response::Ok));
+        }
+        assert_eq!(daemon.recoveries.len(), MAX_RECOVERIES);
+        assert_eq!(daemon.handle(1, report("sda3_crypt", false)), Some(Response::Ok));
+        assert_eq!(daemon.handle(1, report("sda3_crypt", true)), Some(Response::Ok));
+        assert_eq!(daemon.recoveries.iter().filter(|r| r.disk == "sda3_crypt").count(), 1, "replaced, not added");
+        assert_eq!(daemon.handle(1, report("sda3_crypt", false)), Some(Response::Ok));
+        ask(&mut daemon, 7);
+        assert!(daemon.digits_only());
+        type_keys(&mut daemon, &mut master, b"1a2-3 4\x7f5");
+        assert_eq!(daemon.passphrase.bytes(), b"1235", "digits only; backspace works");
+        type_keys(&mut daemon, &mut master, b"\r");
+        assert!(daemon.prompting() && daemon.incomplete, "Enter before the 48th digit sends nothing");
+        type_keys(&mut daemon, &mut master, &[b'0'; 60]);
+        assert_eq!(daemon.passphrase.chars(), scene::RECOVERY_DIGITS, "at most 48 digits");
+        assert!(!daemon.incomplete);
         drop(daemon);
         let _ = std::fs::remove_dir_all(dir);
     }

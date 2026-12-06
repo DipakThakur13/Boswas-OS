@@ -154,6 +154,12 @@ impl Passphrase {
         self.bytes.is_empty()
     }
 
+    /// What was typed, for the digits of a recovery key that the screen shows
+    /// as they are typed (a passphrase is only ever shown as dots).
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     /// Wipe the buffer.
     pub fn clear(&mut self) {
         self.bytes.zeroize();

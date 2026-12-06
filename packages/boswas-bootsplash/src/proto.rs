@@ -65,6 +65,69 @@ pub enum Request {
     NewRoot { path: String },
     /// Save the current frame as `NAME.png` (headless mode only).
     Snapshot { name: String },
+    /// The TPM did not unlock the disk mapped as `disk`: its prompt asks for
+    /// the recovery key whose ID starts with `key_id` (8 hex digits, shown
+    /// like BitLocker's "Recovery key ID"). With `passphrase` the disk also
+    /// has a passphrase, and the prompt takes either.
+    Recovery(Recovery),
+}
+
+/// Why the TPM did not unlock a disk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecoveryReason {
+    /// The TPM refused: the measured start-up (Secure Boot state, firmware,
+    /// boot loader) is not the one the key was sealed to.
+    TpmRefused,
+    /// The disk has a TPM protector but no TPM was found.
+    NoTpm,
+    /// The TPM did not answer as expected.
+    TpmError,
+}
+
+impl RecoveryReason {
+    fn word(self) -> &'static str {
+        match self {
+            RecoveryReason::TpmRefused => "tpm-refused",
+            RecoveryReason::NoTpm => "no-tpm",
+            RecoveryReason::TpmError => "tpm-error",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "tpm-refused" => Some(RecoveryReason::TpmRefused),
+            "no-tpm" => Some(RecoveryReason::NoTpm),
+            "tpm-error" => Some(RecoveryReason::TpmError),
+            _ => None,
+        }
+    }
+}
+
+/// A disk whose prompt asks for its recovery key (see [`Request::Recovery`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recovery {
+    /// The device-mapper name the unlock prompt names (`sda3_crypt`).
+    pub disk: String,
+    /// The first 8 hex digits of the recovery key's ID, upper case.
+    pub key_id: String,
+    pub passphrase: bool,
+    pub reason: RecoveryReason,
+}
+
+/// Longest disk (device-mapper) name in a recovery request.
+pub const MAX_DISK_NAME: usize = 64;
+
+/// A device-mapper name as crypttab allows it: letters, digits, `_.+-`.
+pub fn valid_disk_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_DISK_NAME
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'+' | b'-'))
+}
+
+/// The short form of a recovery key ID: exactly 8 upper-case hex digits.
+pub fn valid_key_id(id: &str) -> bool {
+    id.len() == 8 && id.bytes().all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
 }
 
 /// The daemon's answer.
@@ -125,6 +188,14 @@ impl Request {
             }
             Request::NewRoot { path } => [b"ROOT ", truncate(path, MAX_TEXT)].concat(),
             Request::Snapshot { name } => [b"SNAPSHOT ", truncate(name, 64)].concat(),
+            Request::Recovery(r) => format!(
+                "RECOVERY {} {} {} {}",
+                r.disk,
+                r.key_id,
+                if r.passphrase { "passphrase" } else { "no-passphrase" },
+                r.reason.word()
+            )
+            .into_bytes(),
         }
     }
 
@@ -179,6 +250,23 @@ impl Request {
                     return Err(ProtoError::Malformed("bad snapshot name"));
                 }
                 Ok(Request::Snapshot { name: String::from_utf8_lossy(arg).into_owned() })
+            }
+            b"RECOVERY" => {
+                let words: Vec<&str> =
+                    std::str::from_utf8(arg).map_err(|_| ProtoError::Malformed("RECOVERY"))?.split(' ').collect();
+                let [disk, key_id, passphrase, reason] = words[..] else {
+                    return Err(ProtoError::Malformed("RECOVERY takes DISK KEY-ID passphrase|no-passphrase REASON"));
+                };
+                if !valid_disk_name(disk) || !valid_key_id(key_id) {
+                    return Err(ProtoError::Malformed("bad disk name or key ID"));
+                }
+                let passphrase = match passphrase {
+                    "passphrase" => true,
+                    "no-passphrase" => false,
+                    _ => return Err(ProtoError::Malformed("passphrase or no-passphrase")),
+                };
+                let reason = RecoveryReason::parse(reason).ok_or(ProtoError::Malformed("unknown reason"))?;
+                Ok(Request::Recovery(Recovery { disk: disk.into(), key_id: key_id.into(), passphrase, reason }))
             }
             _ => Err(ProtoError::Malformed("unknown request")),
         }
@@ -334,6 +422,18 @@ mod tests {
             Request::Quit { retain: Some(6) },
             Request::NewRoot { path: "/root".into() },
             Request::Snapshot { name: "boot-1".into() },
+            Request::Recovery(Recovery {
+                disk: "nvme0n1p3_crypt".into(),
+                key_id: "1A2B3C4D".into(),
+                passphrase: false,
+                reason: RecoveryReason::TpmRefused,
+            }),
+            Request::Recovery(Recovery {
+                disk: "luks-7fb393ae".into(),
+                key_id: "00FF9900".into(),
+                passphrase: true,
+                reason: RecoveryReason::NoTpm,
+            }),
         ];
         for request in requests {
             assert_eq!(Request::parse(&request.encode()), Ok(request.clone()), "{request:?}");
@@ -372,6 +472,17 @@ mod tests {
             b"QUIT RETAIN x",
             b"QUIT RETAIN 61",
             b"ROOT relative/path",
+            b"RECOVERY",
+            b"RECOVERY sda3_crypt 1A2B3C4D no-passphrase",
+            b"RECOVERY sda3_crypt 1a2b3c4d no-passphrase tpm-refused",
+            b"RECOVERY sda3_crypt 1A2B3C4 no-passphrase tpm-refused",
+            b"RECOVERY sda3_crypt 1A2B3C4G no-passphrase tpm-refused",
+            b"RECOVERY sda3/crypt 1A2B3C4D no-passphrase tpm-refused",
+            b"RECOVERY -sda3 1A2B3C4D no-passphrase tpm-refused",
+            b"RECOVERY sda3_crypt 1A2B3C4D maybe tpm-refused",
+            b"RECOVERY sda3_crypt 1A2B3C4D no-passphrase because",
+            b"RECOVERY sda3_crypt 1A2B3C4D no-passphrase tpm-refused extra",
+            b"RECOVERY sda3_crypt  1A2B3C4D no-passphrase tpm-refused",
             b"ROOT",
             b"SNAPSHOT",
             b"SNAPSHOT ../etc/passwd",
