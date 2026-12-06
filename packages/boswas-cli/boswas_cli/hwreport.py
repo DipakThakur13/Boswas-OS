@@ -173,6 +173,9 @@ def _bus_info(devdir: str, names: PciNames) -> dict:
     subsystem = _link_name(f"{devdir}/subsystem")
     if subsystem == "pci" or _exists(f"{devdir}/vendor") and _exists(f"{devdir}/class"):
         return _pci(devdir, names)
+    if subsystem == "virtio" and _exists(f"{devdir}/../vendor"):
+        # A virtio device (virtio_net, virtio_blk) sits below its PCI function.
+        return {**_pci(f"{devdir}/..", names), "bus": "virtio"}
     usb = _usb_parent(devdir)
     if subsystem in ("usb", None) and usb:
         vendor, product = _read(f"{usb}/idVendor"), _read(f"{usb}/idProduct")

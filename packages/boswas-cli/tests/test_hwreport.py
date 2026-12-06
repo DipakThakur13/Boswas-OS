@@ -364,6 +364,12 @@ class OtherComputersTest(HwReportCase):
         self.pci_device("/sys/class/drm/card0/device", "1af4", "1050", "virtio-pci")
         self.fs.write("/proc/cpuinfo", "processor\t: 0\nmodel name\t: QEMU Virtual CPU\nflags\t\t: fpu hypervisor\n")
         self.fs.write("/sys/power/state", "freeze mem\n")
+        self.pci_device("/sys/devices/pci0000:00/0000:00:04.0", "1af4", "1041", "virtio-pci", "0x020000")
+        self.link("/sys/devices/pci0000:00/0000:00:04.0/virtio0/subsystem", "../../../../bus/virtio")
+        self.link("/sys/devices/pci0000:00/0000:00:04.0/virtio0/driver", "../../../../bus/virtio/drivers/virtio_net")
+        self.fs.write("/sys/devices/pci0000:00/0000:00:04.0/virtio0/net/enp0s4/type", "1\n")
+        self.link("/sys/class/net/enp0s4", "../../devices/pci0000:00/0000:00:04.0/virtio0/net/enp0s4")
+        self.link("/sys/devices/pci0000:00/0000:00:04.0/virtio0/net/enp0s4/device", "../../../virtio0")
         self.run_table({("journalctl", "-b", "0", "-t", "boswas-session", "-o", "cat", "--no-pager", "-q", "-g",
                          "drawing with"): (0, "/dev/dri/card0: drawing with pixman (software)\n")})
         r = hwreport.collect()
@@ -371,6 +377,9 @@ class OtherComputersTest(HwReportCase):
         self.assertTrue(r["cpu"]["hypervisor"])
         self.assertEqual(r["graphics"]["gpus"][0]["name"], "Red Hat, Inc. Virtio 1.0 GPU")
         self.assertEqual(r["graphics"]["compositor"]["renderer"], "pixman")
+        nic, = r["network"]
+        self.assertEqual((nic["bus"], nic["id"], nic["driver"], nic["type"]), ("virtio", "1af4:1041", "virtio_net",
+                                                                               "ethernet"))
         levels = {(f["area"], f["level"]) for f in r["findings"]}
         self.assertIn(("firmware", "blocker"), levels)  # legacy BIOS
         self.assertIn(("graphics", "warning"), levels)  # pixman
