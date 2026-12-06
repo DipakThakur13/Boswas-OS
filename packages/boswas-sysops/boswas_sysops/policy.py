@@ -28,6 +28,10 @@ EXCLUDED = frozenset({
     "plasma-welcome",
     "openssh-server",
     "cups-browsed",
+    # Recommended by chromium-common: a second printer administration program with a
+    # root udev hook, and a second notification server.
+    "system-config-printer", "system-config-printer-udev", "system-config-printer-common",
+    "notification-daemon",
     # Replaced by the native Boswas desktop (boswas-desktop) and the Boswas
     # boot screen (boswas-bootsplash); never installed beside them.
     "plasma-workspace", "plasma-desktop", "kde-plasma-desktop", "kwin-wayland", "kwin-x11", "sddm",

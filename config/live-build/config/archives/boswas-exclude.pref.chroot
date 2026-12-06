@@ -43,10 +43,25 @@ Package: openssh-server
 Pin: release *
 Pin-Priority: -1
 
-# cups-browsed listens on the network (UDP 631). Printing is out of scope for
-# v3 alpha and will be delivered through a profile.
+# cups-browsed listens on the network (UDP 631). CUPS 2.4 makes temporary
+# queues for DNS-SD printers by itself, so it is not needed for printing.
 Explanation: Boswas: network-listening print discovery
 Package: cups-browsed
+Pin: release *
+Pin-Priority: -1
+
+# system-config-printer (recommended by chromium-common) is a second printer
+# administration program beside Settings > Printers & scanners, and its udev
+# part adds USB printers as root without asking.
+Explanation: Boswas: second printer administration, root udev hook
+Package: system-config-printer system-config-printer-udev system-config-printer-common
+Pin: release *
+Pin-Priority: -1
+
+# notification-daemon (recommended by chromium-common) is a second
+# notification server; the Boswas shell owns org.freedesktop.Notifications.
+Explanation: Boswas: second notification server
+Package: notification-daemon
 Pin: release *
 Pin-Priority: -1
 
