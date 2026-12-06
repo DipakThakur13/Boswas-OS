@@ -290,7 +290,8 @@ class StartupTest(unittest.TestCase):
         self.assertTrue(entries["mine"].removable)
         self.assertFalse(entries["off-by-default"].enabled)
         self.assertFalse(entries["odd name!"].changeable)                # not a file name of ours
-        self.assertEqual(defaultapps.startup_entries({"HOME": "relative"}), [])
+        self.assertEqual(defaultapps.startup_entries({"HOME": "relative",              # not this machine's /etc/xdg
+                                                       "XDG_CONFIG_DIRS": str(self.base / "none")}), [])
 
     def test_switch_a_system_entry_off_and_on(self):
         self.apply("agent", False)

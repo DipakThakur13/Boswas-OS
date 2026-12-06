@@ -1146,7 +1146,7 @@ mod tests {
         std::fs::write(dir.0.join(".hidden"), "x").unwrap();
         std::fs::create_dir(dir.0.join("Projects")).unwrap();
         std::os::unix::fs::symlink(dir.0.join("Projects"), dir.0.join("Projects link")).unwrap();
-        std::os::unix::fs::symlink("/nonexistent", dir.0.join("broken")).unwrap();
+        std::os::unix::fs::symlink(dir.0.join("gone"), dir.0.join("broken")).unwrap(); // a target that cannot exist
         let mut entries = scan(&dir.0, 0, "C").unwrap();
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
