@@ -29,7 +29,7 @@ workspace passed 725 Rust tests (11 ignored), the Python suites passed
 (Control Center 791, the applications 2,362, the Control Plane 102, the
 device agent 118, sysops 149 and the rest) and the static stage 88
 checks; its package build, lintian, package stage, image build and boots
-have not run yet.
+had not run yet (they ran after the second batch, below).
 
 **Round 8, second batch (2026-12-06, ADR-0070, ADR-0071)** added device
 encryption like BitLocker (TPM unlock, recovery keys with escrow, Secure
@@ -43,7 +43,28 @@ ADR-0069. On the merged tree (1026162) the desktop workspace passed 772
 Rust tests (11 ignored), Control Center 826, the Control Plane 121, the
 device agent 127, sysops 194, the boot screen 188, the CLI 55 and the
 static stage 88 checks; the package build, lintian, package stage, image
-build and boots have not run for it yet.
+build and boots had not run for it yet (they ran next).
+
+**Round 8, the real image (2026-12-06, ADR-0072).** The first image of
+the native desktop was built from Debian 13's mirrors (Debian 13.8,
+kernel 6.12.118, 1,641 packages, an SBOM of 2,028 components) and booted
+from itself in QEMU with Secure Boot (OVMF, Microsoft keys) and a
+software TPM 2.0: the Live USB to the desktop, an offline installation on
+NVMe with LUKS2 and the recovery key shown once, the first start asking
+for the passphrase and sealing the TPM protector, the second start
+without a prompt, the recovery key after Secure Boot was turned off,
+sealing again, rotation, and neither key nor passphrase in any log. The
+boots found two installer bugs that left the first installation without
+a recovery key and unable to boot (fixed and installed again), a unit
+that failed on the live system, six packaging slips and an image build
+that could not start (fixed); Files crashing on the image, desktop
+notifications failing on Debian's Qt, live-tools left on installed
+systems, a 142 MB initramfs and the login screen's speech locale are
+being fixed. The package build (twelve packages' unit tests), the package
+stage (135 passed, 0 failed, 4 skipped) and lintian (clean on 15
+packages) ran; the static stage passes 93 checks (94 where live-build is
+installed). A hardware report, `boswas hwreport`, and a certification
+plan for laptop models were added. Nothing has run on physical hardware.
 
 Verification status of the native desktop
 ([docs/architecture/verification.md](docs/architecture/verification.md)):
@@ -57,16 +78,43 @@ Verification status of the native desktop
   distribution's base system, software rendering; not the image): the boot
   screen, the login screen, a sign-in to the desktop, the live session's
   automatic sign-in, and every text-login fallback of ADR-0044.
-- **Not yet verified:** the ISO build with the new manifest; the QEMU boot
-  test; anything on Debian 13 itself; the hardware path (DRM/KMS on real
-  graphics hardware, libinput, libseat); the greetd login on the image;
-  the boot screen on real hardware and its disk-unlock prompt;
-  every service backend against the real daemon (NetworkManager, BlueZ,
-  PipeWire, UPower, polkit); the applications on the running desktop and
-  with real devices; screen sharing through the portal; dependency
-  resolution of the new image manifest on Debian trixie.
+- **The image, built from Debian 13 and booted in QEMU** (round 8,
+  ADR-0072): APT resolved the whole manifest; the Live USB with Secure
+  Boot to the desktop; an offline encrypted installation; the boot
+  screen's passphrase and recovery-key prompts; TPM unlock with a
+  software TPM; the greetd login on the image; software rendering only.
+  The scripted QEMU boot test and the image stages of `./test.sh` did not
+  run (the boots were driven step by step with a scratch driver).
+- **Not yet verified:** anything on physical hardware: the hardware path
+  (DRM/KMS on real graphics hardware, libinput, libseat), the boot screen
+  on real hardware, a real TPM and a vendor's firmware; every service
+  backend against the real daemon (NetworkManager, BlueZ, PipeWire,
+  UPower, polkit), apart from the secret agent registering with
+  NetworkManager on the image; the applications on a running desktop and
+  with real devices; screen sharing through the portal.
 
 ### Fixed
+- **What the first boots of the image found** ([ADR-0072](docs/architecture/decisions.md#adr-0072-the-real-image-built-from-debian-13s-mirrors-booted-with-secure-boot-and-a-tpm-installed-with-disk-encryption-and-a-hardware-certification-kit)):
+  - The installer added no recovery key and left a system that could not
+    boot: its disk-protect step ran inside debconf, where in-target's
+    questions to debconf read the passphrase as debconf's answers; the
+    main menu then showed "OK", "critical" and "false", and the
+    initramfs and live-package steps never ran. The keyed step now runs
+    with debconf's variables unset and its channel closed.
+  - The installer's "Have you written down the recovery key?" loop could
+    never end: its templates were written behind the running debconf
+    frontend. They are loaded through the frontend now, and a failing
+    answer ends the loop.
+  - `boswas-disk-encryption.service` failed on the live system (no
+    `/var/log/boswas`) and left it "degraded"; paths that may not exist
+    are optional in it and in the rotation unit.
+  - Installing or upgrading `boswas-security` did not rebuild the
+    initramfs with the TPM unlock step (no `update-initramfs` trigger).
+  - No image build could start: `build/scripts/firmware-index.sh` had no
+    executable bit.
+  - `boswas-compat`'s prerm named `apparmor_parser` by its path (a lintian
+    warning), and Control Center's Device encryption entry had an icon
+    outside the Prism pack.
 - **Shell controls that only pretended** ([ADR-0062](docs/architecture/decisions.md#adr-0062-shell-controls-that-only-pretended-and-the-windows-shortcuts)):
   - "New window of" in the taskbar's menu, the middle button,
     Super+Shift+1 to 9 and Start's Files button only brought a one-window
@@ -335,6 +383,28 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **A hardware report and a certification plan** ([ADR-0072](docs/architecture/decisions.md#adr-0072-the-real-image-built-from-debian-13s-mirrors-booted-with-secure-boot-and-a-tpm-installed-with-disk-encryption-and-a-hardware-certification-kit)):
+  `boswas hwreport [-o DIR] [--include-serials] [--checklist] [--json]`
+  reports, offline, the model and firmware, CPU and memory, UEFI, Secure
+  Boot and the TPM, GPUs and whether the desktop draws with OpenGL ES or
+  pixman, displays, storage, network and Bluetooth adapters with drivers
+  and firmware, firmware files that could not be loaded with their Debian
+  package, sound, cameras, fingerprint readers, battery health, sleep
+  states, the posture checks and findings marked blocker, warning or info
+  (schema `boswas-hwreport/1`; Markdown, JSON, or new 0600 JSON, Markdown
+  and HTML files). No host name, addresses, serial numbers, MAC addresses
+  or UUIDs unless asked for; `--checklist` asks twelve manual checks.
+  `boswas-cli` recommends `ethtool` and `pci.ids`.
+  `docs/deployment/certification.md` is the test plan for a laptop model.
+- **Image build options** ([ADR-0072](docs/architecture/decisions.md#adr-0072-the-real-image-built-from-debian-13s-mirrors-booted-with-secure-boot-and-a-tpm-installed-with-disk-encryption-and-a-hardware-certification-kit)): `BOSWAS_MIRROR_BINARY` and
+  `BOSWAS_MIRROR_BINARY_SECURITY` (the image's own APT sources, apart
+  from the build mirrors), `--debs=DIR` (packages built beforehand),
+  `BOSWAS_MIN_FREE_GB`, and an SBOM next to the ISO in every build
+  (`Boswas-OS-v3-alpha-amd64.sbom.cdx.json`).
+- **Boot-test scenario `tpm`** ([ADR-0072](docs/architecture/decisions.md#adr-0072-the-real-image-built-from-debian-13s-mirrors-booted-with-secure-boot-and-a-tpm-installed-with-disk-encryption-and-a-hardware-certification-kit)): an offline installation on NVMe with
+  swtpm and OVMF Secure Boot, TPM unlock, the recovery key after Secure
+  Boot is turned off, and sealing again; part of `./test.sh
+  --install-test`. Not yet run end to end.
 - **Work and school accounts** ([ADR-0065](docs/architecture/decisions.md#adr-0065-work-and-school-accounts-domain-sign-in-on-the-device-single-sign-on-for-the-dashboard)): Settings >
   Accounts > Access work or school joins the device to an Active
   Directory, Samba AD, Microsoft Entra Domain Services or FreeIPA domain
@@ -936,6 +1006,12 @@ Verification status of the native desktop
   instead of being deleted.
 
 ### Changed
+- **The image build** ([ADR-0072](docs/architecture/decisions.md#adr-0072-the-real-image-built-from-debian-13s-mirrors-booted-with-secure-boot-and-a-tpm-installed-with-disk-encryption-and-a-hardware-certification-kit)): `build.sh` moves the ISO out of the
+  work tree instead of copying it (unless `--keep-work`), and the image
+  check also requires CUPS, avahi, SSSD, realmd, Orca, speech-dispatcher,
+  Thunderbird, LibreOffice Writer, Chromium and the TPM unlock packages,
+  refuses `system-config-printer` and `notification-daemon`, and requires
+  the TPM unlock step in every initramfs.
 - **Colour filters without a GPU** ([ADR-0068](docs/architecture/decisions.md#adr-0068-a-screen-reader-for-the-whole-desktop-contrast-themes-and-colour-filters-without-a-gpu)): with pixman the compositor
   filters every pixel on the processor, so Settings no longer disables
   the colour filters there.
@@ -1132,6 +1208,11 @@ Verification status of the native desktop
     into the user's `kdeglobals`.
 
 ### Security
+- **The installer's passphrase** ([ADR-0072](docs/architecture/decisions.md#adr-0072-the-real-image-built-from-debian-13s-mirrors-booted-with-secure-boot-and-a-tpm-installed-with-disk-encryption-and-a-hardware-certification-kit)): before the fix above, the disk
+  passphrase handed to the installed system was consumed as debconf's
+  answers; the leak check of the test installations found neither it nor
+  the recovery key in any log, debconf database, `state.json`, `/etc` or
+  the journal.
 - **Direct Wine denied** ([ADR-0069](docs/architecture/decisions.md#adr-0069-trust-in-what-ships-and-in-the-fleet-signed-releases-sbom-certificate-renewal-audit-checkpoints-direct-wine-edr-and-the-benchmark)): the AppArmor profile
   `boswas-wine-direct` stops Debian's Wine loaders started outside the
   `boswas-winapp` sandbox, loaded at boot by `boswas-wine-policy.service`
@@ -1336,11 +1417,12 @@ Verification status of the native desktop
   compositor, apt with `gpgv` instead of Debian 13's `sqv`. NetworkManager,
   BlueZ and the portal have not answered the new prompts; no
   cups-pk-helper call has reached the real service; no real printer,
-  scanner or token has been used; the direct-Wine profile has not run on
-  a kernel with AppArmor enforcing. The package build, lintian, the
-  package stage, the image build and any boot have not run for it. The
-  office list adds an estimated 1.5 GiB installed (about +500 to 600 MB
-  on the ISO), not measured.
+  scanner or token has been used. On the image in QEMU (ADR-0072) the
+  direct-Wine profile was enforced by AppArmor, the shell registered with
+  NetworkManager, CUPS ran and Orca started at the login screen without
+  sound; nothing more of this round was tried there. The office list was
+  estimated at 1.5 GiB installed; the image with it is a 3.0 GB ISO
+  (3,170,951,168 bytes), its installed size not measured.
 - **Left out of round 8:** Entra ID sign-in on the device other than
   through Entra Domain Services (no MFA or Conditional Access at
   sign-in), multi-tenant issuers for the dashboard, zero-touch
@@ -1354,16 +1436,29 @@ Verification status of the native desktop
   are the owner's), an external security review or penetration test, a
   service agreement and CIS certification.
 - **Round 8, second batch** ([ADR-0070](docs/architecture/decisions.md#adr-0070-device-encryption-like-bitlocker-tpm-unlock-recovery-keys-and-escrow-secure-boot-as-policy), [ADR-0071](docs/architecture/decisions.md#adr-0071-displays-and-sessions-sharp-x11-apps-on-scaled-screens-a-second-gpu-nvidia-switch-user-and-a-shortcut-editor)): device
-  encryption ran with a software TPM on a loop file without
-  device-mapper (no disk was actually opened) and its initramfs script
-  outside a boot; the Debian Installer's recovery-key note has not run in
-  an installer; Switch user has not run on a real logind or virtual
-  terminals; the second-GPU paths are compile-checked only and NVIDIA is
-  untested. Left out: a PIN with the TPM, FIDO2 and network unlock,
+  encryption ran on the image in QEMU with a software TPM (ADR-0072), not
+  on a real TPM or a vendor's firmware, and escrow, Control Center's
+  Device encryption page and its Seal again were not tried there; Switch
+  user has not run on a real logind or virtual terminals; the second-GPU
+  paths are compile-checked only and NVIDIA is untested. Left out: a PIN with the TPM, FIDO2 and network unlock,
   automatic resealing after firmware updates, HDR, Cast. With the
   default PCR 7 the TPM does not check the kernel or the initramfs, so
   someone who can write the unencrypted `/boot` can get the disk key at
   the next boot (PCR 9 closes that).
+- **The round-8 image** ([ADR-0072](docs/architecture/decisions.md#adr-0072-the-real-image-built-from-debian-13s-mirrors-booted-with-secure-boot-and-a-tpm-installed-with-disk-encryption-and-a-hardware-certification-kit)) has run in QEMU only, never on
+  physical hardware, and its packages were built on an Ubuntu 24.04 host
+  (the Rust packages without their tests), not in the Debian 13 builder.
+  Found there and being fixed: Files crashes on start; desktop
+  notifications from the Qt applications fail on Debian's QtDBus (the
+  notice after a start with the recovery key, Clock's alarms);
+  live-tools stays on installed systems; the 142 MB initramfs makes the
+  installation regenerate it twice (68 minutes in QEMU without
+  acceleration); the login screen's speech runs in the C locale; the
+  screen chooser's icon is a placeholder. Not assigned yet: `xfce4-notifyd`
+  is on the image as the package that provides `notification-daemon`
+  for Chromium, and can be started over D-Bus as a second notification
+  server. The scripted boot test, its new `tpm` scenario and the image
+  stages of `./test.sh` have not run.
 - **What the internal security review left** (ADR-0065 to ADR-0069): a
   program of the user can still run code inside the screen reader and
   read every keystroke while it runs; non-secret text of the shell stays
@@ -1400,10 +1495,10 @@ Verification status of the native desktop
   Variable refresh rate exists (ADR-0048) and has not run on a real
   monitor.
 - **Boot screen** *(native desktop)*: the picture of ADR-0050 has been
-  seen as still frames and as a preview made from them, not yet on a
-  display or in a virtual machine (the boots of ADR-0044 showed the
-  previous one). On a 16-bit frame buffer its background is not dithered
-  and may show bands.
+  seen as still frames, as a preview made from them, and on the image in
+  QEMU with its passphrase and recovery-key prompts (ADR-0072), not yet
+  on a computer's display. On a 16-bit frame buffer its background is not
+  dithered and may show bands.
 - **Weather on the lock screen** (ADR-0051): the update's systemd user
   units have not run under a real user manager, whose sandboxing options
   need unprivileged user namespaces (on by default in Debian 13).

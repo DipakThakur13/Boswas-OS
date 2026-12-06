@@ -59,42 +59,99 @@ preseeded. **You** always provide:
    passphrase**. On a device with a TPM 2.0 it is needed once more, at the
    first start; without a TPM it is needed at every start.
 6. Final confirmation before changes are written.
-7. At the end, the **recovery key** (ADR-0070): 48 digits in eight groups
-   of six, with its "Recovery key ID" (eight characters). Write it down or
-   photograph it and keep it away from the device; the installer asks
-   whether it was written down and shows it again until you say yes. It
-   is the way in when the TPM refuses to unlock the disk (after a firmware
-   update, a change to Secure Boot, or with the disk in another computer)
-   or the passphrase is forgotten. The installer shows it only here and
-   clears it from its answers afterwards (that it reaches none of the
-   installer's logs has not yet been checked on a real installation);
-   when the installer runs with `DEBCONF_DEBUG` set, it is not shown, and
-   Settings > Privacy &
-   security > Device encryption > "Back up recovery key" shows it after
-   the installation (an administrator's password every time). On a device
-   that an organisation enrols, the device agent also escrows it to the
+7. At the end, the **recovery key** (ADR-0070), on two screens of the
+   step "Finish the installation":
+   - **"Write down your recovery key"**: what the key is for, then the
+     key itself, 48 digits in eight groups of six joined by dashes, and
+     its "Recovery key ID" (eight characters, such as `5A1C454E`). Write
+     it down or photograph it and keep it away from the device; anyone
+     who has it can unlock the disk. Choose **Continue**.
+   - **"Have you written down the recovery key?"**, with **No** chosen.
+     **No** shows the key again; choose **Yes** and **Continue** once it
+     is safe.
+
+   It is the way in when the TPM refuses to unlock the disk (after a
+   firmware update, a change to Secure Boot, or with the disk in another
+   computer) or the passphrase is forgotten. The installer shows it only
+   here and clears it from its answers afterwards; in the test
+   installations of round 8 (in QEMU) it reached none of the installer's
+   logs, debconf's database or the journal, and the installer's log
+   records only its ID. When the installer runs with `DEBCONF_DEBUG` set,
+   the key is not shown, and Settings > Privacy & security > Device
+   encryption > "Back up recovery key" shows it after the installation
+   (an administrator's password every time). On a device that an
+   organisation enrols, the device agent also escrows it to the
    organisation's Control Plane.
 
-After the reboot, type the encryption passphrase at the Boswas boot screen
-(one dot per character; Escape switches between the boot screen and the
-text console), then log in at the Boswas login screen: press a key, choose
-the administrator account from the list (or type another user name) and
-enter its password. During that first start
+**How long it takes.** In QEMU without hardware acceleration the offline
+installation took 68 minutes: about 25 copying the system, and two
+regenerations of a 142 MB initramfs of about 10 minutes each (the
+initramfs is being made smaller). A computer is faster; how much has not
+been measured.
+
+### First and second start
+
+**First start.** The Boswas boot screen shows **"Unlock your disk"** with
+the name of the encrypted volume (such as `nvme0n1p3_crypt`) and "Press
+Enter to unlock". Type the encryption passphrase you chose in the
+installer (one dot per character; Escape switches between the boot screen
+and the text console) and press Enter. Then log in at the Boswas login
+screen: press a key, choose the administrator account from the list (or
+type another user name) and enter its password. During that first start
 `boswas-disk-encryption.service` seals the disk's key to the TPM (to this
 start's Secure Boot state, PCR 7) and, by default, removes the
 installer's passphrase, so that the TPM and the recovery key are the ways
 in (`INSTALLER_PASSPHRASE="keep"` in `/etc/boswas/disk-encryption.conf`
 keeps it; `TPM_PROTECTOR="off"` keeps the passphrase as the only way to
-start the device besides the recovery key). From the second start on there
-is no prompt. When the TPM ever refuses, the boot screen asks for the
-recovery key and shows its ID; after such a start the desktop says so, and
-Settings > Privacy & security > Device encryption > "Seal again" restores
-TPM unlock. None of this has run on a real installation or boot yet (see
-[verification](../architecture/verification.md)).
+start the device besides the recovery key). In QEMU this took 43 seconds
+after the start, in the background.
+
+**Second start and later.** No prompt: the TPM unlocks the disk and the
+login screen appears. `boswas status` then reports PASS for TPM ("TPM 2.0
+unlocks the system disk (PCR 7, sha256)") and for disk encryption, naming
+the protectors and the recovery key's ID.
+
+This ran on the image in QEMU with OVMF's Secure Boot firmware and a
+software TPM (ADR-0072), not yet on a computer: see
+[verification](../architecture/verification.md).
 
 On a device without a TPM 2.0, or where the firmware hides it, the
 passphrase stays and is asked for at every start; the recovery key works
 there too.
+
+### When the boot screen asks for the recovery key
+
+The boot screen shows **"Enter the recovery key"**, the **Recovery key
+ID**, and the reason, for example "The TPM did not unlock the disk: the
+start-up changed since it was set up." The TPM refuses when what it
+measured at start-up differs from the time it was sealed: Secure Boot
+turned off or its keys changed, a firmware update, the disk moved to
+another computer, or a firmware setting that changes PCR 7.
+
+1. **Find the key with that ID:** your written copy (the ID was shown
+   next to it), the `.txt` file saved from Settings, or, on a device your
+   organisation manages, the IT department, which looks it up by those
+   eight characters in the Control Plane.
+2. **Type the 48 digits.** The dashes are added for you; only digits are
+   taken. A key that is too short shakes the field; a wrong key says
+   "That recovery key did not work. Check its ID and try again." The
+   right key opens the disk and the start goes on.
+3. **After signing in:** if you changed the firmware or Secure Boot on
+   purpose, open Settings > Privacy & security > Device encryption and
+   choose **Seal again** (or run `pkexec /usr/libexec/boswas/sysops
+   tpm-reseal`): the next start needs no key. If you changed nothing, ask
+   your IT department before sealing again: the TPM refuses exactly when
+   the start-up changed. `boswas status` warns for TPM until a start that
+   the TPM unlocks again.
+4. **On a managed device** where IT retrieved the key from the Control
+   Plane, the device replaces it with a new one afterwards and escrows
+   that; the old key no longer works.
+
+The desktop is meant to say after sign-in that the device started with
+its recovery key; on the round-8 image that notice did not appear
+(Debian's Qt refused the notification call), which is being fixed.
+Sealing again with `tpm-reseal` was tried in QEMU; the Seal again button
+in Settings was not.
 
 ## 5. Verify
 
@@ -104,6 +161,12 @@ boswas-status        # expect PASS for disk encryption, firewall, AppArmor, audi
                      # with a TPM 2.0, from the second start: PASS for TPM too
 sudo boswas-status   # also the checks that need root
 ```
+
+On the round-8 image in QEMU with Secure Boot and a TPM, the installed
+system reported COMPLIANT with 18 passes and no warnings from the second
+start on. To record what the computer itself supports (for a pilot or a
+model's certification), run `sudo boswas hwreport -o DIR`
+([certification.md](certification.md), [cli.md](../administration/cli.md#boswas-hwreport-hardware-report)).
 
 ## Network and firmware during installation
 

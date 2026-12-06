@@ -26,6 +26,7 @@ boswas-status [--json]     # = boswas status
 | `boswas policy status` | Policy state: the version of the signed Control Plane policy applied by the device agent, or unmanaged |
 | `boswas update status` | Update channel, repository, automatic security updates, package list age |
 | `boswas version` | CLI version |
+| `boswas hwreport [-o DIR] [--include-serials] [--checklist]` | The hardware certification report of this computer (ADR-0072): see [below](#boswas-hwreport-hardware-report) |
 | `boswas app list` | Reserved for the Boswas Store (Milestone 6). Exits 69 |
 | `boswas winapp ...` | Runs `boswas-winapp ...` (passes `--json`). Exits 69 if `boswas-compat` is not installed |
 
@@ -197,6 +198,108 @@ file no one else may write) or, on an unmanaged device, of
 | The required agent's unit is installed and active | PASS |
 | Required, but not installed, not active, an invalid name, or an untrusted managed file | FAIL: the device is `NON_COMPLIANT` |
 | systemd is not running | UNKNOWN |
+
+## `boswas hwreport` (hardware report)
+
+```
+boswas [--json] hwreport [-o DIR] [--include-serials] [--checklist]
+```
+
+The hardware certification report of this computer (ADR-0072), the input
+to the test plan for a laptop model
+([certification.md](../deployment/certification.md)). It reads `/sys`,
+`/proc`, the kernel messages and a few read-only tools (`journalctl`,
+`dmesg`, `ethtool -i`, `boswas-compositor --send outputs`), needs no
+network, changes nothing, and works on the Live USB and on an installed
+system.
+
+| Option | Effect |
+|--------|--------|
+| (none) | The report as Markdown on standard output |
+| `--json` | The report as JSON: the `boswas-cli/1` document with the report (schema `boswas-hwreport/1`) in `report` |
+| `-o DIR`, `--output DIR` | Writes three new files into `DIR` (made 0700 if missing; a symbolic link is refused): `boswas-hwreport-<vendor>-<model>-<time>.json`, `.md` and `.html`, mode 0600, created with `O_EXCL\|O_NOFOLLOW`, never overwriting. Standard output lists the files and the number of findings and blockers (with `--json`: `files` and `findings`) |
+| `--include-serials` | Adds serial numbers (system, board, chassis, disks, monitors, batteries), MAC addresses and the system UUID; left out by default |
+| `--checklist` | Asks, on standard error, twelve checks software cannot make: keyboard backlight; brightness, volume, microphone-mute, airplane-mode and the other function keys; touchpad; lid; speakers and headphones; microphone; camera; external displays. Answers `y`, `n` (with an optional one-line note) or `s`. Needs a terminal (exit 2 otherwise); without it these checks are listed as "not checked" |
+
+**What it reports:** the model, board, chassis type and firmware; CPU,
+cores and threads, virtualization and whether it runs in a virtual
+machine; memory and swap; UEFI or BIOS, Secure Boot, setup mode, the TPM's
+version and driver and whether `/dev/tpmrm0` exists; each GPU with its
+driver and whether it is the boot display, and whether the desktop draws
+with OpenGL ES or pixman (the compositor's "drawing with" message in this
+boot's journal; its `version` answer has no renderer); the displays with
+the EDID's maker, name, size, preferred mode and refresh range, and in a
+session the mode, refresh rate, scale and adaptive sync the compositor
+uses; NVMe, SATA, USB, eMMC and virtio storage with model, size and
+firmware; Wi-Fi, Ethernet and Bluetooth adapters with their PCI or USB
+IDs, names (from `pci.ids`), drivers and firmware versions, and the radio
+switches; firmware files a driver asked for in this boot and could not
+load, with the Debian package that ships each (from the image's firmware
+index); sound cards and whether they use SOF or HDA; cameras (UVC, and
+MIPI cameras on an Intel IPU); fingerprint readers; batteries with their
+health and cycle count, mains power; sleep states (s2idle or deep),
+hibernation, the lid switch, the keyboard backlight, touchpad and touch
+screen; USB devices; the posture checks of `boswas status`; the manual
+checks; and **findings**:
+
+| Level | Examples |
+|-------|----------|
+| `blocker` | Legacy BIOS mode; no graphics device, no driver bound to one, or the firmware frame buffer only; a network adapter without a driver; no working Wi-Fi on a portable computer; a firmware file that could not be loaded and is still missing; no suspend state |
+| `warning` | Secure Boot off; no TPM, or not TPM 2.0; the desktop drawing with pixman; no sound card; a MIPI camera on an Intel IPU (needs libcamera, not certified); a battery below 70 % of its design capacity; a posture check that fails |
+| `info` | The kernel messages could not be read (run as root); a fingerprint reader (fingerprint sign-in is not supported); only s2idle sleep (measure the drain) |
+
+**Privacy:** the report never holds the host name, user names, network
+names or IP addresses, and holds serial numbers, MAC addresses and UUIDs
+only with `--include-serials`. Text from devices and firmware is reduced
+to printable ASCII and cut at 200 characters.
+
+**As root or not:** as root (`sudo boswas hwreport`) it reads the kernel
+messages, so missing firmware is reported, and the posture checks that
+need root. `sudo` drops the session's environment, so only a run as the
+signed-in person shows the compositor's view of the displays (the mode
+in use). Run both for a certification.
+
+`boswas-cli` recommends `ethtool` (adapter firmware versions) and
+`pci.ids` (device names). Without them the firmware version reads
+"unknown" and devices are shown by their PCI IDs, as are devices that
+`pci.ids` does not name (QEMU's standard VGA, `1234:1111`, below). The
+exit status is 0 whatever the findings say; 2 for `--checklist` without a
+terminal, 70 when the files cannot be written.
+
+Example, shortened: the reference virtual machine of round 8 (QEMU,
+OVMF with Secure Boot, swtpm), the live session of build
+`BOS-3.0~alpha1-20261206T172153Z`, run without `sudo`:
+
+```
+$ boswas hwreport
+# Hardware report: QEMU Standard PC (Q35 + ICH9, 2009)
+
+Generated 2026-12-06T17:53:57Z by boswas 3.0~alpha1 (boswas-hwreport/1). No serial numbers or addresses.
+
+## Findings
+
+- **warning** (graphics): The desktop draws in software (pixman), not with OpenGL ES: check the GPU driver.
+- **info** (firmware files): The kernel messages could not be read: run as root (sudo boswas hwreport) to check for missing firmware.
+- **warning** (audio): No sound card was found.
+...
+## Firmware, Secure Boot and TPM
+
+| | |
+|---|---|
+| Boot mode | UEFI (64-bit) |
+| Secure Boot | yes |
+| Setup mode | no |
+| TPM | 2.0 via tpm_crb |
+
+## Graphics and displays
+
+| | |
+|---|---|
+| GPU card0 | 1234:1111 [1234:1111], driver bochs-drm (boot display) |
+| Desktop draws with | pixman (software) |
+| Display Virtual-1 | RHT QEMU Monitor, 1280x800 at 74.99 Hz, range 50-125 Hz; in use 1280x800 at 74.99 Hz, scale 1.0 |
+...
+```
 
 ## boswas-winapp (WinCompat)
 

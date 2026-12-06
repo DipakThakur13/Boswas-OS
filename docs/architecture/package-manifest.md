@@ -3,9 +3,12 @@
 The image is built from Debian's `debootstrap` base (priority
 required/important) plus the **top-level** packages below. APT resolves their
 dependencies and Debian "Recommends". The complete resolved list is written
-per build to `build/output/Boswas-OS-v1-alpha-amd64.manifest.txt` (about
-1,400 packages in the Plasma-based 1.0~alpha3 image; not yet counted for the
-native desktop, which has not been built into an image).
+per build to `build/output/Boswas-OS-v3-alpha-amd64.manifest.txt`, and the
+same packages with their licences to the SBOM next to it (about 1,400
+packages in the Plasma-based 1.0~alpha3 image; 1,641 in the first image of
+the native desktop, `BOS-3.0~alpha1-20261206T190105Z`, Debian 13.8, whose
+SBOM has 2,028 components with the Boswas packages and the Rust crates;
+ADR-0072).
 
 Source of truth: `config/live-build/config/package-lists/*.list.chroot`.
 This page must be updated whenever a list changes.
@@ -240,7 +243,7 @@ network exists; `config/boswas/firmware-required.list` is the build gate.
 | Package | Why |
 |---------|-----|
 | boswas-os | Release identity, `/etc/boswas`, login banner; depends on the others, `boswas-apps` included. Since ADR-0069 also `boswas-apt-sources` and its unit, which write the APT source of the Boswas repository, and the public archive keyring once it exists (`/usr/share/keyrings/boswas-archive-keyring.pgp`; not yet) |
-| boswas-cli | `boswas`, `boswas-info`, `boswas-status`; since ADR-0069 also the conffile `/etc/boswas/edr.conf` (the required EDR agent of an unmanaged device, empty) |
+| boswas-cli | `boswas`, `boswas-info`, `boswas-status`; since ADR-0069 also the conffile `/etc/boswas/edr.conf` (the required EDR agent of an unmanaged device, empty). Recommends `boswas-os`, and since ADR-0072 `ethtool` (1:6.14.2-1: the network adapters' firmware versions in `boswas hwreport`) and `pci.ids` (0.0~2025.06.09-1: device names in the report), both in Debian 13 |
 | boswas-branding | Visual identity: artwork, the Boswas UI tokens, the Prism colour schemes and icon pack, the ten presets, defaults for KDE applications, and the Qt toolkit `boswas_fluent` in `/usr/lib/boswas/python` (ADR-0039). Because of the toolkit it depends on PySide6: `python3-pyside6.qtcore`, `qtgui`, `qtwidgets`, `qtsvg`, `qtdbus` and `qtnetwork`. Also depends on `python3`; recommends `breeze-icon-theme`, `fonts-inter` and `fonts-lato`. `libkf6config-bin` (KDE's `kwriteconfig6`) is gone from its relations, as `konsole` was before: `boswas-preset` writes the user's files itself and starts no program (ADR-0042). Its build no longer needs `netpbm`. Since ADR-0067 it also installs the browser and office defaults: Firefox ESR's policy loads p11-kit's proxy module (`SecurityDevices`), Chromium's managed policy (`/etc/chromium/policies/managed/boswas.json`), LibreOffice's registry layer (`/usr/lib/libreoffice/share/registry/boswas-defaults.xcd`, Office formats by default) |
 | boswas-security | Security baseline configuration; since ADR-0070 also the initramfs script that lets the TPM unlock the system disk (`/usr/share/initramfs-tools/scripts/local-top/boswas-tpm-unlock`); recommends `clevis-initramfs` and `clevis-tpm2`. The firewall's discovery rules were narrowed by the security review of round 8 |
 | boswas-compat | WinCompat: `boswas-winapp`, Wine AppArmor profile, compatibility catalog and policy. Depends on `wine`, `wine64`, `bubblewrap`, `apparmor` (all already in the manifest). Since ADR-0069 also the `boswas-wine-direct` profile (in `/usr/share/boswas/compat/apparmor`), `boswas-wine-policy` and its unit, and a prerm that unloads the profile; since ADR-0067 `boswas-compat-report`; since the security review of round 8 the runner is bound to `/run/boswas-winapp/winapp-exec` inside the sandbox, and drop-ins make `systemd-user-sessions`, `cron` and `atd` wait for `boswas-wine-policy.service` |
@@ -272,7 +275,7 @@ the build fails if anything requires them.
 | openssh-server | No inbound remote access by default |
 | cups-browsed | Network-listening print discovery (UDP 631); CUPS 2.4 makes queues for driverless printers itself (ADR-0067) |
 | system-config-printer, system-config-printer-udev, system-config-printer-common | Recommended by `chromium-common`: a second printer administration program beside Settings, whose udev part adds USB printers as root without asking (ADR-0067) |
-| notification-daemon | Recommended by `chromium-common`: a second notification server; the shell owns `org.freedesktop.Notifications` (ADR-0067) |
+| notification-daemon | Recommended by `chromium-common`: a second notification server; the shell owns `org.freedesktop.Notifications` (ADR-0067). **Not enough on its own:** with the package pinned out, APT satisfied the Recommends with `xfce4-notifyd` 0.9.7-2, which provides `notification-daemon`, and the round-8 image has it (ADR-0072). Its autostart entry is for Xfce only, but it is D-Bus-activatable as `org.freedesktop.Notifications`. Not fixed yet |
 | plasma-welcome | Upstream first-login wizard ("Welcome to Debian", KDE community and donation links); Boswas onboarding comes later |
 | plasma-workspace, plasma-desktop, kde-plasma-desktop, kwin-wayland, kwin-x11, sddm, systemsettings | Replaced by the native Boswas desktop (ADR-0026). The Plasma shell and session, KWin, SDDM and System Settings must not come back through a dependency or a Recommends |
 | plymouth, plymouth-themes, plymouth-label | Replaced by `boswas-bootsplash` (ADR-0029), which conflicts with Plymouth: two boot screens in one initramfs would both answer the disk passphrase request |
@@ -300,7 +303,11 @@ have `accent-color`, which GNOME added in version 47.
 The first image build will show which of them need another name.
 The four lists of round 8 (identity, connect, office, a11y) were checked
 name by name against the downloaded Debian 13 indices; APT has not
-resolved them either.
+resolved them either. *(Since ADR-0072: the first image of the native
+desktop was built from Debian 13's mirrors on 2026-12-06, and APT resolved
+every list, these names included, without a change; the image check
+passed. Whether Debian 13's schemas have `accent-color` was not looked
+at.)*
 
 ## Build-time only: Rust crates
 

@@ -11,7 +11,7 @@ blocked. It is simply unsupported until it has been tested.
 | CPU architecture | x86_64 / amd64 | Required (only build target) |
 | Firmware | UEFI, Secure Boot capable | UEFI recommended; BIOS boots but reports WARN |
 | Secure Boot | Enabled, Microsoft UEFI CA trusted (for shim) | Reported; required (posture FAIL when off) only where the organisation's signed policy says so (ADR-0070) |
-| TPM | TPM 2.0 enabled | Not required. With a TPM 2.0 it unlocks the encrypted disk at start-up (clevis, PCR 7); without one the passphrase is asked for at every start (ADR-0070). Not tested on a real TPM |
+| TPM | TPM 2.0 enabled | Not required. With a TPM 2.0 it unlocks the encrypted disk at start-up (clevis, PCR 7); without one the passphrase is asked for at every start (ADR-0070). Tested with a software TPM 2.0 in QEMU (ADR-0072), not on a real TPM |
 | Memory | 16 GB recommended, 8 GB minimum | 4 GB boots the live system |
 | Storage | SSD/NVMe, 128 GB+ | 32 GB minimum for installation |
 | Graphics | Intel or AMD integrated/discrete (open drivers): a kernel mode-setting (KMS) driver with GBM and EGL / OpenGL ES 2 through Mesa, which the Boswas compositor needs | NVIDIA with the open `nouveau` driver (untested with the compositor); NVIDIA's own driver is not on the image, and Boswas sets its kernel mode setting on where it is installed (ADR-0071; untested). Without a GPU driver the desktop is drawn in software with pixman, as in a VM (ADR-0045) |
@@ -157,66 +157,74 @@ Plymouth:
 - **If the graphical login cannot start** (no usable graphics device),
   the login falls back to a text login on the first virtual terminal.
 
-None of this has run on physical hardware or in the boot test yet; the
-matrix below says what has.
+None of this has run on physical hardware. The image has been built from
+Debian 13 and booted in QEMU (ADR-0072): the matrix below says what has
+run where.
 
 ## Certification process for a model
 
-A model is added to the list below only after the reference checks pass on
-real hardware:
+A model is added to the list below only after it has been through the
+test plan in **[certification.md](certification.md)** on real hardware,
+in the configuration that will be deployed. In short:
 
-1. **Boot:** the ISO boots in UEFI mode with Secure Boot **enabled**.
-2. **Install:** guided encrypted install completes, the recovery key is
-   shown, and the LUKS2 passphrase prompt of the Boswas boot screen works
-   on the built-in keyboard at the first start; from the second start the
-   TPM unlocks the disk without a prompt, and after a Secure Boot change
-   the boot screen asks for the recovery key, which unlocks it
-   (ADR-0070).
-3. **Status:** `boswas status` reports PASS for Secure Boot, TPM, disk
+1. **Firmware:** UEFI only, Secure Boot **on** with the Microsoft keys,
+   TPM 2.0 on, storage in AHCI/NVMe mode.
+2. **Live USB and the hardware report:** the ISO boots with Secure Boot
+   on to the desktop, and `sudo boswas hwreport --checklist -o DIR`
+   records the computer (no serial numbers unless asked for); every
+   **blocker** among its findings must be resolved.
+3. **Encrypted installation**, offline, with the recovery key shown;
+   the first start asks for the passphrase, the second needs none, and
+   with Secure Boot turned off the boot screen asks for the recovery key,
+   which unlocks the disk (ADR-0070).
+4. **Status:** `boswas status` reports PASS for Secure Boot, TPM, disk
    encryption, firewall, AppArmor and audit.
-4. **Devices:** graphics (internal and external display), Wi-Fi, Bluetooth,
-   audio (speakers, microphone), webcam, touchpad and suspend/resume all
-   work, from the desktop: Wi-Fi and Bluetooth from quick settings, sound
-   and brightness from their keys, the webcam in Camera, an external
-   display arranged in Control Center, night light. Settings > System >
-   Display recommends a scale for the built-in panel and for an external
-   display that suits their size (and the compositor's log names the
-   graphics driver). The desktop renders with the hardware driver, not in
-   software (the compositor's log says "drawing with OpenGL ES"), window
-   corners are round, and the session is locked when the device resumes.
-   Moving a window and opening Start are smooth: with
-   `BOSWAS_LOG=info,boswas_compositor::stats=debug` the log shows about
-   one frame per refresh and a few milliseconds each.
-5. **Firmware:** `fwupdmgr get-devices` lists the system firmware where the
-   vendor publishes to LVFS.
-6. **Battery:** life is within 20% of the vendor's Linux or Windows figure.
+5. **Devices:** graphics drawing with OpenGL ES on the built-in panel and
+   on every external display and the dock, Ethernet, Wi-Fi including
+   802.1X, Bluetooth with PIN or passkey pairing, sound, camera, input,
+   function keys.
+6. **Suspend and battery:** 20 suspend cycles, at most 10 % lost in 8
+   hours asleep, battery life within 20 % of the vendor's figure.
+7. **Dock, storage, firmware updates** (`fwupdmgr get-devices`), ten
+   restarts and shut-downs.
+
+The result is Certified, Certified with limits, or Not certified, and
+the record and the report files are submitted with the row
+(certification.md, "Submitting a model").
 
 ## Supported models
 
 | Vendor | Model | CPU / GPU | Status | Tested build | Notes |
 |--------|-------|-----------|--------|--------------|-------|
-| (QEMU, TCG) | q35 + OVMF (Secure Boot, MS keys), virtio disk and network | virtual | Reference VM | see `build/logs/boot-test/` and `docs/reports/` | Used by `./test.sh`; installation tested with and without internet access. **A VM proves no physical hardware compatibility** (no real NIC, Wi-Fi, GPU or firmware request) |
+| (QEMU, TCG) | q35 + OVMF (Secure Boot, MS keys), virtio disk and network | virtual | Reference VM | see `build/logs/boot-test/` and `docs/reports/` | Used by `./test.sh`; installation tested with and without internet access (the Plasma image) |
+| (QEMU 8.2, TCG) | q35 + OVMF Secure Boot (MS keys) + swtpm TPM 2.0 (CRB), standard VGA, NVMe disk, ISO as a USB stick, 4 GB | virtual | Reference VM of round 8 (ADR-0072) | `BOS-3.0~alpha1-20261206T190105Z` | Live USB, offline encrypted installation, TPM unlock and recovery key passed; Files crashes and the recovery notice is missing (both being fixed); no sound, Wi-Fi or Bluetooth device. **A VM proves no physical hardware compatibility** (no real NIC, Wi-Fi, GPU, TPM or firmware request) |
 | none | none | none | No physical model certified yet | none | Add rows as models pass the checklist |
 
 ## Validation matrix
 
 What has been validated where. "VM" means QEMU under software emulation
-(TCG) on the build host; "Physical" means a real PC.
+(TCG) on the build host; "Physical" means a real PC. "Round-8 image"
+means `BOS-3.0~alpha1-20261206T190105Z`, booted in QEMU 8.2 with OVMF's
+Secure Boot firmware (Microsoft keys), swtpm as TPM 2.0, standard VGA,
+an NVMe disk and the ISO as a USB stick (ADR-0072); those boots were
+driven by hand, not by `./test.sh`.
 
 | Area | VM | Physical |
 |------|----|----------|
-| UEFI boot, Secure Boot enforced (shim → signed GRUB → signed kernel) | Tested | Not tested |
-| Legacy BIOS boot | Boots (reported WARN) | Not tested |
-| Live USB to desktop, no installer started | Tested with the Plasma desktop (1.0~alpha3). **Not re-tested with the native desktop** | Not tested |
-| Encrypted installation, reboot into the installed system | Tested with internet (1.0~alpha3) and without internet (2026-11-12 build), with the Plasma desktop and the text passphrase prompt. Not re-tested with the native desktop and boot screen | Not tested |
-| Installer firmware loading (rtl8125b and the required list) | The installer's own code against the medium (no hardware); Intel SOF audio cannot be loaded by the installer | Not tested |
-| SATA / NVMe storage | virtio only | Not tested |
-| Wired Ethernet / Wi-Fi / Bluetooth drivers | virtio-net only | Not tested |
-| Intel / AMD / NVIDIA graphics | QEMU standard VGA only (Plasma desktop, 1.0~alpha3) | Not tested |
-| Native desktop on a display (`boswas-compositor`, DRM/KMS, libinput, libseat) | Booted from the built packages on another distribution's base system (Ubuntu 24.04), not from the image: QEMU standard VGA and the firmware frame buffer, software rendering, keyboard only (ADR-0044). **Not tested on Debian 13 or from the ISO** | Not tested |
-| TPM unlock and the recovery key (ADR-0070) | Not tested (a LUKS2 volume with a software TPM in the build sandbox only; no initramfs boot) | Not tested |
-| Boot screen and LUKS2 passphrase prompt (`boswas-bootsplash`) | The boot screen: booted as above, from the initramfs to the hand-over, with a driver that loads late or replaces the firmware frame buffer, with the previous picture; the picture drawn from vectors (ADR-0050) has not been booted. The passphrase prompt: not on a boot (Debian's unlock helper in a scratch root only) | Not tested |
-| Login screen (greetd, Boswas greeter), lock on suspend | Login screen, sign-in and the text-login fallbacks: booted as above. Lock on suspend: not tested | Not tested |
-| Quick settings and Settings against the real services (NetworkManager, BlueZ, PipeWire, UPower, polkit) | Not tested (stand-ins only) | Not tested |
+| UEFI boot, Secure Boot enforced (shim → signed GRUB → signed kernel) | Tested, also with the round-8 image from a USB stick | Not tested |
+| Legacy BIOS boot | Boots (reported WARN; the Plasma image, not re-tested with the native desktop) | Not tested |
+| Live USB to desktop, no installer started | Tested with the round-8 image: the boot menu, the boot screen, the native desktop without signing in, Start, Calculator; `systemctl is-system-running` "running". Files crashes on start (being fixed) | Not tested |
+| Encrypted installation, reboot into the installed system | Round-8 image: offline on NVMe with LUKS2, the recovery key shown once, the boot screen's passphrase prompt at the first start, the login screen and the desktop (68 minutes for the installation under TCG). With internet: not re-tested since the Plasma image | Not tested |
+| Installer firmware loading (rtl8125b and the required list) | The installer's own code against the medium (no hardware); Intel SOF audio cannot be loaded by the installer. The round-8 installation asked for no firmware | Not tested |
+| SATA / NVMe storage | virtio, and QEMU's emulated NVMe controller (round-8 image) | Not tested |
+| Wired Ethernet / Wi-Fi / Bluetooth drivers | virtio-net only; no Wi-Fi or Bluetooth device | Not tested |
+| Intel / AMD / NVIDIA graphics | QEMU standard VGA only (`bochs-drm`; the round-8 image drew with pixman) | Not tested |
+| Native desktop on a display (`boswas-compositor`, DRM/KMS, libinput, libseat) | Round-8 image on Debian 13: one virtual display on `bochs-drm`, software rendering (pixman). Earlier: the built packages on another distribution's base system (ADR-0044) | Not tested |
+| TPM unlock and the recovery key (ADR-0070) | Round-8 image with swtpm: sealing to PCR 7 at the first start, no prompt from the second start, the recovery key after Secure Boot was turned off, sealing again, rotation, no key in any log | Not tested (no real TPM, no vendor firmware) |
+| Boot screen and LUKS2 passphrase prompt (`boswas-bootsplash`) | Round-8 image: the picture drawn from vectors (ADR-0050), the passphrase prompt, the recovery-key prompt with a wrong and the right key, the hand-over to the login screen; a 142 MB initramfs (being made smaller) | Not tested |
+| Login screen (greetd, Boswas greeter), lock on suspend | Round-8 image: login screen and sign-in, the live session's automatic sign-in, the screen reader at the login screen (no sound device). The text-login fallbacks: booted on another base system only (ADR-0044). Lock on suspend: not tested | Not tested |
+| Quick settings and Settings against the real services (NetworkManager, BlueZ, PipeWire, UPower, polkit) | Stand-ins only; on the round-8 image the shell registered with NetworkManager as its secret agent, CUPS ran and cups-pk-helper was activatable | Not tested |
 | System applications with devices (camera, removable drives, sound) | Not tested (stand-ins only) | Not tested |
+| Hardware report (`boswas hwreport`) | Round-8 image: UEFI, Secure Boot, TPM 2.0 through `tpm_crb`, `bochs-drm` with pixman, NVMe, virtio-net, deep sleep reported correctly | Not tested |
+| Suspend, resume, lid, battery life | Not possible in a VM | Not tested |
 | Low disk space / low memory | Not tested | Not tested |

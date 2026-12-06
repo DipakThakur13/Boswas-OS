@@ -3,7 +3,7 @@
 ## TL;DR
 
 ```sh
-./build.sh     # → build/output/Boswas-OS-v3-alpha-amd64.{iso,sha256,manifest.txt}
+./build.sh     # → build/output/Boswas-OS-v3-alpha-amd64.{iso,sha256,manifest.txt,sbom.cdx.json}
 ./test.sh      # static, package, image and QEMU boot tests
 ```
 
@@ -14,8 +14,9 @@ wrap the same scripts.
 
 | Host | How it builds | Requirements |
 |------|---------------|--------------|
-| Debian 13 (trixie) | Natively (`./build.sh` as root, or `sudo ./build.sh`) | `apt install live-build debootstrap xorriso squashfs-tools mtools dosfstools grub-efi-amd64-bin grub-pc-bin dpkg-dev debhelper dh-apparmor build-essential librsvg2-bin fonts-lato python3 openssl rsync git cargo rustc pkgconf libgbm-dev libinput-dev libpam0g-dev libpixman-1-dev libseat-dev libudev-dev libxkbcommon-dev fonts-inter`; for `test.sh` also `lintian apparmor gcc-mingw-w64-x86-64-win32 qemu-system-x86 ovmf python3-pyside6.qtwidgets qt6-qpa-plugins`; 25 GB free |
+| Debian 13 (trixie) | Natively (`./build.sh` as root, or `sudo ./build.sh`) | `apt install live-build debootstrap xorriso squashfs-tools mtools dosfstools grub-efi-amd64-bin grub-pc-bin dpkg-dev debhelper dh-apparmor build-essential librsvg2-bin fonts-lato python3 openssl rsync git cargo rustc pkgconf libgbm-dev libinput-dev libpam0g-dev libpixman-1-dev libseat-dev libudev-dev libxkbcommon-dev fonts-inter`; for `test.sh` also `lintian apparmor gcc-mingw-w64-x86-64-win32 qemu-system-x86 ovmf python3-pyside6.qtwidgets qt6-qpa-plugins` (for the boot test's `tpm` scenario also `swtpm`, `qemu-utils` and `python3-virt-firmware`); 25 GB free (`BOSWAS_MIN_FREE_GB`) |
 | Anything else (Windows + Docker Desktop/WSL2, macOS, other Linux) | Automatically inside `build/container/Containerfile` (`debian:trixie`) | Docker or Podman; the container runs `--privileged` because live-build mounts `/proc`, `/sys` and `/dev` in its chroot |
+| Another Linux, without a container | Natively at your own risk: `BOSWAS_ALLOW_UNSUPPORTED_HOST=1`, from packages built beforehand (`--debs`); see [Building on a host that is not Debian 13](#building-on-a-host-that-is-not-debian-13) | Debian 13's `live-build` and `debian-archive-keyring`, debootstrap and the image tools above; how the round-8 image was built (on Ubuntu 24.04) |
 
 On Windows, run the scripts from Git Bash or WSL. `./build.sh` detects that
 the host is not Debian 13 and builds the `boswas-os-builder:trixie` image. It
@@ -24,15 +25,17 @@ then re-runs itself inside that container with the repository bind-mounted at
 
 Force a mode with `--container` or `--native`.
 
-Network access during a build: deb.debian.org (the image) and, since the
+Network access during a build: deb.debian.org (the image, or the mirrors
+named by `BOSWAS_MIRROR` and `BOSWAS_MIRROR_SECURITY`) and, since the
 native desktop, **crates.io** (the Rust packages, see below). Both are
-needed on every build host and inside the container.
+needed on every build host and inside the container; with `--debs`,
+crates.io only where the packages are built.
 
 ## What `build.sh` does
 
 1. **Preflight.** Checks the host (Debian 13, root), the required tools and
-   the free disk space.
-2. **Packages.** Builds the thirteen Boswas device packages (every
+   the free disk space (25 GB unless `BOSWAS_MIN_FREE_GB` says otherwise).
+2. **Packages.** Builds the fourteen Boswas device packages (every
    directory of `packages/`) with `dpkg-buildpackage`, and the Control
    Plane server package into `server/` (never part of the image). The
    unit tests of the CLI, WinCompat, the device agent, the Compatibility
@@ -40,21 +43,38 @@ needed on every build host and inside the container.
    the native desktop and the boot screen run during the build.
    `boswas-desktop` and `boswas-bootsplash` are compiled with cargo from
    their committed `Cargo.lock` (see [Rust packages](#rust-packages)).
+   With `--debs=DIR` it builds nothing and takes the packages that
+   `build/scripts/build-packages.sh DIR` built beforehand (the Control
+   Plane's in `DIR/server`): it checks that `boswas-os` and the Control
+   Plane's package are there, and never deletes `DIR`. In container mode
+   `DIR` must be inside the repository, given relative to it.
 3. **Metadata.** Writes `/usr/lib/boswas/image-info`: build ID, date, git
    commit, dirty flag, configuration hash, live-build version.
-4. **Staging.** Assembles the live-build tree in an isolated work directory
+4. **Firmware index.** `build/scripts/firmware-index.sh` reads the
+   Contents indices of Debian's `non-free-firmware` area from
+   `BOSWAS_MIRROR` and writes the index the image installs as
+   `/usr/share/boswas/firmware/index.tsv` (which package ships which
+   firmware file; 4,941 files in the round-8 build). `boswas-sysops
+   firmware-report` and `boswas hwreport` read it.
+5. **Staging.** Assembles the live-build tree in an isolated work directory
    from `config/live-build`, adding:
    - the Boswas `.deb` files
    - the boot menu splash and installer banner rendered from SVG
    - the installer preseed
-   - `image-info`
+   - `image-info` and the firmware index
 
    Host file modes are normalised.
-5. **Image.** Runs `lb config` and `lb build`, pulling everything else from
-   deb.debian.org.
-6. **Collect.** Copies the ISO to `build/output/`, writes the SHA-256 file,
-   the human-readable manifest and `build/manifest/<build-id>.json`.
-7. **Cleanup.** Removes the chroot and binary trees. The package cache is
+6. **Image.** Runs `lb config` and `lb build`, pulling everything else from
+   the build mirrors (`BOSWAS_MIRROR`, `BOSWAS_MIRROR_SECURITY`, by
+   default deb.debian.org). The image's own APT sources name
+   `BOSWAS_MIRROR_BINARY` and `BOSWAS_MIRROR_BINARY_SECURITY` instead, so
+   a local cache used for building never ends up in the image.
+7. **Collect.** Moves the ISO to `build/output/` (copies it with
+   `--keep-work`), writes the SHA-256 file, the human-readable manifest,
+   `build/manifest/<build-id>.json` and the **SBOM**,
+   `Boswas-OS-v3-alpha-amd64.sbom.cdx.json` (see [The SBOM](#the-sbom)),
+   and copies the Control Plane's package next to them.
+8. **Cleanup.** Removes the chroot and binary trees. The package cache is
    kept to speed up the next build.
 
 Logs go to `build/logs/build-<timestamp>.log`. A failed build prints the log
@@ -65,8 +85,14 @@ location and keeps the work tree for inspection.
 `config/live-build/config/hooks/live/0100-boswas-verify.hook.chroot` runs
 inside the image and **fails the build** if:
 
-- a required package is missing
-- an excluded package slipped in
+- a required package is missing, among them (since ADR-0072) `cups`,
+  `avahi-daemon`, `sssd`, `realmd`, `orca`, `speech-dispatcher`,
+  `thunderbird`, `libreoffice-writer`, `chromium`, `clevis-tpm2`,
+  `clevis-initramfs` and `tpm2-tools`
+- an excluded package slipped in, among them `cups-browsed`,
+  `system-config-printer` and `notification-daemon` (a package that only
+  *provides* an excluded name is not caught: the round-8 image has
+  `xfce4-notifyd`, which provides `notification-daemon`)
 - nftables, auditd or AppArmor is not enabled
 - sudoers does not validate
 - `boswas info` does not run
@@ -87,6 +113,8 @@ inside the image and **fails the build** if:
 - the boot screen is missing from an initramfs, its client is not there
   under the name the disk-unlock helper calls, Plymouth is in an
   initramfs, or `boswas-bootsplashd --self-test` fails
+- an initramfs lacks the TPM unlock step
+  (`scripts/local-top/boswas-tpm-unlock`, ADR-0070)
 - the Boswas Prism icon themes are missing or are not the default
 
 ### Where state lives
@@ -104,11 +132,69 @@ the cache and the volume. `./clean.sh --all` also removes the builder image.
 
 | Option / variable | Effect |
 |-------------------|--------|
-| `--keep-work` | Keep the live-build tree (chroot, binary) after the build |
+| `--keep-work` | Keep the live-build tree (chroot, binary) after the build; the ISO is then copied out of it, not moved |
 | `--clean-cache` | Drop cached packages and the bootstrap before building |
-| `BOSWAS_MIRROR`, `BOSWAS_MIRROR_SECURITY` | Use a local Debian mirror or caching proxy (e.g. apt-cacher-ng) for the build |
+| `--debs=DIR` | Build the image from the packages `build/scripts/build-packages.sh DIR` built beforehand (the Control Plane's in `DIR/server`) instead of building them; in container mode `DIR` must be inside the repository, given relative to it. Package CI and the image build become separate steps |
+| `BOSWAS_MIRROR`, `BOSWAS_MIRROR_SECURITY` | The Debian mirrors the build reads (bootstrap, chroot, the firmware index): a local Debian mirror or caching proxy (e.g. apt-cacher-ng), HTTP or HTTPS. Never written into the image |
+| `BOSWAS_MIRROR_BINARY`, `BOSWAS_MIRROR_BINARY_SECURITY` | The Debian mirrors the image's own APT sources name, which installed devices use (default `http://deb.debian.org/debian/` and `http://deb.debian.org/debian-security/`; APT checks the signed Release files either way). Set them for HTTPS sources or an organisation's mirror |
+| `BOSWAS_MIN_FREE_GB` | Free space the build requires in the work directory before it starts, a whole number of GB (default 25). The round-8 build ran with 14; at its lowest point 7 GB were left, with the package cache deleted by hand during the build |
+| `BOSWAS_ALLOW_UNSUPPORTED_HOST=1` | Allow `--native` on a host that is not Debian 13, at your own risk |
 | `BOSWAS_CONTAINER_RUNTIME` | `docker` or `podman` |
 | `BOSWAS_BUILDER_IMAGE` | Builder image tag; pin a digest for release builds |
+
+The four mirror variables and `BOSWAS_MIN_FREE_GB` are passed into the
+builder container. `tests/static/test_sources.sh` checks that
+`config/live-build/auto/config` names no mirror itself and, where
+live-build is installed, runs `lb config` with HTTPS mirrors and reads
+them back.
+
+### The SBOM
+
+Every build writes `build/output/Boswas-OS-v3-alpha-amd64.sbom.cdx.json`
+with `build/scripts/generate-sbom.py`: CycloneDX 1.5 JSON with every
+Debian package of the image (from the chroot's dpkg status, before the
+chroot is removed) and its licences from its copyright file, every
+`boswas-*` package with its SHA-256, and every Rust crate of both
+`Cargo.lock` files with its checksum and licence (ADR-0069, ADR-0072). The
+round-8 image's SBOM has 2,028 components. Signing it, with the ISO and
+the manifest, is the release manager's step on the signing host
+([release-signing.md](../security/release-signing.md)).
+
+### Building on a host that is not Debian 13
+
+The builder container is the supported way. Round 8's image was built
+natively on Ubuntu 24.04 instead, and this is what it took:
+
+1. **The packages first:** `build/scripts/build-packages.sh DIR`, with
+   Rust 1.85 and the build dependencies of each `debian/control`. On that
+   host they came from rustup and pip, which dpkg cannot see, so the
+   packages were built with `dpkg-buildpackage -d`; a release build
+   belongs in the Debian 13 builder container.
+2. **Debian 13's live-build and `debian-archive-keyring`**, installed from
+   their `.deb` files from deb.debian.org (debootstrap needs Debian's
+   keyring to check trixie), and `xorriso`, `squashfs-tools`, `mtools`,
+   `dosfstools`.
+3. **Plain HTTP to Debian.** live-build's default mirrors are
+   `http://`. Where plain HTTP to deb.debian.org does not resolve, or an
+   outgoing proxy re-signs TLS with a certificate that APT inside the
+   chroot does not trust, run a local caching proxy that takes the
+   chroot's plain-HTTP requests for `deb.debian.org` and
+   `security.debian.org` and fetches them over HTTPS, and point
+   `http_proxy` at it; live-build, debootstrap and the firmware index use
+   it. APT in the chroot still checks Debian's signed Release files, so
+   that proxy is not trusted for content. Do not put proxy or CA settings
+   into the chroot: they belong to one host and could leak into the
+   image.
+4. **The build:**
+
+   ```sh
+   sudo env BOSWAS_ALLOW_UNSUPPORTED_HOST=1 BOSWAS_MIN_FREE_GB=14 \
+       http_proxy=http://127.0.0.1:3142 ./build.sh --native --debs=DIR
+   ```
+
+   (`BOSWAS_MIN_FREE_GB=14` and the proxy's address are those of that
+   host.) The ISO took about 16½ minutes and 1.5 GB of downloads; the
+   Rust packages 5½ minutes and the others, with their tests, 12.
 
 ## Reproducibility
 
@@ -121,6 +207,7 @@ Every build records:
 - the builder image
 - a hash of all build inputs (`config_hash`: relative paths and content, so
   checkouts in different directories hash identically)
+- the SBOM of the image (CycloneDX 1.5)
 
 `SOURCE_DATE_EPOCH` is the commit time for clean, committed trees.
 
@@ -184,9 +271,13 @@ exactly which versions were used.
    (shell, a window, the lock), the Boswas terminal, file manager and
    calculator, the device agent, the session agent, the Compatibility
    Manager on the desktop and a Control Plane round trip under the real
-   kernel's AppArmor. **This stage has not been run since
-   the native desktop replaced Plasma**; its checks were rewritten for the
-   new desktop and are untested until an image is built
+   kernel's AppArmor. `--install-test` adds the installations (scenario
+   `full`): with and without internet access, and `tpm` (below). **This
+   stage has not been run since the native desktop replaced Plasma**; its
+   checks were rewritten for the new desktop. In round 8 the image was
+   booted, installed and unlocked in QEMU step by step with a scratch
+   driver, not by this script (ADR-0072), and stages 5 to 8 did not run
+   either
 
 A stage that exits non-zero without recording a failure, such as a crashed
 test script, is itself recorded as a FAIL. Tests that never ran can therefore
@@ -340,6 +431,35 @@ and the test can take 30–60 minutes. Docker Desktop does not expose
 Docker/Podman, or a Debian 13 machine (native mode). `./test.sh --no-boot`
 skips the boot test.
 
+**Scenario `tpm`** (device encryption, ADR-0070 and ADR-0072), part of
+`./test.sh --install-test`, or alone:
+
+```sh
+python3 tests/boot/qemu_boot_test.py --iso build/output/Boswas-OS-v3-alpha-amd64.iso \
+    --out build/logs/boot-test --scenario tpm
+```
+
+It needs `swtpm`, `qemu-img` and OVMF's `OVMF_CODE_4M.secboot.fd` (it
+reports SKIP without one of them) and `OVMF_VARS_4M.ms.fd`, and
+`virt-fw-vars` (`python3-virt-firmware`) for the recovery part, which it
+skips without it. A software TPM 2.0 on
+QEMU's CRB interface, OVMF with Secure Boot and the Microsoft keys, the
+ISO as a USB stick and an NVMe disk, no network but the test preseed. It
+checks that the offline installation shows the recovery key once with its
+ID (it answers the note and then "Yes" to "Have you written down the
+recovery key?"), that the first start asks for the installer's passphrase
+and seals the TPM protector to PCR 7 with the passphrase removed, that the
+initramfs has the TPM unlock step, clevis and the crypttab, that the
+second start needs no passphrase and `boswas status` passes, that the key
+is in no log, debconf database or journal, that with Secure Boot turned
+off in the firmware variables the boot screen asks for the recovery key
+and the key opens the disk, and that `tpm-reseal` brings TPM unlock back.
+Each start is a cold start of QEMU (a warm reboot with swtpm crashed QEMU
+8.2 once). Without KVM the installation alone took 68 minutes in round 8;
+the scenario allows it at least four hours. The scenario was written from
+the manual boots of round 8 and its detector of the installer's note was
+checked against their screenshots; **it has not run end to end**.
+
 ## Troubleshooting
 
 - **"The repository … is not signed" / "Not live until …".** The host clock
@@ -354,6 +474,20 @@ skips the boot test.
 - **The build stops in `0100-boswas-verify`.** The message names what
   differs from the manifest. That is intentional; fix the cause and do not
   remove the check.
+- **"Permission denied" before live-build starts.** A script in
+  `build/scripts/` lost its executable bit (until b963ef6,
+  `firmware-index.sh` had it in no checkout). `git ls-files -s
+  build/scripts/` shows `100755` for every script but `lib.sh`; the
+  static stage checks it.
+- **"need at least 25 GB free".** Free space in the work directory, or
+  set `BOSWAS_MIN_FREE_GB` lower if you know the build fits: the round-8
+  build ran with 14, and its package cache was deleted by hand during the
+  build to keep 7 GB free.
+- **apt in the chroot cannot fetch** (a name that does not resolve, or a
+  TLS error behind a proxy that re-signs certificates). See
+  [Building on a host that is not Debian 13](#building-on-a-host-that-is-not-debian-13):
+  a local proxy that fetches over HTTPS, or a reachable mirror in
+  `BOSWAS_MIRROR` and `BOSWAS_MIRROR_SECURITY`.
 - **Leftover mounts after an interrupted native build.** The scripts unmount
   everything below the work tree before deleting it, and refuse to delete if
   anything is still mounted.

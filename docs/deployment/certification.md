@@ -73,15 +73,27 @@ Photograph or write down every setting you changed.
    sudo boswas hwreport --checklist -o /media/boswas/<second stick>
    ```
 
-   `--checklist` asks the checks software cannot make (keyboard backlight,
-   function keys, touchpad, lid, speakers, microphone, camera, external
-   displays). Answer them as you try each. The command writes three files:
-   `boswas-hwreport-<model>-<time>.json`, `.md` and `.html`. They contain no
-   serial numbers, addresses or names; do not add `--include-serials` for a
+   `--checklist` asks, in the terminal, the twelve checks software cannot
+   make (keyboard backlight; brightness, volume, microphone-mute,
+   airplane-mode and the other function keys; touchpad; lid; speakers and
+   headphones; microphone; camera; external displays). Answer `y`, `n`
+   (with a one-line note) or `s` as you try each; it refuses to run
+   without a terminal. The command writes three new files, mode 0600:
+   `boswas-hwreport-<model>-<time>.json`, `.md` and `.html` (it never
+   overwrites a file and refuses a directory that is a symbolic link).
+   They contain no host name, user or network names, IP or MAC addresses,
+   serial numbers or UUIDs; do not add `--include-serials` for a
    submission.
+
+   Run as root, the report reads the kernel messages (missing firmware)
+   and the posture checks that need root. `sudo` leaves out the session's
+   environment, so that report lacks the compositor's view of the displays
+   (the mode, refresh rate and scale in use); run `boswas hwreport >
+   displays.md` once more without `sudo` to see them.
 5. Read the report's **Findings**. A **blocker** must be resolved before the
    model can be certified (for example missing Wi-Fi firmware, a GPU without
-   a driver, legacy BIOS mode). A **warning** goes into the record.
+   a driver, legacy BIOS mode). A **warning** goes into the record. The
+   command's exit status is 0 whatever it found: the findings decide.
 
 **Pass:** the report shows UEFI, Secure Boot on, TPM 2.0, a GPU driver, the
 desktop drawing with OpenGL ES (`Desktop draws with`), a Wi-Fi adapter with
@@ -90,12 +102,15 @@ its driver and no missing firmware.
 ## 3. Encrypted installation (required)
 
 1. Unplug the Ethernet cable (the installation must work offline).
-2. From the boot menu choose **Install Boswas OS**. Use guided partitioning
-   of the internal NVMe disk with encryption (LUKS2).
-3. **Pass:** the installer shows a 48-digit recovery key once, with its key
-   ID, and asks whether it was written down. Write it down; it is needed in
-   step 5.
-4. **Pass:** the installation completes and the computer restarts. Time it.
+2. From the boot menu choose **Install Boswas OS** and choose the internal
+   NVMe disk; the installer partitions it with LVM inside LUKS2.
+3. **Pass:** the installer shows the 48-digit recovery key once, with its
+   key ID ("Write down your recovery key"), and asks whether it was
+   written down: "No" shows it again, "Yes" goes on. Write it down; it is
+   needed in step 5.
+4. **Pass:** the installation completes and the computer restarts. Time it
+   (68 minutes in the reference VM without acceleration, most of it
+   copying and two initramfs regenerations).
 
 ## 4. First starts and status (required)
 
@@ -103,21 +118,28 @@ its driver and no missing firmware.
    in the installer. **Pass:** it accepts the built-in keyboard's input, the
    login screen follows, and signing in gives the desktop.
 2. Restart. **Pass:** no passphrase prompt: the TPM unlocks the disk.
-3. In a terminal run `boswas status`. **Pass:** PASS for Secure Boot, TPM,
-   disk encryption, firewall, AppArmor and audit logging.
+3. In a terminal run `sudo boswas status` (some checks need root).
+   **Pass:** PASS for Secure Boot, TPM, disk encryption, firewall,
+   AppArmor and audit logging (the reference VM reported COMPLIANT with 18
+   passes).
 4. Time a cold start from power on to the login screen, and from signing in
    to the desktop.
 
 ## 5. Recovery key (required)
 
 1. Turn Secure Boot off in the firmware and start. **Pass:** the boot screen
-   asks for the recovery key and shows its key ID (the first eight hex
-   digits written in step 3).
-2. Type the recovery key. **Pass:** the disk unlocks; after signing in, the
-   desktop shows the notice that the recovery key was used.
+   asks for the recovery key ("Enter the recovery key") and shows its
+   "Recovery key ID" (the eight characters written in step 3) and why.
+2. Type a wrong key, then the real one. **Pass:** the wrong key is
+   refused with a message; the real one unlocks the disk; after signing
+   in, the desktop shows the notice that the recovery key was used. (On
+   the round-8 image the notice did not appear, a bug being fixed; until a
+   release with the fix, record it as a known failure, not a hardware
+   one.)
 3. Turn Secure Boot on again and start. If the TPM still refuses, use
    Settings > Privacy & security > Device encryption > **Seal again** (or
-   `sudo boswas-sysops tpm-reseal`) and restart. **Pass:** no prompt.
+   `pkexec /usr/libexec/boswas/sysops tpm-reseal`) and restart. **Pass:**
+   no prompt.
 
 ## 6. Graphics and displays (required)
 
@@ -237,7 +259,9 @@ Fill in one record per model and run:
 
 The reference VM (QEMU with OVMF Secure Boot and a software TPM) tests the
 image, the installer, encryption and TPM unlock logic, the boot screen and
-the desktop drawn in software. It cannot show:
+the desktop drawn in software; ADR-0072 records what it showed for the
+round-8 image, and the boot test's `tpm` scenario is written to automate
+that part (it has not run end to end yet). It cannot show:
 
 - real GPU drivers, OpenGL ES rendering, panel scaling, refresh rates above
   60 Hz, external monitors, docks and hot-plugging;

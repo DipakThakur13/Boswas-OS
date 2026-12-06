@@ -185,12 +185,21 @@ release-repo.py resign  --repo $R $KEY                                 # new Dat
 release-repo.py verify  --repo $R --keyring config/apt/boswas-archive-keyring.pgp
 ```
 
-Release files of a build:
+Release files of a build. `build.sh` writes the SBOM itself in every
+build (ADR-0072), from the chroot's package database before the chroot is
+removed, with the equivalent of:
 
 ```sh
 build/scripts/generate-sbom.py --output build/output/Boswas-OS-v3-alpha-amd64.sbom.cdx.json \
     --dpkg-status <chroot>/var/lib/dpkg/status --chroot <chroot> --debs <built debs> \
     --image-info <image-info>
+```
+
+(by hand only to make it again from a work tree kept with `--keep-work`,
+the only case in which the chroot still exists). The release manager then
+signs the release files on the signing host:
+
+```sh
 release-repo.py sign-artifacts $KEY build/output/Boswas-OS-v3-alpha-amd64.iso \
     build/output/Boswas-OS-v3-alpha-amd64.sbom.cdx.json build/output/Boswas-OS-v3-alpha-amd64.manifest.txt \
     build/output/boswas-control-plane_*.deb
@@ -235,9 +244,11 @@ the other release files.
   Boswas key and no Boswas source.
 - **The repository server** (`REPOSITORY`): any HTTPS static file server
   serving the repository directory; none exists yet.
-- **Build integration:** `build.sh` does not yet call `generate-sbom.py`
-  and `sign-artifacts` (the signing key is deliberately not available to
-  the build); the release manager runs them on the signing host.
+- **Signing in the build:** `build.sh` calls `generate-sbom.py` in every
+  build (since ADR-0072; the round-8 image's SBOM has 2,028 components,
+  and was not validated against the CycloneDX schema in that build), but
+  not `sign-artifacts`: the signing key is deliberately not available to
+  the build, and the release manager signs on the signing host.
 - **Verified with Debian 13's apt:** the tests ran against apt 2.8 with
   `gpgv` in the development sandbox. They use `sqv` automatically where it
   is installed (Debian 13's apt depends on it), which is the case in the
