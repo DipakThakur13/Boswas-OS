@@ -479,8 +479,8 @@ def render_html(rows: list[dict], about: dict) -> str:
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
             "<title>Windows application compatibility report</title>"
             "<style>body{font-family:Inter,system-ui,sans-serif;margin:24px}table{border-collapse:collapse;width:100%}"
-            "th,td{border-bottom:1px solid #ccc;padding:8px;text-align:left;vertical-align:top}"
-            "img{max-width:320px;border:1px solid #ccc}.yes{font-weight:600}</style></head><body>")
+            "th,td{border-bottom:1px solid;padding:8px;text-align:left;vertical-align:top}"
+            "img{max-width:320px;border:1px solid}.yes{font-weight:600}</style></head><body>")
     parts = [head, "<h1>Windows application compatibility report</h1>",
              f"<p>{e(str(about.get('system', '')))} &middot; {e(str(about.get('wine', '')))} &middot; "
              f"updated {e(str(about.get('updated', '')))}</p>",
