@@ -8,7 +8,9 @@
 
 Device certificates are issued from the device's CSR with the subject forced
 to "O=Boswas OS device, CN=<device ID>" (whatever the CSR asks for), client
-authentication only, and no CA rights. Only EC P-256/P-384 and RSA >= 2048
+authentication only, and no CA rights. A renewal (before expiry, over the
+device's mutual-TLS connection) issues the same kind of certificate for a new
+key; a CSR for the key of the certificate it replaces is refused. Only EC P-256/P-384 and RSA >= 2048
 public keys are accepted. Private keys are created with mode 0600 and never
 leave the data directory.
 """
@@ -173,6 +175,14 @@ class Pki:
             end = _openssl("x509", "-noout", "-enddate", "-in", str(out)).stdout.decode().strip()
         expires = datetime.strptime(end.split("=", 1)[1], "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
         return IssuedCertificate(pem, fingerprint_pem(pem), expires.strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+    def csr_reuses_key(self, certificate_der: bytes, csr_pem: str) -> bool:
+        """True if the CSR asks for the public key of this certificate (renewal must use a new key)."""
+        cert_key = _openssl("x509", "-inform", "DER", "-noout", "-pubkey", input_bytes=certificate_der)
+        csr_key = _openssl("req", "-noout", "-pubkey", input_bytes=csr_pem.encode("ascii"))
+        if cert_key.returncode != 0 or csr_key.returncode != 0:
+            raise PkiError("the public keys could not be compared")
+        return cert_key.stdout.strip() == csr_key.stdout.strip()
 
     # --- runtime ------------------------------------------------------------------------------
     def server_context(self) -> ssl.SSLContext:

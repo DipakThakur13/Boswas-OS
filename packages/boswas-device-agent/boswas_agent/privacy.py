@@ -95,6 +95,9 @@ ALLOWLISTS: dict[str, dict] = {
         "status": Enum(tuple(s.value for s in DEVICE_REPORTED_STATUSES)), "result": "result-map",
         "error": Nullable({"code": str, "message": str}), "reported_at": str,
     },
+    "boswas-certificate-renewal/1": {
+        "schema": str, "device_id": str, "csr_pem": str,
+    },
     "boswas-device-event/1": {
         "schema": str, "device_id": str, "events": ListOf({
             "type": Enum(tuple(t.value for t in DEVICE_EVENT_TYPES)), "occurred_at": str,

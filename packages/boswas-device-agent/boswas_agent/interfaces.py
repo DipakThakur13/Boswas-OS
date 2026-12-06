@@ -22,7 +22,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 
-from .errors import NotEnrolled
+from .errors import ControlPlaneRejected, NotEnrolled
 from .models import EnrollmentRequest
 
 
@@ -92,6 +92,10 @@ class ControlPlaneClient(ABC):
     def download_artifact(self, sha256: str, destination: Path, max_bytes: int) -> None:
         """Download an installer referenced by a command; the caller verifies it."""
 
+    def renew_certificate(self, csr_pem: str) -> dict:
+        """POST /api/v1/devices/{id}/certificate: a new certificate for a new key (mutual TLS)."""
+        raise ControlPlaneRejected("this client cannot renew certificates", code="NOT_SUPPORTED")
+
 
 class OfflineControlPlaneClient(ControlPlaneClient):
     """Client for unenrolled devices: every call fails with NotEnrolled.
@@ -104,6 +108,7 @@ class OfflineControlPlaneClient(ControlPlaneClient):
         raise NotEnrolled("this device is not enrolled; no Control Plane is configured")
 
     enroll = heartbeat = send = fetch_policy = fetch_commands = acknowledge = download_artifact = _offline
+    renew_certificate = _offline
     # Milestone 1 name, kept for callers of the original interface.
     report_compliance = _offline
 

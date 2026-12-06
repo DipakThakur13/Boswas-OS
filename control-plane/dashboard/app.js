@@ -56,7 +56,7 @@
     "APPLICATION_INSTALLED", "APPLICATION_REMOVED", "APPLICATION_LAUNCHED", "APPLICATION_BLOCKED",
     "APPLICATION_REPAIRED", "POLICY_UPDATED", "COMMAND_CREATED", "COMMAND_COMPLETED", "COMMAND_FAILED",
     "COMMAND_CANCELLED", "SECURITY_EVENT", "CATALOG_UPDATED", "ARTIFACT_UPLOADED", "ENROLLMENT_TOKEN_CREATED",
-    "OPERATOR_CHANGED"];
+    "OPERATOR_CHANGED", "CERTIFICATE_RENEWED"];
   const COMPAT_STATUSES = ["unknown", "untested", "experimental", "tested", "approved"];
   const POLICY_DEVICES = ["display", "audio", "gpu"];
   const POLICY_FOLDERS = ["documents", "downloads", "desktop", "pictures", "music", "videos"];
@@ -1500,6 +1500,8 @@
       ["Identity", device.ephemeral ? "Live session (disappears at shutdown)" : "Installed system"],
       ["Certificate fingerprint", h("span", { class: "mono wrap-anywhere" }, device.certificate_fingerprint || "—")],
       ["Certificate expires", certificateExpiry(device.certificate_expires_at)],
+      ["Certificate renewed", device.certificate_renewed_at ? timeEl(device.certificate_renewed_at)
+        : "Not yet (devices renew after two thirds of the validity)"],
     ]));
   }
 

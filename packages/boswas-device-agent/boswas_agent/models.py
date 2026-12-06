@@ -98,6 +98,8 @@ class EventType(str, Enum):
     DEVICE_UPDATED = "DEVICE_UPDATED"
     DEVICE_RETIRED = "DEVICE_RETIRED"
     COMMAND_CANCELLED = "COMMAND_CANCELLED"
+    # A device renewed its certificate over mutual TLS (recorded by the Control Plane).
+    CERTIFICATE_RENEWED = "CERTIFICATE_RENEWED"
 
 
 # Events a device may report; the others are recorded by the Control Plane itself.

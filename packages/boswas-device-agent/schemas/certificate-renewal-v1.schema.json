@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.boswas.invalid/device/certificate-renewal-v1.schema.json",
+  "title": "Device certificate renewal request (API v1)",
+  "description": "POST /api/v1/devices/{id}/certificate over the device's mutual-TLS connection, with its current, unexpired certificate. The CSR is for a key pair made on the device for this renewal; the Control Plane refuses the key of the current certificate. The response carries the new certificate; the old one stays valid until the device first uses the new one.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "device_id",
+    "csr_pem"
+  ],
+  "properties": {
+    "schema": {
+      "const": "boswas-certificate-renewal/1"
+    },
+    "device_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "csr_pem": {
+      "type": "string",
+      "pattern": "^-----BEGIN CERTIFICATE REQUEST-----",
+      "maxLength": 16384
+    }
+  }
+}

@@ -244,6 +244,10 @@ class Api:
         def heartbeat(req, device, device_id):
             return json_response(200, cp.heartbeat(device, self.body(req)))
 
+        @r("POST", f"{D}/certificate", "device")
+        def renew_certificate(req, device, device_id):
+            return json_response(200, cp.renew_certificate(device, req.certificate, self.body(req)))
+
         @r("PUT", f"{D}/inventory", "device")
         def put_inventory(req, device, device_id):
             return json_response(200, cp.store_report(device, "inventory", self.body(req)))
@@ -283,8 +287,7 @@ class Api:
             if not req.certificate:
                 raise ServiceError("CERTIFICATE_REQUIRED", "a device certificate is required", status=401)
             from .pki import fingerprint_der
-            device = cp.store.one("SELECT * FROM devices WHERE certificate_fingerprint = ?",
-                                  (fingerprint_der(req.certificate),))
+            device = cp.device_by_fingerprint(fingerprint_der(req.certificate))
             if device is None or device["status"] != "active":
                 raise ServiceError("UNKNOWN_DEVICE", "unknown device certificate", status=403)
             path, row = cp.artifact_for_device(device, sha256)
