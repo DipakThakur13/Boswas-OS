@@ -671,6 +671,33 @@ mod tests {
         let firefox = ["text/html", "text/xml", "application/xhtml+xml", "x-scheme-handler/http", "x-scheme-handler/https"];
         fake.app("usr/share/applications/firefox-esr.desktop", "Firefox ESR", "/usr/lib/firefox-esr/firefox-esr %u", &firefox.join(";"));
         declared.insert("firefox-esr.desktop".into(), firefox.iter().map(|m| (*m).to_owned()).collect());
+        // Debian's entries of the office suite and the mail client: the types of theirs that the defaults name.
+        let debian: [(&str, &str, &[&str]); 5] = [
+            ("libreoffice-writer.desktop", "LibreOffice Writer", &["application/msword", "application/vnd.ms-word",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+                "application/vnd.ms-word.document.macroEnabled.12", "application/vnd.ms-word.template.macroEnabled.12",
+                "application/rtf", "text/rtf", "application/vnd.oasis.opendocument.text",
+                "application/vnd.oasis.opendocument.text-template"]),
+            ("libreoffice-calc.desktop", "LibreOffice Calc", &["application/vnd.ms-excel",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
+                "application/vnd.ms-excel.sheet.macroEnabled.12", "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
+                "application/vnd.oasis.opendocument.spreadsheet", "application/vnd.oasis.opendocument.spreadsheet-template"]),
+            ("libreoffice-impress.desktop", "LibreOffice Impress", &["application/vnd.ms-powerpoint",
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+                "application/vnd.openxmlformats-officedocument.presentationml.template",
+                "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+                "application/vnd.oasis.opendocument.presentation", "application/vnd.oasis.opendocument.presentation-template"]),
+            ("libreoffice-draw.desktop", "LibreOffice Draw", &["application/vnd.oasis.opendocument.graphics",
+                "application/vnd.visio", "application/vnd.ms-visio.drawing.main+xml"]),
+            ("thunderbird.desktop", "Thunderbird", &["message/rfc822", "x-scheme-handler/mailto", "x-scheme-handler/mid"]),
+        ];
+        for (id, name, types) in debian {
+            fake.app(&format!("usr/share/applications/{id}"), name, "/usr/bin/true %U", &types.join(";"));
+            declared.insert(id.into(), types.iter().map(|m| (*m).to_owned()).collect());
+        }
         // Every default is an installed application that declares the type.
         let groups = parse_groups(&defaults);
         let pairs = groups.get(DEFAULTS).expect("a [Default Applications] group");
