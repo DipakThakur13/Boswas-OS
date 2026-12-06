@@ -897,7 +897,7 @@ mod tests {
             hit(0.0, 0.0, 80.0, 48.0, Action::Quick(quick::Act::WifiToggle)),
             hit(100.0, 0.0, 80.0, 48.0, Action::Quick(quick::Act::NightLight)),
             hit(0.0, 60.0, 300.0, 32.0, Action::Quick(quick::Act::Volume)),
-            hit(320.0, 100.0, 40.0, 20.0, Action::Quick(quick::Act::Settings("x"))),
+            hit(320.0, 100.0, 40.0, 20.0, Action::Quick(quick::Act::Settings("power"))),
             hit(0.0, 150.0, 40.0, 40.0, Action::Taskbar(taskbar::Act::Start)),
         ];
         let mut collect = Collect { on: true, ..Collect::default() };
@@ -918,7 +918,7 @@ mod tests {
         assert_eq!((night.label(), night.toggled()), (Some("Night light"), Some(Toggled::False)));
         let volume = node(Action::Quick(quick::Act::Volume));
         assert_eq!((volume.role(), volume.label(), volume.numeric_value()), (AxRole::Slider, Some("Volume"), Some(42.0)));
-        let switch = node(Action::Quick(quick::Act::Settings("x")));
+        let switch = node(Action::Quick(quick::Act::Settings("power")));
         assert_eq!((switch.role(), switch.label(), switch.toggled()), (AxRole::Switch, Some("Energy saver"), Some(Toggled::True)), "a switch is named by the label on its row");
         assert_eq!(node(Action::Taskbar(taskbar::Act::Start)).is_expanded(), Some(true));
     }

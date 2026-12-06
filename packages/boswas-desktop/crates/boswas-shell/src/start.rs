@@ -113,6 +113,8 @@ pub const SETTINGS: &[(&str, &str, &str, &[&str])] = &[
     ("text-size", "Text size", "preferences-desktop-font", &["font size", "bigger text", "larger text"]),
     ("magnifier", "Magnifier", "zoom-in-symbolic", &["zoom", "magnify", "enlarge"]),
     ("color-filters", "Colour filters", "eye-open-symbolic", &["color filters", "grayscale", "greyscale", "invert", "colour blindness"]),
+    ("contrast-themes", "Contrast themes", "preferences-desktop-theme-global", &["high contrast", "contrast", "low vision"]),
+    ("narrator", "Narrator", "preferences-desktop-accessibility", &["screen reader", "orca", "read aloud", "text to speech", "speech"]),
     ("accessibility-keyboard", "Sticky keys and filter keys", "input-keyboard", &["sticky keys", "filter keys", "accessibility"]),
     ("about", "About this device", "boswas-logo", &["version", "specification", "system information"]),
 ];
