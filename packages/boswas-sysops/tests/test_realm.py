@@ -178,15 +178,16 @@ class ValidationTest(unittest.TestCase):
 class DiscoverTest(RealmCase):
     def test_a_domain_is_described_with_what_is_missing(self):
         self.on_discover()
-        self.on_installed("sssd\tinstalled\nadcli\tinstalled\nsssd-tools\tinstalled\nlibnss-sss\tinstalled\n"
-                          "libpam-sss\tinstalled\nsamba-common-bin\tnot-installed\n")
+        self.on_installed("sssd\tinstalled\nadcli\tinstalled\nsssd-tools\tinstalled\nlibnss-sss\tnot-installed\n"
+                          "libpam-sss\tinstalled\n")
         message, data = realm.discover(self.h.ctx, ["BOSWAS.test"])
         self.assertEqual(self.realm_calls("discover"), [[REALM, "discover", "--verbose", "boswas.test"]])
         self.assertEqual(data["server_software"], "active-directory")
         self.assertEqual(data["realm"], "BOSWAS.TEST")
         self.assertTrue(data["reachable"] and data["supported"])
-        self.assertEqual(data["missing_packages"], ["samba-common-bin"])
-        self.assertIn("samba-common-bin", message)
+        # realmd lists samba-common-bin, which an adcli join never uses (checked against Samba AD): not asked for.
+        self.assertEqual(data["missing_packages"], ["libnss-sss"])
+        self.assertIn("libnss-sss", message)
 
     def test_unknown_domains_and_other_kinds(self):
         self.on_discover("", 1)
@@ -242,6 +243,12 @@ class JoinTest(RealmCase):
         text = Path(dropin).read_text()
         self.assertIn("[domain/boswas.test]\ncache_credentials = True\n", text)
         self.assertIn("offline_failed_login_attempts = 5\n", text)
+        # Without this SSSD's Group Policy check refuses the login and lock screens (found with a real Samba AD).
+        self.assertIn("ad_gpo_map_interactive = +greetd, +boswas-lock\n", text)
+        self.assertIn("[sssd]\nservices = nss, pam, ifp\n", text)
+        ipa = realm.sssd_dropin("ipa.example.org", "ipa")
+        self.assertNotIn("ad_gpo", ipa)
+        self.assertNotIn("[sssd]", ipa, "FreeIPA's own sssd.conf keeps its services")
         prefs = Path(self.h.path(realm.FIREFOX_PREFS)).read_text()
         self.assertIn('pref("network.negotiate-auth.trusted-uris", ".boswas.test");', prefs)
         self.assertNotIn("delegation-uris", prefs)
@@ -290,7 +297,7 @@ class JoinTest(RealmCase):
             realm.join(h.h.ctx, ["boswas.test", "admin"])
         self.assertEqual(raised.exception.code, "UNSUPPORTED")
         self.assertEqual(raised.exception.data["missing_packages"],
-                         ["sssd-tools", "libnss-sss", "libpam-sss", "adcli", "samba-common-bin"])
+                         ["sssd-tools", "libnss-sss", "libpam-sss", "adcli"])
         self.assertEqual(h.realm_calls("join"), [])
 
     def test_a_wrong_password_is_said_in_plain_words_and_never_echoed(self):
@@ -353,18 +360,18 @@ class PermitTest(RealmCase):
     def test_everyone_or_nobody(self):
         realm.permit(self.h.ctx, ["boswas.test", "all"])
         realm.permit(self.h.ctx, ["boswas.test", "none"])
-        self.assertEqual(self.realm_calls("permit"), [[REALM, "permit", "--all", "--realm=BOSWAS.TEST"]])
-        self.assertEqual(self.realm_calls("deny"), [[REALM, "deny", "--all", "--realm=BOSWAS.TEST"]])
+        self.assertEqual(self.realm_calls("permit"), [[REALM, "permit", "--all", "--realm=boswas.test"]])
+        self.assertEqual(self.realm_calls("deny"), [[REALM, "deny", "--all", "--realm=boswas.test"]])
 
     def test_a_list_replaces_the_previous_one(self):
         self.list_text = LIST_PERMITTED
         message, data = realm.permit(self.h.ctx, ["boswas.test", "listed", "user:alice", "user:carol",
                                                   "group:Boswas Users"])
         self.assertEqual(self.realm_calls("permit"), [
-            [REALM, "permit", "--withdraw", "--realm=BOSWAS.TEST", "bob@boswas.test"],
-            [REALM, "permit", "--withdraw", "--groups", "--realm=BOSWAS.TEST", "old team@boswas.test"],
-            [REALM, "permit", "--realm=BOSWAS.TEST", "alice", "carol"],
-            [REALM, "permit", "--groups", "--realm=BOSWAS.TEST", "Boswas Users"],
+            [REALM, "permit", "--withdraw", "--realm=boswas.test", "bob@boswas.test"],
+            [REALM, "permit", "--withdraw", "--groups", "--realm=boswas.test", "old team@boswas.test"],
+            [REALM, "permit", "--realm=boswas.test", "alice@boswas.test", "carol@boswas.test"],
+            [REALM, "permit", "--groups", "--realm=boswas.test", "Boswas Users"],
         ])
         self.assertIn("Only the listed", message)
         self.assertEqual(data["login_policy"], "listed")

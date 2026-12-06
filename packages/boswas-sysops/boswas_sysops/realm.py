@@ -75,6 +75,9 @@ POLICIES = {"allow-any-login": "all", "allow-realm-logins": "all", "allow-permit
             "deny-any-login": "none"}
 
 AD, IPA = "active-directory", "ipa"
+# realmd lists samba-common-bin for every Active Directory domain, but a join with adcli (the only membership
+# software used here) never runs Samba's net: joined and signed in without it against Samba AD.
+NOT_NEEDED_WITH_ADCLI = frozenset({"samba-common-bin"})
 SOFTWARE_NAMES = {AD: "Active Directory", IPA: "FreeIPA"}
 REQUIRED_PROGRAMS = {"realm": "realmd", "sssd": "sssd", "adcli": "adcli"}
 
@@ -265,6 +268,14 @@ def _discover(ctx: Context, domain: str) -> dict | None:
     return (usable or realms or [None])[0]
 
 
+def _needed(found: dict) -> list[str]:
+    """The packages the domain needs, as realmd lists them, less what an adcli join does not use."""
+    packages = found["required_packages"]
+    if found["server_software"] == AD:
+        packages = [p for p in packages if p not in NOT_NEEDED_WITH_ADCLI]
+    return packages
+
+
 def _installed(ctx: Context, packages: list[str]) -> list[str]:
     """The packages of ``packages`` that are not installed."""
     names = [p for p in packages if re.fullmatch(r"[a-z0-9][a-z0-9+.-]{0,99}", p)]
@@ -294,18 +305,30 @@ def sssd_dropin_path(domain: str) -> str:
     return f"{SSSD_DROPIN_DIR}/50-boswas-{domain}.conf"
 
 
-def sssd_dropin(domain: str) -> str:
-    return (f"# {MARKER} when this device joined {domain}; removed when it leaves the domain.\n"
+def sssd_dropin(domain: str, software: str = AD) -> str:
+    """Boswas's SSSD settings for a domain realmd configured (a drop-in: realmd's sssd.conf stays as it wrote it)."""
+    text = (f"# {MARKER} when this device joined {domain}; removed when it leaves the domain.\n"
             "# The people who signed in before can sign in without the network (cached credentials);\n"
             "# five failed attempts without the network make the next one wait five minutes.\n"
             f"[domain/{domain}]\n"
             "cache_credentials = True\n"
-            "krb5_store_password_if_offline = True\n"
-            "\n"
-            "[pam]\n"
-            "offline_credentials_expiration = 0\n"
-            "offline_failed_login_attempts = 5\n"
-            "offline_failed_login_delay = 5\n")
+            "krb5_store_password_if_offline = True\n")
+    if software == AD:
+        # SSSD applies the domain's Group Policy logon rights (ad_gpo_access_control = enforcing) and refuses
+        # PAM services it cannot map: the login screen (greetd) and the lock screen are interactive logons,
+        # like the console's "login" ("Allow log on locally" of the domain's policy decides).
+        text += "ad_gpo_map_interactive = +greetd, +boswas-lock\n"
+    text += ("\n"
+             "[pam]\n"
+             "offline_credentials_expiration = 0\n"
+             "offline_failed_login_attempts = 5\n"
+             "offline_failed_login_delay = 5\n")
+    if software == AD:
+        # The InfoPipe responder (package sssd-dbus, root only) answers realm-status's online check (sssctl).
+        text += ("\n"
+                 "[sssd]\n"
+                 "services = nss, pam, ifp\n")
+    return text
 
 
 def firefox_prefs(domain: str) -> str:
@@ -336,7 +359,7 @@ def _write_extras(ctx: Context, facts: dict) -> list[str]:
     """The files Boswas adds for a joined domain; the problems, if any."""
     problems = []
     domain = facts["domain"]
-    for path, text, mode in ((sssd_dropin_path(domain), sssd_dropin(domain), 0o600),
+    for path, text, mode in ((sssd_dropin_path(domain), sssd_dropin(domain, facts["server_software"]), 0o600),
                              (FIREFOX_PREFS, firefox_prefs(domain), 0o644),
                              (DOMAIN_FILE, domain_file(facts), 0o644)):
         try:
@@ -370,7 +393,7 @@ def discover(ctx: Context, args: list[str]) -> tuple[str, dict]:
                           {"domain": domain, "reachable": False})
     software = found["server_software"]
     supported = software in (AD, IPA)
-    missing = _installed(ctx, found["required_packages"]) if supported else []
+    missing = _installed(ctx, _needed(found)) if supported else []
     data = {**found, "reachable": True, "supported": supported, "missing_packages": missing}
     if not supported:
         return (f"{found['domain'] or domain} answered, but it is not an Active Directory or FreeIPA domain, which "
@@ -437,7 +460,7 @@ def join(ctx: Context, args: list[str]) -> tuple[str, dict]:
     if software not in (AD, IPA):
         raise SysopsError("UNSUPPORTED", f"{domain} is not an Active Directory or FreeIPA domain.",
                           {"reason": "unsupported", "domain": domain, "server_software": software})
-    missing = _installed(ctx, found["required_packages"])
+    missing = _installed(ctx, _needed(found))
     if missing:
         raise SysopsError("UNSUPPORTED", f"To join {domain}, this device first needs: {', '.join(missing)}.",
                           {"reason": "packages", "missing_packages": missing, "domain": domain})
@@ -497,7 +520,9 @@ def permit(ctx: Context, args: list[str]) -> tuple[str, dict]:
     domain, mode, users, groups = permit_arguments(args)
     _require_realmd(ctx)
     current = _joined(ctx, domain)
-    realm_option = f"--realm={current['realm'] or domain}"
+    # realm names a configured realm by its domain name, and wants logins in its login format (user@domain).
+    realm_option = f"--realm={domain}"
+    users = [u if "@" in u else f"{u}@{domain}" for u in users]
     commands: list[list[str]] = []
     if mode == "all":
         commands.append(argv("realm", "permit", "--all", realm_option))
