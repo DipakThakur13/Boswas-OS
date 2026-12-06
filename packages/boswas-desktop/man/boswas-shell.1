@@ -3,7 +3,7 @@
 boswas-shell \- the Boswas OS desktop shell, lock screen and login screen
 .SH SYNOPSIS
 .B /usr/libexec/boswas/boswas-shell
-[\fB\-\-lock\fR | \fB\-\-greeter\fR]
+[\fB\-\-lock\fR | \fB\-\-greeter\fR | \fB\-\-choose\-output\fR]
 .SH DESCRIPTION
 .B boswas-shell
 draws the parts of the desktop that are not application windows. It is
@@ -178,6 +178,17 @@ It lists the people who can sign in (regular accounts with a login shell)
 and accepts another user name. After a successful login greetd starts
 .BR boswas-session (1)
 for the user.
+.TP
+.B \-\-choose\-output
+The screen-sharing portal's chooser
+(\fBchooser_cmd\fR of
+.BR xdg\-desktop\-portal\-wlr (5)).
+It reads the names of the monitors the portal can share from standard
+input, one per line, asks the running shell which one to share (a dialog
+that shows every monitor by name, model and size as they are arranged) and
+prints the chosen name; it prints nothing when the person chooses none or
+no shell answers. The program that then captures the monitor still needs
+the person's permission, which the compositor asks for.
 .TP
 .BR \-h ", " \-\-help
 Show a summary of the options.

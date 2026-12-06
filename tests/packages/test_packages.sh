@@ -296,12 +296,13 @@ check "desktop: greetd is configured by a drop-in and /etc/boswas/greetd.toml (a
 	bash -c "grep -qx 'ExecStart=/usr/sbin/greetd --config /etc/boswas/greetd.toml' '$extract/usr/lib/systemd/system/greetd.service.d/10-boswas.conf' &&
 		grep -q '\\./etc/boswas/greetd.toml\$' <<<\"\$1\" && ! grep -q '\\./etc/greetd/' <<<\"\$1\" &&
 		! grep -q initial_session '$extract/etc/boswas/greetd.toml'" _ "$desktop_listing"
-check "desktop: the Settings bridge is shipped, the shell is the polkit agent, and screen sharing goes to the wlroots portal" \
+check "desktop: the Settings bridge is shipped, the shell is the polkit agent, and screen sharing goes to the wlroots portal with the shell as its chooser" \
 	bash -c "grep -qE '^-rwxr-xr-x root/root .* \\./usr/libexec/boswas/boswas-services-bridge\$' <<<\"\$1\" &&
 		'$extract/usr/libexec/boswas/boswas-services-bridge' --version | grep -q '^boswas-services-bridge ' &&
 		! grep -q polkit '$extract/usr/lib/systemd/user/boswas-session.target' &&
 		grep -qx 'org.freedesktop.impl.portal.ScreenCast=wlr' '$extract/usr/share/xdg-desktop-portal/boswas-portals.conf' &&
 		grep -qx 'chooser_type=dmenu' '$extract/etc/xdg/xdg-desktop-portal-wlr/Boswas' &&
+		'$extract/usr/libexec/boswas/boswas-shell' --help | grep -q -- '--choose-output' &&
 		grep -qx 'chooser_cmd=/usr/libexec/boswas/boswas-shell --choose-output' '$extract/etc/xdg/xdg-desktop-portal-wlr/Boswas'" _ "$desktop_listing"
 check "desktop: what the login screen cannot start without is a dependency, not a recommendation (polkit for the seat, a font and the font configuration, the logind PAM module)" \
 	bash -c "d=\$(dpkg-deb -f '$desktop_deb' Depends);
