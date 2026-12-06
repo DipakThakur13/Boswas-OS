@@ -212,8 +212,9 @@ check "boswas-identity: conffiles; pam-auth-update adds the profile and removes 
 		grep -q 'pam-auth-update --package --remove boswas-mkhomedir' '$ictl/prerm' &&
 		d=\$(dpkg-deb -f '$identity_deb' Depends) && for p in realmd sssd adcli libpam-sss libnss-sss krb5-user boswas-sysops; do
 			grep -qE \"(^|[ ,])\$p([ ,(]|\\\$)\" <<<\"\$d\" || exit 1; done"
-check "boswas-identity: home folders 0700 (umask=0077); realmd installs nothing; the password service only reaches SSSD" \
+check "boswas-identity: home folders 0700 (umask=0077), only under /home; realmd installs nothing; the password service only reaches SSSD" \
 	bash -c "grep -qE '^[[:space:]]+optional[[:space:]]+pam_mkhomedir.so umask=0077$' '$ix/usr/share/pam-configs/boswas-mkhomedir' &&
+		grep -qF 'pam_succeed_if.so quiet home !~ /home/*' '$ix/usr/share/pam-configs/boswas-mkhomedir' &&
 		grep -qx 'automatic-install = no' '$ix/etc/realmd.conf' &&
 		test \"\$(grep -v '^#' '$ix/etc/pam.d/boswas-password' | grep -c .)\" = 2 &&
 		grep -qE '^password[[:space:]]+sufficient[[:space:]]+pam_sss.so$' '$ix/etc/pam.d/boswas-password'"

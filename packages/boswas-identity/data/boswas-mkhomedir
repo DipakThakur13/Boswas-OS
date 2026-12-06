@@ -4,4 +4,5 @@ Priority: 0
 Session-Type: Additional
 Session-Interactive-Only: yes
 Session:
+	[success=1 default=ignore]	pam_succeed_if.so quiet home !~ /home/*
 	optional			pam_mkhomedir.so umask=0077

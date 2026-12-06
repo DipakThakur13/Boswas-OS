@@ -32,6 +32,8 @@ pub enum Act {
     OtherUser,
     /// Greeter: the power menu.
     Power,
+    /// An expired password: put the caret in the new password (0) or its confirmation (1).
+    FocusChange(usize),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -74,11 +76,18 @@ pub struct AuthView {
     pub selected: Option<usize>,
     /// This is the greeter (it offers the power menu and the user list).
     pub greeter: bool,
+    /// The password was right but has expired: the new one is typed twice (otheruser.rs).
+    pub change: Option<crate::otheruser::ChangeView>,
+    /// Greeter: the work or school domain this device joined, if any.
+    pub domain: Option<String>,
 }
 
 impl AuthView {
     /// The field keys currently go to.
     pub fn field(&mut self) -> &mut TextField {
+        if let Some(change) = self.change.as_mut() {
+            return change.field();
+        }
         match (&mut self.user_field, self.editing_user) {
             (Some(user), true) => user,
             _ => &mut self.password,
@@ -104,6 +113,10 @@ impl AuthView {
             self.password.clear();
             self.reveal = false;
             self.state = AuthState::Idle;
+            self.change = None;
+            if self.domain.is_some() {
+                self.hint = crate::otheruser::GREETER_HINT.into();
+            }
         }
     }
 
@@ -116,12 +129,17 @@ impl AuthView {
         self.password.clear();
         self.reveal = false;
         self.state = AuthState::Idle;
+        self.change = None;
+        if let Some(domain) = &self.domain {
+            self.hint = crate::otheruser::sign_in_hint(domain);
+        }
     }
 
     /// Back to the clock: what was typed is wiped.
     pub fn sleep(&mut self) {
         self.stage = Stage::Clock;
         self.password.clear();
+        self.change = None;
         self.reveal = false;
         if matches!(self.state, AuthState::Failed(_)) {
             self.state = AuthState::Idle;
@@ -283,33 +301,13 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
         f.text_box(rect, user, "User name", view.editing_user, false, 12.0, 12.0);
         y += 44.0;
     }
-    // Password: reveal and submit sit inside the box.
-    let rect = Rect::new(x, y, field_w, 36.0);
-    f.area(rect, Action::Lock(Act::FocusPassword));
-    let checking = view.state == AuthState::Checking;
-    let placeholder = if checking { "Checking…" } else { "Password" };
-    glass_field(f, rect);
-    f.text_box(rect, &view.password, placeholder, !view.editing_user && !checking, !view.reveal, 12.0, 76.0);
-    if !view.password.is_empty() {
-        let eye = if view.reveal { "eye-closed-symbolic" } else { "eye-open-symbolic" };
-        f.icon_button(Rect::new(rect.right() - 68.0, rect.y + 4.0, 28.0, 28.0), eye, if view.reveal { "Hide password" } else { "Show password" }, Action::Lock(Act::Reveal));
-    }
-    let submit = Rect::new(rect.right() - 34.0, rect.y + 4.0, 28.0, 28.0);
-    let touch = f.hit(submit, Action::Lock(Act::Submit));
-    f.tip("Submit");
-    let fill = if touch.pressed {
-        theme.accent_pressed
-    } else if touch.hovered {
-        theme.accent_hover
+    if let Some(change) = &view.change {
+        // An expired password: the new one, twice (otheruser.rs).
+        y = crate::otheruser::draw_change(f, change, Rect::new(x, y, field_w, 36.0), view.state == AuthState::Checking);
     } else {
-        theme.accent
-    };
-    f.canvas.fill_rounded_rect(submit.x, submit.y, submit.w, submit.h, radius, fill);
-    f.glyph(Glyph::ArrowRight, submit.inset(6.0), theme.on_accent);
-    if touch.focused {
-        f.focus_ring(submit, radius);
+        password_field(f, view, Rect::new(x, y, field_w, 36.0));
+        y += 48.0;
     }
-    y += 48.0;
 
     let (message, color) = match &view.state {
         AuthState::Failed(message) => (message.as_str(), tokens().color("coral.300").unwrap_or(theme.danger)),
@@ -371,6 +369,36 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
     }
     status_icons(f, st, right, h - 48.0);
     draw_osd(f, st, interactive);
+}
+
+/// The password field: reveal and submit sit inside the box.
+fn password_field(f: &mut Frame, view: &AuthView, rect: Rect) {
+    let theme = f.theme();
+    let radius = tokens().radius_control;
+    f.area(rect, Action::Lock(Act::FocusPassword));
+    let checking = view.state == AuthState::Checking;
+    let placeholder = if checking { "Checking…" } else { "Password" };
+    glass_field(f, rect);
+    f.text_box(rect, &view.password, placeholder, !view.editing_user && !checking, !view.reveal, 12.0, 76.0);
+    if !view.password.is_empty() {
+        let eye = if view.reveal { "eye-closed-symbolic" } else { "eye-open-symbolic" };
+        f.icon_button(Rect::new(rect.right() - 68.0, rect.y + 4.0, 28.0, 28.0), eye, if view.reveal { "Hide password" } else { "Show password" }, Action::Lock(Act::Reveal));
+    }
+    let submit = Rect::new(rect.right() - 34.0, rect.y + 4.0, 28.0, 28.0);
+    let touch = f.hit(submit, Action::Lock(Act::Submit));
+    f.tip("Submit");
+    let fill = if touch.pressed {
+        theme.accent_pressed
+    } else if touch.hovered {
+        theme.accent_hover
+    } else {
+        theme.accent
+    };
+    f.canvas.fill_rounded_rect(submit.x, submit.y, submit.w, submit.h, radius, fill);
+    f.glyph(Glyph::ArrowRight, submit.inset(6.0), theme.on_accent);
+    if touch.focused {
+        f.focus_ring(submit, radius);
+    }
 }
 
 /// The glass under a field of the sign-in view (a card of glass: the field

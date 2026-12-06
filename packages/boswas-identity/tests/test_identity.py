@@ -46,8 +46,11 @@ class PamProfileTest(unittest.TestCase):
         self.assertEqual(self.fields["Session-Type"], "Additional")
         self.assertEqual(self.fields["Session-Interactive-Only"], "yes")
         modules = [line.split() for line in self.fields["Session"].splitlines()]
-        self.assertEqual(modules, [["optional", "pam_mkhomedir.so", "umask=0077"]])
-        umask = int(modules[0][2].split("=")[1], 8)
+        # Never a folder outside /home (nobody's /nonexistent, a service's home): the check skips mkhomedir.
+        self.assertEqual(modules, [["[success=1", "default=ignore]", "pam_succeed_if.so", "quiet", "home", "!~",
+                                    "/home/*"],
+                                   ["optional", "pam_mkhomedir.so", "umask=0077"]])
+        umask = int(modules[1][2].split("=")[1], 8)
         self.assertEqual(0o777 & ~umask, 0o700, "a new home folder is 0700")
 
     def test_nothing_but_the_session_is_touched(self):

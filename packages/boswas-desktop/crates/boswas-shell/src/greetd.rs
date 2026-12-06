@@ -16,6 +16,10 @@ use zeroize::Zeroizing;
 
 /// Largest greetd message accepted.
 const MAX_MESSAGE: u32 = 64 * 1024;
+/// The error of a login whose password is right but has expired (greetd
+/// reports PAM's NEW_AUTHTOK_REQD and does not change passwords itself; the
+/// greeter then asks for a new one, otheruser.rs).
+pub const EXPIRED: &str = "Your password has expired. Choose a new one.";
 /// Most authentication questions answered in one login.
 const MAX_ROUNDS: usize = 8;
 
@@ -77,9 +81,10 @@ pub fn login_on(
                 send(stream, &response).map_err(io)?;
             }
             _ => {
+                let expired = reply.get("description").and_then(Value::as_str).is_some_and(|d| d.contains("NEW_AUTHTOK_REQD"));
                 let _ = send(stream, &json!({ "type": "cancel_session" }));
                 let _ = receive(stream);
-                return Err("Incorrect user name or password".into());
+                return Err(if expired { EXPIRED } else { "Incorrect user name or password" }.into());
             }
         }
     }
@@ -191,6 +196,20 @@ mod tests {
         let mut peer = Script::new(&[json!({"type": "auth_message", "auth_message_type": "visible", "auth_message": "OTP: "})]);
         assert!(login_on(&mut peer, "asha", Zeroizing::new("pw".into()), &command()).is_err());
         assert!(!peer.requests().iter().any(|r| r["response"] == "pw"));
+    }
+
+    #[test]
+    fn an_expired_password_is_told_apart() {
+        // What greetd answers when pam_acct_mgmt says NEW_AUTHTOK_REQD (it never calls pam_chauthtok).
+        let mut peer = Script::new(&[
+            json!({"type": "auth_message", "auth_message_type": "secret", "auth_message": "Password: "}),
+            json!({"type": "auth_message", "auth_message_type": "info", "auth_message": "Password expired. Change your password now."}),
+            json!({"type": "error", "error_type": "auth_error", "description": "pam_acct_mgmt: NEW_AUTHTOK_REQD"}),
+            json!({"type": "success"}),
+        ]);
+        assert_eq!(login_on(&mut peer, "alice@boswas.test", Zeroizing::new("old".into()), &command()), Err(EXPIRED.into()));
+        assert_eq!(peer.requests().last(), Some(&json!({"type": "cancel_session"})));
+        assert!(!peer.requests().iter().any(|r| r["type"] == "start_session"));
     }
 
     #[test]
