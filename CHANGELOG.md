@@ -31,6 +31,20 @@ device agent 118, sysops 149 and the rest) and the static stage 88
 checks; its package build, lintian, package stage, image build and boots
 have not run yet.
 
+**Round 8, second batch (2026-12-06, ADR-0070, ADR-0071)** added device
+encryption like BitLocker (TPM unlock, recovery keys with escrow, Secure
+Boot required by policy) and displays and sessions (sharp X11
+applications on scaled monitors, monitors on a second graphics device,
+NVIDIA's kernel mode setting, Switch user, a shortcut editor), and fixed
+what an **internal security review** of the first batch found: two high,
+five medium and fifteen low issues, none critical, each confirmed and
+fixed (two only partly), with the remaining risks in ADR-0065 to
+ADR-0069. On the merged tree (1026162) the desktop workspace passed 772
+Rust tests (11 ignored), Control Center 826, the Control Plane 121, the
+device agent 127, sysops 194, the boot screen 188, the CLI 55 and the
+static stage 88 checks; the package build, lintian, package stage, image
+build and boots have not run for it yet.
+
 Verification status of the native desktop
 ([docs/architecture/verification.md](docs/architecture/verification.md)):
 
@@ -427,6 +441,55 @@ Verification status of the native desktop
   vulnerability (the contact is the owner's to fill in), and Boswas OS
   3.x following Debian 13's security support, with the commercial terms
   left for the owner.
+- **Device encryption like BitLocker** ([ADR-0070](docs/architecture/decisions.md#adr-0070-device-encryption-like-bitlocker-tpm-unlock-recovery-keys-and-escrow-secure-boot-as-policy)): the TPM 2.0
+  unlocks the encrypted system disk at start-up (clevis 20, bound to PCR 7;
+  PCRs 4, 9 and 14 by local configuration or policy), from the initramfs
+  before any prompt. The installer adds a 48-digit recovery key in its own
+  LUKS2 keyslot, with a key ID in a LUKS2 token, and shows it once; the
+  first start seals the TPM protector and removes the installer's
+  passphrase. When the TPM refuses, the boot screen asks for the recovery
+  key and shows its ID. New `boswas-sysops` operations `tpm-status`,
+  `tpm-enroll`, `tpm-reseal`, `recovery-key-rotate` and
+  `recovery-key-show` (an administrator every time); Settings > Privacy &
+  security > Device encryption; a desktop notice after a start that
+  needed the recovery key. New image list `boswas-disk.list.chroot`.
+- **Recovery-key escrow** ([ADR-0070](docs/architecture/decisions.md#adr-0070-device-encryption-like-bitlocker-tpm-unlock-recovery-keys-and-escrow-secure-boot-as-policy)): an enrolled device sends its
+  recovery key to the Control Plane encrypted to its escrow key
+  (RSA-3072, OAEP with SHA-256, bound to device, volume and key ID);
+  `boswas-cp escrow init`, the private key in systemd's credential store;
+  administrators retrieve a key in the dashboard or with `boswas-cp
+  recovery-key show`, with a reason, audited before it is shown, and the
+  device then replaces the key. Database schema version 3.
+- **Secure Boot as policy** ([ADR-0070](docs/architecture/decisions.md#adr-0070-device-encryption-like-bitlocker-tpm-unlock-recovery-keys-and-escrow-secure-boot-as-policy)): the signed policy's
+  `security.require_secure_boot` makes `secure-boot` FAIL on an installed
+  device with Secure Boot off (non-compliant), with a resident notice on
+  the desktop; `security.tpm_pcrs` chooses the PCRs. `tpm` passes only
+  when the TPM unlocks the disk; `disk-encryption` names the protectors
+  and whether the recovery key is escrowed.
+- **Sharp X11 applications on scaled monitors** ([ADR-0071](docs/architecture/decisions.md#adr-0071-displays-and-sessions-sharp-x11-apps-on-scaled-screens-a-second-gpu-nvidia-switch-user-and-a-shortcut-editor)):
+  `[xwayland] scaling = "native"` (default) gives the X server the
+  monitors' real pixels and tells X11 toolkits the scale (XSETTINGS,
+  `Xft.dpi`); `"enlarge"` keeps the old way. Settings > System > Display
+  > Older apps.
+- **Monitors on a second graphics device** ([ADR-0071](docs/architecture/decisions.md#adr-0071-displays-and-sessions-sharp-x11-apps-on-scaled-screens-a-second-gpu-nvidia-switch-user-and-a-shortcut-editor)): the
+  primary device (`[graphics] primary`, else the boot device) draws, and
+  every other device with connectors shows copies of its frames; devices
+  added and removed while running. `/usr/lib/modprobe.d/boswas-nvidia-drm.conf`
+  turns on kernel mode setting for NVIDIA's own driver where it is
+  installed. HDR: the `outputs` answer reports what a monitor's EDID
+  offers (`hdr`), nothing more.
+- **Switch user** ([ADR-0071](docs/architecture/decisions.md#adr-0071-displays-and-sessions-sharp-x11-apps-on-scaled-screens-a-second-gpu-nvidia-switch-user-and-a-shortcut-editor)): on the Ctrl+Alt+Del screen and in
+  Start's user menu; the session locks and sets logind's LockedHint, the
+  new `boswas-sysops switch-user` starts a second greetd on the next
+  virtual terminal in front of the caller's own locked session, and that
+  login screen marks the people signed in and brings their locked session
+  back instead of starting a second one.
+- **A shortcut editor** ([ADR-0071](docs/architecture/decisions.md#adr-0071-displays-and-sessions-sharp-x11-apps-on-scaled-screens-a-second-gpu-nvidia-switch-user-and-a-shortcut-editor)): `[shortcuts]` in the
+  compositor's configuration (47 actions, up to four combinations each,
+  conflicts resolved by the more specific file; Super+L and Ctrl+Alt+Del
+  fixed), the public control commands `shortcuts` and `capture-keys`
+  (only for the window that has the keyboard), and Settings >
+  Accessibility > Keyboard shortcuts.
 - **Glass across the desktop, and live blur** ([ADR-0063](docs/architecture/decisions.md#adr-0063-one-glass-system-for-the-desktop-and-live-blur)): the
   shell and the compositor's own surfaces are the same Boswas glass as
   the applications, from one token table and one rule that raises a tint
@@ -1073,13 +1136,15 @@ Verification status of the native desktop
   `boswas-wine-direct` stops Debian's Wine loaders started outside the
   `boswas-winapp` sandbox, loaded at boot by `boswas-wine-policy.service`
   unless the policy's `DIRECT_WINE` is `allow`. A Wine binary a user
-  brings along is not blocked.
+  brings along is not blocked, and since the security review the status
+  says plainly that this stops casual use, not a determined user (the
+  dynamic loader and user namespaces get past it too).
 - **The screen reader's keyboard** ([ADR-0068](docs/architecture/decisions.md#adr-0068-a-screen-reader-for-the-whole-desktop-contrast-themes-and-colour-filters-without-a-gpu)): only the process the
   compositor started as `[screen_reader] command` (system files only) is
-  answered, checked by the process ID the bus daemon recorded for the
-  connection; the keystrokes of Super+Ctrl+Enter are never grabbed. Orca
-  runs Python the user can write, so an unsandboxed program of the same
-  user can reach the keyboard through it, as on GNOME. With accessibility
+  answered, checked since the security review by the connection's process
+  descriptor on every call; the keystrokes of Super+Ctrl+Enter are never
+  grabbed. Orca runs Python the user can write, so an unsandboxed program
+  of the same user can reach the keyboard through it, as on GNOME. With accessibility
   on, any program of the user can read the shell's and the Qt
   applications' accessibility trees (passwords only as bullets).
 - **Secrets** ([ADR-0065](docs/architecture/decisions.md#adr-0065-work-and-school-accounts-domain-sign-in-on-the-device-single-sign-on-for-the-dashboard), [ADR-0066](docs/architecture/decisions.md#adr-0066-network-sign-in-vpns-bluetooth-pairing-and-choosing-a-screen-to-share)): the domain-joining password only on
@@ -1094,6 +1159,37 @@ Verification status of the native desktop
   with a number above 64 bits made the Control Plane answer HTTP 500, and
   a message whose `schema` was not a string raised an error in the
   privacy check instead of being refused.
+- **The internal security review of round 8's first batch** (the
+  project's own reviewers, not an external review; ADR-0065 to ADR-0069
+  record each finding, its fix and what remains). High: any program of
+  the user could, over AT-SPI, make the shell show a typed password
+  (lock screen, polkit, network prompts) and click consent buttons; now
+  the accessibility tree never carries a secret, and a screen reader's
+  click on a control that reveals or consents only moves the keyboard
+  there. High: 802.1X with the system's authorities accepted any public
+  certificate; now a domain is required. Medium: editing a saved 802.1X
+  profile dropped its CA certificate (now kept with `{"keep": true}`); the
+  keyboard monitor's caller check could be passed with a connection made
+  before the screen reader started (now a process descriptor on every
+  call, and Orca starts without the session's code-path variables); a
+  renewal in flight could undo a re-enrolment (now bound to the presented
+  certificate); the WS-Discovery firewall rule was not limited to the
+  link and let local programs open ports (now private and link-local
+  sources, dynamic ports, Ethernet-like links only); direct Wine could be
+  bypassed with the runner run on the host (now confined only inside the
+  sandbox, and logins, cron and at wait for the policy). Low: single
+  sign-on blocked by unauthenticated starts, audit actors by editable
+  claims (now `oidc:NAME#REF`), realm-join trusting the controller's
+  domain name, Kerberos to plain-http sites, home folders outside
+  `/home`, offline credentials that never expired (now
+  `OFFLINE_SIGN_IN_DAYS`, 30), the renewal key compared as text, keys
+  taken by remotely opened dialogs (now dropped for 0.7 s) and pairing
+  spam, a service answer trusting a Bluetooth device, `openconnect`
+  without `--non-inter`, certificate content read as a path, other
+  programs' windows on the login screen, a PKCS#11 module registered by
+  an unchecked path, the report kit following links, and apt not tying a
+  channel to its suite (now a pin). Also fixed: the realm-join password
+  kept after the job in Control Center, and `%%` in web-app addresses.
 - **Protocol trust** *(native desktop)*: ordinary applications get the
   application protocols only. Layer shell, session lock, the window list,
   clipboard control and the input-method protocols are offered only to
@@ -1182,9 +1278,10 @@ Verification status of the native desktop
   *(native desktop)*: see the verification status above. The password
   dialog for administrator actions in particular has run against a
   stand-in for polkit only.
-- **X11 applications** *(native desktop)* are drawn at scale 1 and look
-  soft on a scaled monitor, which since the recommended scale (ADR-0055)
-  is the default on many laptops.
+- **X11 applications** *(native desktop)* were drawn at scale 1 and
+  looked soft on a scaled monitor; since ADR-0071 they draw at the
+  monitors' resolution, and those that ignore every hint (xclock, xeyes)
+  come out small unless Settings enlarges all X11 applications again.
 - **The recommended scale, opening files and other programs' icons**
   (ADR-0055, ADR-0054, ADR-0052) have not been seen on a real system: the
   DRM driver's name and real monitors' sizes were not read on a device,
@@ -1213,9 +1310,9 @@ Verification status of the native desktop
   for it. The emoji data was
   generated from Ubuntu 24.04's Unicode data; Debian 13's may differ,
   which `build_emoji.py --check` would show.
-- **Left out of the shell's round** (ADR-0062): Super+K (Cast); switching
-  user from the Ctrl+Alt+Del screen (greetd cannot keep a session while
-  another person signs in); Uninstall in Start's menus opens Installed
+- **Left out of the shell's round** (ADR-0062): Super+K (Cast; ADR-0071
+  reports what it would take); switching user from the Ctrl+Alt+Del
+  screen (added by ADR-0071); Uninstall in Start's menus opens Installed
   apps, not the application itself.
 - **Desktop icons** (ADR-0060) are on the primary monitor only, cannot be
   dragged into other programs, and an item on another drive cannot be
@@ -1256,6 +1353,30 @@ Verification status of the native desktop
   account); signed releases (the key ceremony and the repository server
   are the owner's), an external security review or penetration test, a
   service agreement and CIS certification.
+- **Round 8, second batch** ([ADR-0070](docs/architecture/decisions.md#adr-0070-device-encryption-like-bitlocker-tpm-unlock-recovery-keys-and-escrow-secure-boot-as-policy), [ADR-0071](docs/architecture/decisions.md#adr-0071-displays-and-sessions-sharp-x11-apps-on-scaled-screens-a-second-gpu-nvidia-switch-user-and-a-shortcut-editor)): device
+  encryption ran with a software TPM on a loop file without
+  device-mapper (no disk was actually opened) and its initramfs script
+  outside a boot; the Debian Installer's recovery-key note has not run in
+  an installer; Switch user has not run on a real logind or virtual
+  terminals; the second-GPU paths are compile-checked only and NVIDIA is
+  untested. Left out: a PIN with the TPM, FIDO2 and network unlock,
+  automatic resealing after firmware updates, HDR, Cast. With the
+  default PCR 7 the TPM does not check the kernel or the initramfs, so
+  someone who can write the unencrypted `/boot` can get the disk key at
+  the next boot (PCR 9 closes that).
+- **What the internal security review left** (ADR-0065 to ADR-0069): a
+  program of the user can still run code inside the screen reader and
+  read every keystroke while it runs; non-secret text of the shell stays
+  readable over AT-SPI; direct Wine is stopped for casual use only (the
+  dynamic loader, user namespaces and a copied Wine get past it); one key
+  signs every update channel; the domain password stays in the kernel
+  keyring while offline; a stolen device certificate renews until the
+  device is retired or re-enrolled; WS-Discovery replies are accepted
+  from private networks behind a router and over tap VPNs; that
+  sane-airscan probes from a dynamic port is unchecked with a real
+  scanner. The `ProcessFD` caller check, the runner's attachment under a
+  real bubblewrap and AppArmor, the firewall's IPv6 rules and the pin with
+  Debian 13's apt 3.0 have not run.
 - **Quick settings and Settings** *(native desktop)*: Control Center
   shows the proxy read-only. A password that an administrator sets for
   another user is stored as SHA-512 crypt, not with Debian's default
@@ -1272,8 +1393,12 @@ Verification status of the native desktop
   loses XMP and IPTC data on save, the Terminal has no split panes. None
   has run on the desktop yet, and the Camera has run against a stand-in
   only. The list is in ADR-0040 and in the verification document.
-- **Displays** *(native desktop)*: one GPU only; no HDR. Variable
-  refresh rate exists (ADR-0048) and has not run on a real monitor.
+- **Displays** *(native desktop)*: no HDR (reported only); monitors on a
+  second graphics device get a copy of each frame through memory, with
+  no damage tracking or variable refresh rate, and those DRM paths are
+  compile-checked only; NVIDIA's driver has not been tried (ADR-0071).
+  Variable refresh rate exists (ADR-0048) and has not run on a real
+  monitor.
 - **Boot screen** *(native desktop)*: the picture of ADR-0050 has been
   seen as still frames and as a preview made from them, not yet on a
   display or in a virtual machine (the boots of ADR-0044 showed the

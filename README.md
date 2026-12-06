@@ -111,7 +111,9 @@ What it does today:
   which it reads from a file, never from the network (ADR-0051); sign-in
   dialogs for Wi-Fi, 802.1X and VPN secrets, Bluetooth pairing with a PIN,
   passkey or number comparison, and a choice of the monitor to share
-  (ADR-0066).
+  (ADR-0066); Switch user on the Ctrl+Alt+Del screen and in Start's user
+  menu, which locks the session and shows another person's login screen
+  on another virtual terminal (ADR-0071).
 - **Work and school accounts:** a device joins an Active Directory,
   Samba AD, Microsoft Entra Domain Services or FreeIPA domain from
   Settings; domain users sign in at the login screen ("Other user"), also
@@ -120,12 +122,22 @@ What it does today:
 - **Boot screen:** the mark assembles itself on a softly lit background,
   with a progress ring under it, a passphrase prompt that glides in, and
   shutdown and restart screens, all drawn from vector outlines at the
-  display's exact size and moving at its refresh rate (ADR-0050).
+  display's exact size and moving at its refresh rate (ADR-0050). When
+  the TPM did not unlock the disk it asks for the 48-digit recovery key
+  and shows its ID (ADR-0070).
+- **Device encryption like BitLocker** (ADR-0070): the TPM 2.0 unlocks the
+  encrypted system disk at start-up (clevis, PCR 7); a 48-digit recovery
+  key, shown once by the installer and backed up from Settings, opens it
+  when the TPM refuses; managed devices escrow the key to the Control
+  Plane, where administrators retrieve it with a reason, audited, and the
+  device then replaces it; an organisation can require Secure Boot.
 - **Displays and input:** settings per monitor (mode, scale, position,
   rotation), with the scale recommended for each monitor's size and
-  resolution as the default, as on Windows (ADR-0055); night light, touch
-  screens, touchpad gestures, drawing tablets, support for an input
-  method.
+  resolution as the default, as on Windows (ADR-0055); X11 applications
+  sharp on scaled monitors, and monitors on a second graphics device
+  (ADR-0071); night light, touch screens, touchpad gestures, drawing
+  tablets, support for an input method; keyboard shortcuts changed in
+  Settings (ADR-0071).
 - **Accessibility:** a screen reader for the whole desktop (Orca,
   Super+Ctrl+Enter, also on the lock and login screens), four contrast
   themes, text size up to 225 %, a magnifier, colour filters (greyscale,
@@ -150,7 +162,8 @@ What it does today:
   into the firmware settings, renaming the device, installed apps and
   optional features, app permissions, update history, lock and screen
   timeouts, date and time, region, default and start-up applications,
-  user accounts, accessibility (contrast themes, Narrator).
+  user accounts, accessibility (contrast themes, Narrator, keyboard
+  shortcuts), device encryption.
 - **Other applications:** any Wayland application, and X11 applications
   through Xwayland. A program gets pictures of the screen only after the
   user has allowed it.
@@ -166,6 +179,7 @@ What it does today:
 | | Screen sharing through the portal; Wine and Waydroid on the new desktop |
 | | Whether Debian trixie resolves the new image manifest's dependencies and has every package under the name used |
 | Round 8: a domain join and domain sign-in against a Samba AD lab; printing to files with a private CUPS; Scanner with SANE's test backend; Orca 48.1 reading the shell on the headless compositor; apt accepting and refusing the signed repository; certificate renewal over real mutual TLS; audit tampering detected | NetworkManager's secret agent, 802.1X and VPNs, Bluetooth pairing and the screen chooser against the real daemons and portal; cups-pk-helper; real printers, scanners and tokens; Debian 13's `sqv`; AppArmor enforcing the direct-Wine denial; the package build, lintian and the package stage of round 8 |
+| Round 8, second batch: TPM sealing, the recovery key and its fallback on a LUKS2 volume with a software TPM, and the initramfs script; escrow over real mutual TLS; X11 applications sharp at 200 % on the headless compositor; the copy to a second device between two software renderers; Switch user up to the helper's refusal; the security review's attacks (AT-SPI, firewall) failing after the fixes | A real boot with a TPM (no device-mapper in the sandbox: no disk was actually opened); Switch user on real logind and virtual terminals; a second GPU, NVIDIA and HDR monitors on hardware; the review's fixes against real NetworkManager, BlueZ, openconnect and AppArmor |
 
 The full account, with test counts, is in
 [docs/architecture/verification.md](docs/architecture/verification.md).
@@ -184,33 +198,65 @@ by `boswas status`, a hardening benchmark mapped to the CIS sections,
 `SECURITY.md` and a support lifecycle. Much of it has run against
 stand-ins only ([verification.md](docs/architecture/verification.md)).
 
+**Its second batch (ADR-0070, ADR-0071)** closed, in code and tests: TPM
+unlock of the encrypted disk, 48-digit recovery keys with escrow to the
+Control Plane, and Secure Boot required by policy; X11 applications sharp
+on scaled monitors; monitors on a second graphics device; kernel mode
+setting for NVIDIA's own driver; Switch user; and a shortcut editor. An
+**internal security review** of the first batch by the project's own
+reviewers found two high, five medium and fifteen low issues (none
+critical); all were confirmed and fixed, two of them only partly, and
+the remaining risks are written down in ADR-0065 to ADR-0069.
+
 **What still stands:**
 
 - **Never run on real hardware, or from its own image on Debian 13:** the
   image with round 8's packages has not been built, and round 8's package
   build, lintian and package stage have not run.
-- **No external security review or penetration test**, no service
-  agreement (the support terms are placeholders), no CIS certification.
+- **No external security review or penetration test** (the review of
+  round 8 was internal), no service agreement (the support terms are
+  placeholders), no CIS certification.
+- **The internal review's remaining risks** (ADR-0065 to ADR-0069): a
+  program of the user can still run code inside the screen reader and,
+  once it is started, read every keystroke, passwords included (as with
+  Orca on GNOME); the user's programs can read the shell's non-secret
+  text over AT-SPI; direct Wine is stopped for casual use only (the
+  dynamic loader, user namespaces and a copied Wine get past it); one key
+  signs every update channel; offline domain sign-in lasts 30 days by
+  default, with the password in the kernel keyring meanwhile; a stolen
+  device certificate keeps renewing until the device is retired or
+  re-enrolled.
+- **Device encryption's limits** (ADR-0070): no PIN with the TPM; with
+  the default PCR 7 the TPM does not check the kernel or the initramfs,
+  so someone who can write the unencrypted `/boot` can get the disk key
+  at the next boot (PCR 9 closes that, at the price of the recovery key
+  after kernel updates); nothing reseals by itself after a firmware
+  update.
 - **Releases are not signed yet:** the key ceremony and the repository
   server are the owner's steps.
 - **Windows:** Microsoft 365's desktop applications, Outlook, Teams'
   desktop client and Acrobat are Windows programs (LibreOffice,
   Thunderbird and web apps stand in; the compatibility report kit shows
-  what Wine makes of the rest); Windows kernel drivers cannot work under
-  Wine; no Google Play (ADR-0025).
+  what Wine makes of the rest); Windows kernel drivers (signature pads,
+  dongles, anti-cheat) cannot work under Wine; no Google Play (ADR-0025).
+- **Displays:** no HDR (only what a monitor offers is reported), no Cast
+  to a wireless display (Super+K; ADR-0071 says what it would take);
+  monitors on a second graphics device get a copy of each frame through
+  memory; NVIDIA's own driver is not on the image and has not been
+  tried.
 - **Identity:** Entra ID sign-in on the device only through Microsoft
   Entra Domain Services (no MFA or Conditional Access at sign-in); no
   zero-touch enrolment yet.
 - **Not yet verified against the real services:** NetworkManager, BlueZ
   and the portal for the new prompts; cups-pk-helper; real printers,
-  scanners and tokens; speech of the screen reader on the login screen.
-- **In progress (round 8, second batch):** TPM unlock of the disk and
-  recovery keys; sharp X11 windows on scaled monitors; outputs on a
-  second GPU; Switch user; a shortcut editor; the image build and its
-  first boots.
+  scanners and tokens; speech of the screen reader on the login screen;
+  logind and virtual terminals for Switch user; a real TPM and boot for
+  device encryption.
+- **In progress:** the image build with round 8's packages and its first
+  boots.
 - Also: no live blur where the compositor draws without a GPU, X11
   applications are not isolated from each other, no input method in the
-  image, no HDR, one window cannot be shared (only a whole monitor).
+  image, one window cannot be shared (only a whole monitor).
 
 The full list is in
 [docs/experience/README.md](docs/experience/README.md#known-gaps) and
