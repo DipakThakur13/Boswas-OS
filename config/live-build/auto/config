@@ -13,6 +13,10 @@ set -e
 : "${BOSWAS_ISO_VOLUME:=BOSWAS_OS_V1_ALPHA}"
 : "${BOSWAS_MIRROR:=http://deb.debian.org/debian/}"
 : "${BOSWAS_MIRROR_SECURITY:=http://deb.debian.org/debian-security/}"
+# The mirrors the image itself uses after installation (its APT sources);
+# independent of the build mirrors above, which may be a local cache.
+: "${BOSWAS_MIRROR_BINARY:=http://deb.debian.org/debian/}"
+: "${BOSWAS_MIRROR_BINARY_SECURITY:=http://deb.debian.org/debian-security/}"
 
 lb config noauto \
 	--mode debian \
@@ -28,8 +32,8 @@ lb config noauto \
 	--mirror-bootstrap "${BOSWAS_MIRROR}" \
 	--mirror-chroot "${BOSWAS_MIRROR}" \
 	--mirror-chroot-security "${BOSWAS_MIRROR_SECURITY}" \
-	--mirror-binary "http://deb.debian.org/debian/" \
-	--mirror-binary-security "http://deb.debian.org/debian-security/" \
+	--mirror-binary "${BOSWAS_MIRROR_BINARY}" \
+	--mirror-binary-security "${BOSWAS_MIRROR_BINARY_SECURITY}" \
 	--apt-recommends true \
 	--apt-source-archives false \
 	--firmware-chroot false \

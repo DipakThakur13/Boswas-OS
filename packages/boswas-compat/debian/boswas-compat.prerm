@@ -7,9 +7,9 @@ case "$1" in
 		# boswas-wine-direct profile (it is not in /etc/apparmor.d, so it is not
 		# loaded again at the next boot).
 		profile=/usr/share/boswas/compat/apparmor/boswas-wine-direct
-		if [ -x /usr/sbin/apparmor_parser ] && [ -f "$profile" ] &&
+		if command -v apparmor_parser >/dev/null 2>&1 && [ -f "$profile" ] &&
 			grep -q '^boswas-wine-direct ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
-			/usr/sbin/apparmor_parser --remove "$profile" || true
+			apparmor_parser --remove "$profile" || true
 		fi
 		;;
 esac

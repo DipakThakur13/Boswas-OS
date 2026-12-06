@@ -54,6 +54,35 @@ Update channel and automatic security update state.
 .TP
 .B version
 Version of the boswas tool.
+.TP
+.B hwreport \fR[\fB\-o\fR \fIDIR\fR] [\fB\-\-include\-serials\fR] [\fB\-\-checklist\fR]
+The hardware certification report of this computer, read from /sys, /proc
+and the kernel messages without a network: model and firmware, CPU and
+memory, UEFI, Secure Boot and TPM, graphics devices with their drivers and
+whether the desktop draws with OpenGL ES or pixman (from the compositor's
+messages in the journal), displays with their refresh rates, NVMe, SATA and
+USB storage, Wi\-Fi, Ethernet and Bluetooth adapters with their drivers and
+firmware, firmware files a driver could not load (and the Debian package that
+ships each), sound (SOF or HDA), cameras, fingerprint readers, batteries,
+sleep states, the lid, the keyboard backlight, the posture checks, and a list
+of findings to look at before a model is certified. Without
+.B \-o
+the report is printed as Markdown (or JSON with
+.BR \-\-json );
+with
+.B \-o
+.I DIR
+it is written as new JSON, Markdown and HTML files (mode 0600) into
+.IR DIR .
+The report holds no host name, user or network names, addresses, serial
+numbers, MAC addresses or UUIDs;
+.B \-\-include\-serials
+adds serial numbers, MAC addresses and the system UUID.
+.B \-\-checklist
+asks, in a terminal, the checks software cannot make (keyboard backlight,
+function keys, touchpad, lid, speakers, microphone, camera, external
+displays) and records the answers. Run as root to read the kernel messages.
+The certification test plan is docs/deployment/certification.md.
 .PP
 .B app list
 and

@@ -1030,6 +1030,268 @@ def installed_system_checks(sh: "Shell", outdir: Path, what: str, name: str, off
         check("no-internet" in out, f"{what}: control: the test network had no internet access")
 
 
+# --- device encryption with a TPM (scenario "tpm") ----------------------------------
+
+TPM_SERIAL_LOGIN = (b"tester\n", b"Boswas-Test-1234\n")
+OFFLINE_NIC = ["-netdev", "user,id=n0,restrict=on", "-device", "virtio-net-pci,netdev=n0"]
+
+
+def swtpm(workdir: Path, state: Path, name: str) -> tuple[subprocess.Popen, list[str]]:
+    """A software TPM 2.0 for one VM start (its state survives in STATE), on QEMU's CRB interface."""
+    state.mkdir(exist_ok=True)
+    sock = workdir / f"{name}-swtpm.sock"
+    proc = subprocess.Popen(["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={state}",
+                             "--ctrl", f"type=unixio,path={sock}", "--terminate"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(100):
+        if sock.exists():
+            break
+        time.sleep(0.1)
+    return proc, ["-chardev", f"socket,id=chrtpm,path={sock}", "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
+                  "-device", "tpm-crb,tpmdev=tpm0"]
+
+
+def tpm_machine(vars_file: Path, disk: Path) -> list[str]:
+    """q35 with OVMF (Secure Boot code, VARS_FILE) and the disk as an NVMe drive."""
+    return ["-machine", "q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on",
+            "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={OVMF_DIR / 'OVMF_CODE_4M.secboot.fd'}",
+            "-drive", f"if=pflash,format=raw,unit=1,file={vars_file}",
+            "-drive", f"file={disk},if=none,id=nvm,format=qcow2", "-device", "nvme,serial=BOSWASTPM01,drive=nvm"]
+
+
+def recovery_note(path: Path) -> bool:
+    """A note of the graphical installer (the recovery key is the only one an automatic installation shows):
+    a light page with the blue information sign at the top left of its frame. Progress pages and questions
+    have no sign (measured on the installer's 1280x800 pages of this round)."""
+    w, h, px = read_ppm(path)
+    if analyse(path)["luma"] < 180:
+        return False
+
+    def blue_share(x0: float, x1: float) -> float:
+        blue = total = 0
+        for y in range(int(h * 0.165), int(h * 0.215)):
+            for x in range(int(w * x0), int(w * x1)):
+                r, g, b = px[3 * (y * w + x)], px[3 * (y * w + x) + 1], px[3 * (y * w + x) + 2]
+                total += 1
+                blue += b >= r + 40 and (299 * r + 587 * g + 114 * b) // 1000 < 140
+        return blue / total if total else 0.0
+    # The sign, and light page right of it (the main menu's selected row is blue across the page).
+    return blue_share(0.020, 0.052) >= 0.4 and blue_share(0.30, 0.60) < 0.05
+
+
+def wait_unlock_screen(vm: "VM", limit: float, label: str, outdir: Path) -> tuple[str, Path | None]:
+    """Until the boot screen shows its text field ("prompt") or the serial console asks for a login ("login")."""
+    start, shot = time.time(), None
+    while time.time() - start < limit and vm.alive():
+        if vm.expect(rb"login: ", 5):
+            return "login", shot
+        shot = vm.screendump(f"{label}-{int(time.time() - start):04d}")
+        if passphrase_prompt(shot):
+            to_png(shot, outdir / f"{vm.name}-{label}.png")
+            return "prompt", shot
+    return "timeout", shot
+
+
+def serial_session(vm: "VM") -> "Shell | None":
+    vm.send(TPM_SERIAL_LOGIN[0].decode())
+    if vm.expect(rb"Password: ", 60):
+        vm.send(TPM_SERIAL_LOGIN[1].decode())
+    if vm.expect(rb"\$ ", 120) is None:
+        return None
+    vm.send("export TERM=dumb PAGER=cat SYSTEMD_PAGER= SYSTEMD_COLORS=0 PS1='$ '; stty -echo cols 250; "
+            "echo Boswas-Test-1234 | sudo -S -p '' true\n")
+    vm.pump(3)
+    return Shell(vm)
+
+
+def scenario_tpm(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None:
+    """Device encryption with a TPM 2.0 (swtpm) on an NVMe disk under Secure Boot, without network:
+    the installer shows the recovery key once with its ID and asks whether it was written down; the
+    first start asks for the installer's passphrase once and seals the TPM protector to PCR 7 (the
+    passphrase is removed); the second start needs no passphrase; with Secure Boot turned off in the
+    firmware (PCR 7 changes) the boot screen asks for the recovery key and shows its ID, the key opens
+    the disk, and sealing again brings TPM unlock back. The key is found nowhere in the logs."""
+    what = "device encryption"
+    if not (shutil.which("swtpm") and shutil.which("qemu-img") and (OVMF_DIR / "OVMF_CODE_4M.secboot.fd").exists()):
+        record("SKIP", f"{what} test (swtpm, qemu-img or OVMF Secure Boot firmware missing)")
+        return
+    serve_dir = workdir / "preseed-tpm"
+    serve_dir.mkdir()
+    (serve_dir / "boswas-test.cfg").write_text(INSTALL_PRESEED.replace("/dev/vda", "/dev/nvme0n1"))
+    responder = serve_dir / "responder.py"
+    responder.write_text(PRESEED_RESPONDER)
+    disk = workdir / "tpm.qcow2"
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", str(disk), "40G"], check=True)
+    vars_on = workdir / "tpm-vars.fd"
+    shutil.copyfile(OVMF_DIR / "OVMF_VARS_4M.ms.fd", vars_on)
+    state = workdir / "tpm-state"
+    preseed_url = ("http://10.0.2.100:8088/boswas-test.cfg netcfg/disable_autoconfig=true "
+                   "netcfg/get_ipaddress=10.0.2.15 netcfg/get_netmask=255.255.255.0 netcfg/get_gateway=10.0.2.2 "
+                   "netcfg/get_nameservers=10.0.2.3 netcfg/confirm_static=true")
+    nic = ["-netdev", f"user,id=n0,restrict=on,guestfwd=tcp:10.0.2.100:8088-cmd:python3 -I {responder} "
+                      f"{serve_dir / 'boswas-test.cfg'}", "-device", "virtio-net-pci,netdev=n0"]
+    stick = ["-device", "qemu-xhci,id=xhci", "-drive", f"if=none,id=stick,format=raw,readonly=on,file={iso}",
+             "-device", "usb-storage,bus=xhci.0,drive=stick,removable=on"]
+
+    tpm, tpm_args = swtpm(workdir, state, "tpm-install")
+    vm = VM("tpm-install", workdir, outdir, [*tpm_machine(vars_on, disk), *tpm_args, *stick], nic=nic)
+    try:
+        start = time.time()
+        menu = wait_boot_menu(vm, start, min(timeout, 600), "tpm-install", outdir, workdir)
+        if not check(menu is not None, f"{what}: the USB stick boots to the boot menu"):
+            return
+        for key in ("down", "down", "e"):
+            vm.key(key)
+            time.sleep(1)
+        time.sleep(2)
+        vm.key("down")
+        vm.key("down")
+        vm.key("end")
+        for _ in range(len(" --- quiet")):
+            vm.key("left")
+        vm.type_text(f" auto=true priority=critical url={preseed_url}")
+        time.sleep(5)
+        vm.key("ctrl-x")
+        log("tpm-install: offline installation on NVMe with a TPM (hours under TCG)")
+        deadline, note, answered = start + max(timeout, 14400), None, 0
+        while vm.alive() and time.time() < deadline:
+            time.sleep(30)
+            shot = vm.screendump(f"t{int(time.time() - start):05d}")
+            if time.time() - start > 900 and recovery_note(shot):
+                if note is None:
+                    note = shot
+                    to_png(shot, outdir / "tpm-install-recovery-key.png")
+                # The note: Continue. The question "Have you written down the recovery key?" has "No" chosen
+                # (which shows the key again): Down chooses "Yes", Enter continues.
+                vm.key("ret")
+                time.sleep(20)
+                vm.key("down")
+                time.sleep(2)
+                vm.key("ret")
+                answered += 1
+        check(note is not None, f"{what}: the installer shows the recovery key once with its ID "
+                                f"(screenshot tpm-install-recovery-key.png)")
+        if not check(not vm.alive() and vm.proc.returncode == 0,
+                     f"{what}: the offline installation completes ({int(time.time() - start)} s)"):
+            return
+    finally:
+        vm.stop(timeout=10)
+        tpm.terminate()
+
+    def start_vm(name: str, vars_file: Path) -> tuple["VM", subprocess.Popen]:
+        proc, args = swtpm(workdir, state, name)
+        return VM(name, workdir, outdir, [*tpm_machine(vars_file, disk), *args], nic=OFFLINE_NIC), proc
+
+    def power_off(vm: "VM", proc: subprocess.Popen) -> None:
+        vm.send("sudo -n systemctl poweroff\n")
+        try:
+            vm.proc.wait(timeout=300)
+        except subprocess.TimeoutExpired:
+            pass
+        vm.stop(timeout=10)
+        proc.terminate()
+
+    # 1. First start: the installer's passphrase, then the TPM protector is sealed.
+    vm, proc = start_vm("tpm-boot1", vars_on)
+    try:
+        seen, _ = wait_unlock_screen(vm, min(timeout, 1800), "prompt", outdir)
+        if not check(seen == "prompt", f"{what}: the first start asks for the installer's passphrase "
+                                       f"(screenshot tpm-boot1-prompt.png)"):
+            return
+        time.sleep(3)
+        vm.type_text(DISK_PASSPHRASE)
+        vm.key("ret")
+        if not check(vm.expect(rb"login: ", 1200) is not None, f"{what}: the passphrase opens the disk"):
+            return
+        sh = serial_session(vm)
+        if sh is None:
+            return
+        rc, out = sh.run("systemctl is-active boswas-disk-encryption.service; "
+                         "sudo -n cat /var/lib/boswas/disk/state.json", timeout=600)
+        (outdir / "tpm-boot1-state.json").write_text(out + "\n")
+        try:
+            doc = json.loads(out[out.index("{"):])
+            protectors = doc["protectors"]
+        except (ValueError, KeyError):
+            protectors = {}
+        check(bool(protectors.get("tpm")) and protectors.get("passphrases") == 0
+              and bool(protectors.get("recovery_key")),
+              f"{what}: the first start seals the TPM protector (PCR 7) and removes the installer's passphrase; "
+              f"the recovery key stays (tpm-boot1-state.json)")
+        rc, out = sh.run("lsinitramfs /boot/initrd.img-* | grep -c -E "
+                         "'scripts/local-top/boswas-tpm-unlock$|usr/bin/clevis-decrypt-tpm2$|cryptroot/crypttab$'")
+        check(out.strip().endswith("3"), f"{what}: the initramfs has the TPM unlock step, clevis and the crypttab")
+        power_off(vm, proc)
+    finally:
+        vm.stop(timeout=10)
+
+    # 2. Second start: the TPM opens the disk; nothing asks.
+    vm, proc = start_vm("tpm-boot2", vars_on)
+    key = ""
+    try:
+        seen, _ = wait_unlock_screen(vm, min(timeout, 1800), "prompt", outdir)
+        if not check(seen == "login", f"{what}: the second start needs no passphrase (the TPM unlocks)"):
+            return
+        sh = serial_session(vm)
+        if sh is None:
+            return
+        rc, out = sh.run("cat /run/boswas-disk/unlock; sudo -n boswas status | grep -E '^  (TPM|Disk encryption) '")
+        (outdir / "tpm-boot2-status.txt").write_text(out + "\n")
+        check('TPM="unlocked"' in out and "PASS" in out, f"{what}: unlocked by the TPM; boswas status PASS")
+        # The key never enters a command line: it is read and searched for inside one root shell.
+        rc, out = sh.run("sudo -n sh -c 'k=$(python3 -c \"import json; print(json.load(open("
+                         "\\\"/var/lib/boswas/disk/private/recovery-key.json\\\"))[\\\"recovery_key\\\"])\"); "
+                         "[ -n \"$k\" ] || exit 3; d=$(echo $k | tr -d -); "
+                         "grep -rlF -e \"$k\" -e \"$d\" /var/log /var/cache/debconf; "
+                         "journalctl -o cat --no-pager | grep -cF -e \"$k\" -e \"$d\"'")
+        check(rc == 1 and out.strip() == "0",
+              f"{what}: the recovery key is in no log, debconf database or journal")
+        rc, out = sh.run("sudo -n cat /var/lib/boswas/disk/private/recovery-key.json")
+        m = re.search(r'"recovery_key": "([0-9-]+)"', out)
+        key = m.group(1).replace("-", "") if m else ""
+        power_off(vm, proc)
+    finally:
+        vm.stop(timeout=10)
+
+    # 3. Secure Boot off (PCR 7 changes): the recovery key, then sealing again.
+    if not shutil.which("virt-fw-vars") or not key:
+        record("SKIP", f"{what}: recovery after a Secure Boot change (virt-fw-vars missing or no key read)")
+        return
+    vars_off = workdir / "tpm-vars-sboff.fd"
+    subprocess.run(["virt-fw-vars", "--input", str(vars_on), "--output", str(vars_off),
+                    "--set-false", "SecureBootEnable"], check=True, capture_output=True)
+    vm, proc = start_vm("tpm-boot3", vars_off)
+    try:
+        seen, _ = wait_unlock_screen(vm, min(timeout, 1800), "recovery", outdir)
+        if not check(seen == "prompt", f"{what}: with Secure Boot off the boot screen asks for the recovery key "
+                                       f"(screenshot tpm-boot3-recovery.png)"):
+            return
+        time.sleep(3)
+        vm.type_text(key)
+        vm.key("ret")
+        if not check(vm.expect(rb"login: ", 1200) is not None, f"{what}: the recovery key opens the disk"):
+            return
+        sh = serial_session(vm)
+        if sh is None:
+            return
+        rc, out = sh.run("cat /run/boswas-disk/unlock; sudo -n pkexec /usr/libexec/boswas/sysops tpm-reseal "
+                         "| tail -1 | cut -c1-200", timeout=900)
+        (outdir / "tpm-boot3-reseal.txt").write_text(out + "\n")
+        check('TPM="refused"' in out and '"ok": true' in out,
+              f"{what}: the start is recorded as refused by the TPM, and sealing again succeeds")
+        power_off(vm, proc)
+    finally:
+        vm.stop(timeout=10)
+    vm, proc = start_vm("tpm-boot4", vars_off)
+    try:
+        seen, _ = wait_unlock_screen(vm, min(timeout, 1800), "prompt", outdir)
+        check(seen == "login", f"{what}: after sealing again the TPM unlocks without the recovery key")
+        vm.stop(timeout=10)
+    finally:
+        vm.stop(timeout=10)
+        proc.terminate()
+
+
 FDROID = "org.fdroid.fdroid"
 
 
@@ -1666,11 +1928,12 @@ def main() -> int:
     ap.add_argument("--iso", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True, help="directory for screenshots and logs")
     ap.add_argument("--scenario", choices=("all", "uefi", "serial", "usb", "install", "install-offline", "android",
-                                           "full"),
+                                           "tpm", "full"),
                     default="all",
                     help="all = serial, uefi and usb; install = installation with network; install-offline = "
                          "installation without internet access; android = Android runtime and an APK end to end "
-                         "(needs internet, slow); full = all plus both installations (slow)")
+                         "(needs internet, slow); tpm = offline installation on NVMe with a TPM, TPM unlock and the "
+                         "recovery key (slow); full = all plus the installations (slow)")
     ap.add_argument("--timeout", type=float, default=None, help="per-scenario timeout in seconds")
     ap.add_argument("--fixtures-iso", type=Path, default=None,
                     help="WinCompat test fixtures (tests/compatibility/build_fixtures.sh) attached as a second CD")
@@ -1699,6 +1962,8 @@ def main() -> int:
             scenario_install(args.iso, workdir, args.out, timeout)
         if args.scenario in ("full", "install-offline"):
             scenario_install(args.iso, workdir, args.out, timeout, offline=True)
+        if args.scenario in ("full", "tpm"):
+            scenario_tpm(args.iso, workdir, args.out, timeout)
         if args.scenario == "android":
             scenario_android(args.iso, workdir, args.out, timeout)
     return 1 if FAILED else 0

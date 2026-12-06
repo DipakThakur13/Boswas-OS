@@ -249,7 +249,9 @@ class ProfileTests(unittest.TestCase):
         self.assertIn("$(SHARE)/apparmor/boswas-wine-direct", rules)
         self.assertNotIn("etc/apparmor.d/boswas-wine-direct", rules, "not loaded by apparmor.service at boot")
         prerm = (PKG / "debian/boswas-compat.prerm").read_text()
-        self.assertIn('/usr/sbin/apparmor_parser --remove "$profile"', prerm)
+        # By name, found on dpkg's PATH (lintian: command-with-path-in-maintainer-script).
+        self.assertIn('\tapparmor_parser --remove "$profile" || true', prerm)
+        self.assertIn("command -v apparmor_parser", prerm)
 
     def test_logins_cron_and_at_always_wait_for_the_policy(self):
         """Security review, round 8: the ordering was only Before= in this unit (no effect if it is not in the same

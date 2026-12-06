@@ -31,6 +31,21 @@ log() {
 	logger -t boswas-disk-protect -- "$*" 2>/dev/null || true
 }
 
+# in-target with the passphrase on standard input. This script runs inside the installer's debconf
+# session (late_command): standard input and fd 3 are debconf's answer and command channels, and
+# in-target's chroot_setup asks debconf three questions (debconf-get) whenever DEBIAN_HAS_FRONTEND is
+# set. With the key file on standard input those questions would read the passphrase as debconf's
+# answers, the program in the target would find no passphrase, and debconf's real answers would stay
+# in the installer's channel (the main menu then showed "OK", "critical", "false" as its entries; seen
+# in the boot test). So the keyed step runs as if no frontend were running, with fd 3 closed:
+# debconf-get then reads the installer's database instead.
+keyed_in_target() {
+	(
+		unset DEBIAN_HAS_FRONTEND DEBIAN_FRONTEND DEBCONF_FRONTEND DEBCONF_REDIR DEBCONF_READFD DEBCONF_WRITEFD
+		exec in-target "$@" 3>&-
+	)
+}
+
 if [ ! -x "$TARGET$SETUP" ]; then
 	log "boswas-sysops is not installed in the target; device encryption keeps the installer passphrase"
 	exit 0
@@ -48,7 +63,7 @@ for record in /var/lib/partman/devices/*/*/keyfile; do
 		*) continue ;;
 	esac
 	[ -f "$keyfile" ] || continue
-	if in-target "$SETUP" installer-setup < "$keyfile"; then
+	if keyed_in_target "$SETUP" installer-setup < "$keyfile"; then
 		done_setup=yes
 		break
 	fi
@@ -72,7 +87,9 @@ if ! printf '%s\n' "$key" | grep -qE '^[0-9]{6}(-[0-9]{6}){7}$' || [ -z "$key_id
 fi
 
 . /usr/share/debconf/confmodule
-debconf-loadtemplate boswas-disk "$TEMPLATES" || { log "templates not loaded"; exit 0; }
+# Into the running frontend (X_LOADTEMPLATEFILE): debconf-loadtemplate would write the templates into the
+# database files behind the frontend's back, which keeps its own copy, so it would never know them.
+db_x_loadtemplatefile "$TEMPLATES" boswas-disk || { log "templates not loaded"; exit 0; }
 if [ -r /sys/class/tpm/tpm0/tpm_version_major ] && [ "$(cat /sys/class/tpm/tpm0/tpm_version_major)" = 2 ] &&
 	! grep -qx 'TPM_PROTECTOR="off"' "$TARGET/etc/boswas/disk-encryption.conf" 2>/dev/null; then
 	db_metaget boswas-disk/text-tpm description
@@ -91,7 +108,12 @@ while [ "$saved" != true ]; do
 	db_set boswas-disk/recovery-key-saved false
 	db_input critical boswas-disk/recovery-key-saved || true
 	db_go || true
-	db_get boswas-disk/recovery-key-saved
+	# A failing debconf never keeps the installation waiting here: the key can still be backed up in
+	# Control Center.
+	if ! db_get boswas-disk/recovery-key-saved; then
+		log "debconf did not answer; the key can be backed up in Control Center"
+		break
+	fi
 	saved=$RET
 done
 # Forget it: the substitution is the only place debconf kept the key.

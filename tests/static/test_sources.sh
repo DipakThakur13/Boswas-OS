@@ -226,6 +226,71 @@ if bad:
 check "live USB: the default boot entry is the live session; the installer is a separate entry" \
 	bash -c "grep -m1 '^menuentry' config/live-build/config/bootloaders/grub-pc/grub.cfg | grep -q 'Live session' &&
 		grep -q 'splash' config/live-build/auto/config && ! grep -qE 'auto=true|priority=critical' config/live-build/auto/config"
+# Debian mirrors: none is fixed in the live-build configuration, so a build can
+# use HTTPS mirrors or a local cache, and the image's own APT sources can name
+# another mirror than the build. Where live-build is installed, lb config is
+# run with HTTPS mirrors.
+check "live-build: every mirror comes from BOSWAS_MIRROR, BOSWAS_MIRROR_SECURITY, BOSWAS_MIRROR_BINARY(_SECURITY)" \
+	bash -c "! grep -qE -- '--mirror-[a-z-]+ \"?https?://' config/live-build/auto/config &&
+		for v in BOSWAS_MIRROR BOSWAS_MIRROR_SECURITY BOSWAS_MIRROR_BINARY BOSWAS_MIRROR_BINARY_SECURITY; do
+			grep -qF -- \"\\\"\\\${\$v}\\\"\" config/live-build/auto/config || exit 1
+		done"
+if command -v lb >/dev/null 2>&1; then
+	lbtest="$(mktemp -d)"
+	cp -a config/live-build/. "$lbtest/"
+	check "lb config uses the HTTPS mirrors it is given (bootstrap, chroot, security, the image's sources, installer)" \
+		bash -c "cd '$lbtest' && BOSWAS_MIRROR=https://deb.debian.org/debian/ \
+			BOSWAS_MIRROR_SECURITY=https://security.debian.org/debian-security/ \
+			BOSWAS_MIRROR_BINARY=https://deb.debian.org/debian/ \
+			BOSWAS_MIRROR_BINARY_SECURITY=https://security.debian.org/debian-security/ lb config >/dev/null 2>&1 &&
+			for k in BOOTSTRAP CHROOT BINARY DEBIAN_INSTALLER; do
+				grep -qx \"LB_MIRROR_\$k=\\\"https://deb.debian.org/debian/\\\"\" config/bootstrap || exit 1
+			done &&
+			for k in CHROOT_SECURITY BINARY_SECURITY; do
+				grep -qx \"LB_MIRROR_\$k=\\\"https://security.debian.org/debian-security/\\\"\" config/bootstrap || exit 1
+			done"
+	rm -rf "${lbtest:?}"
+fi
+# The installer's disk-protect step hands the disk passphrase to the target on
+# standard input through in-target, inside the installer's debconf session.
+# in-target's chroot_setup asks debconf over stdin and fd 3 while
+# DEBIAN_HAS_FRONTEND is set (debconf-get): that read the passphrase as
+# debconf's answers and left debconf's real answers in the installer's channel
+# (boot test). The stand-in in-target below behaves like chroot_setup.
+dp_work="$(mktemp -d)"
+mkdir -p "$dp_work/bin"
+cat > "$dp_work/bin/in-target" <<'EOF'
+#!/bin/sh
+if [ -n "${DEBIAN_HAS_FRONTEND:-}" ]; then
+	echo "GET mirror/protocol" >&3 && read -r _answer
+fi
+exec "$@"
+EOF
+chmod 0755 "$dp_work/bin/in-target"
+printf 'disk-passphrase-of-the-test' > "$dp_work/key"
+check "installer disk-protect: the passphrase reaches the target program, debconf's channels are not touched" \
+	bash -c "cd '$dp_work' && eval \"\$(sed -n '/^keyed_in_target() {/,/^}/p' '$BOSWAS_REPO_ROOT/installer/disk-encryption/disk-protect')\" &&
+		[ \"\$(type -t keyed_in_target)\" = function ] &&
+		out=\$(PATH='$dp_work/bin':\$PATH DEBIAN_HAS_FRONTEND=1 DEBCONF_REDIR=1 keyed_in_target cat < key 3>fd3) &&
+		[ \"\$out\" = disk-passphrase-of-the-test ] && [ ! -s fd3 ] &&
+		! grep -nE '^[^#]*[^_]in-target [^|]*<' '$BOSWAS_REPO_ROOT/installer/disk-encryption/disk-protect'"
+# Templates go into the running frontend (X_LOADTEMPLATEFILE); debconf-loadtemplate
+# would write them behind its back and the question loop would never end.
+check "installer disk-protect: templates are loaded into the running debconf frontend" \
+	bash -c "f='$BOSWAS_REPO_ROOT/installer/disk-encryption/disk-protect'
+		grep -q '^db_x_loadtemplatefile ' \"\$f\" && ! grep -qE '^[^#]*debconf-loadtemplate' \"\$f\""
+rm -rf "${dp_work:?}"
+# build.sh and build-packages.sh run these scripts directly: they must be
+# executable in the repository (lib.sh is sourced).
+check "build/scripts/*.sh (except lib.sh) are executable in git" \
+	bash -c "! command -v git >/dev/null || ! git rev-parse --git-dir >/dev/null 2>&1 ||
+		! git ls-files -s -- 'build/scripts/*.sh' | awk '\$4 != \"build/scripts/lib.sh\" && \$1 != \"100755\"' | grep -q ."
+# The image build calls the SBOM generator with the chroot's dpkg status,
+# before the chroot is removed, and keeps the SBOM next to the ISO.
+check "build.sh writes the SBOM from the image's dpkg status before lb clean" \
+	bash -c "awk '/generate-sbom.py/ { s = NR } /dpkg-status .*lbdir\\/chroot\\/var\\/lib\\/dpkg\\/status/ { d = NR }
+		/lb clean noauto/ { c = NR } END { exit !(s && d && c && s < c && d < c) }' build.sh &&
+		grep -q 'sbom.cdx.json' build.sh"
 # The native desktop (ADR-0026 to ADR-0030): KDE Plasma and Plymouth are
 # replaced, not accompanied.
 lists=config/live-build/config/package-lists

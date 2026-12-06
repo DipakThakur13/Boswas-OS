@@ -9,12 +9,13 @@ Rules-Requires-Root: no
 Package: boswas-cli
 Architecture: all
 Depends: python3 (>= 3.11), ${misc:Depends}
-Recommends: boswas-os
+Recommends: boswas-os, ethtool, pci.ids
 Description: Boswas OS command-line tools
  Read-only administration and status commands for Boswas OS:
  .
   boswas         - command framework (info, status, device/policy/update/
-                   security status)
+                   security status, hwreport: the hardware certification
+                   report)
   boswas-info    - OS identity, build and device summary
   boswas-status  - local posture checks against the Boswas security baseline
  .
