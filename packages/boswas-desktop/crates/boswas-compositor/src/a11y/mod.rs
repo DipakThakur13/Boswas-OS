@@ -38,8 +38,9 @@ use self::{
 #[derive(Default)]
 pub struct ScreenReader {
     child: Option<Child>,
-    /// Stopped screen readers not yet reaped.
-    stopping: Vec<Child>,
+    /// Stopped screen readers not yet reaped, and when they were asked to
+    /// end.
+    stopping: Vec<(Child, std::time::Instant)>,
     shared: Arc<Mutex<Shared>>,
     /// Started at the first start of the screen reader; it stays.
     service: Option<Service>,
@@ -64,6 +65,9 @@ pub fn window_line(title: &str, index: usize, count: usize) -> String {
     let title = if title.trim().is_empty() { "Untitled window" } else { title.trim() };
     format!("{title}, {} of {count}", index + 1)
 }
+
+/// How long a stopped screen reader may take to end before it is killed.
+const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Super+Ctrl+Enter (either Enter key), the screen reader's shortcut.
 pub fn is_toggle(mods: &ModifiersState, sym: u32) -> bool {
@@ -158,17 +162,20 @@ impl Boswas {
             let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
         }
         info!("screen reader stopped (process {})", child.id());
-        reader.stopping.push(child);
+        reader.stopping.push((child, std::time::Instant::now()));
     }
 
     /// Collects a screen reader that ended (it is not started again by
     /// itself: its own "quit" command ends it too). Run once a second.
     pub fn reap_screen_reader(&mut self) {
         let reader = &mut self.screen_reader;
-        reader.stopping.retain_mut(|child| match child.try_wait() {
+        reader.stopping.retain_mut(|(child, asked)| match child.try_wait() {
             Ok(None) => {
-                // Asked to stop, still there: ended by force.
-                let _ = child.kill();
+                // Asked to stop (it says so, and saves its settings), still
+                // there after a while: ended by force.
+                if asked.elapsed() >= STOP_GRACE {
+                    let _ = child.kill();
+                }
                 true
             }
             _ => false,
