@@ -2,8 +2,7 @@
 //! whole screen, on the blurred wallpaper, a column of choices (Lock, Sign
 //! out, Change a password, Task Manager) and Cancel, and the power button
 //! at the bottom right. Escape cancels. Switching to another user is left
-//! out: the login screen cannot keep a session running while another one
-//! signs in.
+//! out where the compositor says it cannot work (switchuser.rs).
 
 use boswas_ui::tokens::tokens;
 use smithay_client_toolkit::shell::wlr_layer::{KeyboardInteractivity, Layer};
@@ -23,6 +22,8 @@ const TASK_MANAGER: &str = "boswas-task-manager";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
     Lock,
+    /// Another person signs in while this session stays, locked (switchuser.rs).
+    SwitchUser,
     SignOut,
     ChangePassword,
     TaskManager,
@@ -35,11 +36,17 @@ pub enum Act {
 pub struct Security {
     /// Task Manager is installed.
     pub task_manager: bool,
+    /// Switch user can work here (the compositor's `switch_user`).
+    pub switch_user: bool,
 }
 
 /// The choices of the column, in order, with their labels.
 pub fn choices(security: &Security) -> Vec<(Act, &'static str)> {
-    let mut out = vec![(Act::Lock, "Lock"), (Act::SignOut, "Sign out"), (Act::ChangePassword, "Change a password")];
+    let mut out = vec![(Act::Lock, "Lock")];
+    if security.switch_user {
+        out.push((Act::SwitchUser, "Switch user"));
+    }
+    out.extend([(Act::SignOut, "Sign out"), (Act::ChangePassword, "Change a password")]);
     if security.task_manager {
         out.push((Act::TaskManager, "Task Manager"));
     }
@@ -96,7 +103,10 @@ impl Shell {
         let Some(output) = self.primary_output() else {
             return;
         };
-        self.st.security = Some(Security { task_manager: crate::apps::program_exists(TASK_MANAGER) });
+        self.st.security = Some(Security {
+            task_manager: crate::apps::program_exists(TASK_MANAGER),
+            switch_user: self.st.desktop.switch_user,
+        });
         // From the keyboard, the first choice is chosen.
         self.st.focus = Some(Action::Security(Act::Lock));
         self.create_layer(Role::Security, &output, Self::full_screen(Layer::Overlay, "boswas-security", KeyboardInteractivity::Exclusive, -1));
@@ -123,6 +133,10 @@ impl Shell {
             Act::Lock => {
                 self.close_security();
                 self.send_control("lock");
+            }
+            Act::SwitchUser => {
+                self.close_security();
+                self.switch_user();
             }
             Act::SignOut => {
                 self.close_security();
@@ -181,23 +195,26 @@ mod tests {
 
     #[test]
     fn the_choices_are_windows_and_task_manager_only_where_installed() {
-        let with = Security { task_manager: true };
+        let with = Security { task_manager: true, switch_user: true };
         let labels: Vec<&str> = choices(&with).iter().map(|c| c.1).collect();
-        assert_eq!(labels, ["Lock", "Sign out", "Change a password", "Task Manager"]);
-        assert!(!choices(&Security { task_manager: false }).iter().any(|c| c.0 == Act::TaskManager));
+        assert_eq!(labels, ["Lock", "Switch user", "Sign out", "Change a password", "Task Manager"]);
+        assert!(!choices(&Security { task_manager: false, switch_user: true }).iter().any(|c| c.0 == Act::TaskManager));
+        // Without the helper that starts the other person's sign-in screen, no Switch user.
+        let without: Vec<&str> = choices(&Security { task_manager: true, switch_user: false }).iter().map(|c| c.1).collect();
+        assert_eq!(without, ["Lock", "Sign out", "Change a password", "Task Manager"]);
         assert_eq!(&PASSWORD_PAGE[..3], ["boswas-control-center", "--page", "users"]);
     }
 
     #[test]
     fn the_screen_draws_with_every_choice_reachable_from_the_keyboard() {
-        let security = Security { task_manager: true };
+        let security = Security { task_manager: true, switch_user: true };
         for scheme in [Scheme::Dark, Scheme::Light] {
             for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (640.0, 480.0)] {
                 for scale in [1.0, 2.0] {
                     let (canvas, hits) = testing::render(w, h, scale, scheme, None, Some(&Action::Security(Act::Lock)), |f| draw(f, &security));
                     assert!(canvas.data().chunks_exact(4).any(|p| p[3] > 0));
                     assert!(testing::hits_are_inside(&hits, w, h), "{w}x{h}");
-                    for act in [Act::Lock, Act::SignOut, Act::ChangePassword, Act::TaskManager, Act::Cancel, Act::Power] {
+                    for act in [Act::Lock, Act::SwitchUser, Act::SignOut, Act::ChangePassword, Act::TaskManager, Act::Cancel, Act::Power] {
                         assert!(hits.iter().any(|h| h.focusable && h.action == Action::Security(act)), "{act:?}");
                     }
                     let mut focus = None;

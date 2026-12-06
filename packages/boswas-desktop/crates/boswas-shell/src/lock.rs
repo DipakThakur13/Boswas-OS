@@ -80,6 +80,8 @@ pub struct AuthView {
     pub change: Option<crate::otheruser::ChangeView>,
     /// Greeter: the work or school domain this device joined, if any.
     pub domain: Option<String>,
+    /// Greeter: the people who are signed in (switchuser.rs).
+    pub signed_in: Vec<crate::switchuser::SignedIn>,
 }
 
 impl AuthView {
@@ -116,6 +118,9 @@ impl AuthView {
             self.change = None;
             if self.domain.is_some() {
                 self.hint = crate::otheruser::GREETER_HINT.into();
+            }
+            if self.signed_in_session().is_some() {
+                self.hint = crate::switchuser::SIGNED_IN_HINT.into();
             }
         }
     }
@@ -304,6 +309,10 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
     if let Some(change) = &view.change {
         // An expired password: the new one, twice (otheruser.rs).
         y = crate::otheruser::draw_change(f, change, Rect::new(x, y, field_w, 36.0), view.state == AuthState::Checking);
+    } else if view.greeter && view.user_field.is_none() && view.signed_in_session().is_some() {
+        // A person who is signed in: their session, not a new one (switchuser.rs).
+        crate::switchuser::draw_go_to(f, Rect::new(x, y, field_w, 36.0), view.state == AuthState::Checking);
+        y += 48.0;
     } else {
         password_field(f, view, Rect::new(x, y, field_w, 36.0));
         y += 48.0;
@@ -347,7 +356,15 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
                 f.canvas.fill_circle(row.x + 22.0, row.y + 22.0, 14.0, Rgba::WHITE.alpha(0.18));
                 f.icon_tinted("avatar-default-symbolic", row.x + 14.0, row.y + 14.0, 16.0, Rgba::WHITE);
             }
-            f.text_left(label, Rect::new(row.x + 46.0, row.y, row.w - 54.0, row.h), &name_style);
+            let signed_in = view.users.get(index).is_some_and(|(login, _)| view.signed_in.iter().any(|s| s.user == *login));
+            if signed_in {
+                // Under the name: this person is signed in (switchuser.rs).
+                let caption = ramp("caption", Rgba::WHITE.alpha(0.8));
+                f.text_left(label, Rect::new(row.x + 46.0, row.y + 3.0, row.w - 54.0, row.h / 2.0), &name_style);
+                f.text_left(crate::switchuser::SIGNED_IN, Rect::new(row.x + 46.0, row.y + row.h / 2.0, row.w - 54.0, row.h / 2.0 - 3.0), &caption);
+            } else {
+                f.text_left(label, Rect::new(row.x + 46.0, row.y, row.w - 54.0, row.h), &name_style);
+            }
             uy += 48.0;
         }
     }

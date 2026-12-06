@@ -331,6 +331,9 @@ impl Boswas {
             "text_scale": c.accessibility.text_scale,
             // For the programs the shell starts (XCURSOR_SIZE).
             "cursor_size": c.pointer.cursor_size,
+            // The Ctrl+Alt+Del screen and Start's account menu offer Switch
+            // user where it can work (logind.rs).
+            "switch_user": self.can_switch_user(),
             "taskbar": {
                 "alignment": c.taskbar.alignment,
                 "auto_hide": c.taskbar.auto_hide,

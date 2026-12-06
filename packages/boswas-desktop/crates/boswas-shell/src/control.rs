@@ -75,6 +75,8 @@ pub enum ControlEvent {
     Projection { outputs: usize, mode: String },
     /// Ctrl+Alt+Del: the security options.
     Security,
+    /// How Switch user went (the lock screen tells a failure).
+    SwitchUser { ok: bool, message: String },
     Layout { layouts: Vec<String>, active: usize },
     /// Task View opened or closed.
     Overview(bool),
@@ -311,6 +313,10 @@ pub fn parse_message(message: &Value) -> Vec<ControlEvent> {
             mode: data.get("mode").and_then(Value::as_str).unwrap_or("extend").chars().take(16).collect(),
         }],
         Some("security") => vec![ControlEvent::Security],
+        Some("switch-user") => vec![ControlEvent::SwitchUser {
+            ok: data.get("ok").and_then(Value::as_bool).unwrap_or(false),
+            message: data.get("message").and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_control()).take(300).collect(),
+        }],
         Some("announce") => data
             .get("text")
             .and_then(Value::as_str)

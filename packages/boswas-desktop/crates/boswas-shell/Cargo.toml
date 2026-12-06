@@ -31,3 +31,6 @@ rustix = { version = "1", features = ["process", "fs"] }
 # readers (Orca): one adapter per surface, on zbus like boswas-services.
 accesskit = "0.25"
 accesskit_unix = { version = "0.23", default-features = false, features = ["async-io"] }
+# Switch user on the sign-in screen: logind's sessions and ActivateSession
+# (switchuser.rs), the same zbus as boswas-services.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }

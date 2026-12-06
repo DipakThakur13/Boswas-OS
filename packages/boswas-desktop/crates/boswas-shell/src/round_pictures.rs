@@ -191,7 +191,7 @@ fn shell_round_pictures() {
             }
             // The security options.
             let mut sec = st.clone_for_pictures();
-            sec.security = Some(security::Security { task_manager: true });
+            sec.security = Some(security::Security { task_manager: true, switch_user: true });
             sec.focus = Some(crate::action::Action::Security(security::Act::Lock));
             shot.full(&sec, "security", true, &|f, st| security::draw(f, st.security.as_ref().unwrap()));
             // The projection flyout, with one monitor and with two.
@@ -241,6 +241,26 @@ fn shell_round_pictures() {
             g.auth.select(0);
             g.osd = Some(osd::Osd::new(osd::Kind::Volume { muted: false }, 0.35, Instant::now()));
             shot.full(&g, "greeter-picture", true, &|f, st| lock::draw(f, st, true));
+            // Switch user: Asha is signed in and locked; Ravi signs in (switchuser.rs).
+            let mut s = st.clone_for_pictures();
+            s.auth = lock::AuthView {
+                greeter: true,
+                hint: "Sign in to Boswas OS".into(),
+                users: vec![("asha".into(), "Asha Rao".into()), ("ravi".into(), "Ravi".into())],
+                stage: lock::Stage::SignIn,
+                ..lock::AuthView::default()
+            };
+            s.auth.set_signed_in(vec![crate::switchuser::SignedIn { user: "asha".into(), session: "2".into(), locked: true }]);
+            s.auth.select(0);
+            shot.full(&s, "greeter-switch-signed-in", true, &|f, st| lock::draw(f, st, true));
+            s.auth.select(1);
+            shot.full(&s, "greeter-switch-other-person", true, &|f, st| lock::draw(f, st, true));
+            // The lock screen when the other person's sign-in screen could not start.
+            let mut failed = st.clone_for_pictures();
+            failed.auth.display_name = "Asha Rao".into();
+            failed.auth.stage = lock::Stage::SignIn;
+            failed.auth.state = lock::AuthState::Failed("Lock the session first: another person's sign-in screen appears only in front of a locked session.".into());
+            shot.full(&failed, "lock-switch-failed", true, &|f, st| lock::draw(f, st, true));
         }
     }
 }

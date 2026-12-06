@@ -41,6 +41,9 @@ pub struct Desktop {
     /// The pointer size (`[pointer] cursor_size`, 16 to 96; 0 when the
     /// compositor did not say), for the programs the shell starts.
     pub cursor_size: u32,
+    /// Switch user can be offered (the compositor has the program that
+    /// starts another person's sign-in screen; switchuser.rs).
+    pub switch_user: bool,
 }
 
 /// A system icon the desktop can show besides the desktop folder's files.
@@ -258,6 +261,7 @@ impl Default for Desktop {
             clipboard_cleared_at: 0,
             icons: DesktopIcons::default(),
             cursor_size: 0,
+            switch_user: false,
         }
     }
 }
@@ -412,6 +416,7 @@ impl Desktop {
                 align_to_grid: flag(&desk["align_to_grid"], d.icons.align_to_grid),
             },
             cursor_size: value["cursor_size"].as_u64().filter(|s| (16..=96).contains(s)).map_or(0, |s| s as u32),
+            switch_user: value["switch_user"].as_bool().unwrap_or(false),
         })
     }
 }
