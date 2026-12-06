@@ -251,6 +251,11 @@ if command -v lb >/dev/null 2>&1; then
 			done"
 	rm -rf "${lbtest:?}"
 fi
+# build.sh and build-packages.sh run these scripts directly: they must be
+# executable in the repository (lib.sh is sourced).
+check "build/scripts/*.sh (except lib.sh) are executable in git" \
+	bash -c "! command -v git >/dev/null || ! git rev-parse --git-dir >/dev/null 2>&1 ||
+		! git ls-files -s -- 'build/scripts/*.sh' | awk '\$4 != \"build/scripts/lib.sh\" && \$1 != \"100755\"' | grep -q ."
 # The image build calls the SBOM generator with the chroot's dpkg status,
 # before the chroot is removed, and keeps the SBOM next to the ISO.
 check "build.sh writes the SBOM from the image's dpkg status before lb clean" \
