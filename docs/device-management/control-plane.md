@@ -2,15 +2,15 @@
 
 The management server for Boswas OS devices: device registry, enrollment,
 heartbeats and inventory, typed management commands, signed device policies,
-the catalog of 64-bit Windows applications, the audit trail and a web
-dashboard.
+the catalog of 64-bit Windows applications, the audit trail with signed
+checkpoints, certificate renewal, and a web dashboard with single sign-on.
 
 | | |
 |-|-|
 | **Source** | `control-plane/` |
 | **Package** | `boswas-control-plane`, built by `build/scripts/build-packages.sh` into `server/`; never part of the device image |
 | **Stack** | Python 3 standard library, SQLite, `openssl` (ADR-0017) |
-| **Not included** | Boswas ID (operators use local API tokens), organisation hierarchy, multi-tenancy, a remote shell of any kind |
+| **Not included** | Boswas ID (operators use local API tokens, or sign in to the dashboard through the organisation's OpenID Connect provider, ADR-0065), organisation hierarchy, multi-tenancy, a remote shell of any kind |
 
 ## Architecture
 
@@ -24,9 +24,11 @@ dashboard.
    │                                                                        │
    │ service.py: device registry · heartbeat · inventory · typed commands    │
    │             · application catalog · artifacts · policies · events       │
-   │ pki.py:     server CA · device CA · TLS certificate · Ed25519 policy key│
+   │ pki.py:     server CA · device CA · TLS certificate · Ed25519 keys      │
    │ store.py:   SQLite (WAL), hash-chained events                           │
-   │ sweeper.py: offline detection · command expiry                          │
+   │ audit.py:   signed checkpoints of the event chain                       │
+   │ oidc.py:    single sign-on for the dashboard (OpenID Connect)           │
+   │ sweeper.py: offline detection · command expiry · checkpoints            │
    └──────────────────────────────────┬─────────────────────────────────────┘
                                       │  typed commands, signed policies
                               boswas-device-agent  (device-management/README.md)
@@ -53,7 +55,9 @@ sudo systemctl enable --now boswas-control-plane.service
 - **What `init` creates in `/var/lib/boswas-control-plane` (0700):**
   - two CAs (server and device);
   - the TLS server certificate for the given names;
-  - the Ed25519 policy key;
+  - the Ed25519 policy key and, since ADR-0069, the Ed25519 audit key
+    (`keys/audit-signing.{key,pub}`; an older installation gets it at the
+    first checkpoint);
   - the database and the signed `default` policy.
 - **Devices pin the server CA:** `boswas-cp ca-certificate` prints it;
   distribute it to devices as `CONTROL_PLANE_CA`.
@@ -79,9 +83,11 @@ sudo systemctl enable --now boswas-control-plane.service
 | `OPERATOR_LISTEN_ADDRESS`, `OPERATOR_LISTEN_PORT` | `0.0.0.0`, `9443` | Operator port: dashboard and operator API; empty port disables it |
 | `DATA_DIR` | `/var/lib/boswas-control-plane` | Keys, database, installers |
 | `DASHBOARD_DIR` | `/usr/share/boswas-control-plane/dashboard` | Static dashboard |
-| `DEVICE_CERT_DAYS` | `365` | Device certificate validity |
+| `DEVICE_CERT_DAYS` | `365` | Device certificate validity; devices renew after two thirds of it |
 | `OFFLINE_AFTER_SECONDS` | `180` | Offline after `max(this, 3 × heartbeat)` |
 | `MAX_UPLOAD_MB` | `4096` | Installer upload limit |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URL`, `OIDC_SCOPES`, `OIDC_ROLE_CLAIM`, `OIDC_ADMIN_VALUES`, `OIDC_OPERATOR_VALUES`, `OIDC_VIEWER_VALUES`, `OIDC_PROVIDER_NAME`, `OIDC_CA_FILE`, `OIDC_SESSION_HOURS`, `OIDC_CLIENT_SECRET_FILE` | empty issuer: none | Single sign-on for the dashboard; see [Single sign-on](#single-sign-on-for-the-dashboard) |
+| `CHECKPOINT_EVERY_EVENTS`, `CHECKPOINT_INTERVAL_SECONDS` | `100`, `3600` | A signed audit checkpoint after this many new events, and at least this often while there are new events |
 
 ### Administration (`boswas-cp`, on the server)
 
@@ -94,6 +100,7 @@ boswas-cp catalog add app.json [--installer setup.exe]
 boswas-cp policy publish policy.json
 boswas-cp device list | retire DEVICE_ID
 boswas-cp events list | verify
+boswas-cp audit verify [--checkpoints FILE] [--public-key FILE] | checkpoint | export [--output FILE] | public-key
 ```
 
 Reference: `boswas-cp(1)`.
@@ -122,8 +129,45 @@ Reference: `boswas-cp(1)`.
   | operator | Also create and cancel commands |
   | admin | Also manage the catalog, policies, enrollment tokens, operators and devices |
 
-- **Future identity provider:** `auth.OperatorAuthenticator` is the
-  attachment point. Boswas ID is not implemented.
+- **Single sign-on** (ADR-0065): operators may sign in to the dashboard
+  with the organisation's OpenID Connect provider instead; see below.
+  Boswas ID is not implemented.
+
+### Single sign-on for the dashboard
+
+With `OIDC_ISSUER` set, the dashboard's sign-in page offers "Sign in
+with PROVIDER" (any provider that signs ID tokens with RS256: Microsoft
+Entra ID, Okta, Google, Keycloak). Register a web application at the
+provider with the redirect URL
+`https://<operator address>:9443/api/v1/auth/oidc/callback` and the
+authorization code flow.
+
+- **Flow:** authorization code with PKCE (S256); the state is single-use,
+  ten minutes, bound to the browser by a cookie; the ID token's signature
+  (the provider's published keys), issuer, audience and `azp`, times and
+  nonce are checked. Multi-tenant Entra issuers are not supported: name
+  one tenant (`https://login.microsoftonline.com/<tenant ID>/v2.0`).
+- **Roles:** the claim `OIDC_ROLE_CLAIM` (`groups`, or `roles` for
+  application roles, which Entra ID recommends for users in many groups)
+  must hold one of the values configured for viewer, operator or admin;
+  the highest wins, none is no access. Entra's "too many groups" answer
+  is refused with that advice.
+- **Sessions:** `bcs_...` tokens, kept in memory as hashes, 8 hours by
+  default (`OIDC_SESSION_HOURS`, 1 to 24), revoked on sign-out; a restart
+  of the service signs everyone out.
+- **The client secret** is never in `control-plane.conf`: put it in
+  systemd's credential store, `/etc/credstore/boswas-cp.oidc-client-secret`
+  (root only; the unit has `ImportCredential=`), or, without systemd, in
+  `OIDC_CLIENT_SECRET_FILE` (mode 0600 or 0640). A provider that needs no
+  secret works without one (a public client).
+- **Break-glass:** the local operator tokens keep working when the
+  provider cannot be reached.
+- **Audit:** each sign-in (`OPERATOR_CHANGED`, `signed-in`, actor
+  `oidc:NAME`) and each refusal (`SECURITY_EVENT`, `sign-in-refused`,
+  with the reason's code); refusals count towards the per-address
+  throttle.
+
+The routes are in `docs/architecture/platform-contracts.md`, section 5.
 
 ## API (`/api/v1`)
 
@@ -135,6 +179,7 @@ Requests and responses are JSON; errors are `{"error": {"code", "message"}}`.
 |-----------------|---------|
 | `POST /enroll` | One-time token and CSR in; device certificate and pinned policy key out (no client certificate needed) |
 | `POST /devices/{id}/heartbeat` | Liveness. Returns the current policy version, pending commands, next interval, inventory request |
+| `POST /devices/{id}/certificate` | Certificate renewal (ADR-0069): a CSR for a new key in, a new certificate out, over the current, unexpired certificate. Refused for the current key (`KEY_REUSED`), an expired certificate (`CERTIFICATE_EXPIRED`: enroll again) and a retired device. The replaced certificate works until the device first uses the new one |
 | `PUT /devices/{id}/inventory` | Allowlisted inventory |
 | `POST /devices/{id}/status`, `POST /devices/{id}/compliance` | Posture (TELEMETRY_POLICY=security) |
 | `POST /devices/{id}/events` | Device events |
@@ -149,6 +194,8 @@ Requests and responses are JSON; errors are `{"error": {"code", "message"}}`.
 | Method and path | Role |
 |-----------------|------|
 | `GET /health` | public (both ports) |
+| `GET /auth/methods`, `GET /auth/oidc/start`, `GET /auth/oidc/callback`, `POST /auth/oidc/session` | operator port, no credentials (the sign-in steps; ADR-0065) |
+| `POST /auth/logout` | viewer (revokes the presented single sign-on session) |
 | `GET /me`, `GET /summary` | viewer |
 | `GET /devices`, `GET /devices/{id}`, `/status`, `/inventory`, `/applications`, `/commands`, `/events` | viewer |
 | `PATCH /devices/{id}` (name, profile, policy), `POST /devices/{id}/retire` | admin |
@@ -233,7 +280,14 @@ written straight into the database.
     IDs;
   - agent settings: heartbeat and inventory intervals, allowed command
     types;
-  - agent updates (manual or managed).
+  - agent updates (manual or managed);
+  - since ADR-0069, optionally: `compat.direct_wine` (`deny`, the
+    default, or `allow`: Wine outside the sandbox), `updates.channel`
+    (`dev`, `qa`, `stable`: the device's APT channel) and
+    `security.required_edr` (the EDR agent `boswas status` requires:
+    `mdatp`, `wazuh-agent`, `falcon-sensor` or a systemd service name).
+    They are left out unless set, so older agents keep accepting policies
+    without them; an older agent refuses a policy that uses them.
 - **Validation:** `require_apparmor` must be true; invalid policies are
   refused when published.
 
@@ -247,7 +301,8 @@ written straight into the database.
     `COMMAND_COMPLETED`, `COMMAND_FAILED`, `COMMAND_CANCELLED` (an
     operator cancelled a queued command);
   - security: `SECURITY_EVENT` (refused enrollments, rejected policies and
-    commands, retirements, maintenance changes);
+    commands, retirements, maintenance changes, refused single sign-ons);
+    `CERTIFICATE_RENEWED` (ADR-0069);
   - administration: `CATALOG_UPDATED`, `ARTIFACT_UPLOADED`,
     `ENROLLMENT_TOKEN_CREATED`, `OPERATOR_CHANGED`, `DEVICE_UPDATED`,
     `DEVICE_RETIRED`.
@@ -258,8 +313,23 @@ written straight into the database.
 - **Hash chain:** every event stores the SHA-256 of its predecessor and its
   own content; `GET /events/verify` and `boswas-cp events verify` detect
   edited or removed rows.
-- **Known limit:** truncating the newest events needs an external anchor to
-  detect (planned with release signing, M9).
+- **Signed checkpoints** (ADR-0069): every `CHECKPOINT_EVERY_EVENTS`
+  events, or every `CHECKPOINT_INTERVAL_SECONDS` while there are new
+  events, the Ed25519 audit key signs the chain's head (sequence, time,
+  event count, last event, head hash, the previous checkpoint's hash).
+  Each checkpoint is kept in the database, appended to
+  `/var/lib/boswas-control-plane/audit/checkpoints.jsonl` and written to
+  the journal as `AUDIT_CHECKPOINT {...}`: forward the journal to a SIEM
+  so that copies exist outside the server. `boswas-cp audit verify` (and
+  `events verify`, `GET /events/verify`) checks the chain, every
+  checkpoint and that the trail still holds exactly the events each
+  covered; with `--checkpoints FILE` (the SIEM's copies or an export) and
+  `--public-key FILE` (the published audit key, not read from the
+  server) it also detects deleted checkpoints and a database rolled back
+  or rewritten on the server. The dashboard's audit page shows the result.
+- **Known limit:** changes after the newest checkpoint held outside the
+  server (at most one interval), and changes by someone who holds the
+  audit key and every copy of the checkpoints, are not detected.
 
 ## Dashboard
 
@@ -271,19 +341,29 @@ written straight into the database.
   - devices with details (identity, OS, agent, architecture, heartbeat,
     applications, inventory, commands, events, policy);
   - applications, policies, commands and events;
-  - enrollment tokens and operators.
+  - enrollment tokens and operators;
+  - since round 8: a device's certificate (renewed when, renewal due),
+    its Compliance panel with "Endpoint detection and response" and the
+    new posture checks, the policy editor's "Device security and
+    updates" (update channel, required EDR agent, direct Wine), the audit
+    page with the checkpoint verification, and "Sign in with PROVIDER".
 - **Remote actions** on a device's applications create audited typed
   commands; there is no terminal or free-text command anywhere.
 - **Hardening:**
   - a strict Content-Security-Policy (no inline script or style, nothing
     from other origins);
-  - the operator token is kept in session storage only.
+  - the operator token, or the single sign-on session token, is kept in
+    session storage only and sent as a bearer token; no cookie
+    authenticates an API call.
 
 ## Tests
 
 | Suite | What it proves |
 |-------|----------------|
-| `control-plane/tests/test_cp_service.py` (26) | Enrollment (single-use, expiring, revocable and device-bound tokens; forced subject; client-auth only; refusals audited; secrets hashed); registry, re-enrollment and retirement; heartbeat and offline sweep; privacy of device documents; typed commands, lifecycle, expiry, cancellation, idempotency, policy limits; 32-bit catalog entries; policies; policy status and security events in the summary; retired devices read-only; hash chain; operators and roles |
-| `control-plane/tests/test_cp_integration.py` (8) | The real device agent against the real Control Plane over mutual TLS: enrollment, heartbeat, inventory, policy, commands, a remote install with the installer downloaded over mutual TLS, a rogue command rejected by the device, outage and recovery, retirement, authentication and authorisation, device and operator ports serving disjoint APIs, HTTP hygiene |
+| `control-plane/tests/test_cp_service.py` (27) | Enrollment (single-use, expiring, revocable and device-bound tokens; forced subject; client-auth only; refusals audited; secrets hashed); registry, re-enrollment and retirement; heartbeat and offline sweep; privacy of device documents; typed commands, lifecycle, expiry, cancellation, idempotency, policy limits; 32-bit catalog entries; policies; policy status and security events in the summary; retired devices read-only; hash chain; operators and roles |
+| `control-plane/tests/test_cp_oidc.py` (25) | Single sign-on against a stand-in provider over HTTPS with openssl-signed tokens: the flow, PKCE, state binding, every refusal (signature, algorithm, key, issuer, audience, nonce, expiry, reused state, no role, too many groups), the hand-off cookie, sessions and sign-out (ADR-0065) |
+| `control-plane/tests/test_cp_audit.py` (13) | Checkpoints and `audit verify`: edited, removed and reordered events, a recomputed chain, deleted and forged checkpoints, a rewrite re-signed on the server caught by an external copy (ADR-0069) |
+| `control-plane/tests/test_cp_renewal.py` (6), `test_cp_policy_settings.py` (2), `test_cp_fuzz.py` (3) | Renewal's refusals and hand-over; the optional policy settings; random and mutated documents against the API (ADR-0069) |
+| `control-plane/tests/test_cp_integration.py` (11) | The real device agent against the real Control Plane over mutual TLS: enrollment, heartbeat, inventory, policy, commands, a remote install with the installer downloaded over mutual TLS, a rogue command rejected by the device, outage and recovery, retirement, authentication and authorisation, device and operator ports serving disjoint APIs, HTTP hygiene; certificate renewal over real mutual TLS (the old certificate refused once the new one was used; expiry leading to re-enrolment) |
 | `control-plane/tests/test_dashboard.py` (15) | Dashboard: CSP-compatible files, no inline code, token in session storage, every API path exists |
 | `tests/device/test_device_runtime.sh` | In the image with real Wine, and in the QEMU VM under AppArmor: the full device round trip |
