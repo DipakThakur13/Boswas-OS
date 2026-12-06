@@ -77,7 +77,8 @@ EXPECTED_EXECUTABLES = {
 }
 EXPECTED_SYSOPS = {"apt-refresh", "apt-upgrade", "apt-install", "apt-remove", "apt-install-local", "apt-clean",
                    "journal-vacuum", "firmware-report", "flatpak-remote-enable", "flatpak-remote-disable",
-                   "realm-discover", "realm-status", "realm-join", "realm-leave", "realm-permit"}
+                   "realm-discover", "realm-status", "realm-join", "realm-leave", "realm-permit",
+                   "tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show"}
 # Changing files is allowed only in userfiles.py: AppImages, their menu entries, the thumbnail cache, the
 # settings files of write_config()/remove_config() (boswas/compositor.toml and its .bak, boswas/appearance.toml,
 # mimeapps.list, autostart/<id>.desktop in the user's config directory), the account picture ~/.face, the
@@ -673,6 +674,9 @@ class DataTest(unittest.TestCase):
                                                   "boswas-software-center"),
             "com.boswas.UpdateCenter.desktop": ("Boswas Update Center", "boswas-control-center --page updates",
                                                 "boswas-update-center"),
+            "com.boswas.DeviceEncryption.desktop": ("Device encryption",
+                                                    "boswas-control-center --page device-encryption",
+                                                    "drive-harddisk"),
         }
         self.assertEqual(sorted(p.name for p in DATA), sorted(expected))
         for name, (title, exec_line, icon) in expected.items():

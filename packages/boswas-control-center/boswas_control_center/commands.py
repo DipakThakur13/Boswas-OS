@@ -141,9 +141,17 @@ SYSOPS_OPERATIONS = frozenset({
     "apt-refresh", "apt-upgrade", "apt-install", "apt-remove", "apt-install-local", "apt-clean",
     "journal-vacuum", "firmware-report", "flatpak-remote-enable", "flatpak-remote-disable",
     "realm-discover", "realm-status", "realm-join", "realm-leave", "realm-permit",
+    "tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show",
 })
-# The one operation that reads a secret (the password of the account that joins the device) from its standard input.
-SECRET_OPERATIONS = frozenset({"realm-join"})
+# The operations that read a secret from their standard input: the password of the account that joins the device
+# (realm-join), and the disk's passphrase or recovery key when the device has no stored copy of its recovery key
+# (the device encryption changes with --key-on-stdin).
+SECRET_OPERATIONS = frozenset({"realm-join", "tpm-enroll", "tpm-reseal", "recovery-key-rotate"})
+# The options of the device encryption operations (boswas-sysops checks them again).
+DISK_OPTIONS = {"tpm-status": frozenset({"--check-tpm"}),
+                "tpm-enroll": frozenset({"--remove-passphrase", "--key-on-stdin"}),
+                "tpm-reseal": frozenset({"--key-on-stdin"}), "recovery-key-rotate": frozenset({"--key-on-stdin"}),
+                "recovery-key-show": frozenset()}
 PACKAGE_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]{0,99}(:(amd64|i386|all))?$")
 # apt-install's one option (boswas-sysops 3.0~alpha1 and later): leave out what the packages only recommend.
 NO_RECOMMENDS = "--no-recommends"
@@ -698,6 +706,9 @@ def _validate_sysops(operation: str, args: tuple[str, ...]) -> None:
             raise ValueError(f"{operation} needs one remote name")
     elif operation.startswith("realm-"):
         _validate_realm(operation, args)
+    elif operation in DISK_OPTIONS:
+        if len(set(args)) != len(args) or not set(args) <= DISK_OPTIONS[operation]:
+            raise ValueError(f"{operation}: only {', '.join(sorted(DISK_OPTIONS[operation])) or 'no options'}")
     elif args:
         raise ValueError(f"{operation} takes no arguments")
 
@@ -1061,7 +1072,8 @@ class CommandRunner:
         if secret is not None and (len(command) < 3 or command[0] != EXECUTABLES["pkexec"] or
                                    command[2] not in SECRET_OPERATIONS or not isinstance(secret, bytes) or
                                    not secret or b"\n" in secret or b"\0" in secret):
-            raise ValueError("only the helper's realm-join reads a secret, and a secret is one line")
+            raise ValueError("only the helper's realm-join and disk key operations read a secret, and a secret is "
+                             "one line")
         name = program_name(command)
         if not self.available(command[0]):
             raise CommandUnavailable(name)
