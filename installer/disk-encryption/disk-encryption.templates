@@ -1,0 +1,26 @@
+Template: boswas-disk/recovery-key
+Type: note
+Description: Write down your recovery key
+ ${INTRO}
+ .
+ Recovery key:
+ .
+    ${KEY}
+ .
+ Recovery key ID: ${KEYID}
+ .
+ Write it down or photograph it now and keep it away from this device. Anyone who has it can unlock the disk. After the installation you can also print it or save it to a USB drive in Settings > Privacy & security > Device encryption. A device your organization manages also stores a copy with your IT department.
+
+Template: boswas-disk/recovery-key-saved
+Type: boolean
+Default: false
+Description: Have you written down the recovery key?
+ Without the recovery key nobody can unlock the disk when it is asked for, and the files on it are lost. Choose "No" to see the key again.
+
+Template: boswas-disk/text-tpm
+Type: text
+Description: The disk of this device is encrypted. The first start after the installation asks once more for the passphrase you chose; from then on the TPM security chip unlocks the disk. When the TPM refuses (after a firmware update, a change to Secure Boot, or with the disk in another computer), the device asks for this recovery key.
+
+Template: boswas-disk/text-no-tpm
+Type: text
+Description: The disk of this device is encrypted with the passphrase you chose; every start asks for it. This recovery key unlocks the disk as well, for when the passphrase is forgotten.

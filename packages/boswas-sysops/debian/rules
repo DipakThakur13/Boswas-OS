@@ -7,6 +7,8 @@
 
 PKG   := debian/boswas-sysops
 PYDIR := $(PKG)/usr/lib/boswas/python/boswas_sysops
+REPO  := $(abspath $(CURDIR)/../..)
+UNITS := $(PKG)/usr/lib/systemd/system
 
 %:
 	dh $@
@@ -24,3 +26,17 @@ override_dh_auto_install:
 	install -D -m 0644 data/apps.conf $(PKG)/etc/boswas/apps.conf
 	install -D -m 0644 data/flatpak-remotes/flathub.flatpakrepo \
 		$(PKG)/usr/share/boswas/sysops/flatpak-remotes/flathub.flatpakrepo
+	# Device encryption: the root-only steps of systemd and the installer, the policy, the units
+	install -D -m 0755 bin/disk-encryption $(PKG)/usr/libexec/boswas/disk-encryption
+	install -D -m 0644 data/disk-encryption.conf $(PKG)/etc/boswas/disk-encryption.conf
+	install -D -m 0644 systemd/boswas-disk-encryption.service $(UNITS)/boswas-disk-encryption.service
+	install -D -m 0644 systemd/boswas-recovery-key-rotate.service $(UNITS)/boswas-recovery-key-rotate.service
+	# The installer's half (preseed late_command runs it from the installed system's files)
+	install -D -m 0755 $(REPO)/installer/disk-encryption/disk-protect $(PKG)/usr/lib/boswas/installer/disk-protect
+	install -D -m 0644 $(REPO)/installer/disk-encryption/disk-encryption.templates \
+		$(PKG)/usr/share/boswas/installer/disk-encryption.templates
+
+# boswas-disk-encryption.service is enabled (it runs at the next boot); neither unit is started or
+# restarted by installing or upgrading the package on a running system.
+override_dh_installsystemd:
+	dh_installsystemd --no-start --no-stop-on-upgrade

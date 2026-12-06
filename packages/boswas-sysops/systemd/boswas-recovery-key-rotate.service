@@ -1,0 +1,26 @@
+[Unit]
+Description=Boswas device encryption: replace a recovery key the Control Plane handed out
+Documentation=man:boswas-sysops(8)
+# Started by the device agent (systemctl start --no-block) after the Control Plane reported that an
+# administrator retrieved the escrowed recovery key. Rotates only the key the agent's request names, and
+# only while it is still the current one; the agent then escrows the new key.
+After=boswas-disk-encryption.service
+ConditionPathExists=/var/lib/boswas/agent/recovery-key-rotation.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/boswas/disk-encryption rotate-requested
+ProtectSystem=strict
+ReadWritePaths=/var/lib/boswas/disk /var/log/boswas /run
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0077

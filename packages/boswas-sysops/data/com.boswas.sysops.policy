@@ -267,4 +267,65 @@
     <annotate key="org.freedesktop.policykit.exec.argv1">realm-permit</annotate>
   </action>
 
+  <action id="com.boswas.sysops.tpm-status">
+    <description>Check the encryption of this device's disk</description>
+    <message>Authentication is required to check the encryption of this device's disk.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">tpm-status</annotate>
+  </action>
+
+  <action id="com.boswas.sysops.tpm-enroll">
+    <description>Let the TPM unlock this device's disk</description>
+    <message>Authentication is required to let the TPM unlock this device's disk.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">tpm-enroll</annotate>
+  </action>
+
+  <action id="com.boswas.sysops.tpm-reseal">
+    <description>Seal the disk's TPM protector to the current start-up</description>
+    <message>Authentication is required to seal the disk's TPM protector again.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">tpm-reseal</annotate>
+  </action>
+
+  <action id="com.boswas.sysops.recovery-key-rotate">
+    <description>Replace the recovery key of this device's disk</description>
+    <message>Authentication is required to replace the recovery key of this device's disk.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">recovery-key-rotate</annotate>
+  </action>
+
+  <!-- A secret: a fresh authentication every time (auth_admin, not auth_admin_keep). -->
+  <action id="com.boswas.sysops.recovery-key-show">
+    <description>Show the recovery key of this device's disk</description>
+    <message>Authentication is required to show the recovery key of this device's disk. Anyone who has it can unlock the disk.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">recovery-key-show</annotate>
+  </action>
+
 </policyconfig>

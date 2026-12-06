@@ -15,7 +15,7 @@ import os
 import sys
 from dataclasses import dataclass
 
-from . import android, apt, audit, firmware, flatpak, maintenance, realm
+from . import android, apt, audit, disk, firmware, flatpak, maintenance, realm
 from .context import CancelRequest, Context, stdin_secret, watch_stdin
 from .protocol import EXIT_CODES, Emitter, SysopsError
 from .rootfs import Root
@@ -76,7 +76,21 @@ OPERATIONS = {
                              "Authentication is required to remove this device from its domain."),
     "realm-permit": Operation(realm.permit, False, False, "Choose who of the domain may sign in to this device",
                               "Authentication is required to change who may sign in to this device."),
+    "tpm-status": Operation(disk.status, False, True, "Check the encryption of this device's disk",
+                            "Authentication is required to check the encryption of this device's disk."),
+    "tpm-enroll": Operation(disk.enroll, False, False, "Let the TPM unlock this device's disk",
+                            "Authentication is required to let the TPM unlock this device's disk."),
+    "tpm-reseal": Operation(disk.reseal, False, False, "Seal the disk's TPM protector to the current start-up",
+                            "Authentication is required to seal the disk's TPM protector again."),
+    "recovery-key-rotate": Operation(disk.rotate_key, False, False, "Replace the recovery key of this device's disk",
+                                     "Authentication is required to replace the recovery key of this device's "
+                                     "disk."),
+    "recovery-key-show": Operation(disk.show_key, False, False, "Show the recovery key of this device's disk",
+                                   "Authentication is required to show the recovery key of this device's disk. "
+                                   "Anyone who has it can unlock the disk."),
 }
+# Operations that handle disk keys: an unexpected error is reported without its text.
+KEY_OPERATIONS = frozenset({"tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show"})
 
 
 def requesting_uid(environ) -> int | None:
@@ -126,7 +140,7 @@ def main(argv: list[str] | None = None, *, ctx: Context | None = None, euid: int
     except Exception as exc:          # never a traceback on the protocol stream
         code = "FAILED"
         emitter.result(False, "FAILED", f"Unexpected error in boswas-sysops ({type(exc).__name__}).",
-                       {"detail": str(exc)[:500]})
+                       {} if name in KEY_OPERATIONS else {"detail": str(exc)[:500]})
     finally:
         audit.record(ctx.root, uid, name, [a for a in args if isinstance(a, str)], code)
     return EXIT_CODES[code]

@@ -26,10 +26,12 @@ from boswas_sysops.cli import OPERATIONS  # noqa: E402
 PACKAGE = Path(__file__).resolve().parents[1]
 CODE = sorted((PACKAGE / "boswas_sysops").glob("*.py"))
 SCRIPT = PACKAGE / "bin" / "sysops"
-ALL = CODE + [SCRIPT]
+SCRIPTS = [SCRIPT, PACKAGE / "bin" / "disk-encryption"]
+ALL = CODE + SCRIPTS
 TESTS = sorted((PACKAGE / "tests").glob("*.py"))
 DATA = [PACKAGE / "data" / "com.boswas.sysops.policy", PACKAGE / "data" / "apps.conf",
-        PACKAGE / "man" / "boswas-sysops.8"]
+        PACKAGE / "data" / "disk-encryption.conf", PACKAGE / "man" / "boswas-sysops.8",
+        *sorted((PACKAGE / "systemd").glob("*.service"))]
 EXCLUDE_PREF = PACKAGE.parents[1] / "config" / "live-build" / "config" / "archives" / "boswas-exclude.pref.chroot"
 CONTRACT = PACKAGE.parents[1] / "docs" / "architecture" / "platform-contracts.md"
 
@@ -42,10 +44,15 @@ CONTRACT_OPERATIONS = {
     "android-update": "auth_admin_keep", "android-repair": "auth_admin_keep", "android-service": "yes",
     "realm-discover": "yes", "realm-status": "yes", "realm-join": "auth_admin_keep", "realm-leave": "auth_admin_keep",
     "realm-permit": "auth_admin_keep",
+    # Device encryption. Showing the recovery key asks for a fresh authentication every time.
+    "tpm-status": "yes", "tpm-enroll": "auth_admin_keep", "tpm-reseal": "auth_admin_keep",
+    "recovery-key-rotate": "auth_admin_keep", "recovery-key-show": "auth_admin",
 }
 # Operations whose rows the coordinator adds to section 1 of platform-contracts.md with the ADR of work and
-# school accounts (the documentation is not edited together with the code); remove names as they appear there.
-CONTRACT_PENDING = {"realm-discover", "realm-status", "realm-join", "realm-leave", "realm-permit"}
+# school accounts and of device encryption (the documentation is not edited together with the code); remove
+# names as they appear there.
+CONTRACT_PENDING = {"realm-discover", "realm-status", "realm-join", "realm-leave", "realm-permit",
+                    "tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show"}
 FORBIDDEN_MODULES = {"multiprocessing", "pty", "pexpect", "ctypes", "pickle", "shelve", "marshal", "importlib",
                      "runpy", "code", "codeop", "asyncio", "socket", "urllib", "http", "ftplib", "webbrowser"}
 FORBIDDEN_OS = {"system", "popen", "fork", "forkpty", "execv", "execve", "execl", "execle", "execlp", "execlpe",
@@ -171,10 +178,12 @@ class SafetyTest(unittest.TestCase):
             keywords = {k.arg: ast.unparse(k.value) for k in call.keywords}
             self.assertNotIn("shell", keywords)
             if call.func.attr == "run":
-                # /dev/null, or a secret for `realm join` only: _stdin() decides and refuses everything else.
+                # /dev/null, or a secret for `realm join` and the disk commands of KEYED only: _stdin() decides
+                # and refuses everything else; key pipes come only from _key_pipes() (cryptsetup luksAddKey).
                 self.assertEqual(keywords.get(None), "stdin")
                 self.assertNotIn("stdin", keywords)
                 self.assertNotIn("input", keywords)
+                self.assertEqual(keywords.get("pass_fds"), "tuple(pass_fds)")
             else:
                 self.assertEqual(keywords.get("stdin"), "subprocess.DEVNULL")
             self.assertEqual(keywords.get("env"), "dict(SAFE_ENV)")
@@ -182,6 +191,9 @@ class SafetyTest(unittest.TestCase):
         for name in ("run", "stream"):
             self.assertIn("_check(command)", functions[name])
         self.assertIn("stdin = _stdin(command, secret)", functions["run"])
+        self.assertIn("command, pass_fds, opened = _key_pipes(command, tuple(keys))", functions["run"])
+        self.assertIn('command[:2] != [EXECUTABLES["cryptsetup"], "luksAddKey"]', functions["_key_pipes"])
+        self.assertIn("if _keyed(command):", functions["_stdin"])
         self.assertIn('command[:2] != [EXECUTABLES["realm"], "join"]', functions["_stdin"])
         self.assertIn("command[0] not in ALLOWED_PATHS", functions["_check"])
 
@@ -200,8 +212,9 @@ class SafetyTest(unittest.TestCase):
                 self.assertNotIn(token, text, f"{rel(path)} contains {token!r}")
 
     def test_entry_script_ignores_the_environment(self):
-        first = SCRIPT.read_text(encoding="utf-8").splitlines()[0]
-        self.assertEqual(first, "#!/usr/bin/python3 -IB")
+        for script in SCRIPTS:
+            first = script.read_text(encoding="utf-8").splitlines()[0]
+            self.assertEqual(first, "#!/usr/bin/python3 -IB", script.name)
 
     def test_no_invisible_characters_and_lf_only(self):
         for path in ALL + TESTS + DATA + [PACKAGE / "debian" / "control", PACKAGE / "debian" / "rules",
