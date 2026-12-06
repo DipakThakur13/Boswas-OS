@@ -17,10 +17,14 @@ mod handlers;
 mod input;
 mod ipc;
 mod keyaccess;
+mod keycapture;
+mod logind;
 mod paste;
 mod render;
 mod scale;
 mod shell;
+mod shortcuts;
+mod xscale;
 mod state;
 mod stats;
 mod steady;
@@ -305,6 +309,7 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             state.reap_children();
             state.reap_screen_reader();
             state.screencopy_tick();
+            state.key_capture_tick();
             TimeoutAction::ToDuration(Duration::from_secs(1))
         })?;
 
@@ -312,6 +317,8 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         state.space.refresh();
         state.popups.cleanup();
         state.ipc_flush();
+        // X11 applications follow the monitors' scales (xscale.rs).
+        state.update_x11_scale();
         Backend::tick(state);
         if let Err(err) = state.display_handle.flush_clients() {
             warn!("flushing Wayland clients failed: {err}");

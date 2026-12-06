@@ -79,13 +79,28 @@ the session because polkit is not running; another display server holds
 the seat. What libseat itself reports is in the log (target
 \fBlibseat\fR).
 .PP
-The outputs of one graphics device are driven: the one the firmware
-started the machine with, else the first that works. When no graphics
-device is there yet (during boot the driver may bind a moment later) the
-compositor waits up to 10 seconds for one. Devices may come and go while it
-runs: when the device in use goes away (a firmware framebuffer that the
-native driver replaces) or none is in use, the next device that appears is
-taken, its monitors are set up, and the windows of the session stay.
+Monitors on every graphics device light up. One device is the primary: the
+one \fB[graphics] primary\fR names, else the one the firmware started the
+machine with, else the first that works. It draws every frame, imports the
+applications' buffers and drives its own monitors. Every other device with
+display connectors (the discrete GPU's ports on a hybrid laptop, a USB
+display adapter, a second card) shows on its monitors copies of the frames
+the primary drew for them, read back into memory and put on its own
+buffers with pixman, pixel for pixel; a device without connectors is not
+used. An output of such a device is called \fBcard\fIN\fB\-\fICONNECTOR\fR
+when another device has an output of the connector's name already. When no
+graphics device is there yet (during boot the driver may bind a moment
+later) the compositor waits up to 10 seconds for one. Devices may come and
+go while it runs: a device that appears (a dock) is taken into use; when the
+primary goes away (a firmware framebuffer that the native driver replaces)
+every device is let go and the primary is chosen again, its monitors are set
+up, and the windows of the session stay.
+.PP
+NVIDIA's own driver (Debian's \fBnvidia\-driver\fR, non-free) is driven like
+any other, through GBM and EGL (its \fBlibnvidia\-egl\-gbm1\fR), never
+EGLStreams; it needs kernel mode setting, which
+\fI/usr/lib/modprobe.d/boswas\-nvidia\-drm.conf\fR turns on
+(\fBnvidia\-drm.modeset=1\fR).
 .PP
 Each monitor runs at its native size (that of the mode it prefers) at the
 highest refresh rate it offers there: a 144 Hz monitor runs at 144 Hz,
@@ -302,7 +317,7 @@ T}
 Super+Ctrl+Enter|T{
 screen reader on or off (when \fB[screen_reader] shortcut\fR is true; also
 while the session is locked, on the login screen and while a program has
-taken the other shortcuts)
+taken the other shortcuts; the screen reader can never grab it)
 T}
 Print|T{
 capture the screen
@@ -317,6 +332,10 @@ Ctrl+Alt+F1 ... F12|T{
 switch virtual terminal
 T}
 .TE
+.PP
+These are the defaults. \fB[shortcuts]\fR (see CONFIGURATION) gives an action
+other keys; Super+L and Ctrl+Alt+Del cannot be changed, and Super, Super+1 to
+9, Alt+Tab and Ctrl+Alt+F1 to F12 keep their keys.
 .PP
 Super+Left and Super+Right snap only while \fB[multitasking] snap_windows\fR
 is true; Super+Up and Super+Down still maximize, restore and minimize
@@ -454,7 +473,54 @@ itself) and none of the shell's other privileges.
 .B [xwayland]
 \fBenabled\fR: run an X server for X11 applications (default: true). A
 user can turn it off; when the first two files turn it off, a user's file
-does not turn it back on.
+does not turn it back on. \fBscaling\fR: "native" (default) or "enlarge",
+see X11 APPLICATIONS.
+.TP
+.B [graphics]
+\fBprimary\fR: the graphics device that draws every frame, as "card1",
+"/dev/dri/card1" or its PCI slot ("0000:01:00.0"); empty (default): the one
+the firmware started the machine with. See STARTING ON REAL HARDWARE.
+.TP
+.B [switch_user]
+\fBcommand\fR: what starts the sign-in screen for another person once the
+session is locked (default: \fBpkexec /usr/libexec/boswas/sysops
+switch\-user\fR); empty turns Switch user off. Only the first two files may
+set it.
+.TP
+.B [shortcuts]
+An action and the key combinations that run it, at most four: a string
+("Super+E") or a list (["Super+Period", "Super+Semicolon"]); [] for none.
+Combinations are modifiers (Super, Ctrl, Alt, Shift) and a key joined by
+"+": a letter, a digit, F1 to F24, Left, Right, Up, Down, Home, End, PageUp,
+PageDown, Insert, Delete, Backspace, Tab, Space, Enter, Esc, Print, Pause,
+ScrollLock, Menu, Period, Comma, Semicolon, Slash, Backslash, Minus, Equal,
+Plus, BracketLeft, BracketRight, Apostrophe, Grave, KeypadPlus, KeypadMinus,
+KeypadEnter, KeypadDelete or KeypadHome (any case). The actions, with their
+defaults in the shipped file: \fBlock\fR and \fBsecurity_options\fR (cannot
+be changed), \fBscreen_reader\fR, \fBcapture_screen\fR, \fBcapture_region\fR,
+\fBclose_window\fR, \fBwindow_menu\fR, \fBfullscreen\fR, \fBsnap_up\fR,
+\fBsnap_down\fR, \fBsnap_left\fR, \fBsnap_right\fR, \fBstretch_up\fR,
+\fBstretch_down\fR, \fBmove_to_left_monitor\fR,
+\fBmove_to_right_monitor\fR, \fBshow_desktop\fR, \fBminimize_all\fR,
+\fBrestore_minimized\fR, \fBminimize_others\fR, \fBtask_view\fR,
+\fBprevious_desktop\fR, \fBnext_desktop\fR, \fBnew_desktop\fR,
+\fBclose_desktop\fR, \fBsearch\fR, \fBrun\fR, \fBquick_links\fR,
+\fBquick_settings\fR, \fBnotifications\fR, \fBcalendar\fR, \fBwidgets\fR,
+\fBfocus_taskbar\fR, \fBfocus_tray\fR, \fBclipboard\fR, \fBemoji\fR,
+\fBnext_layout\fR, \fBproject\fR, \fBfiles\fR, \fBsettings\fR,
+\fBaccessibility_settings\fR, \fBterminal\fR, \fBtask_manager\fR,
+\fBzoom_in\fR, \fBzoom_out\fR, \fBzoom_off\fR and \fBcolor_filter\fR. A
+combination needs Super, Ctrl or Alt, except function keys, Print, Pause and
+Scroll Lock; Super+1 to 9 (with or without Shift), Alt+Tab, Alt+Shift+Tab
+and Ctrl+Alt+F1 to F12 cannot be taken. When two actions name one
+combination, the action set in the more specific file keeps it (the user's,
+then the administrator's, then the shipped file, then the built-in
+defaults), then the action earlier in the list above; the other loses it
+with a warning. An unknown action name, or a value that is not a string or
+a list of strings, makes the whole file ignored; a combination that cannot
+be read, is reserved or is taken is left out with a warning.
+\fB[screen_reader] shortcut\fR and \fB[color_filter] shortcut\fR stay the
+switches of those two shortcuts.
 .TP
 .B [apps]
 \fBterminal\fR (Ctrl+Alt+T), \fBfiles\fR (Super+E), \fBsettings\fR
@@ -594,8 +660,21 @@ and manages its windows like any other: the same frame, snapping, picker
 and Task View. \fBDISPLAY\fR is set for programs the session starts. The
 clipboard is shared in both directions. X11 applications can see each
 other's windows and input, as on any X server; they cannot see Wayland
-applications. X11 windows are drawn at scale 1 and enlarged on a scaled
-monitor.
+applications.
+.PP
+With \fB[xwayland] scaling = "native"\fR (default) X11 applications see the
+monitors' own pixels and their windows are shown pixel for pixel, so their
+text is sharp on a scaled monitor; they are told the scale through the
+window manager's settings (XSETTINGS: \fBXft/DPI\fR, \fBGdk/WindowScalingFactor\fR,
+\fBGdk/UnscaledDPI\fR, the cursor theme and size; read by GTK, Qt 5 and 6,
+Chromium and Electron, Java) and the root window's \fBRESOURCE_MANAGER\fR
+(\fBXft.dpi\fR, \fBXcursor.size\fR, \fBXcursor.theme\fR, as \fBxrdb\fR writes
+them; read by Xlib and Xft programs such as xterm). With monitors of
+different scales X11 uses the largest; on the others its windows are shrunk.
+Programs that ignore all of this (old Motif or Athena programs, xeyes) come
+out small; \fB"enlarge"\fR draws every X11 application at 100 % and enlarges
+it instead, which looks soft. The \fBversion\fR answer's "x11" tells the
+scale in use.
 .SH SECURITY
 Ordinary clients get the application protocols only: they cannot read the
 screen, other windows or global key strokes.
@@ -623,7 +702,8 @@ locked.
 .PP
 The compositor owns the session lock. Locking blanks every output and takes
 input away from applications before the lock screen is started; only a lock
-client's unlock request ends it. If the lock screen exits without
+client's unlock request ends it. It sets logind's LockedHint of the session
+when the lock is in force and clears it on unlock. If the lock screen exits without
 unlocking, the outputs stay blank and it is started again. The session is
 also locked before the system suspends or hibernates
 (\fI/usr/lib/systemd/system\-sleep/boswas\-lock\fR).
@@ -645,10 +725,26 @@ on) and
 "query": true only asks, nothing switches it over, "preferences": true starts
 it again with its preferences window open, \fB\-\-setup\fR added to its command;
 the answer says whether it runs, whether the shortcut is on and whether the
-program is installed).
+program is installed),
+\fBshortcuts\fR (every action of \fB[shortcuts]\fR with the combinations in
+use, its defaults and whether it can be changed) and
+\fBcapture\-keys\fR (Settings' shortcut editor: the next key combination is
+recorded instead of run and answered as \fB[shortcuts]\fR writes it, with
+the reason when it cannot be a shortcut; only for the program whose window
+has the keyboard, by the connection's process; Super+L, Ctrl+Alt+Del, the
+screen reader's shortcut, the virtual terminal and media keys keep working
+and are never recorded; locking, another window getting the keyboard, Esc
+or "seconds" (at most 30) end it). \fBversion\fR also says "switch_user"
+(whether Switch user can be offered) and "x11" (the display number, the
+scale and DPI X11 applications are told, the resources written).
 The window list, window control, desktops, thumbnails, screenshots, the
 answer to a program that asks to see the screen, \fBpaste\fR and \fBquit\fR
 are available to the shell only, on the descriptor the compositor hands it.
+\fBswitch\-user\fR locks the session, then runs \fB[switch_user] command\fR
+(boswas\-sysops starts another person's sign-in screen on the next free
+virtual terminal, only in front of a locked session); its result is the
+switch-user event, which the lock screen shows when it failed. The only way
+back into the session is its lock screen.
 \fBpaste\fR (the clipboard history and the emoji panel) gives the window
 that has the keyboard the key stroke that pastes there, Ctrl+V or, in a
 terminal (by its application id), Ctrl+Shift+V, once the keys still held

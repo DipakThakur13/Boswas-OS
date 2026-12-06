@@ -115,6 +115,18 @@ computer account stays in the directory.
 .BI "realm-permit " DOMAIN " all" \fR|\fBnone\fR|\fBlisted " user:NAME" \fR|\fBgroup:NAME\fR ...
 Who of the domain may sign in: everyone, nobody, or only the listed users
 and members of the listed groups (at most 50 names).
+.TP
+.B switch-user
+Start a sign-in screen for another person on the next free virtual terminal
+(the unit
+.BR boswas-switch-greeter@ N .service,
+a second greetd with
+.IR /usr/share/boswas/greetd-switch.toml ;
+at most four at once), while the caller's session stays signed in. Only when
+logind's session in front of seat0 is the caller's own local graphical
+session and is locked (its LockedHint, which the compositor sets once the lock
+is in force); otherwise nothing is started. Allowed for the active local
+session without a password.
 .SH OUTPUT
 JSON Lines on standard output: one
 .B start

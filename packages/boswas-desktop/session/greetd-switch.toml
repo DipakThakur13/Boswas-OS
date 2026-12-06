@@ -1,0 +1,20 @@
+# Boswas OS: the sign-in screen for switching user. Installed as
+# /usr/share/boswas/greetd-switch.toml and used by boswas-switch-greeter@.service,
+# which boswas-sysops switch-user starts while another person's session
+# stays signed in and locked. The main sign-in screen is /etc/boswas/greetd.toml.
+
+[terminal]
+# The next free virtual terminal, which greetd switches to: the locked
+# session keeps its own.
+vt = "next"
+switch = true
+
+[general]
+# Not the run file of the main greetd.
+runfile = "/run/boswas-greetd-switch.run"
+
+[default_session]
+# The same sign-in screen, which ends once it has handed over to a session
+# that is signed in already (--switch).
+command = "/usr/libexec/boswas/boswas-greeter --switch"
+user = "_greetd"

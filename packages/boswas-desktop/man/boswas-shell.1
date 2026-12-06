@@ -106,9 +106,15 @@ the battery's percentage opens Settings > Power & battery;
 the projection flyout (Super+P): PC screen only, Duplicate, Extend, Second
 screen only; with one monitor only the first and the third can be chosen;
 .IP \(bu 2
-the security options (Ctrl+Alt+Del), over the whole screen: Lock, Sign out,
-Change a password (Settings > Accounts), Task Manager, Cancel, and the power
-button; Escape cancels;
+the security options (Ctrl+Alt+Del), over the whole screen: Lock, Switch
+user, Sign out, Change a password (Settings > Accounts), Task Manager,
+Cancel, and the power button; Escape cancels. Switch user (also in Start's
+account menu) asks the compositor to lock the session and then start the
+sign-in screen for another person on another virtual terminal
+.RB ( boswas\-sysops (8)
+\fBswitch\-user\fR); this session stays signed in, and its lock screen is
+the way back. It is offered where the compositor has the program that does
+it; the lock screen says when it failed;
 .IP \(bu 2
 dark mode and the accent colour for GTK applications and Firefox: at start
 and whenever they change, \fBcolor\-scheme\fR (prefer-dark or default) and,
@@ -177,7 +183,14 @@ The login screen, run by
 It lists the people who can sign in (regular accounts with a login shell)
 and accepts another user name. After a successful login greetd starts
 .BR boswas-session (1)
-for the user.
+for the user. People who are signed in already (logind's local graphical
+sessions on this seat) are marked "Signed in": for them it offers "Go to
+this account", which brings their session to the screen, where its lock
+screen asks for the password; signing in by name as such a person does the
+same, so nobody has two sessions. Only a locked session is brought to the
+screen. The sign-in screen started for switching user
+.RB ( "boswas\-greeter \-\-switch" ,
+\fBBOSWAS_GREETER_SWITCH=1\fR) ends after it has handed over.
 .TP
 .B \-\-choose\-output
 The screen-sharing portal's chooser
@@ -348,6 +361,10 @@ Log filter (for example \fBdebug\fR). Messages go to standard error.
 .TP
 .B GREETD_SOCK
 Set by greetd for the login screen.
+.TP
+.B BOSWAS_GREETER_SWITCH
+1 for the sign-in screen started for switching user (set by
+.BR "boswas\-greeter \-\-switch" ).
 .TP
 .B GLIBC_TUNABLES
 \fBboswas\-compositor\fR(1) starts the shell, the lock screen and the login

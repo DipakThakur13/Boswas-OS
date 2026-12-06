@@ -1031,6 +1031,104 @@ fn an_x11_application_gets_a_window_like_any_other() {
 }
 
 #[test]
+fn x11_applications_draw_at_the_monitors_resolution_and_are_told_the_scale() {
+    use x11rb::{
+        connection::Connection as _,
+        protocol::xproto::{AtomEnum, ConnectionExt as _},
+    };
+    if !installed("Xwayland") || !installed("xclock") {
+        eprintln!("skipped: Xwayland or xclock is not installed");
+        return;
+    }
+    // An 800x600 monitor at 200 %: the desktop is 400x300.
+    let config = "[shell]\ncommand = []\n[lock]\nidle_seconds = 0\ncommand = []\n[apps]\nfiles = [\"xclock\", \"-geometry\", \"200x200\"]\n[output]\nscale = 2.0\n[appearance]\nreduced_motion = true\n[policy]\nlock_idle_max_seconds = 0\nprivileged_protocols = \"all\"\n";
+    let compositor = Compositor::start(config, "none");
+    let mut control = compositor.control();
+    let x11 = wait_for("the X server", || {
+        let version = control.ok(json!({"cmd": "version"}));
+        version["x11"]["display"].is_u64().then(|| version["x11"].clone())
+    });
+    assert_eq!((x11["scaling"].as_str(), x11["scale"].as_f64(), x11["dpi"].as_u64()), (Some("native"), Some(2.0), Some(192)));
+    let display = x11["display"].as_u64().unwrap();
+    let (conn, screen) = x11rb::rust_connection::RustConnection::connect(Some(&format!(":{display}"))).expect("the X display");
+    let root = conn.setup().roots[screen].root;
+    let screen_size = |conn: &x11rb::rust_connection::RustConnection| {
+        conn.get_geometry(root).ok()?.reply().ok().map(|g| (g.width, g.height))
+    };
+    // The X server sees the monitor's pixels, not the desktop's 400x300.
+    wait_for("the X screen in the monitor's pixels", || (screen_size(&conn) == Some((800, 600))).then_some(()));
+    // Xlib and Xft programs read the DPI from the resources...
+    let resources = |conn: &x11rb::rust_connection::RustConnection| -> Option<String> {
+        let reply = conn.get_property(false, root, AtomEnum::RESOURCE_MANAGER, AtomEnum::STRING, 0, 4096).ok()?.reply().ok()?;
+        Some(String::from_utf8_lossy(&reply.value).into_owned())
+    };
+    wait_for("Xft.dpi 192", || resources(&conn).filter(|r| r.contains("Xft.dpi:\t192\n")).map(|_| ()));
+    // ...and GTK, Qt, Java and Chromium from the window manager's settings.
+    let selection = conn.intern_atom(false, b"_XSETTINGS_S0").unwrap().reply().unwrap().atom;
+    let settings_atom = conn.intern_atom(false, b"_XSETTINGS_SETTINGS").unwrap().reply().unwrap().atom;
+    let owner = conn.get_selection_owner(selection).unwrap().reply().unwrap().owner;
+    assert_ne!(owner, 0, "the window manager owns the XSETTINGS selection");
+    let settings = conn.get_property(false, owner, settings_atom, settings_atom, 0, 4096).unwrap().reply().unwrap().value;
+    let after = |name: &[u8]| settings.windows(name.len()).position(|w| w == name).map(|at| settings[at + name.len()..].to_vec());
+    let dpi = after(b"Xft/DPI").expect("Xft/DPI in XSETTINGS");
+    assert!(dpi.windows(4).any(|w| w == (192 * 1024i32).to_le_bytes()), "192 DPI, in 1024ths");
+    let factor = after(b"Gdk/WindowScalingFactor").expect("the GTK scale in XSETTINGS");
+    assert!(factor.windows(4).any(|w| w == 2i32.to_le_bytes()));
+
+    // A window of 200x200 X pixels covers 100x100 of the desktop, under
+    // the frame's title bar.
+    const KEY_E: u32 = 18;
+    key(&mut control, KEY_LEFTMETA, true);
+    tap(&mut control, KEY_E);
+    key(&mut control, KEY_LEFTMETA, false);
+    let window = wait_for("the X11 window", || {
+        control.ok(json!({"cmd": "windows"})).as_array().and_then(|list| list.first().cloned()).filter(|w| w["width"] == 100)
+    });
+    let height = window["height"].as_i64().unwrap();
+    assert!((100..=160).contains(&height), "100 under a title bar: {height}");
+
+    // Input in the X server's pixels: a window of our own that listens for
+    // clicks; a click 25 desktop points into it arrives 50 X pixels in.
+    use x11rb::protocol::{
+        xproto::{CreateWindowAux, EventMask, WindowClass},
+        Event,
+    };
+    let ours = conn.generate_id().unwrap();
+    let aux = CreateWindowAux::new().event_mask(EventMask::BUTTON_PRESS).background_pixel(conn.setup().roots[screen].white_pixel);
+    conn.create_window(0, ours, root, 0, 0, 160, 160, 0, WindowClass::INPUT_OUTPUT, 0, &aux).unwrap();
+    conn.map_window(ours).unwrap();
+    conn.flush().unwrap();
+    let placed = wait_for("our X11 window", || {
+        control.ok(json!({"cmd": "windows"})).as_array()?.iter().find(|w| w["width"] == 80).cloned()
+    });
+    let bar = placed["height"].as_f64().unwrap() - 80.0;
+    let (x, y) = (placed["x"].as_f64().unwrap() + 25.0, placed["y"].as_f64().unwrap() + bar + 25.0);
+    control.ok(json!({"cmd": "pointer", "x": x, "y": y}));
+    control.ok(json!({"cmd": "button", "button": 0x110, "pressed": true}));
+    control.ok(json!({"cmd": "button", "button": 0x110, "pressed": false}));
+    let press = wait_for("the click in X pixels", || match conn.poll_for_event().ok().flatten() {
+        Some(Event::ButtonPress(press)) if press.event == ours => Some(press),
+        _ => None,
+    });
+    assert_eq!((press.event_x, press.event_y), (50, 50), "25 desktop points are 50 X pixels at 200 %");
+    conn.destroy_window(ours).unwrap();
+    conn.flush().unwrap();
+    wait_for("our window to go", || (control.ok(json!({"cmd": "windows"})).as_array()?.len() == 1).then_some(()));
+
+    // "enlarge": the X server is told 100 % again, the window keeps its
+    // place and size on the desktop and is drawn with half the pixels.
+    compositor.user_config("[xwayland]\nscaling = \"enlarge\"\n");
+    control.ok(json!({"cmd": "reload-config"}));
+    wait_for("the X server at 100 %", || {
+        (control.ok(json!({"cmd": "version"}))["x11"]["scale"].as_f64() == Some(1.0)).then_some(())
+    });
+    wait_for("the X screen in the desktop's size", || (screen_size(&conn) == Some((400, 300))).then_some(()));
+    wait_for("Xft.dpi 96", || resources(&conn).filter(|r| r.contains("Xft.dpi:\t96\n") && !r.contains("192")).map(|_| ()));
+    let same = control.ok(json!({"cmd": "windows"}))[0].clone();
+    assert_eq!((same["x"].clone(), same["y"].clone(), same["width"].clone()), (window["x"].clone(), window["y"].clone(), window["width"].clone()));
+}
+
+#[test]
 fn a_locked_session_stays_locked_when_the_lock_screen_dies() {
     // The lock program takes the lock and exits without unlocking, every
     // time it is started.
@@ -1431,6 +1529,107 @@ impl Compositor {
 const KEY_NUMLOCK: u32 = 69;
 
 #[test]
+fn the_shortcut_editor_records_a_combination_instead_of_running_it() {
+    const KEY_E: u32 = 18;
+    const KEY_J: u32 = 36;
+    const KEY_L: u32 = 38;
+    const KEY_ESC: u32 = 1;
+    let compositor = Compositor::start(TRUSTED, "none");
+    let mut keys = compositor.control();
+    // Sends a request without waiting for its answer, which comes later.
+    let ask = |control: &mut Control, request: Value| {
+        control.reader.get_mut().write_all((request.to_string() + "\n").as_bytes()).unwrap();
+    };
+    let answer = |control: &mut Control| -> Value {
+        let mut line = String::new();
+        control.reader.read_line(&mut line).expect("an answer");
+        serde_json::from_str(&line).unwrap()
+    };
+
+    // Nobody's window has the keyboard: the test process may not record.
+    let mut editor = compositor.control();
+    let refused = editor.call(json!({"cmd": "capture-keys", "id": 1}));
+    assert_eq!(refused["ok"], false, "{refused}");
+
+    // With its window focused it may; Super+E is recorded, not run, and
+    // the window does not get the E.
+    let conn = compositor.wayland();
+    let mut window = Window::open(&conn, "com.boswas.ControlCenter", "x");
+    window.state.keys.clear();
+    ask(&mut editor, json!({"cmd": "capture-keys", "id": 2}));
+    std::thread::sleep(Duration::from_millis(100));
+    key(&mut keys, KEY_LEFTMETA, true);
+    tap(&mut keys, KEY_E);
+    key(&mut keys, KEY_LEFTMETA, false);
+    let recorded = answer(&mut editor);
+    assert_eq!(recorded, json!({"id": 2, "ok": true, "data": {"keys": "Super+E", "unusable": null}}));
+    window.until("the Super key's release", |s| s.keys.contains(&(KEY_LEFTMETA, false)));
+    assert!(!window.state.keys.iter().any(|(code, _)| *code == KEY_E), "{:?}", window.state.keys);
+    assert_eq!(control_windows(&mut keys), 1, "Super+E started nothing");
+
+    // Escape on its own cancels; a combination that cannot be a shortcut
+    // is recorded with the reason.
+    ask(&mut editor, json!({"cmd": "capture-keys", "id": 3}));
+    std::thread::sleep(Duration::from_millis(100));
+    tap(&mut keys, KEY_ESC);
+    assert_eq!(answer(&mut editor)["data"]["cancelled"], true);
+    ask(&mut editor, json!({"cmd": "capture-keys", "id": 4}));
+    std::thread::sleep(Duration::from_millis(100));
+    tap(&mut keys, KEY_J);
+    let typing = answer(&mut editor);
+    assert_eq!(typing["data"]["keys"], "J");
+    assert!(typing["data"]["unusable"].is_string(), "{typing}");
+
+    // Super+L is never recorded: it locks, and locking ends the recording.
+    ask(&mut editor, json!({"cmd": "capture-keys", "id": 5, "seconds": 20}));
+    std::thread::sleep(Duration::from_millis(100));
+    key(&mut keys, KEY_LEFTMETA, true);
+    tap(&mut keys, KEY_L);
+    key(&mut keys, KEY_LEFTMETA, false);
+    let locked = answer(&mut editor);
+    assert_eq!(locked["data"]["cancelled"], true, "{locked}");
+    assert_eq!(keys.ok(json!({"cmd": "version"}))["locked"], true);
+    let refused = editor.call(json!({"cmd": "capture-keys", "id": 6}));
+    assert_eq!(refused["ok"], false, "not while locked: {refused}");
+}
+
+#[test]
+fn switch_user_locks_the_session_before_the_sign_in_screen_starts() {
+    let config = format!("{TRUSTED}[switch_user]\ncommand = @HELPER@\n");
+    let compositor = Compositor::start(&config, "switch-user");
+    let mut control = compositor.control();
+    let version = control.ok(json!({"cmd": "version"}));
+    assert_eq!((version["switch_user"].clone(), version["locked"].clone()), (json!(true), json!(false)));
+    let mut events = compositor.control();
+    events.ok(json!({"cmd": "subscribe"}));
+    control.ok(json!({"cmd": "switch-user"}));
+    // The program that starts the sign-in screen found the session locked.
+    wait_for("the switch command", || compositor.helper_output().contains("switch-user started").then_some(()));
+    assert!(compositor.helper_output().contains("locked=true"), "{}", compositor.helper_output());
+    // Its answer comes back for the lock screen.
+    let answer = loop {
+        let mut line = String::new();
+        events.reader.read_line(&mut line).expect("an event");
+        let event: Value = serde_json::from_str(&line).unwrap();
+        if event["event"] == "switch-user" {
+            break event["data"].clone();
+        }
+    };
+    assert_eq!(answer, json!({"ok": true, "message": "A sign-in screen for another person was started."}));
+    assert_eq!(control.ok(json!({"cmd": "version"}))["locked"], true, "and stays locked");
+    // The public side cannot ask for it.
+    let public = Compositor::start(LOCKED_DOWN, "none");
+    let refused = public.control().call(json!({"cmd": "switch-user"}));
+    assert_eq!(refused["ok"], false);
+    assert_eq!(public.control().ok(json!({"cmd": "version"}))["locked"], false);
+}
+
+/// How many windows the compositor lists.
+fn control_windows(control: &mut Control) -> usize {
+    control.ok(json!({"cmd": "windows"})).as_array().map_or(0, Vec::len)
+}
+
+#[test]
 fn num_lock_is_on_as_the_setting_says_at_start_and_after_a_change_in_settings() {
     let compositor = Compositor::start(&format!("{TRUSTED}[keyboard]\nnumlock = true\n"), "none");
     let mut control = compositor.control();
@@ -1597,6 +1796,16 @@ fn trusted_helper() {
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&out).unwrap();
         writeln!(file, "{line}").unwrap();
     };
+    if role == "switch-user" {
+        // Started as [switch_user] command, as boswas-sysops would be: it
+        // finds the session locked already, and answers in sysops' JSON Lines.
+        let socket = std::env::var("BOSWAS_COMPOSITOR_SOCKET").expect("the public control socket");
+        let version = Control::connect(Path::new(&socket)).call(json!({"cmd": "version"}));
+        report(&format!("switch-user started; locked={}", version["data"]["locked"]));
+        println!("{}", json!({"type": "start", "operation": "switch-user"}));
+        println!("{}", json!({"type": "result", "ok": true, "code": "OK", "message": "A sign-in screen for another person was started."}));
+        return;
+    }
     // The trusted Wayland connection the compositor handed over.
     let conn = Connection::connect_to_env().expect("WAYLAND_SOCKET");
     match role.as_str() {

@@ -45,6 +45,9 @@ struct Connection {
     buffer: Vec<u8>,
     trusted: bool,
     subscribed: bool,
+    /// The peer's process, from the kernel (`capture-keys` is for the
+    /// program whose window has the keyboard).
+    peer_pid: Option<i32>,
 }
 
 /// What a capture request wants a picture of.
@@ -137,6 +140,7 @@ impl Boswas {
             return None;
         }
         stream.set_nonblocking(true).ok()?;
+        let peer_pid = rustix::net::sockopt::socket_peercred(&stream).ok().map(|cred| cred.pid.as_raw_nonzero().get());
         let writer = stream.try_clone().ok()?;
         let id = self.ipc.next_id;
         self.ipc.next_id += 1;
@@ -162,6 +166,7 @@ impl Boswas {
             buffer: Vec::new(),
             trusted,
             subscribed: false,
+            peer_pid,
         });
         Some(id)
     }
@@ -326,6 +331,9 @@ impl Boswas {
             "text_scale": c.accessibility.text_scale,
             // For the programs the shell starts (XCURSOR_SIZE).
             "cursor_size": c.pointer.cursor_size,
+            // The Ctrl+Alt+Del screen and Start's account menu offer Switch
+            // user where it can work (logind.rs).
+            "switch_user": self.can_switch_user(),
             "taskbar": {
                 "alignment": c.taskbar.alignment,
                 "auto_hide": c.taskbar.auto_hide,
@@ -431,6 +439,8 @@ impl Boswas {
                     "rotation": rotation,
                     "mode": current.map(|m| json!({ "width": m.size.w, "height": m.size.h, "refresh": m.refresh })),
                     "adaptive_sync": adaptive_sync_json(crate::backend::AdaptiveSync::of(output)),
+                    // What the monitor says about HDR; never "enabled" yet.
+                    "hdr": crate::backend::HdrInfo::json(output),
                     "modes": modes.iter().map(|m| json!({
                         "width": m.size.w,
                         "height": m.size.h,
@@ -475,6 +485,11 @@ impl Boswas {
                     "locked": self.lock.locked,
                     // Settings says where colour filters cannot be drawn.
                     "color_filters": self.backend.filters_color(),
+                    // The scale X11 applications draw at (xscale.rs); null
+                    // without an X server.
+                    "x11": self.x11_told.as_ref().map(|told| crate::xscale::json(told, &self.config.xwayland.scaling, self.x_display)),
+                    // The shell offers Switch user where this is true.
+                    "switch_user": self.can_switch_user(),
                 })))
             }
             "lock" => {
@@ -511,6 +526,17 @@ impl Boswas {
                 self.request_capture(region);
                 return reply(Ok(Value::Null));
             }
+            // Settings' shortcut editor records the next key combination;
+            // only for the program whose window has the keyboard, and never
+            // Super+L, Ctrl+Alt+Del or VT switching (keycapture.rs). The
+            // answer comes with the keys.
+            "capture-keys" => {
+                let peer = self.ipc.connections.iter().find(|c| c.id == connection).and_then(|c| c.peer_pid);
+                let seconds = request.get("seconds").and_then(Value::as_f64);
+                return self.start_key_capture(connection, id, peer, seconds);
+            }
+            // The shortcuts in use, their defaults and which cannot change.
+            "shortcuts" => return reply(Ok(self.config.bindings.json())),
             _ => {}
         }
         if !trusted {
@@ -542,6 +568,9 @@ impl Boswas {
                     "overview": self.overview_active(),
                     "show_desktop": self.show_desktop.is_some(),
                     "capturing": self.screencopy_json(),
+                    // A failed Switch user, for a lock screen that started
+                    // after the answer came (logind.rs).
+                    "switch_user": self.logind.failure.as_ref().map(|message| json!({ "ok": false, "message": message })),
                 }))
             }
             // The user's answer to a "capture-request" event ("request" is
@@ -685,6 +714,10 @@ impl Boswas {
                 self.stop();
                 Ok(Value::Null)
             }
+            // Switch user (Ctrl+Alt+Del, Start's account menu): the session
+            // locks, then the sign-in screen for another person is started
+            // (logind.rs); the result comes as the "switch-user" event.
+            "switch-user" => self.switch_user().map(|()| Value::Null),
             // The clipboard history and the emoji panel: paste what the
             // shell put on the clipboard into the focused window. No keys
             // are named; see paste.rs.

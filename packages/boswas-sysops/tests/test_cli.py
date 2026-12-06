@@ -155,7 +155,7 @@ class ProtocolTest(unittest.TestCase):
                                        "android-runtime-install", "android-init", "android-update"})
         read_only = {name for name, op in cli.OPERATIONS.items() if op.read_only}
         self.assertEqual(read_only, {"firmware-report", "android-service", "realm-discover", "realm-status",
-                                     "tpm-status"})
+                                     "tpm-status", "switch-user"})
 
 
 class AuditTest(unittest.TestCase):

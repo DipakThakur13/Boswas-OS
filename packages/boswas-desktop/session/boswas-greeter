@@ -18,6 +18,14 @@ export XDG_CURRENT_DESKTOP=Boswas
 export XDG_SESSION_TYPE=wayland
 export XCURSOR_THEME="${XCURSOR_THEME:-Boswas-Cursors}"
 
+# --switch: the sign-in screen for switching user (greetd-switch.toml), in
+# front of a session that stays signed in and locked. It ends once it has
+# handed over to a person who is signed in already.
+unset BOSWAS_GREETER_SWITCH
+if [ "${1:-}" = "--switch" ]; then
+	export BOSWAS_GREETER_SWITCH=1
+fi
+
 # Seconds since boot: not changed by the clock being set during start-up.
 uptime_seconds()
 {

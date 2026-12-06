@@ -35,7 +35,7 @@ use smithay::{
     },
     xwayland::{
         xwm::{Reorder, ResizeEdge as X11ResizeEdge, WmWindowProperty, XwmId},
-        X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler,
+        X11Surface, X11Wm, XWayland, XWaylandClientData, XWaylandEvent, XwmHandler,
     },
 };
 use tracing::{info, warn};
@@ -76,12 +76,20 @@ impl Boswas {
             }
         };
         self.x_display = Some(xwayland.display_number());
+        // The scale goes on the client before the X server reads the
+        // monitors, so it starts with their real pixels.
+        self.xwayland_client = Some(client.clone());
+        self.x11_told = None;
+        self.update_x11_scale();
         let inserted = self.loop_handle.insert_source(xwayland, move |event, _, state| match event {
             XWaylandEvent::Ready { x11_socket, .. } => {
                 match X11Wm::start_wm(state.loop_handle.clone(), x11_socket, client.clone()) {
                     Ok(wm) => {
                         info!("XWayland is ready on display :{}", state.x_display.unwrap_or_default());
                         state.xwm = Some(wm);
+                        // The window manager's settings exist now: tell them.
+                        state.x11_told = None;
+                        state.update_x11_scale();
                     }
                     Err(err) => warn!("could not attach the X11 window manager: {err}"),
                 }
@@ -90,11 +98,76 @@ impl Boswas {
                 warn!("XWayland exited while starting");
                 state.x_display = None;
                 state.xwm = None;
+                state.xwayland_client = None;
             }
         });
         if let Err(err) = inserted {
             warn!("could not watch XWayland: {err}");
             self.x_display = None;
+        }
+    }
+
+    /// Brings the X server in line with the monitors and `[xwayland]
+    /// scaling` (xscale.rs): the client scale of the XWayland client, the
+    /// geometry of the X11 windows in its pixels, and what the toolkits are
+    /// told. Called on every turn of the event loop; does nothing unless
+    /// the scale, the cursor or the setting changed.
+    pub fn update_x11_scale(&mut self) {
+        let Some(client) = self.xwayland_client.clone() else {
+            return;
+        };
+        let scale = crate::xscale::x11_scale(
+            &self.config.xwayland.scaling,
+            self.space.outputs().map(|output| output.current_scale().fractional_scale()),
+        );
+        let theme = if self.config.pointer.cursor_theme.is_empty() {
+            std::env::var("XCURSOR_THEME").unwrap_or_default()
+        } else {
+            self.config.pointer.cursor_theme.clone()
+        };
+        let told = crate::xscale::Told {
+            scale,
+            cursor_theme: theme,
+            cursor_size: self.config.pointer.cursor_size,
+        };
+        if self.x11_told.as_ref() == Some(&told) {
+            return;
+        }
+        let Some(data) = client.get_data::<XWaylandClientData>() else {
+            return;
+        };
+        if data.compositor_state.client_scale() != scale {
+            // Every X11 window keeps its place and size on the desktop: what
+            // changes is how many of the X server's pixels that is.
+            let kept: Vec<(X11Surface, Rectangle<i32, Logical>)> = self
+                .windows
+                .iter()
+                .filter_map(|window| window.x11().filter(|x11| !x11.is_override_redirect()))
+                .map(|x11| (x11.clone(), x11.geometry()))
+                .collect();
+            data.compositor_state.set_client_scale(scale);
+            // The outputs as the X server sees them (wl_output, xdg_output).
+            for output in self.space.outputs() {
+                output.change_current_state(None, None, None, None);
+            }
+            for (x11, geometry) in kept {
+                let _ = x11.configure(geometry);
+            }
+            info!("X11 applications draw at {} % ({} scaling)", (scale * 100.0).round(), self.config.xwayland.scaling);
+            self.schedule_redraw();
+        }
+        // The settings need the window manager; without it they are told
+        // when it is ready.
+        if let Some(wm) = self.xwm.as_mut() {
+            let settings = crate::xscale::xsettings(told.scale, &told.cursor_theme, told.cursor_size);
+            if let Err(err) = wm.set_xsettings(settings.into_iter()) {
+                warn!("could not tell the X11 applications the scale: {err}");
+            }
+            if let Some(display) = self.x_display {
+                let resources = crate::xscale::resources(told.scale, &told.cursor_theme, told.cursor_size);
+                crate::xscale::write_resources_in_background(display, resources);
+            }
+            self.x11_told = Some(told);
         }
     }
 
@@ -355,6 +428,8 @@ impl XwmHandler for Boswas {
         warn!("the X11 window manager lost its connection; X11 applications are gone");
         self.xwm = None;
         self.x_display = None;
+        self.xwayland_client = None;
+        self.x11_told = None;
         let gone: Vec<WindowElement> = self.windows.iter().filter(|w| w.is_x11()).cloned().collect();
         for window in gone {
             self.forget_window(&window);

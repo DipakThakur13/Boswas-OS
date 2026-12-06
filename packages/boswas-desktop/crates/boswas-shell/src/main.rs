@@ -77,6 +77,8 @@ mod round_pictures;
 #[cfg(test)]
 mod connect_pictures;
 mod security;
+// Switch user: the desktop's entries and the sign-in screen's signed-in people.
+mod switchuser;
 // Fuzz-style tests of the parsers of untrusted input.
 #[cfg(test)]
 mod fuzz_tests;
@@ -394,6 +396,10 @@ pub(crate) enum AuthResult {
     Failed(String),
     /// The password is right but has expired: ask for a new one (the expired one is kept for the change).
     MustChange(zeroize::Zeroizing<String>),
+    /// Sign-in screen: the people logind says are signed in (switchuser.rs).
+    SignedIn(Vec<switchuser::SignedIn>),
+    /// Sign-in screen: a signed-in person's session was brought to the front.
+    Switched,
 }
 
 /// A request to the compositor whose reply the shell waits for.
@@ -818,6 +824,16 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
             shell.auth_finished(result);
         }
     })?;
+    // The sign-in screen marks the people who are signed in (switchuser.rs).
+    if mode == Mode::Greeter {
+        let sender = shell.auth_sender.clone();
+        let _ = std::thread::Builder::new().name("logind".into()).spawn(move || match switchuser::query() {
+            Ok(list) => {
+                let _ = sender.send(AuthResult::SignedIn(list));
+            }
+            Err(err) => tracing::debug!("signed-in people are not shown: {err}"),
+        });
+    }
 
     // The system services. The lock screen and the greeter only read
     // status; they neither show notifications nor answer polkit.
@@ -1559,6 +1575,13 @@ impl Shell {
         if self.st.auth.change.is_some() {
             return self.submit_change();
         }
+        // A person who is signed in goes to their session, whose lock
+        // screen asks for the password (switchuser.rs).
+        if self.st.mode == Mode::Greeter {
+            if let Some(signed_in) = self.st.auth.signed_in_session().cloned() {
+                return self.go_to_session(signed_in);
+            }
+        }
         if self.st.auth.password.is_empty() {
             return;
         }
@@ -1625,11 +1648,53 @@ impl Shell {
                 self.st.auth.state = lock::AuthState::Failed(message);
                 self.mark(Role::Auth);
             }
+            AuthResult::SignedIn(list) => {
+                self.st.auth.set_signed_in(list);
+                for (login, _) in &self.st.auth.users {
+                    self.st.pictures.refresh(login, None);
+                }
+                self.mark(Role::Auth);
+            }
+            AuthResult::Switched => {
+                self.st.auth.state = lock::AuthState::Idle;
+                self.st.auth.password.clear();
+                if switchuser::switch_mode() {
+                    // This sign-in screen was only for switching: it ends,
+                    // and its greetd with it.
+                    self.send_control("quit");
+                    self.exit = Some(0);
+                }
+                self.mark(Role::Auth);
+            }
             AuthResult::MustChange(old) => {
                 self.st.auth.change = Some(otheruser::ChangeView::new(old));
                 self.st.auth.state = lock::AuthState::Failed(greetd::EXPIRED.into());
                 self.mark(Role::Auth);
             }
+        }
+    }
+
+    /// Sign-in screen: brings a signed-in person's session to the front
+    /// (only a locked one: its lock screen is what shows).
+    fn go_to_session(&mut self, signed_in: switchuser::SignedIn) {
+        use lock::AuthState;
+        self.st.auth.password.clear();
+        if !signed_in.locked {
+            self.st.auth.state = AuthState::Failed("This account is open on another screen. Lock it there first.".into());
+            return self.mark(Role::Auth);
+        }
+        self.st.auth.state = AuthState::Checking;
+        self.mark(Role::Auth);
+        let sender = self.auth_sender.clone();
+        let spawned = std::thread::Builder::new().name("logind".into()).spawn(move || {
+            let result = match switchuser::activate(&signed_in.session) {
+                Ok(()) => AuthResult::Switched,
+                Err(message) => AuthResult::Failed(message),
+            };
+            let _ = sender.send(result);
+        });
+        if spawned.is_err() {
+            self.st.auth.state = AuthState::Failed("Could not go to this account; try again".into());
         }
     }
 

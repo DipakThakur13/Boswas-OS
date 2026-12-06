@@ -24,7 +24,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use smithay::input::keyboard::{keysyms, ModifiersState};
+use smithay::input::keyboard::ModifiersState;
 use tracing::{info, warn};
 
 use crate::state::Boswas;
@@ -69,9 +69,11 @@ pub fn window_line(title: &str, index: usize, count: usize) -> String {
 /// How long a stopped screen reader may take to end before it is killed.
 const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Super+Ctrl+Enter (either Enter key), the screen reader's shortcut.
-pub fn is_toggle(mods: &ModifiersState, sym: u32) -> bool {
-    mods.logo && mods.ctrl && !mods.alt && !mods.shift && matches!(sym, keysyms::KEY_Return | keysyms::KEY_KP_Enter)
+/// The screen reader's shortcut: Super+Ctrl+Enter (either Enter key)
+/// unless `[shortcuts] screen_reader` chose other keys. The screen reader
+/// can never grab it.
+pub fn is_toggle(bindings: &crate::shortcuts::Bindings, mods: &ModifiersState, sym: u32) -> bool {
+    bindings.is("screen_reader", mods, sym)
 }
 
 /// The modifier bits a key event carries for `mods`.
@@ -232,7 +234,7 @@ impl Boswas {
     /// the screen reader alone and must not reach the keyboard's state.
     pub fn screen_reader_first_click(&mut self, keycode: u32, base_sym: u32, pressed: bool, mods: &ModifiersState, time: u32) -> Option<()> {
         // The shortcut's key goes its usual way, press and release.
-        if pressed && is_toggle(mods, base_sym) && self.config.screen_reader.shortcut {
+        if pressed && is_toggle(&self.config.bindings, mods, base_sym) && self.config.screen_reader.shortcut {
             self.screen_reader.shortcut_key = Some(keycode);
             return None;
         }
@@ -310,6 +312,7 @@ impl Boswas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smithay::input::keyboard::keysyms;
 
     fn mods(logo: bool, ctrl: bool, alt: bool, shift: bool) -> ModifiersState {
         ModifiersState { logo, ctrl, alt, shift, ..ModifiersState::default() }
@@ -317,13 +320,13 @@ mod tests {
 
     #[test]
     fn super_ctrl_enter_is_the_shortcut() {
-        assert!(is_toggle(&mods(true, true, false, false), keysyms::KEY_Return));
-        assert!(is_toggle(&mods(true, true, false, false), keysyms::KEY_KP_Enter));
-        assert!(!is_toggle(&mods(true, false, false, false), keysyms::KEY_Return));
-        assert!(!is_toggle(&mods(false, true, false, false), keysyms::KEY_Return));
-        assert!(!is_toggle(&mods(true, true, false, true), keysyms::KEY_Return));
-        assert!(!is_toggle(&mods(true, true, true, false), keysyms::KEY_Return));
-        assert!(!is_toggle(&mods(true, true, false, false), keysyms::KEY_space));
+        assert!(is_toggle(&crate::shortcuts::Bindings::default(), &mods(true, true, false, false), keysyms::KEY_Return));
+        assert!(is_toggle(&crate::shortcuts::Bindings::default(), &mods(true, true, false, false), keysyms::KEY_KP_Enter));
+        assert!(!is_toggle(&crate::shortcuts::Bindings::default(), &mods(true, false, false, false), keysyms::KEY_Return));
+        assert!(!is_toggle(&crate::shortcuts::Bindings::default(), &mods(false, true, false, false), keysyms::KEY_Return));
+        assert!(!is_toggle(&crate::shortcuts::Bindings::default(), &mods(true, true, false, true), keysyms::KEY_Return));
+        assert!(!is_toggle(&crate::shortcuts::Bindings::default(), &mods(true, true, true, false), keysyms::KEY_Return));
+        assert!(!is_toggle(&crate::shortcuts::Bindings::default(), &mods(true, true, false, false), keysyms::KEY_space));
     }
 
     #[test]

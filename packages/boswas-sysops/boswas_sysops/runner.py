@@ -57,6 +57,7 @@ EXECUTABLES = {
     "sssctl": "/usr/sbin/sssctl",
     "cryptsetup": "/usr/sbin/cryptsetup",
     "clevis": "/usr/bin/clevis",
+    "loginctl": "/usr/bin/loginctl",
 }
 ALLOWED_PATHS = frozenset(EXECUTABLES.values())
 STATUS_FD_TOKEN = "@STATUS_FD@"

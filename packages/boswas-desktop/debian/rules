@@ -62,6 +62,12 @@ override_dh_auto_install:
 	install -D -m 0644 session/boswas-login-fallback.service $(PKG)/usr/lib/systemd/system/boswas-login-fallback.service
 	install -D -m 0755 session/boswas-login-fallback $(LIBEXEC)/boswas-login-fallback
 	install -D -m 0644 session/boswas-lock.pam $(PKG)/etc/pam.d/boswas-lock
+	# Switch user: a second greetd on the next free virtual terminal, started
+	# by boswas-sysops switch-user in front of a locked session
+	install -D -m 0644 session/greetd-switch.toml $(SHARE)/boswas/greetd-switch.toml
+	install -D -m 0644 session/boswas-switch-greeter@.service $(PKG)/usr/lib/systemd/system/boswas-switch-greeter@.service
+	# NVIDIA's own driver: kernel mode setting, which the compositor needs
+	install -D -m 0644 session/boswas-nvidia-drm.conf $(PKG)/usr/lib/modprobe.d/boswas-nvidia-drm.conf
 	# Lock before suspend and hibernate
 	install -D -m 0755 session/boswas-lock-on-sleep $(PKG)/usr/lib/systemd/system-sleep/boswas-lock
 	# Compositor defaults (/etc/boswas/compositor.toml and the user's file

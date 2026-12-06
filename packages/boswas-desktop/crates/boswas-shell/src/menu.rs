@@ -21,6 +21,8 @@ pub enum Cmd {
     PinTaskbar(String, bool),
     PinStart(String, bool),
     Lock,
+    /// Another person signs in while this session stays, locked.
+    SwitchUser,
     SignOut,
     Power(PowerAction),
     /// An entry of a tray item's own menu.

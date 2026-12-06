@@ -43,14 +43,16 @@ CONTRACT_OPERATIONS = {
     "android-runtime-remove": "auth_admin_keep", "android-init": "auth_admin_keep",
     "android-update": "auth_admin_keep", "android-repair": "auth_admin_keep", "android-service": "yes",
     "realm-discover": "yes", "realm-status": "yes", "realm-join": "auth_admin_keep", "realm-leave": "auth_admin_keep",
-    "realm-permit": "auth_admin_keep",
+    "realm-permit": "auth_admin_keep", "switch-user": "yes",
     # Device encryption. Showing the recovery key asks for a fresh authentication every time.
     "tpm-status": "yes", "tpm-enroll": "auth_admin_keep", "tpm-reseal": "auth_admin_keep",
     "recovery-key-rotate": "auth_admin_keep", "recovery-key-show": "auth_admin",
 }
-# Operations whose rows the coordinator adds to section 1 of platform-contracts.md with the ADR of device
-# encryption (the documentation is not edited together with the code); remove names as they appear there.
-CONTRACT_PENDING = {"tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show"}
+# Operations whose rows the coordinator adds to section 1 of platform-contracts.md with the ADRs of device
+# encryption and of switching user (the documentation is not edited together with the code); remove names as
+# they appear there.
+CONTRACT_PENDING = {"tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show",
+                    "switch-user"}
 FORBIDDEN_MODULES = {"multiprocessing", "pty", "pexpect", "ctypes", "pickle", "shelve", "marshal", "importlib",
                      "runpy", "code", "codeop", "asyncio", "socket", "urllib", "http", "ftplib", "webbrowser"}
 FORBIDDEN_OS = {"system", "popen", "fork", "forkpty", "execv", "execve", "execl", "execle", "execlp", "execlpe",

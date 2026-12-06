@@ -15,7 +15,7 @@ import os
 import sys
 from dataclasses import dataclass
 
-from . import android, apt, audit, disk, firmware, flatpak, maintenance, realm
+from . import android, apt, audit, disk, firmware, flatpak, maintenance, realm, switchuser
 from .context import CancelRequest, Context, stdin_secret, watch_stdin
 from .protocol import EXIT_CODES, Emitter, SysopsError
 from .rootfs import Root
@@ -88,6 +88,10 @@ OPERATIONS = {
     "recovery-key-show": Operation(disk.show_key, False, False, "Show the recovery key of this device's disk",
                                    "Authentication is required to show the recovery key of this device's disk. "
                                    "Anyone who has it can unlock the disk."),
+    # Allowed for the active session like the read-only operations: it changes nothing of the system and
+    # shows a sign-in screen, and only in front of the caller's own locked session (switchuser.py).
+    "switch-user": Operation(switchuser.switch_user, False, True, "Switch to another person's account",
+                             "Authentication is required to show the sign-in screen for another person."),
 }
 # Operations that handle disk keys: an unexpected error is reported without its text.
 KEY_OPERATIONS = frozenset({"tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show"})

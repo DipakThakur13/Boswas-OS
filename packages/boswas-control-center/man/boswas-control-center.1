@@ -40,7 +40,7 @@ Center, Default apps, Startup, Optional features, Windows Compatibility,
 Android. Accounts: Your info & other users, Access work or school. Time &
 language: Date & time, Language & region. Accessibility: Text size, Visual
 effects, Mouse pointer, Magnifier, Colour filters, Contrast themes,
-Narrator, Keyboard. Privacy &
+Narrator, Keyboard, Keyboard shortcuts. Privacy &
 security: Boswas Security Center, Device encryption (device\-encryption: whether the TPM
 unlocks the encrypted disk, the recovery key's ID and where it is escrowed;
 turn on TPM unlock, seal it again after a firmware or Secure Boot change,
@@ -80,6 +80,10 @@ and
 .IR ~/.config/boswas/appearance.toml ,
 and asks the compositor to load it again; see
 .BR boswas\-compositor (1).
+Display's "Older apps" switch chooses how X11 programs meet a scaled monitor
+(\fB[xwayland] scaling\fR): on, they draw at the monitor's own resolution and
+are told the scale (sharp); off, they draw at 100 % and are enlarged (soft,
+for a program that comes out too small).
 .PP
 Date and time and Language and region (Time & language) use
 .BR timedatectl (1)
@@ -233,6 +237,17 @@ Super+Ctrl+Enter does), starts it at sign-in and switches its shortcut
 (\fB[screen_reader]\fR), and opens its own settings window (voice, speed,
 pitch, what it reads while typing) by having the compositor start it again
 with it, so that it stays the screen reader allowed to use the keyboard.
+Keyboard shortcuts (Accessibility) lists every shortcut of the desktop
+(\fB[shortcuts]\fR of
+.BR boswas\-compositor (1))
+with its keys. Change records the new keys through the compositor's
+\fBcapture\-keys\fR command, so that a combination such as Super+E is
+recorded instead of run; a combination another action has moves to the
+chosen one when it is saved (both are written), and one that cannot be a
+shortcut is refused with the reason. Reset goes back to the default and
+Reset all removes every change. Super+L and Ctrl+Alt+Del are shown and
+cannot be changed, nor can Super, Super+1 to 9, Alt+Tab and Ctrl+Alt+F1 to
+F12.
 VPN lists the VPN and
 WireGuard connections of NetworkManager, connects, disconnects and removes
 them and imports a WireGuard or OpenVPN file the person chooses
@@ -303,7 +318,8 @@ installed\-apps,
 applications (the Software Center), web\-apps, default\-apps, startup,
 optional\-features, windows, android, users, work, date\-time, region,
 text\-size, visual\-effects, mouse\-pointer, magnifier, color\-filters,
-contrast\-themes, narrator, accessibility\-keyboard, security, lock\-screen, app\-permissions,
+contrast\-themes, narrator, accessibility\-keyboard, keyboard\-shortcuts, security, lock\-screen,
+app\-permissions,
 recent\-files, privacy (Diagnostics & feedback), update\-history or
 update\-options. The names of earlier versions still work: system,
 devices, network and personalization open their category, and with

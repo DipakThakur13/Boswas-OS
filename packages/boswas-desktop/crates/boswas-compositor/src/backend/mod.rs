@@ -6,6 +6,12 @@
 
 #[cfg(any(feature = "udev", test))]
 pub mod edid;
+// Monitors on more than one graphics device: which device draws, and the
+// copy of its frames that the others show.
+#[cfg(any(feature = "udev", test))]
+pub mod gpucopy;
+#[cfg(any(feature = "udev", test))]
+pub mod gpus;
 pub mod headless;
 #[cfg(feature = "udev")]
 mod seatlog;
@@ -93,6 +99,61 @@ impl RecommendedScale {
         output.user_data().insert_if_missing(|| RecommendedScale(Cell::new(1.0)));
         if let Some(recorded) = output.user_data().get::<RecommendedScale>() {
             recorded.0.set(scale);
+        }
+    }
+}
+
+/// What a monitor says about HDR in its EDID (CTA-861's HDR static
+/// metadata and colorimetry data blocks). Reported only: the desktop does
+/// not drive monitors in HDR yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hdr {
+    /// SMPTE ST 2084 (PQ), the transfer function of HDR10.
+    pub pq: bool,
+    /// Hybrid log-gamma, the transfer function of broadcast HDR.
+    pub hlg: bool,
+    /// BT.2020 RGB colorimetry.
+    pub bt2020: bool,
+    /// The luminance the monitor wants content to stay under, in cd/m².
+    pub max_luminance: Option<f64>,
+    pub max_frame_average: Option<f64>,
+    pub min_luminance: Option<f64>,
+}
+
+impl Hdr {
+    /// Whether the monitor accepts an HDR signal at all.
+    pub fn supported(&self) -> bool {
+        self.pq || self.hlg
+    }
+}
+
+/// What a monitor says about HDR (edid.rs), kept with its output for the
+/// `outputs` command: reported, not used.
+pub struct HdrInfo(Cell<Option<Hdr>>);
+
+impl HdrInfo {
+    #[cfg(feature = "udev")]
+    pub fn record(output: &Output, hdr: Option<Hdr>) {
+        output.user_data().insert_if_missing(|| HdrInfo(Cell::new(None)));
+        if let Some(recorded) = output.user_data().get::<HdrInfo>() {
+            recorded.0.set(hdr);
+        }
+    }
+
+    /// The `hdr` of the `outputs` answer.
+    pub fn json(output: &Output) -> serde_json::Value {
+        match output.user_data().get::<HdrInfo>().and_then(|h| h.0.get()) {
+            None => serde_json::json!({ "supported": false, "enabled": false }),
+            Some(hdr) => serde_json::json!({
+                "supported": hdr.supported(),
+                "enabled": false,
+                "pq": hdr.pq,
+                "hlg": hdr.hlg,
+                "bt2020": hdr.bt2020,
+                "max_luminance": hdr.max_luminance.map(f64::round),
+                "max_frame_average": hdr.max_frame_average.map(f64::round),
+                "min_luminance": hdr.min_luminance,
+            }),
         }
     }
 }

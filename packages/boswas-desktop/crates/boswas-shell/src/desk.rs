@@ -331,6 +331,7 @@ impl Shell {
             ControlEvent::FocusTaskbar { tray } => self.focus_taskbar(tray),
             ControlEvent::Projection { outputs, mode } => self.open_projection(outputs, &mode),
             ControlEvent::Security => self.open_security(),
+            ControlEvent::SwitchUser { ok, message } => self.switch_user_done(ok, message),
             ControlEvent::Run => {
                 if self.st.mode == Mode::Desktop && !self.st.locked {
                     let last = self.st.run_history.entries.last().cloned();
@@ -1070,6 +1071,7 @@ impl Shell {
                 self.send_control("lock");
             }
             Cmd::SignOut => self.leave(Leave::SignOut),
+            Cmd::SwitchUser => self.switch_user(),
             Cmd::Power(PowerAction::Reboot) => self.leave(Leave::Restart),
             Cmd::Power(PowerAction::PowerOff) => self.leave(Leave::ShutDown),
             Cmd::Power(action) => {
@@ -1144,12 +1146,16 @@ impl Shell {
     }
 
     pub fn user_menu(&self) -> Vec<Item> {
-        vec![
-            Item::new("Lock", "system-lock-screen-symbolic", Cmd::Lock),
+        let mut items = vec![Item::new("Lock", "system-lock-screen-symbolic", Cmd::Lock)];
+        if self.st.desktop.switch_user {
+            items.push(Item::new("Switch user", "avatar-default-symbolic", Cmd::SwitchUser));
+        }
+        items.extend([
             Item::new("Sign out", "system-log-out-symbolic", Cmd::SignOut),
             Item::separator(),
             Item::new("Account settings", "preferences-system-symbolic", Cmd::Spawn(start::settings_command("users"))),
-        ]
+        ]);
+        items
     }
 
     pub fn power_menu(&self) -> Vec<Item> {

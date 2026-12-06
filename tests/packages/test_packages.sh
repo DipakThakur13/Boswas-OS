@@ -189,7 +189,7 @@ check "boswas-sysops: every operation is a polkit action; state changes need adm
 import sys
 import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
-read_only = {"firmware-report", "android-service", "realm-discover", "realm-status", "tpm-status"}
+read_only = {"firmware-report", "android-service", "realm-discover", "realm-status", "tpm-status", "switch-user"}
 # Showing the disk's recovery key asks for an administrator every time (no kept authorization).
 fresh = {"recovery-key-show"}
 seen = set()
@@ -362,6 +362,19 @@ check "desktop: a boot never ends without a login: text login if the login scree
 		grep -qx 'ExecStart=/usr/libexec/boswas/boswas-login-fallback' '$extract/usr/lib/systemd/system/boswas-login-fallback.service' &&
 		test -x '$extract/usr/libexec/boswas/boswas-login-fallback' &&
 		grep -qx 'Conflicts=getty@tty1.service' '$extract/usr/lib/systemd/system/greetd.service.d/10-boswas.conf'"
+# Switch user: a second greetd on the next free virtual terminal, started only by boswas-sysops switch-user
+# in front of a locked session; it runs the same sign-in screen, which ends after handing over.
+check "desktop: Switch user's sign-in screen is a second greetd on the next free virtual terminal, never started at boot" \
+	bash -c "u='$extract/usr/lib/systemd/system/boswas-switch-greeter@.service'; c='$extract/usr/share/boswas/greetd-switch.toml';
+		grep -qx 'ExecStart=/usr/sbin/greetd --config /usr/share/boswas/greetd-switch.toml' \$u &&
+		grep -qx 'SuccessExitStatus=1' \$u && ! grep -q '^\[Install\]' \$u &&
+		grep -qx 'vt = \"next\"' \$c && grep -qx 'switch = true' \$c &&
+		grep -qx 'command = \"/usr/libexec/boswas/boswas-greeter --switch\"' \$c &&
+		! grep -q 'initial_session' \$c &&
+		grep -q 'BOSWAS_GREETER_SWITCH=1' '$extract/usr/libexec/boswas/boswas-greeter'"
+# NVIDIA's own driver needs kernel mode setting for the compositor to see its monitors.
+check "desktop: NVIDIA's driver gets kernel mode setting (modprobe options, harmless without the driver)" \
+	bash -c "grep -qx 'options nvidia-drm modeset=1 fbdev=1' '$extract/usr/lib/modprobe.d/boswas-nvidia-drm.conf'"
 check "desktop: depends on greetd, a session bus and the Mesa drivers; no Plasma, KWin or SDDM anywhere in its relations" \
 	bash -c "d=\$(dpkg-deb -f '$desktop_deb' Depends Recommends Suggests);
 		for p in greetd dbus-user-session libegl1 libgl1-mesa-dri libseat1 libinput10; do grep -q \"\$p\" <<<\"\$d\" || exit 1; done;

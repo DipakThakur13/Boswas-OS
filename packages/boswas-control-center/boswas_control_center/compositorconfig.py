@@ -72,7 +72,7 @@ import tomllib
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Mapping
 
-from . import userfiles
+from . import shortcuts, userfiles
 
 DEFAULTS_FILE = "/usr/share/boswas/compositor/compositor.toml"
 SYSTEM_FILE = "/etc/boswas/compositor.toml"
@@ -108,6 +108,7 @@ DESKTOP_SYSTEM_ICONS = ("home", "trash", "computer")    # the system icons the d
 DESKTOP_ICON_SIZES = ("small", "medium", "large")       # 32, 48 and 96 pixels
 WINDOW_SCOPES = ("desktop", "all")              # windows of the current desktop, or of every desktop
 TOAST_SECONDS = (5, 7, 15, 30, 60, 300)
+XWAYLAND_SCALING = ("native", "enlarge")        # X11 apps: sharp at the monitor's resolution, or enlarged
 MAX_MUTED = 256                                 # applications whose banners can be off
 
 HEADER = ("# Settings of this user for the Boswas desktop, written by Boswas Control Center.\n"
@@ -123,6 +124,7 @@ _XKB_LIST = re.compile(r"^[A-Za-z0-9_./()+-]*(,[A-Za-z0-9_./()+-]*)*$")
 _XKB_OPTIONS = re.compile(r"^[A-Za-z0-9_:+()-]*(,[A-Za-z0-9_:+()-]*)*$")
 _XKB_NAME = re.compile(r"^[A-Za-z0-9_./()+-]*$")
 _THEME_NAME = re.compile(r"^[A-Za-z0-9 ._+-]{0,128}$")
+_DEVICE_NAME = re.compile(r"^[A-Za-z0-9/:._-]{0,128}$")
 _WRITE_LOCK = threading.Lock()                  # one read-change-write of the user's files at a time
 
 
@@ -344,6 +346,17 @@ def _nearest(values: tuple[int, ...]) -> Callable[[int], int]:
     return lambda value: value if value in values else min(values, key=lambda v: (abs(v - value), v))
 
 
+def _shortcut(action_id: str) -> Key:
+    """The key combinations of one action of [shortcuts] (a list; the compositor also reads one string)."""
+    def check(value: object) -> list[str]:
+        try:
+            return shortcuts.check(action_id, value)
+        except ValueError as exc:
+            raise InvalidValue(str(exc)) from None
+    return Key("strings", list(shortcuts.BY_ID[action_id].defaults), shortcuts.accepts, check,
+               lambda value: shortcuts.tidy(action_id, value))
+
+
 def _mode() -> Key:
     def check(value: object) -> str:
         if parse_mode(value) is None:
@@ -418,7 +431,16 @@ SCHEMA: dict[str, dict[str, Key]] = {
     },
     "shell": {"command": _program(("/usr/libexec/boswas/boswas-shell",), user=False)},
     "input_method": {"command": _program((), user=False)},
-    "xwayland": {"enabled": _boolean(True)},
+    # Switch user: what starts the sign-in screen for another person, the administrator's to set. Known here so that
+    # a system file setting it is read; Settings never shows or writes it, and the compositor's built-in program
+    # (boswas-sysops switch-user) is not repeated.
+    "switch_user": {"command": _program((), user=False)},
+    # X11 apps on scaled monitors: "native" (sharp, they are told the scale) or "enlarge" (drawn at 100 % and
+    # enlarged by the compositor).
+    "xwayland": {"enabled": _boolean(True),
+                 "scaling": _choice("native", XWAYLAND_SCALING, "way X11 apps are scaled", "native")},
+    # The graphics device that draws every frame (card1, /dev/dri/card1 or a PCI slot); empty: the boot device.
+    "graphics": {"primary": _text("", _DEVICE_NAME, "graphics device name", 128)},
     "apps": {
         "terminal": _program(("boswas-terminal",)),
         "files": _program(("boswas-files",)),
@@ -497,6 +519,8 @@ SCHEMA: dict[str, dict[str, Key]] = {
         # When "Clear clipboard data" was used (Unix seconds); the compositor reads a negative time as 0.
         "cleared_at": _integer(0, 0, 2 ** 63 - 1, storage=_I64, what="time", clamped=False),
     },
+    # Settings > Accessibility > Keyboard shortcuts: action -> key combinations (shortcuts.py).
+    "shortcuts": {action.id: _shortcut(action.id) for action in shortcuts.ACTIONS},
     "policy": {
         "lock_idle_max_seconds": Key("int", 600, lambda v: _is_int(v) and _U32[0] <= v <= _U32[1], _same, _same,
                                      user=False),
@@ -515,9 +539,9 @@ OUTPUT_KEYS: dict[str, Key] = {
 
 # The order tables and keys are written in.
 _TABLE_ORDER = ("keyboard", "pointer", "touchpad", "output", "outputs", "night_light", "power", "lock", "xwayland",
-                "apps", "appearance", "accessibility", "screen_reader", "color_filter", "magnifier", "taskbar", "start",
-                "multitasking",
-                "desktop", "notifications", "clipboard")
+                "graphics", "apps", "appearance", "accessibility", "screen_reader", "color_filter", "magnifier",
+                "taskbar", "start", "multitasking",
+                "desktop", "notifications", "clipboard", "shortcuts")
 # Which of the user's two files holds an [appearance] key (see the module text).
 _APPEARANCE_FILE_KEYS = ("scheme", "wallpaper")
 
@@ -651,7 +675,7 @@ def _layer(name: str, path: str | None) -> Layer:
         # The compositor takes these out of a user's file before it looks at the rest.
         document = {table: (dict(entries) if isinstance(entries, dict) else entries)
                     for table, entries in document.items() if table != "policy"}
-        for table in ("shell", "lock", "input_method", "screen_reader"):
+        for table in ("shell", "lock", "input_method", "screen_reader", "switch_user"):
             if isinstance(document.get(table), dict):
                 document[table].pop("command", None)
     elif name == "appearance":

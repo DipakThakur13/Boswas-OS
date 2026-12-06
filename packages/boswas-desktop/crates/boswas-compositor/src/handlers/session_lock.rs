@@ -47,6 +47,8 @@ impl SessionLockHandler for Boswas {
         self.update_keyboard_focus();
         self.schedule_redraw();
         self.ipc_event("lock", serde_json::json!({ "locked": false }));
+        self.report_locked(false);
+        self.logind.failure = None;
     }
 
     fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {
@@ -72,7 +74,9 @@ impl Boswas {
             info!("session locked");
             self.lock.locked = true;
             self.ipc_event("lock", serde_json::json!({ "locked": true }));
+            self.report_locked(true);
         }
+        self.cancel_key_capture("the session was locked");
         self.switcher = None;
         self.window_menu = None;
         self.key_adjust = None;

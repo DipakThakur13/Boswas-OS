@@ -40,7 +40,12 @@ pub struct Config {
     pub lock: Lock,
     pub shell: Shell,
     pub input_method: InputMethod,
+    /// Switch user: the program that starts the sign-in screen for another
+    /// person once the session is locked (logind.rs).
+    pub switch_user: SwitchUser,
     pub xwayland: Xwayland,
+    /// Which graphics device draws (backend/gpus.rs).
+    pub graphics: Graphics,
     pub apps: Apps,
     pub appearance: Appearance,
     /// Text size and scroll bars of every program (the shell, title bars,
@@ -63,7 +68,18 @@ pub struct Config {
     /// The desktop's icons: the user's desktop folder and the system icons
     /// on the wallpaper, passed on to the shell like the taskbar.
     pub desktop: Desktop,
+    /// The keyboard shortcuts: action name to key combinations
+    /// (shortcuts.rs).
+    pub shortcuts: crate::shortcuts::Shortcuts,
     pub policy: Policy,
+    /// The combinations in use, worked out from `shortcuts` when the
+    /// configuration is read.
+    #[serde(skip)]
+    pub bindings: crate::shortcuts::Bindings,
+    /// Which file set each shortcut (`load_layers`): a later file's
+    /// combination wins a conflict.
+    #[serde(skip)]
+    pub shortcut_ranks: BTreeMap<String, u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -210,15 +226,44 @@ pub struct InputMethod {
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+pub struct SwitchUser {
+    /// What starts another person's sign-in screen once the session is
+    /// locked (boswas-sysops `switch-user` through pkexec); empty turns
+    /// Switch user off. Only the system files may name it.
+    pub command: Vec<String>,
+}
+
+impl Default for SwitchUser {
+    fn default() -> Self {
+        Self { command: vec!["/usr/bin/pkexec".into(), "/usr/libexec/boswas/sysops".into(), "switch-user".into()] }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Xwayland {
     /// Run an X server for X11 applications.
     pub enabled: bool,
+    /// How X11 applications meet a scaled monitor (xwayland.rs): `native`
+    /// (they draw at the monitors' own resolution and are told the scale,
+    /// so they are sharp) or `enlarge` (they draw at 100 % and the
+    /// compositor enlarges them, for programs that size themselves wrongly).
+    pub scaling: String,
 }
 
 impl Default for Xwayland {
     fn default() -> Self {
-        Self { enabled: true }
+        Self { enabled: true, scaling: "native".into() }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Graphics {
+    /// The device that draws every frame: `card1`, `/dev/dri/card1` or a
+    /// PCI slot (`0000:01:00.0`). Empty: the one the firmware booted with.
+    /// The others show copies of its frames on their monitors.
+    pub primary: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -459,7 +504,9 @@ impl Default for Config {
             lock: Lock::default(),
             shell: Shell::default(),
             input_method: InputMethod::default(),
+            switch_user: SwitchUser::default(),
             xwayland: Xwayland::default(),
+            graphics: Graphics::default(),
             apps: Apps::default(),
             appearance: Appearance::default(),
             accessibility: Accessibility::default(),
@@ -472,7 +519,10 @@ impl Default for Config {
             multitasking: Multitasking::default(),
             clipboard: Clipboard::default(),
             desktop: Desktop::default(),
+            shortcuts: crate::shortcuts::Shortcuts::default(),
             policy: Policy::default(),
+            bindings: crate::shortcuts::Bindings::default(),
+            shortcut_ranks: BTreeMap::new(),
         }
     }
 }
@@ -682,7 +732,7 @@ impl Default for Policy {
 
 /// Tables whose `command` names a program the compositor starts as a
 /// trusted client. Only the system files may set them.
-const TRUSTED_PROGRAM_SECTIONS: &[&str] = &["shell", "lock", "input_method", "screen_reader"];
+const TRUSTED_PROGRAM_SECTIONS: &[&str] = &["shell", "lock", "input_method", "screen_reader", "switch_user"];
 
 impl Config {
     /// Loads the three layers. Unreadable or invalid files are reported and
@@ -705,9 +755,23 @@ impl Config {
     pub fn load_layers(system: &[&Path], user: Option<&Path>, appearance: Option<&Path>) -> (Self, Vec<String>) {
         let mut warnings = Vec::new();
         let mut merged = Table::new();
-        for path in system {
+        // Which file last set each shortcut (1 for the first file, and so
+        // on; the user's is last): the more specific file's combination
+        // wins a conflict (shortcuts.rs).
+        let mut shortcut_ranks: BTreeMap<String, u8> = BTreeMap::new();
+        let rank_layer = |table: &Table, rank: usize, ranks: &mut BTreeMap<String, u8>| {
+            if let Some(Value::Table(shortcuts)) = table.get("shortcuts") {
+                for id in shortcuts.keys() {
+                    ranks.insert(id.clone(), rank.min(usize::from(u8::MAX - 1)) as u8);
+                }
+            }
+        };
+        for (index, path) in system.iter().enumerate() {
             if let Some(table) = read_table(path, &mut warnings) {
-                apply_layer(&mut merged, table, path, &mut warnings);
+                let layer = table.clone();
+                if apply_layer(&mut merged, table, path, &mut warnings) {
+                    rank_layer(&layer, index + 1, &mut shortcut_ranks);
+                }
             }
         }
         // X11 applications can watch each other: when the administrator
@@ -731,7 +795,10 @@ impl Config {
                 }
             }
             if let Some(path) = user {
-                apply_layer(&mut merged, table, path, &mut warnings);
+                let layer = table.clone();
+                if apply_layer(&mut merged, table, path, &mut warnings) {
+                    rank_layer(&layer, system.len() + 1, &mut shortcut_ranks);
+                }
             }
         }
         if let Some((path, table)) = appearance.and_then(|path| Some((path, read_table(path, &mut warnings)?))) {
@@ -740,7 +807,7 @@ impl Config {
                 Some(Value::Table(look)) if table.len() == 1 => {
                     let mut only = Table::new();
                     only.insert("appearance".into(), Value::Table(look.clone()));
-                    apply_layer(&mut merged, only, path, &mut warnings);
+                    let _ = apply_layer(&mut merged, only, path, &mut warnings);
                 }
                 _ => warnings.push("appearance.toml may only contain the [appearance] table; ignored".into()),
             }
@@ -756,6 +823,7 @@ impl Config {
             config.xwayland.enabled = false;
             warnings.push("[xwayland] enabled is ignored in a user configuration: X11 applications are turned off for this device".into());
         }
+        config.shortcut_ranks = shortcut_ranks;
         config.sanitize(&mut warnings);
         (config, warnings)
     }
@@ -852,6 +920,12 @@ impl Config {
         choice("desktop", "icon_size", &mut self.desktop.icon_size, &[DESKTOP_ICON_SIZES[1], DESKTOP_ICON_SIZES[0], DESKTOP_ICON_SIZES[2]]);
         choice("multitasking", "taskbar_windows", &mut self.multitasking.taskbar_windows, &["desktop", "all"]);
         choice("multitasking", "alt_tab_windows", &mut self.multitasking.alt_tab_windows, &["desktop", "all"]);
+        choice("xwayland", "scaling", &mut self.xwayland.scaling, &["native", "enlarge"]);
+        let device = &self.graphics.primary;
+        if device.len() > 128 || !device.chars().all(|c| c.is_ascii_alphanumeric() || "/:._-".contains(c)) {
+            warnings.push("graphics.primary does not name a graphics device; using the one the firmware booted with".into());
+            self.graphics.primary.clear();
+        }
         self.accessibility.text_scale = self.accessibility.text_scale.clamp(100, 225);
         self.magnifier.zoom = self.magnifier.zoom.clamp(100, 1600);
         if !MAGNIFIER_STEPS.contains(&self.magnifier.step) {
@@ -910,6 +984,7 @@ impl Config {
             warnings.push("policy.privileged_protocols must be \"shell\" or \"all\"; using shell".into());
             self.policy.privileged_protocols = "shell".into();
         }
+        self.bindings = crate::shortcuts::Bindings::resolve(&self.shortcuts, &self.shortcut_ranks, warnings);
         let max = self.policy.lock_idle_max_seconds;
         if max > 0 && (self.lock.idle_seconds == 0 || self.lock.idle_seconds > max) {
             warnings.push(format!("lock.idle_seconds limited to {max} by policy"));
@@ -1036,13 +1111,20 @@ fn read_table(path: &Path, warnings: &mut Vec<String>) -> Option<Table> {
 /// is still a configuration: a file with an unknown key or a value of the
 /// wrong kind is reported and ignored as a whole, and what the files before
 /// it decided stays. (Without this a user's damaged file would also throw
-/// away the administrator's settings, the lock policy among them.)
-fn apply_layer(merged: &mut Table, layer: Table, path: &Path, warnings: &mut Vec<String>) {
+/// away the administrator's settings, the lock policy among them.) Returns
+/// whether the file was used.
+fn apply_layer(merged: &mut Table, layer: Table, path: &Path, warnings: &mut Vec<String>) -> bool {
     let mut candidate = merged.clone();
     merge(&mut candidate, layer);
     match Value::Table(candidate.clone()).try_into::<Config>() {
-        Ok(_) => *merged = candidate,
-        Err(err) => warnings.push(format!("{}: ignored: {}", path.display(), err.to_string().trim())),
+        Ok(_) => {
+            *merged = candidate;
+            true
+        }
+        Err(err) => {
+            warnings.push(format!("{}: ignored: {}", path.display(), err.to_string().trim()));
+            false
+        }
     }
 }
 
@@ -1076,6 +1158,63 @@ mod tests {
         assert_eq!(c.policy.lock_idle_max_seconds, 600);
         assert_eq!(c.policy.privileged_protocols, "shell");
         assert!(!c.trust_all_clients());
+    }
+
+    #[test]
+    fn the_graphics_device_setting_names_a_device_or_nothing() {
+        for ok in ["", "card1", "/dev/dri/card1", "0000:01:00.0", "pci-0000_01_00_0"] {
+            let c = Config::from_toml(&format!("[graphics]\nprimary = {ok:?}\n")).unwrap();
+            assert_eq!(c.graphics.primary, ok);
+        }
+        for bad in ["card1; rm", "card 1", "ç", &"x".repeat(129)] {
+            let c = Config::from_toml(&format!("[graphics]\nprimary = {bad:?}\n")).unwrap();
+            assert_eq!(c.graphics.primary, "", "{bad}");
+        }
+    }
+
+    #[test]
+    fn x11_applications_draw_natively_unless_enlarging_is_chosen() {
+        assert_eq!(Config::default().xwayland.scaling, "native");
+        assert_eq!(Config::from_toml("[xwayland]\nscaling = \"enlarge\"\n").unwrap().xwayland.scaling, "enlarge");
+        let dir = tempfile::tempdir().unwrap();
+        let path = file(dir.path(), "c.toml", "[xwayland]\nscaling = \"blurry\"\n");
+        let (c, warnings) = Config::load_from(&[path.as_path()], None);
+        assert_eq!(c.xwayland.scaling, "native");
+        assert!(warnings.iter().any(|w| w.contains("xwayland.scaling")), "{warnings:?}");
+    }
+
+    #[test]
+    fn shortcuts_of_the_user_file_are_used_and_a_bad_table_is_ignored_as_a_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = file(dir.path(), "system.toml", "[shortcuts]\nfiles = \"Super+F\"\n");
+        let user = file(dir.path(), "user.toml", "[shortcuts]\nsearch = [\"Super+J\"]\n");
+        let (c, warnings) = Config::load_from(&[system.as_path()], Some(user.as_path()));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let logo = smithay::input::keyboard::ModifiersState { logo: true, ..Default::default() };
+        use smithay::input::keyboard::keysyms;
+        assert_eq!(c.bindings.action(&logo, keysyms::KEY_f), Some(crate::input::Action::Files), "the administrator's");
+        assert_eq!(c.bindings.action(&logo, keysyms::KEY_j), Some(crate::input::Action::Search), "the user's");
+        assert_eq!(c.bindings.action(&logo, keysyms::KEY_s), None);
+        // An unknown action makes the user's file invalid; the system's stays.
+        let bad = file(dir.path(), "bad.toml", "[shortcuts]\nlaunch_rockets = \"Super+Q\"\n[xwayland]\nscaling = \"enlarge\"\n");
+        let (c, warnings) = Config::load_from(&[system.as_path()], Some(bad.as_path()));
+        assert!(warnings.iter().any(|w| w.contains("bad.toml") && w.contains("launch_rockets")), "{warnings:?}");
+        assert_eq!(c.xwayland.scaling, "native", "nothing of the invalid file is used");
+        assert_eq!(c.bindings.action(&logo, keysyms::KEY_f), Some(crate::input::Action::Files));
+        // A combination that is taken is a warning, the rest of the file counts.
+        let taken = file(dir.path(), "taken.toml", "[shortcuts]\nwidgets = \"Super+L\"\n[xwayland]\nscaling = \"enlarge\"\n");
+        let (c, warnings) = Config::load_from(&[], Some(taken.as_path()));
+        assert!(warnings.iter().any(|w| w.contains("Super+L")), "{warnings:?}");
+        assert_eq!(c.xwayland.scaling, "enlarge");
+        assert!(c.bindings.of("widgets").is_empty());
+        // Over the shipped file, which lists every action: the user's
+        // Super+D for Files takes it from Show desktop.
+        let shipped = file(dir.path(), "shipped.toml", include_str!("../../../config/compositor.toml"));
+        let mine = file(dir.path(), "mine.toml", "[shortcuts]\nfiles = \"Super+D\"\n");
+        let (c, warnings) = Config::load_from(&[shipped.as_path()], Some(mine.as_path()));
+        assert_eq!(c.bindings.action(&logo, keysyms::KEY_d), Some(crate::input::Action::Files), "{warnings:?}");
+        assert!(c.bindings.of("show_desktop").is_empty());
+        assert!(warnings.iter().any(|w| w.contains("show_desktop")), "{warnings:?}");
     }
 
     #[test]
