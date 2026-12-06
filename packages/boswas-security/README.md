@@ -16,6 +16,7 @@ file owned by another Debian package; every setting is a drop-in.
 | Audit rules | `/etc/audit/rules.d/50-boswas.rules` | augenrules |
 | Journal retention | `/usr/lib/systemd/journald.conf.d/50-boswas.conf` | journald |
 | USB policy | `/etc/boswas/usb-policy/policy.conf` | framework only in v3 alpha |
+| TPM unlock of the system disk | `/usr/share/initramfs-tools/scripts/local-top/boswas-tpm-unlock` | initramfs-tools, before cryptroot: clevis asks the TPM for the key; when it refuses, the boot screen asks for the recovery key (`boswas-bootsplash recovery`); records the result in `/run/boswas-disk/unlock` |
 
 Check the state with `boswas security status`. The full baseline and its
 rationale are in `docs/security/baseline.md` in the Boswas OS repository.
