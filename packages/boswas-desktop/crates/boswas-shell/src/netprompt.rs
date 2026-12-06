@@ -46,6 +46,8 @@ pub struct SecretDialog {
     /// Signing in with what was typed (OpenConnect): the text to show.
     pub working: Option<String>,
     pub error: Option<String>,
+    /// When NetworkManager's question appeared (dialogs::Dialog::takes_keys).
+    pub opened: std::time::Instant,
 }
 
 impl SecretDialog {
@@ -64,7 +66,7 @@ impl SecretDialog {
         // The keyboard starts in the first field that needs typing.
         let active = request.fields.iter().zip(&fields).position(|(field, text)| !field.optional && text.is_empty()).unwrap_or(0);
         let remember = request.remember.unwrap_or(false);
-        Self { request, fields, active, reveal: false, remember, working: None, error: None }
+        Self { request, fields, active, reveal: false, remember, working: None, error: None, opened: std::time::Instant::now() }
     }
 
     /// Whether the answer can be sent: nothing on its way and every field

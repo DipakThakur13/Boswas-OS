@@ -6,9 +6,12 @@
 //! the shell: a PIN or passkey to type, a passkey to type on the device, a
 //! number to compare, a device that wants to pair or to use a service. It
 //! answers only BlueZ, shows one request at a time, refuses a device the
-//! person turned down for [`DECLINED_QUIET`] without asking again, and
-//! agrees without asking only to a service of a device the person asked to
-//! connect to in the last minute.
+//! person turned down for [`DECLINED_QUIET`] without asking again, shows
+//! at most [`UNSOLICITED_PER_MINUTE`] requests nobody asked for a minute
+//! (none for a while after the person turned one down), and agrees
+//! without asking only to a service of a device the person asked to
+//! connect to in the last minute. Allowing one service leaves a device
+//! untrusted; pairing with it trusts it.
 
 use std::{
     collections::HashMap,
@@ -34,8 +37,14 @@ use crate::{
 };
 
 /// A device the person turned down is refused without asking for this
-/// long, so that a device nearby cannot keep the dialog on screen.
+/// long, so that a device nearby cannot keep the dialog on screen. After
+/// the person turned down a request nobody asked for, every other such
+/// request is refused for as long (a device that changes its address is
+/// a new device path each time).
 const DECLINED_QUIET: Duration = Duration::from_secs(20);
+/// Requests nobody asked for (no `BluetoothConnect` of that device in the
+/// last minute) shown at most per minute, from all devices together.
+const UNSOLICITED_PER_MINUTE: usize = 3;
 /// A pairing request nobody answers is refused after this long.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -92,6 +101,29 @@ pub(crate) struct Bluetooth {
     next_pairing: u64,
     /// Device path to when the person turned it down.
     declined: HashMap<String, Instant>,
+    /// When requests nobody asked for were shown (the last minute's), and
+    /// when the person last turned one down.
+    unsolicited: Unsolicited,
+}
+
+/// The limit on pairing requests nobody asked for, from all devices.
+#[derive(Debug, Default)]
+struct Unsolicited {
+    shown: Vec<Instant>,
+    declined: Option<Instant>,
+}
+
+impl Unsolicited {
+    /// Whether one more may be shown now (and counts it when it may).
+    fn admit(&mut self, now: Instant) -> bool {
+        self.shown.retain(|at| now.saturating_duration_since(*at) < Duration::from_secs(60));
+        let quiet = self.declined.is_some_and(|at| now.saturating_duration_since(at) < DECLINED_QUIET);
+        if quiet || self.shown.len() >= UNSOLICITED_PER_MINUTE {
+            return false;
+        }
+        self.shown.push(now);
+        true
+    }
 }
 
 struct Known {
@@ -303,6 +335,7 @@ impl Service for Bluetooth {
             pairing: None,
             next_pairing: 1,
             declined: HashMap::new(),
+            unsolicited: Unsolicited::default(),
         }
     }
 
@@ -507,8 +540,15 @@ impl Bluetooth {
 
     // --- pairing ---
 
+    /// Whether the person asked to connect to the device at `path` in the
+    /// last minute.
+    fn asked_recently(&self, path: &str, now: Instant) -> bool {
+        solicited(self.asked.lock().ok().and_then(|asked| asked.get(path).copied()), now)
+    }
+
     /// The agent was asked something: show it, unless another request is
-    /// on screen or the person turned this device down a moment ago.
+    /// on screen, the person turned this device down a moment ago, or
+    /// devices nobody asked for ask too often.
     fn ask(&mut self, conn: &Connection, path: String, kind: PairingKind, reply: Option<Sender<Answer>>) {
         let now = Instant::now();
         self.declined.retain(|_, at| now.saturating_duration_since(*at) < DECLINED_QUIET);
@@ -529,6 +569,16 @@ impl Bluetooth {
             return;
         }
         if self.pairing.is_some() {
+            if let Some(reply) = reply {
+                let _ = reply.try_send(Answer::Reject);
+            }
+            return;
+        }
+        // Nobody asked for this device: a few such questions a minute from
+        // all devices together, and none for a while after the person
+        // turned one down.
+        if !self.asked_recently(&path, now) && !self.unsolicited.admit(now) {
+            tracing::info!(device = %path, "bluetooth: too many pairing requests nobody asked for; refused without asking");
             if let Some(reply) = reply {
                 let _ = reply.try_send(Answer::Reject);
             }
@@ -572,11 +622,19 @@ impl Bluetooth {
             },
             (_, true) => Answer::Accept,
         };
+        let now = Instant::now();
         if answer == Answer::Reject {
-            self.declined.insert(pairing.path.clone(), Instant::now());
+            self.declined.insert(pairing.path.clone(), now);
+            if !self.asked_recently(&pairing.path, now) {
+                self.unsolicited.declined = Some(now);
+            }
+        } else if matches!(pairing.kind, PairingKind::Service(_)) {
+            // One service, this time: the device stays untrusted, so that
+            // the next service it wants (a keyboard's input, say) asks too.
         } else if pairing.reply.is_some() {
-            // The person agreed to this device: it may use its services
-            // and reconnect by itself (as after pairing from the shell).
+            // The person agreed to pair with this device: it may use its
+            // services and reconnect by itself (as after pairing from the
+            // shell).
             let (conn, path) = (conn.clone(), pairing.path.clone());
             if let Ok(mut asked) = self.asked.lock() {
                 asked.insert(path.clone(), Instant::now());
@@ -847,6 +905,21 @@ fn parent_path(path: &str) -> String {
 mod tests {
     use super::*;
     use zbus::zvariant::OwnedValue;
+
+    #[test]
+    fn requests_nobody_asked_for_are_limited_across_devices() {
+        let start = Instant::now();
+        let mut limit = Unsolicited::default();
+        for _ in 0..UNSOLICITED_PER_MINUTE {
+            assert!(limit.admit(start));
+        }
+        assert!(!limit.admit(start + Duration::from_secs(30)), "a fourth within the minute");
+        assert!(limit.admit(start + Duration::from_secs(61)), "the next minute");
+        // After the person turned one down, none for a while.
+        let mut limit = Unsolicited { declined: Some(start), ..Unsolicited::default() };
+        assert!(!limit.admit(start + Duration::from_secs(5)));
+        assert!(limit.admit(start + DECLINED_QUIET));
+    }
 
     #[test]
     fn the_agent_agrees_only_to_what_was_asked_for_recently() {

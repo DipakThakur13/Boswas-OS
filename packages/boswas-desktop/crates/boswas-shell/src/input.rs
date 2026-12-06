@@ -1109,6 +1109,11 @@ impl Shell {
     fn dialog_key(&mut self, event: &KeyEvent, typed: Option<&str>) {
         let shift = self.modifiers.shift;
         let ctrl = self.modifiers.ctrl;
+        // A dialog a network, a device or a program just opened: keys meant
+        // for something else are dropped for a moment (dialogs.rs).
+        if event.keysym != Keysym::Escape && !self.st.dialog.as_ref().is_some_and(|dialog| dialog.takes_keys(Instant::now())) {
+            return;
+        }
         match event.keysym {
             Keysym::Escape => return self.dialog_cancel(),
             Keysym::Return | Keysym::KP_Enter => {

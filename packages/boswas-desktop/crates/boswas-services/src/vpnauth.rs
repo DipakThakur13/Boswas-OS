@@ -8,8 +8,13 @@
 //! password (and a second code) the person typed into the shell's prompt:
 //! the password goes to its standard input, never on the command line, and
 //! the server's certificate is checked against the system's authorities
-//! (openconnect's default; nothing tells it to accept another). What it
-//! prints is read by a strict parser.
+//! (openconnect's default; nothing tells it to accept another). It runs
+//! with `--non-inter`: a certificate that fails the check ends the sign-in
+//! instead of asking "accept?" on standard input, where the next line is
+//! the second code the person typed (a code of "yes" would have accepted
+//! it). With `--passwd-on-stdin` openconnect still reads the form's other
+//! answers (the second code) from standard input. What it prints is read
+//! by a strict parser.
 
 use std::{
     io::{Read, Write},
@@ -86,6 +91,7 @@ pub fn arguments(server: &Server, user: &str) -> Option<Vec<String>> {
     }
     let mut args = vec![
         "--authenticate".to_owned(),
+        "--non-inter".to_owned(),
         "--passwd-on-stdin".to_owned(),
         format!("--protocol={}", server.protocol),
         format!("--user={user}"),
@@ -231,7 +237,9 @@ mod tests {
     #[test]
     fn arguments_never_carry_the_password_and_refuse_options_in_disguise() {
         let args = arguments(&server(), "asha").unwrap();
-        assert_eq!(args, ["--authenticate", "--passwd-on-stdin", "--protocol=anyconnect", "--user=asha", "--", "vpn.example.com"]);
+        // --non-inter: openconnect never asks "accept this certificate?" on
+        // standard input, where the second code is.
+        assert_eq!(args, ["--authenticate", "--non-inter", "--passwd-on-stdin", "--protocol=anyconnect", "--user=asha", "--", "vpn.example.com"]);
         let mut with_files = server();
         with_files.ca_file = Some("/etc/ssl/office.pem".into());
         assert!(arguments(&with_files, "asha").unwrap().contains(&"--cafile=/etc/ssl/office.pem".to_owned()));
