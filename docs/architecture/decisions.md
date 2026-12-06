@@ -8403,8 +8403,8 @@ image has been built with it yet.)*
   skipped for tools missing on the host (`apparmor_parser` twice,
   `desktop-file-validate`, `update-desktop-database`), and lintian with
   `--fail-on error,warning` clean on all 15 packages, both on the
-  packages of 7a9e49f (`boswas-cli` and `boswas-sysops` were rebuilt
-  afterwards for bd76c20 and 409d813 and not put through the stage
+  packages of 7a9e49f (`boswas-sysops`, for bd76c20, and `boswas-cli`,
+  for 409d813, were rebuilt afterwards and not put through the stage
   again); the static stage 94 on the build host, where live-build was
   installed, and 93 on the merged tree (a267ba1), where it is not, so
   the check that runs `lb config` with HTTPS mirrors does not run; the

@@ -104,7 +104,9 @@ and defaults, the Scanner, the report kit, the APT source, direct Wine,
 `edr.conf`, the release tools' tests; in the second batch device
 encryption, the second greetd, the NVIDIA option file, and the review's
 drop-ins and pin); it did not run on either tree, and ran on the packages
-built for the image of ADR-0072 (135 passed, none failed, four skipped).
+built for the image of ADR-0072, those of 7a9e49f (135 passed, none
+failed, four skipped; `boswas-sysops`, for bd76c20, and `boswas-cli`, for
+409d813, were rebuilt afterwards and not put through it again).
 That work added six static checks (the mirrors of the live-build
 configuration, `lb config` with HTTPS mirrors where live-build is
 installed, the installer's disk-protect step twice, executable build
@@ -631,8 +633,9 @@ by its full path), the icon of Control Center's Device encryption entry,
 and four device-encryption checks, which read a package listing the stage
 had already deleted (behind them, `boswas-security` also lacked the
 `update-initramfs` trigger of its initramfs script). The stage ran on the
-packages of 7a9e49f; `boswas-cli` and `boswas-sysops` were rebuilt
-afterwards (bd76c20, 409d813) and not put through it again.
+packages of 7a9e49f; `boswas-sysops` (for bd76c20) and `boswas-cli` (for
+409d813) were rebuilt afterwards and not put through it again. Nor has
+it run on packages built with the fixes of ADR-0073.
 
 **The static stage:** 94 passed where live-build was installed (six new
 checks, listed under [Automated tests](#automated-tests)); 93 on the
