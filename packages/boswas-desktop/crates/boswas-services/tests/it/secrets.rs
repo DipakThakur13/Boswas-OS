@@ -211,11 +211,24 @@ fn openconnect_signs_in_with_the_password_on_standard_input() {
     let harness = Harness::new();
     let nm = Nm::start(&harness.system);
     // A stand-in openconnect: it checks how it is called and what it reads.
+    // Like openconnect 9.12 (main.c, validate_peer_cert): a server whose
+    // certificate fails the check is accepted when the next line of
+    // standard input is "yes", unless --non-inter was given.
     let log = harness.path("openconnect.args");
+    let codes = harness.path("openconnect.code");
     let script = format!(
         r#"printf '%s\n' "$@" > {log}
 read -r password
+case "$password" in
+  untrusted)
+    echo "Certificate from VPN server \"vpn.example.com\" failed verification." >&2
+    case " $* " in *" --non-inter "*) exit 1 ;; esac
+    read -r answer || answer=""
+    [ "$answer" = yes ] || exit 1
+    password=right ;;
+esac
 read -r code || code=""
+printf '%s' "$code" > {codes}
 case "$password" in
   right) ;;
   *) echo "Login failed." >&2; exit 1 ;;
@@ -225,7 +238,8 @@ echo "HOST='198.51.100.7'"
 echo "CONNECT_URL='https://vpn.example.com/'"
 echo "FINGERPRINT='pin-sha256:abc='"
 echo "RESOLVE='vpn.example.com:198.51.100.7'""#,
-        log = log.display()
+        log = log.display(),
+        codes = codes.display()
     );
     let program = harness.script("openconnect", &script);
     let mut env = harness.env();
@@ -249,20 +263,27 @@ echo "RESOLVE='vpn.example.com:198.51.100.7'""#,
     let shown = harness.events.after(before, "the sign-in", request);
     assert_eq!(shown.vpn_type, "OpenConnect");
     assert_eq!(shown.fields[0].value, "asha");
-    let answer = |password: &str| Command::SecretRespond {
+    let answer = |password: &str, code: &str| Command::SecretRespond {
         id: shown.id,
-        values: vec![("username".into(), Secret::new("asha".into())), ("password".into(), Secret::new(password.into())), ("code".into(), Secret::new("987654".into()))],
+        values: vec![("username".into(), Secret::new("asha".into())), ("password".into(), Secret::new(password.into())), ("code".into(), Secret::new(code.into()))],
         remember: false,
     };
+    let failure = |from: usize| {
+        harness.events.after(from, "the failure", |event| match progress(event, shown.id) {
+            Some(SecretProgress::Failed(text)) => Some(text),
+            _ => None,
+        })
+    };
     // A wrong password: the prompt says why and stays open.
-    services.send(answer("wrong"));
+    services.send(answer("wrong", "987654"));
     assert_eq!(harness.events.after(before, "working", |event| progress(event, shown.id)), SecretProgress::Working("Signing in…".into()));
-    let failed = harness.events.after(before, "the failure", |event| match progress(event, shown.id) {
-        Some(SecretProgress::Failed(text)) => Some(text),
-        _ => None,
-    });
-    assert!(failed.contains("Login failed."), "{failed}");
-    services.send(answer("right"));
+    assert!(failure(before).contains("Login failed."));
+    // A server whose certificate fails the check is not accepted by a
+    // second code that reads "yes".
+    let untrusted = harness.events.len();
+    services.send(answer("untrusted", "yes"));
+    failure(untrusted);
+    services.send(answer("right", "987654"));
     let secrets = vpn_secrets(&answered(&pending).unwrap());
     assert_eq!(secrets["cookie"], "webvpn=c00kie");
     assert_eq!(secrets["gateway"], "https://vpn.example.com/");
@@ -270,8 +291,9 @@ echo "RESOLVE='vpn.example.com:198.51.100.7'""#,
     assert_eq!(secrets["resolve"], "vpn.example.com:198.51.100.7");
     assert!(!secrets.contains_key("password"), "the password is not given to NetworkManager");
     let args = std::fs::read_to_string(&log).unwrap();
-    assert_eq!(args.lines().collect::<Vec<_>>(), ["--authenticate", "--passwd-on-stdin", "--protocol=anyconnect", "--user=asha", "--", "vpn.example.com"]);
+    assert_eq!(args.lines().collect::<Vec<_>>(), ["--authenticate", "--non-inter", "--passwd-on-stdin", "--protocol=anyconnect", "--user=asha", "--", "vpn.example.com"]);
     assert!(!args.contains("right"), "the password is never an argument");
+    assert_eq!(std::fs::read_to_string(&codes).unwrap(), "987654", "the second code still arrives on standard input");
 }
 
 #[test]

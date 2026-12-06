@@ -41,6 +41,12 @@ impl XdgShellHandler for Boswas {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        // On the login screen, only the greeter's and the screen reader's
+        // windows (a11y/): another is asked to close and never shown.
+        if !self.may_show_window(surface.wl_surface()) {
+            surface.send_close();
+            return;
+        }
         // The window is shown once the client has committed a buffer
         // (`window_committed`), when its size is known.
         let id = self.next_window_id();

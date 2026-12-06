@@ -379,6 +379,19 @@ pub enum ButtonKind {
     Subtle,
 }
 
+/// What a text box shows of its text. Being a secret and being hidden on
+/// screen are two things: a password the person asked to see is drawn as
+/// typed, but it is still a secret, and the screen reader's tree (which
+/// any program of the person can read over AT-SPI) has only its dots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Echo {
+    /// Ordinary text: drawn and read as typed.
+    Plain,
+    /// A password or passphrase: one dot per character, unless `shown`
+    /// (the person pressed "Show"); the tree has the dots either way.
+    Secret { shown: bool },
+}
+
 /// Where the shell's glass gets its backdrop now.
 pub fn glass_source(res: &mut Resources) -> GlassSource<'_> {
     if !res.transparency {
@@ -506,19 +519,21 @@ impl Frame<'_> {
         }
     }
 
-    /// A text box drawn in `rect`, for the screen reader: its text (a
-    /// password as bullets, as many as the screen shows) and its caret.
-    pub fn field(&mut self, rect: Rect, field: &TextField, placeholder: &str, focused: bool, masked: bool) {
+    /// A text box drawn in `rect`, for the screen reader: its text and its
+    /// caret. A secret is bullets only (as many as a hidden one shows),
+    /// also while the person has it shown on screen.
+    pub fn field(&mut self, rect: Rect, field: &TextField, placeholder: &str, focused: bool, echo: Echo) {
         if !self.res.access.on {
             return;
         }
-        let (text, cursor) = if masked {
+        let secret = matches!(echo, Echo::Secret { .. });
+        let (text, cursor) = if secret {
             let dots = field.len().min(MAX_DOTS);
             ("\u{2022}".repeat(dots), field.cursor().min(dots))
         } else {
             (field.text().to_owned(), field.cursor())
         };
-        self.res.access.fields.push(crate::a11y::Field { rect, text, cursor, placeholder: placeholder.to_owned(), focused, masked });
+        self.res.access.fields.push(crate::a11y::Field { rect, text, cursor, placeholder: placeholder.to_owned(), focused, secret });
     }
 
     pub fn text(&mut self, text: &str, x: f32, y: f32, max_width: Option<f32>, style: &TextStyle) -> f32 {
@@ -963,8 +978,8 @@ impl Frame<'_> {
     /// A text box in the Fluent style: control fill, outline, and an accent
     /// line along the bottom when it has the keyboard.
     #[allow(clippy::too_many_arguments)]
-    pub fn text_box(&mut self, rect: Rect, field: &TextField, placeholder: &str, focused: bool, masked: bool, pad_left: f32, pad_right: f32) {
-        self.field(rect, field, placeholder, focused, masked);
+    pub fn text_box(&mut self, rect: Rect, field: &TextField, placeholder: &str, focused: bool, echo: Echo, pad_left: f32, pad_right: f32) {
+        self.field(rect, field, placeholder, focused, echo);
         let theme = self.theme();
         let radius = tokens().radius_control;
         let fill = if focused { theme.background.alpha(0.55) } else { self.res.fill("control") };
@@ -984,7 +999,7 @@ impl Frame<'_> {
             }
             return;
         }
-        if masked {
+        if echo == (Echo::Secret { shown: false }) {
             // One dot per character, capped so the length is not on display.
             let dots = field.len().min(MAX_DOTS);
             let cursor = field.cursor().min(dots);
@@ -996,12 +1011,22 @@ impl Frame<'_> {
             }
             return;
         }
+        // A secret shown on screen is drawn but not collected for the
+        // screen reader's tree (`field` gave the tree its dots).
+        let secret = echo != Echo::Plain;
+        let line = |f: &mut Self, text: &str| {
+            if secret {
+                f.res.text.draw(f.canvas, text, x, text_y, None, &style)
+            } else {
+                f.text(text, x, text_y, None, &style)
+            }
+        };
         // Keep the caret in view: show the tail when the text is too wide.
         let before: String = field.text().chars().take(field.cursor()).collect();
         let caret = self.res.text.measure(&before, &style).0;
         let full = self.res.text.measure(field.text(), &style).0;
         if full <= width {
-            self.text(field.text(), x, text_y, None, &style);
+            line(self, field.text());
             if focused {
                 self.canvas.fill_rect(x + caret, rect.y + (rect.h - 18.0) / 2.0, 1.0, 18.0, theme.text);
             }
@@ -1013,7 +1038,7 @@ impl Frame<'_> {
             }
             shown.drain(..start);
             let visible: String = shown.into_iter().collect();
-            let drawn = self.text(&visible, x, text_y, None, &style);
+            let drawn = line(self, &visible);
             if focused {
                 self.canvas.fill_rect(x + drawn, rect.y + (rect.h - 18.0) / 2.0, 1.0, 18.0, theme.text);
             }
@@ -1552,7 +1577,7 @@ mod tests {
             f.slider(Rect::new(60.0, 54.0, 200.0, 32.0), 0.25, true, Action::Menu { level: 0, index: 3 });
             let mut field = TextField::default();
             field.insert("secret");
-            f.text_box(Rect::new(8.0, 90.0, 200.0, 28.0), &field, "Password", true, true, 8.0, 8.0);
+            f.text_box(Rect::new(8.0, 90.0, 200.0, 28.0), &field, "Password", true, Echo::Secret { shown: false }, 8.0, 8.0);
         });
         assert_eq!(hits.len(), 4, "a disabled button is not a control");
         assert!(hits[3].drag);

@@ -127,7 +127,8 @@ fn profiles_from_settings_are_added_and_changed() {
     let wired = json!({
         "connection": {"id": "Office wired", "type": "802-3-ethernet"},
         "802-3-ethernet": {},
-        "802-1x": {"eap": ["ttls"], "identity": "asha", "phase2-auth": "pap", "password-flags": 2, "system-ca-certs": true}
+        "802-1x": {"eap": ["ttls"], "identity": "asha", "phase2-auth": "pap", "password-flags": 2, "system-ca-certs": true,
+                   "domain-suffix-match": "radius.example.com"}
     });
     let profile = boswas_services::profile::parse(&wired).unwrap();
     services.send(Command::ProfileSave { request: 1, uuid: None, profile: Box::new(profile) });
@@ -159,6 +160,72 @@ fn profiles_from_settings_are_added_and_changed() {
     let vpn = boswas_services::profile::parse(&json!({"connection": {"id": "V", "type": "vpn"}, "vpn": {"service-type": "org.freedesktop.NetworkManager.vpnc"}})).unwrap();
     services.send(Command::ProfileSave { request: 4, uuid: Some(uuid), profile: Box::new(vpn) });
     assert_eq!(harness.events.wait("refused", |events| events.iter().find_map(|event| saved(event, 4))), Err("A connection cannot change its kind.".into()));
+}
+
+#[test]
+fn a_change_keeps_the_saved_certificate_and_trusts_public_authorities_only_with_a_domain() {
+    const CERT_PEM: &str = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ2VydA==\n-----END CERTIFICATE-----\n";
+    let harness = Harness::new();
+    let nm = Nm::start(&harness.system);
+    let services = harness.start(status_config());
+    harness.events.latest("NetworkManager", network, |state| state.available);
+    let dir = tempfile::tempdir().unwrap();
+    let ca = dir.path().join("office-ca.pem");
+    std::fs::write(&ca, CERT_PEM).unwrap();
+
+    // Saved with the organisation's own authority and a domain.
+    let first = json!({
+        "connection": {"id": "Office", "type": "802-3-ethernet"},
+        "802-3-ethernet": {},
+        "802-1x": {"eap": ["peap"], "identity": "asha", "phase2-auth": "mschapv2", "password": "old", "password-flags": 0,
+                   "system-ca-certs": false, "ca-cert": ca.to_str().unwrap(), "domain-suffix-match": "radius.example.com"}
+    });
+    services.send(Command::ProfileSave { request: 1, uuid: None, profile: Box::new(boswas_services::profile::parse(&first).unwrap()) });
+    let uuid = harness.events.wait("saved", |events| events.iter().find_map(|event| saved(event, 1))).unwrap();
+    nm.peer.wait_call("AddConnection");
+
+    // A new password, the certificate kept: the Update carries the saved
+    // certificate's bytes and the domain, not a profile that checks nothing.
+    let change = json!({
+        "connection": {"id": "Office", "type": "802-3-ethernet"},
+        "802-1x": {"eap": ["peap"], "identity": "asha", "phase2-auth": "mschapv2", "password": "new", "password-flags": 0,
+                   "system-ca-certs": false, "ca-cert": {"keep": true}, "domain-suffix-match": "radius.example.com"}
+    });
+    services.send(Command::ProfileSave { request: 2, uuid: Some(uuid.clone()), profile: Box::new(boswas_services::profile::parse(&change).unwrap()) });
+    assert_eq!(harness.events.wait("changed", |events| events.iter().find_map(|event| saved(event, 2))), Ok(uuid.clone()));
+    let (settings,): (Settings,) = nm.peer.wait_call("Update").args();
+    assert_eq!(<Vec<u8>>::try_from(settings["802-1x"]["ca-cert"].try_clone().unwrap()).unwrap(), CERT_PEM.as_bytes());
+    assert_eq!(text(&settings, "802-1x", "domain-suffix-match").as_deref(), Some("radius.example.com"));
+    assert_eq!(text(&settings, "802-1x", "password").as_deref(), Some("new"));
+
+    // Keeping what is not there, or in a new profile, saves nothing.
+    let none = json!({
+        "connection": {"id": "Office", "type": "802-3-ethernet"},
+        "802-1x": {"eap": ["peap"], "identity": "asha", "phase2-auth": "mschapv2", "password-flags": 2, "system-ca-certs": false}
+    });
+    services.send(Command::ProfileSave { request: 3, uuid: Some(uuid.clone()), profile: Box::new(boswas_services::profile::parse(&none).unwrap()) });
+    assert!(harness.events.wait("changed", |events| events.iter().find_map(|event| saved(event, 3))).is_ok());
+    services.send(Command::ProfileSave { request: 4, uuid: Some(uuid.clone()), profile: Box::new(boswas_services::profile::parse(&change).unwrap()) });
+    assert!(harness.events.wait("refused", |events| events.iter().find_map(|event| saved(event, 4))).is_err());
+    services.send(Command::ProfileSave { request: 5, uuid: None, profile: Box::new(boswas_services::profile::parse(&change).unwrap()) });
+    assert!(harness.events.wait("refused", |events| events.iter().find_map(|event| saved(event, 5))).is_err());
+    assert_eq!(nm.peer.calls("Update").len(), 2);
+    assert_eq!(nm.peer.calls("AddConnection").len(), 1);
+
+    // Any public authority, without a domain: refused before it is sent,
+    // from Settings and from the shell alike.
+    let mut public = first.clone();
+    public["802-1x"] = json!({"eap": ["peap"], "identity": "asha", "phase2-auth": "mschapv2", "password-flags": 2, "system-ca-certs": true});
+    assert!(boswas_services::profile::parse(&public).is_err());
+    public["802-1x"]["domain-suffix-match"] = json!("com");
+    assert!(boswas_services::profile::parse(&public).is_err(), "a top-level domain matches everybody's certificate");
+    nm.add_access_point(1, b"Corp", 80, ENTERPRISE);
+    harness.events.latest("the network", network, |state| state.access_points.iter().any(|ap| ap.ssid == "Corp"));
+    let mut bare = login(true);
+    bare.domain = String::new();
+    services.send(Command::WifiConnectEnterprise { ssid: "Corp".into(), login: bare });
+    harness.events.latest("no domain refused", network, |state| state.error.as_deref().is_some_and(|e| e.contains("domain")));
+    assert!(nm.peer.calls("AddAndActivateConnection").is_empty());
 }
 
 #[test]

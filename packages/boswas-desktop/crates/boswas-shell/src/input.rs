@@ -826,6 +826,7 @@ impl Shell {
         match ui::navigate(&surface.hits, self.st.focus.as_ref(), nav) {
             Some(action) => {
                 self.st.focus = Some(action);
+                self.a11y.moved_by_keyboard();
                 self.mark(role);
                 true
             }
@@ -840,6 +841,14 @@ impl Shell {
         };
         if !self.surfaces[index].hits.iter().any(|h| h.action == action) {
             return false;
+        }
+        if !self.a11y.may_press(&action) {
+            // A screen reader's request (which any program can send) put
+            // the keyboard on "Allow", "Show password" or the like: the
+            // key is taken, and the person moves there themselves first.
+            self.a11y.announce("To use this button, move to it with Tab, then press Enter.");
+            self.mark(Role::Taskbar);
+            return true;
         }
         self.activate(action, index);
         true
@@ -1100,6 +1109,11 @@ impl Shell {
     fn dialog_key(&mut self, event: &KeyEvent, typed: Option<&str>) {
         let shift = self.modifiers.shift;
         let ctrl = self.modifiers.ctrl;
+        // A dialog a network, a device or a program just opened: keys meant
+        // for something else are dropped for a moment (dialogs.rs).
+        if event.keysym != Keysym::Escape && !self.st.dialog.as_ref().is_some_and(|dialog| dialog.takes_keys(Instant::now())) {
+            return;
+        }
         match event.keysym {
             Keysym::Escape => return self.dialog_cancel(),
             Keysym::Return | Keysym::KP_Enter => {

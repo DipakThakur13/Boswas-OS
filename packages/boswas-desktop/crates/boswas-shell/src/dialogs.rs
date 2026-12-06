@@ -8,7 +8,7 @@ use boswas_ui::tokens::tokens;
 use crate::{
     action::Action,
     state::State,
-    ui::{ramp, ButtonKind, Frame, Rect, TextField},
+    ui::{ramp, ButtonKind, Echo, Frame, Rect, TextField},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +81,8 @@ pub struct AuthDialog {
     pub message: Option<(String, bool)>,
     /// An answer was sent and the result is awaited.
     pub busy: bool,
+    /// When it appeared (a program asked; Dialog::takes_keys).
+    pub opened: std::time::Instant,
 }
 
 impl AuthDialog {
@@ -94,6 +96,7 @@ impl AuthDialog {
             reveal: false,
             message: None,
             busy: false,
+            opened: std::time::Instant::now(),
         }
     }
 
@@ -265,6 +268,26 @@ impl Dialog {
         }
     }
 
+    /// Whether keys reach the dialog `now`. A dialog that something other
+    /// than the person opened (a network asking for its password again, a
+    /// device nearby asking to pair, a program asking for the screen or
+    /// for an administrator's password) takes the keyboard while the
+    /// person may be typing for something else: for [`SCREEN_GUARD`] after
+    /// it appears, what they type (and their Enter) is dropped instead of
+    /// becoming a passphrase, a PIN or a password. Escape, which only
+    /// turns it down, always works.
+    pub fn takes_keys(&self, now: std::time::Instant) -> bool {
+        let appeared = match self {
+            Dialog::Screen { opened, .. } => *opened,
+            Dialog::Auth(auth) => auth.opened,
+            Dialog::Secret(secret) => secret.opened,
+            Dialog::Pairing(pairing) => pairing.opened,
+            Dialog::Chooser(chooser) => chooser.opened,
+            Dialog::Confirm { .. } | Dialog::Run(_) | Dialog::Enterprise(_) => return true,
+        };
+        now.saturating_duration_since(appeared) >= SCREEN_GUARD
+    }
+
     /// Whether Enter alone answers the dialog: never where agreeing is a
     /// deliberate click (screen capture, pairing without a typed code).
     pub fn enter_answers(&self) -> bool {
@@ -395,8 +418,9 @@ pub fn draw(f: &mut Frame, st: &State, dialog: &Dialog, panel: Rect) {
             } else {
                 auth.prompt.trim_end_matches([':', ' '])
             };
-            let masked = !auth.echo && !auth.reveal;
-            f.text_box(field, &auth.field, placeholder, !auth.busy && !auth.prompt.is_empty(), masked, 10.0, 40.0);
+            // An answer the helper does not echo (a password) is a secret.
+            let echo = if auth.echo { Echo::Plain } else { Echo::Secret { shown: auth.reveal } };
+            f.text_box(field, &auth.field, placeholder, !auth.busy && !auth.prompt.is_empty(), echo, 10.0, 40.0);
             if !auth.echo {
                 let eye = if auth.reveal { "eye-closed-symbolic" } else { "eye-open-symbolic" };
                 f.icon_button(Rect::new(field.right() - 34.0, field.y + 2.0, 28.0, 28.0), eye, if auth.reveal { "Hide" } else { "Show" }, Action::Dialog(Act::Reveal));
@@ -445,7 +469,7 @@ pub fn draw(f: &mut Frame, st: &State, dialog: &Dialog, panel: Rect) {
             f.text_wrapped("Type the name of an application or a command to start it.", x, panel.y + 52.0, w, 2, &ramp("caption", theme.text_secondary));
             let field = Rect::new(x, panel.y + 80.0, w, 32.0);
             f.area(field, Action::Dialog(Act::Field));
-            f.text_box(field, &run.field, "Command", true, false, 10.0, 10.0);
+            f.text_box(field, &run.field, "Command", true, Echo::Plain, 10.0, 10.0);
             if let Some(error) = &run.error {
                 f.text_left(error, Rect::new(x, field.bottom() + 2.0, w, 18.0), &ramp("caption", theme.danger));
             }
@@ -536,6 +560,35 @@ mod tests {
         many.users = (0..40).map(|i| format!("admin{i}")).collect();
         let auth = AuthDialog::new(many);
         assert_eq!(auth.choices().len(), MAX_USERS);
+    }
+
+    #[test]
+    fn dialogs_something_else_opened_drop_keys_for_a_moment() {
+        use boswas_services::{PairingKind, PairingRequest, SecretKind, SecretRequest};
+        let secret = crate::netprompt::SecretDialog::new(SecretRequest {
+            id: 1, kind: SecretKind::Wifi, connection: "Home".into(), vpn_type: String::new(), message: String::new(),
+            fields: Vec::new(), remember: None, retry: true,
+        });
+        let pairing = crate::btagent::PairingDialog::new(PairingRequest {
+            id: 2, address: "AA:BB:CC:00:00:01".into(), name: "Headphones".into(), icon: String::new(), kind: PairingKind::EnterPin, solicited: false,
+        });
+        let remote = [
+            Dialog::Secret(secret),
+            Dialog::Pairing(pairing),
+            Dialog::Chooser(crate::chooser::ChooserDialog::new(3, Vec::new())),
+            Dialog::Screen { id: 4, program: "recorder".into(), opened: std::time::Instant::now() },
+            Dialog::Auth(AuthDialog::new(request())),
+        ];
+        // Just after the last of them appeared.
+        let latest = std::time::Instant::now();
+        for dialog in &remote {
+            assert!(!dialog.takes_keys(latest), "typing meant for another window is dropped");
+            assert!(dialog.takes_keys(latest + SCREEN_GUARD), "then the dialog is the person's");
+        }
+        // What the person opened takes keys at once.
+        for dialog in [Dialog::Run(RunDialog::new(None)), Dialog::Enterprise(crate::netprompt::EnterpriseDialog::new("Office".into()))] {
+            assert!(dialog.takes_keys(std::time::Instant::now()));
+        }
     }
 
     #[test]

@@ -12,8 +12,11 @@
 //!   alone and the keys pressed while that modifier is held reach nobody
 //!   else
 //! * a process the compositor did not start is refused
-//! * with the whole keyboard grabbed, Super+Ctrl+Enter still stops the
-//!   screen reader, and every grab ends with it
+//! * the screen reader inherits no Python, GTK or loader paths from the
+//!   session and does not read the person's own Python packages
+//! * with the whole keyboard grabbed, and Super and Ctrl asked for as its
+//!   modifiers, Super+Ctrl+Enter still stops the screen reader, and every
+//!   grab ends with it
 //!
 //! The tests need `dbus-daemon`; where it is not installed they pass
 //! without running.
@@ -44,6 +47,8 @@ const KEY_LEFTMETA: u32 = 125;
 const SYM_G: u32 = 0x67;
 const SYM_H: u32 = 0x68;
 const SYM_INSERT: u32 = 0xff63;
+const SYM_SUPER_L: u32 = 0xffeb;
+const SYM_CONTROL_L: u32 = 0xffe3;
 
 fn installed(program: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
@@ -97,11 +102,18 @@ struct Compositor {
 
 impl Compositor {
     fn start(bus: &Bus) -> Self {
+        Self::start_with(bus, "[]", "")
+    }
+
+    /// With `shell` as `[shell] command` (a `--greeter` argument makes it
+    /// the login screen's compositor) and `role` added to the screen
+    /// reader's role.
+    fn start_with(bus: &Bus, shell: &str, role: &str) -> Self {
         let runtime = tempfile::Builder::new().prefix("bwsr").tempdir_in("/tmp").unwrap();
         let exe = std::env::current_exe().unwrap();
         let helper = format!("[{:?}, \"screen_reader_helper\", \"--exact\", \"--ignored\", \"--nocapture\"]", exe.to_str().unwrap());
         let config = format!(
-            "[shell]\ncommand = []\n[lock]\nidle_seconds = 0\ncommand = []\n[appearance]\nreduced_motion = true\n[policy]\nlock_idle_max_seconds = 0\nprivileged_protocols = \"all\"\n[screen_reader]\nshortcut = true\ncommand = {helper}\n"
+            "[shell]\ncommand = {shell}\n[lock]\nidle_seconds = 0\ncommand = []\n[appearance]\nreduced_motion = true\n[policy]\nlock_idle_max_seconds = 0\nprivileged_protocols = \"all\"\n[screen_reader]\nshortcut = true\ncommand = {helper}\n"
         );
         let config_path = runtime.path().join("compositor.toml");
         std::fs::write(&config_path, config).unwrap();
@@ -112,7 +124,11 @@ impl Compositor {
             .env("XDG_RUNTIME_DIR", runtime.path())
             .env("XDG_CONFIG_HOME", runtime.path().join("config"))
             .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
-            .env("BOSWAS_TEST_ROLE", "screen-reader")
+            // Put into the session by some program: the screen reader must
+            // not load code from where they say.
+            .env("PYTHONPATH", "/nonexistent-boswas/python")
+            .env("GTK_MODULES", "boswas-test-module")
+            .env("BOSWAS_TEST_ROLE", format!("screen-reader{role}"))
             .env("BOSWAS_TEST_OUT", runtime.path().join("reader.out"))
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("WAYLAND_SOCKET")
@@ -311,6 +327,10 @@ fn the_screen_reader_hears_the_keyboard_and_takes_only_its_keys() {
     let reply = compositor.call(json!({"cmd": "screen-reader", "on": true}));
     assert_eq!(reply["data"]["running"], true, "{reply}: {}", compositor.log());
     wait_for("the screen reader to watch the keyboard", || compositor.reader_lines().iter().any(|l| l == "ready").then_some(()));
+    // It was started without the session's code paths, and without the
+    // person's own Python packages.
+    let env: Vec<String> = compositor.reader_lines().into_iter().filter(|l| l.starts_with("env ")).collect();
+    assert_eq!(env, ["env PYTHONNOUSERSITE=1", "env PYTHONPATH=", "env GTK_MODULES="]);
 
     // A key it watches: the window gets it, and the screen reader hears it.
     tap(&compositor, KEY_H);
@@ -357,13 +377,97 @@ fn the_screen_reader_hears_the_keyboard_and_takes_only_its_keys() {
     assert!(log.contains("screen reader stopped"), "{log}");
 }
 
+/// A window asked for, and what the compositor said to it.
+#[derive(Default)]
+struct Opener {
+    configured: bool,
+    closed: bool,
+}
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Opener {
+    fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<xdg_wm_base::XdgWmBase, ()> for Opener {
+    fn event(_: &mut Self, base: &xdg_wm_base::XdgWmBase, event: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            base.pong(serial);
+        }
+    }
+}
+
+impl Dispatch<xdg_surface::XdgSurface, ()> for Opener {
+    fn event(state: &mut Self, surface: &xdg_surface::XdgSurface, event: xdg_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_surface::Event::Configure { serial } = event {
+            surface.ack_configure(serial);
+            state.configured = true;
+        }
+    }
+}
+
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Opener {
+    fn event(state: &mut Self, _: &xdg_toplevel::XdgToplevel, event: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_toplevel::Event::Close = event {
+            state.closed = true;
+        }
+    }
+}
+
+delegate_noop!(Opener: ignore wl_compositor::WlCompositor);
+delegate_noop!(Opener: ignore wl_surface::WlSurface);
+
+/// Asks for a window on `conn` and waits until it is configured (`true`)
+/// or asked to close (`false`).
+fn ask_for_window(conn: &Connection) -> bool {
+    let (globals, mut queue) = registry_queue_init::<Opener>(conn).unwrap();
+    let qh = queue.handle();
+    let compositor: wl_compositor::WlCompositor = globals.bind(&qh, 1..=4, ()).unwrap();
+    let wm: xdg_wm_base::XdgWmBase = globals.bind(&qh, 1..=3, ()).unwrap();
+    let surface = compositor.create_surface(&qh, ());
+    let xdg = wm.get_xdg_surface(&surface, &qh, ());
+    let toplevel = xdg.get_toplevel(&qh, ());
+    toplevel.set_app_id("com.boswas.test.help".into());
+    surface.commit();
+    let mut state = Opener::default();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !state.configured && !state.closed {
+        assert!(Instant::now() < deadline, "the compositor said nothing to the window");
+        queue.roundtrip(&mut state).unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::mem::forget((toplevel, xdg, surface));
+    state.configured && !state.closed
+}
+
+#[test]
+fn the_login_screen_shows_no_window_but_the_greeters_and_the_screen_readers() {
+    if !installed("dbus-daemon") {
+        eprintln!("dbus-daemon is not installed: skipped");
+        return;
+    }
+    let bus = Bus::start();
+    // `--greeter`: the login screen's compositor (the greeter is a stand-in
+    // that waits).
+    let compositor = Compositor::start_with(&bus, "[\"/bin/sh\", \"-c\", \"exec sleep 15\", \"--greeter\"]", "-window");
+    // A program of the login screen's account (a help or web browser the
+    // screen reader opened) asks for a window: it is told to close.
+    assert!(!ask_for_window(&compositor.wayland()), "another program's window is not shown");
+    // The screen reader's own window (its preferences) is shown.
+    let reply = compositor.call(json!({"cmd": "screen-reader", "on": true}));
+    assert_eq!(reply["data"]["running"], true, "{reply}: {}", compositor.log());
+    wait_for("the screen reader's window", || compositor.reader_lines().into_iter().find(|l| l.starts_with("window ")));
+    assert_eq!(compositor.reader_lines().iter().filter(|l| l.starts_with("window ")).collect::<Vec<_>>(), ["window shown"]);
+    assert!(compositor.log().contains("was not shown"), "{}", compositor.log());
+}
+
 /// This test binary, started by the compositor as the screen reader: it
 /// asks for the keyboard as libatspi's a11y-manager device does for Orca
 /// 48 and writes down what it hears.
 #[test]
 #[ignore = "the screen reader the compositor starts in the test above"]
 fn screen_reader_helper() {
-    if std::env::var("BOSWAS_TEST_ROLE").as_deref() != Ok("screen-reader") {
+    let role = std::env::var("BOSWAS_TEST_ROLE").unwrap_or_default();
+    if !role.starts_with("screen-reader") {
         return;
     }
     let out = PathBuf::from(std::env::var("BOSWAS_TEST_OUT").unwrap());
@@ -371,6 +475,15 @@ fn screen_reader_helper() {
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&out).unwrap();
         writeln!(file, "{line}").unwrap();
     };
+    if role == "screen-reader-window" {
+        // Its own window, on the compositor that started it.
+        let display = std::env::var("WAYLAND_DISPLAY").unwrap();
+        let runtime = PathBuf::from(std::env::var("XDG_RUNTIME_DIR").unwrap_or_default());
+        let socket = if display.starts_with('/') { PathBuf::from(&display) } else { runtime.join(&display) };
+        let conn = Connection::from_socket(UnixStream::connect(socket).unwrap()).unwrap();
+        write(if ask_for_window(&conn) { "window shown" } else { "window refused" });
+        return;
+    }
     let bus = zbus::blocking::Connection::session().expect("the session bus");
     bus.request_name("org.gnome.Orca.KeyboardMonitor").unwrap();
     let rule = zbus::MatchRule::builder()
@@ -397,7 +510,12 @@ fn screen_reader_helper() {
         assert!(Instant::now() < deadline, "the keyboard monitor never answered");
         std::thread::sleep(Duration::from_millis(50));
     }
-    call("SetKeyGrabs", &(vec![SYM_INSERT], vec![(SYM_G, 0)]), true).unwrap();
+    // Super and Ctrl asked for as its modifiers too: they are not given
+    // (Super+Ctrl+Enter must keep working).
+    call("SetKeyGrabs", &(vec![SYM_INSERT, SYM_SUPER_L, SYM_CONTROL_L], vec![(SYM_G, 0)]), true).unwrap();
+    for name in ["PYTHONNOUSERSITE", "PYTHONPATH", "GTK_MODULES"] {
+        write(&format!("env {name}={}", std::env::var(name).unwrap_or_default()));
+    }
     write("ready");
     let grab_file = out.with_file_name("grab-all");
     let mut grabbed = false;

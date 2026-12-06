@@ -41,6 +41,9 @@ pub struct ChooserDialog {
     pub id: u64,
     pub monitors: Vec<Monitor>,
     pub selected: Option<usize>,
+    /// When it appeared: keys typed for something else in the first
+    /// moment do not answer it (dialogs::Dialog::takes_keys).
+    pub opened: std::time::Instant,
 }
 
 impl ChooserDialog {
@@ -48,7 +51,7 @@ impl ChooserDialog {
         monitors.truncate(MAX_OUTPUTS);
         // One monitor: it is chosen already, the person confirms.
         let selected = (monitors.len() == 1).then_some(0);
-        Self { id, monitors, selected }
+        Self { id, monitors, selected, opened: std::time::Instant::now() }
     }
 
     pub fn choose(&mut self, index: usize) {

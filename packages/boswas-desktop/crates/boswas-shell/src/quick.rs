@@ -10,7 +10,7 @@ use crate::{
     glyph::Glyph,
     state::State,
     svc::{profile_name, wifi_icon},
-    ui::{ramp, ButtonKind, Frame, Rect, TextField},
+    ui::{ramp, ButtonKind, Echo, Frame, Rect, TextField},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -501,7 +501,7 @@ fn draw_wifi(f: &mut Frame, st: &State, panel: Rect) {
         if pass {
             let field = Rect::new(row.x + 12.0, y, row.w - 24.0, 32.0);
             f.area(field, Action::Quick(Act::PassphraseField));
-            f.text_box(field, &st.quick.passphrase, "Enter the network passphrase", st.quick.editing, !st.quick.reveal, 10.0, 40.0);
+            f.text_box(field, &st.quick.passphrase, "Enter the network passphrase", st.quick.editing, Echo::Secret { shown: st.quick.reveal }, 10.0, 40.0);
             let eye = if st.quick.reveal { "eye-closed-symbolic" } else { "eye-open-symbolic" };
             f.icon_button(Rect::new(field.right() - 34.0, field.y + 2.0, 28.0, 28.0), eye, if st.quick.reveal { "Hide" } else { "Show" }, Action::Quick(Act::Reveal));
             y += 40.0;

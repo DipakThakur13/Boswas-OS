@@ -1002,8 +1002,12 @@ async fn save_profile(conn: &Connection, uuid: Option<&str>, profile: &Profile, 
         }
     };
     let mut settings: NmSettings<'_> = profile::to_settings(profile);
+    let kept = profile::kept(profile);
     match uuid {
         None => {
+            if !kept.is_empty() {
+                return Err("A new connection has no saved certificate to keep: choose the file.".into());
+            }
             if let Some(owner) = private_owner(conn, users_file).await {
                 settings.entry("connection".into()).or_default().insert("permissions".into(), Value::from(vec![format!("user:{owner}:")]));
             }
@@ -1037,6 +1041,16 @@ async fn save_profile(conn: &Connection, uuid: Option<&str>, profile: &Profile, 
                 } else {
                     merged.insert(name, values);
                 }
+            }
+            // A certificate the person kept is the saved one; when there
+            // is none, nothing is saved rather than a check left out.
+            for (name, key) in kept {
+                let value = saved
+                    .get(&name)
+                    .and_then(|values| values.get(&key))
+                    .and_then(|value| value.try_clone().ok())
+                    .ok_or_else(|| "The saved certificate is not there any more: choose the file again.".to_owned())?;
+                merged.entry(name).or_default().insert(key, Value::from(value));
             }
             call_raw(conn, SAVE_TIMEOUT, NM, path.as_str(), NM_CONNECTION, "Update", &(merged,)).await.map_err(refused)?;
             Ok(uuid.to_owned())

@@ -15,7 +15,7 @@ use crate::{
     action::Action,
     clipboard::{file_name, path_of, Clip, Content},
     state::State,
-    ui::{ramp, text_scale, ButtonKind, Frame, Nav, Rect, Resources, TextField},
+    ui::{ramp, text_scale, ButtonKind, Echo, Frame, Nav, Rect, Resources, TextField},
     Role, Shell,
 };
 
@@ -164,7 +164,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
     }
     if let Some(rect) = lay.search {
         f.area(rect, Action::Clip(Act::Search));
-        f.text_box(rect, &st.clipview.search, "Search", true, false, 34.0, 8.0);
+        f.text_box(rect, &st.clipview.search, "Search", true, Echo::Plain, 34.0, 8.0);
         symbol(f, "edit-find-symbolic", Rect::new(rect.x + 10.0, rect.y + (rect.h - 16.0) / 2.0, 16.0, 16.0), theme.text_secondary);
     }
     if lay.total == 0 && st.clips.enabled {

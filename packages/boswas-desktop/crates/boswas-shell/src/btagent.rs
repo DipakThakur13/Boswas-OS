@@ -14,7 +14,7 @@ use boswas_services::{PairingKind, PairingRequest, Secret};
 use crate::{
     action::Action,
     dialogs::{self, Act},
-    ui::{ramp, Frame, Rect, TextField},
+    ui::{ramp, Echo, Frame, Rect, TextField},
 };
 
 pub const WIDTH: f32 = 440.0;
@@ -134,7 +134,7 @@ pub fn draw(f: &mut Frame, dialog: &PairingDialog, panel: Rect) {
             let placeholder = if matches!(dialog.request.kind, PairingKind::EnterPin) { "PIN" } else { "6-digit code" };
             let field = Rect::new(x, y + 8.0, w, 32.0);
             f.area(field, Action::Dialog(Act::Field));
-            f.text_box(field, &dialog.field, placeholder, true, false, 10.0, 10.0);
+            f.text_box(field, &dialog.field, placeholder, true, Echo::Plain, 10.0, 10.0);
         }
         PairingKind::ShowPin(pin) => code(f, Rect::new(x, y, w, 64.0), pin, None),
         PairingKind::ShowPasskey { passkey, entered } => code(f, Rect::new(x, y, w, 64.0), &passkey_text(*passkey), Some(*entered as usize)),

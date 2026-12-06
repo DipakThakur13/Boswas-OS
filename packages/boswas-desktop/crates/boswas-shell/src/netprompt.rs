@@ -16,7 +16,7 @@ use crate::{
     action::Action,
     dialogs::{self, Act},
     glyph::Glyph,
-    ui::{ramp, ButtonKind, Frame, Rect, TextField},
+    ui::{ramp, ButtonKind, Echo, Frame, Rect, TextField},
 };
 
 pub const WIDTH: f32 = 460.0;
@@ -46,6 +46,8 @@ pub struct SecretDialog {
     /// Signing in with what was typed (OpenConnect): the text to show.
     pub working: Option<String>,
     pub error: Option<String>,
+    /// When NetworkManager's question appeared (dialogs::Dialog::takes_keys).
+    pub opened: std::time::Instant,
 }
 
 impl SecretDialog {
@@ -64,7 +66,7 @@ impl SecretDialog {
         // The keyboard starts in the first field that needs typing.
         let active = request.fields.iter().zip(&fields).position(|(field, text)| !field.optional && text.is_empty()).unwrap_or(0);
         let remember = request.remember.unwrap_or(false);
-        Self { request, fields, active, reveal: false, remember, working: None, error: None }
+        Self { request, fields, active, reveal: false, remember, working: None, error: None, opened: std::time::Instant::now() }
     }
 
     /// Whether the answer can be sent: nothing on its way and every field
@@ -216,7 +218,8 @@ pub fn checkbox(f: &mut Frame, rect: Rect, label: &str, on: bool, enabled: bool,
 #[allow(clippy::too_many_arguments)]
 fn field_box(f: &mut Frame, rect: Rect, text: &TextField, placeholder: &str, focused: bool, secret: bool, reveal: bool, index: usize) {
     f.area(rect, Action::Dialog(Act::Input(index)));
-    f.text_box(rect, text, placeholder, focused, secret && !reveal, 10.0, if secret { 40.0 } else { 10.0 });
+    let echo = if secret { Echo::Secret { shown: reveal } } else { Echo::Plain };
+    f.text_box(rect, text, placeholder, focused, echo, 10.0, if secret { 40.0 } else { 10.0 });
     if secret && focused {
         let eye = if reveal { "eye-closed-symbolic" } else { "eye-open-symbolic" };
         f.icon_button(Rect::new(rect.right() - 34.0, rect.y + 2.0, 28.0, 28.0), eye, if reveal { "Hide" } else { "Show" }, Action::Dialog(Act::Reveal));
@@ -318,8 +321,15 @@ impl EnterpriseDialog {
         shown
     }
 
+    /// Whether Connect works: a user name and a password, and with the
+    /// system's authorities the domain of the network's certificate
+    /// (without it any public certificate would pass, a look-alike
+    /// network's too).
     pub fn ready(&self) -> bool {
-        !self.busy && !self.fields[IDENTITY].text().trim().is_empty() && !self.fields[PASSWORD].is_empty()
+        !self.busy
+            && !self.fields[IDENTITY].text().trim().is_empty()
+            && !self.fields[PASSWORD].is_empty()
+            && (self.ca != CaChoice::System || boswas_services::profile::narrowing_domain(self.fields[DOMAIN].text().trim()))
     }
 
     pub fn choose(&mut self, choice: Choice) {
@@ -425,7 +435,7 @@ pub fn draw_enterprise(f: &mut Frame, dialog: &EnterpriseDialog, panel: Rect) {
         y += 44.0;
     }
     let enabled = !dialog.busy;
-    let placeholders = ["User name", "Password", "Domain the server's certificate is for (radius.example.com)", "Anonymous identity (optional)"];
+    let placeholders = ["User name", "Password", "Domain, such as radius.example.com (required)", "Anonymous identity (optional)"];
     let field = |f: &mut Frame, index: usize, y: f32| {
         field_box(f, Rect::new(x, y, w, 32.0), &dialog.fields[index], placeholders[index], enabled && dialog.active == index, index == PASSWORD, dialog.reveal, index);
     };
@@ -549,6 +559,12 @@ mod tests {
         dialog.field().unwrap().insert("pw");
         assert!(dialog.next_field(false));
         assert_eq!(dialog.active, DOMAIN);
+        // The system's authorities sign certificates for anybody: Connect
+        // waits for the domain the network's certificate must be for.
+        assert!(!dialog.ready(), "no domain");
+        dialog.field().unwrap().insert("com");
+        assert!(!dialog.ready(), "a top-level domain matches every certificate under it");
+        dialog.field().unwrap().clear();
         dialog.field().unwrap().insert("radius.example.com");
         assert!(!dialog.next_field(false), "the anonymous identity is under More options");
         assert!(dialog.ready());

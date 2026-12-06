@@ -14,6 +14,13 @@ asks for it each time the connection starts. No profile asks for agent-owned sto
 keyring.
 
 Reading a profile to edit it uses nmcli's terse query (parse_8021x, parse_vpn); secrets are never read.
+A saved CA certificate cannot be read back (nmcli shows NetworkManager's copy as "<hidden>"), so editing
+offers "Keep the current certificate", sent as ``{"keep": true}``: the services put the saved one back. An
+edit never checks the server less than the saved profile did unless the person chooses so.
+
+The system's certificate authorities are used only together with a domain (``domain-suffix-match``):
+without one, any certificate any public authority issued to anybody would pass, and a look-alike network
+nearby would receive the password.
 """
 
 from __future__ import annotations
@@ -33,6 +40,8 @@ EAP_METHODS = {"peap": "Protected EAP (PEAP)", "ttls": "Tunneled TLS (TTLS)", "t
 INNER_METHODS = {"peap": ("mschapv2", "gtc"), "ttls": ("mschapv2", "pap", "chap", "mschap", "gtc")}
 INNER_LABELS = {"mschapv2": "MSCHAPv2", "gtc": "GTC", "pap": "PAP", "chap": "CHAP", "mschap": "MSCHAP"}
 CA_CHOICES = {"system": "Use system certificates", "file": "Use a certificate file", "none": "Do not validate"}
+CA_KEEP = "Keep the current certificate"      # offered when an edited profile has one
+NO_DOMAIN = "Type the domain of the network's certificate, such as radius.example.com."
 
 VPN_SERVICES = {
     "openconnect": "org.freedesktop.NetworkManager.openconnect",
@@ -78,6 +87,9 @@ def _der_sequence(data: bytes) -> tuple[bytes, bytes] | None:
 
 def certificate_format(data: bytes) -> str:
     """"cert", "key", "pkcs12" or "" for bytes that are none of them (PEM, DER or PKCS#12 by structure)."""
+    # NetworkManager takes bytes that start so as a file path or a token's URI, whatever follows.
+    if data.startswith((b"file://", b"pkcs11:")):
+        return ""
     try:
         text = data.decode("ascii")
     except UnicodeDecodeError:
@@ -154,13 +166,20 @@ class Eap:
     password: str = ""                # "" keeps the saved one when a profile is edited
     remember: bool = True             # NetworkManager keeps the password; otherwise asked every time
     anonymous: str = ""
-    ca: str = "system"                # system, file, none
+    ca: str = "system"                # system, file, none; keep (an edited profile's saved certificate)
     ca_file: str = ""
     domain: str = ""                  # the server certificate must be for this domain
     client_cert: str = ""             # TLS
     private_key: str = ""             # TLS (may be the same PKCS#12 file as the certificate)
     key_password: str = ""
     editing: bool = False             # an existing profile: an empty password keeps the saved one
+
+
+def narrowing_domain(text: str) -> bool:
+    """A domain that narrows the system's authorities to one organisation's server: every name of at least
+    two labels (example.com, not com, which any certificate under it would match). As the services check."""
+    return bool(text) and bool(DOMAIN_RE.fullmatch(text)) and all(
+        len([label for label in name.strip(".*").split(".") if label]) >= 2 for name in text.split(";"))
 
 
 def eap_problem(eap: Eap) -> str:
@@ -180,10 +199,13 @@ def eap_problem(eap: Eap) -> str:
         problem = certificate_problem(eap.ca_file, "ca")
         if problem:
             return f"CA certificate: {problem}"
-    elif eap.ca not in ("system", "none"):
+    elif eap.ca not in ("system", "none") and not (eap.ca == "keep" and eap.editing):
         return "Choose how the network's certificate is checked."
-    if eap.ca != "none" and eap.domain and not DOMAIN_RE.fullmatch(eap.domain.strip()):
+    if eap.ca != "none" and eap.domain.strip() and not DOMAIN_RE.fullmatch(eap.domain.strip()):
         return "The domain is a name such as radius.example.com."
+    # Every public authority signs certificates for somebody: only the domain narrows them to this network's.
+    if eap.ca == "system" and not narrowing_domain(eap.domain.strip()):
+        return NO_DOMAIN
     if eap.method == "tls":
         problem = certificate_problem(eap.client_cert, "client")
         if problem:
@@ -218,6 +240,8 @@ def eap_settings(eap: Eap) -> dict:
     settings["system-ca-certs"] = eap.ca == "system"
     if eap.ca == "file":
         settings["ca-cert"] = eap.ca_file
+    elif eap.ca == "keep":
+        settings["ca-cert"] = {"keep": True}      # the services put the saved certificate back
     if eap.ca != "none" and eap.domain.strip():
         settings["domain-suffix-match"] = eap.domain.strip()
     return settings
@@ -333,7 +357,8 @@ def vpn_profile(vpn: Vpn) -> dict:
 # --- reading a profile to edit it ----------------------------------------------------------------------------
 
 EAP_FIELDS = ("connection.id,connection.uuid,802-1x.eap,802-1x.identity,802-1x.anonymous-identity,"
-              "802-1x.phase2-auth,802-1x.domain-suffix-match,802-1x.system-ca-certs,802-1x.password-flags")
+              "802-1x.phase2-auth,802-1x.domain-suffix-match,802-1x.system-ca-certs,802-1x.ca-cert,"
+              "802-1x.password-flags")
 VPN_FIELDS = "connection.id,connection.uuid,vpn.service-type,vpn.user-name,vpn.data"
 
 
@@ -345,9 +370,16 @@ def parse_8021x(text: str) -> Eap | None:
     if not method:
         return None
     flags = first("802-1x.password-flags")
+    # A CA certificate shows as "<hidden>" (NetworkManager's copy of its bytes), a path or a token's URI: it
+    # is kept as it is unless the person chooses otherwise. "Do not validate" only when nothing checks.
+    if first("802-1x.system-ca-certs") == "yes":
+        ca = "system"
+    elif first("802-1x.ca-cert"):
+        ca = "keep"
+    else:
+        ca = "none"
     return Eap(method=method if method in EAP_METHODS else "peap", inner=first("802-1x.phase2-auth") or "mschapv2",
-               identity=first("802-1x.identity"), anonymous=first("802-1x.anonymous-identity"),
-               ca="system" if first("802-1x.system-ca-certs") == "yes" else "none",
+               identity=first("802-1x.identity"), anonymous=first("802-1x.anonymous-identity"), ca=ca,
                domain=first("802-1x.domain-suffix-match"),
                remember=not flags.startswith(("1", "2", "3")) and "not saved" not in flags, editing=True)
 

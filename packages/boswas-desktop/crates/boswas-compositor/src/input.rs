@@ -921,10 +921,10 @@ impl Boswas {
                 }
             }
             // Super+Ctrl+C and Super+Ctrl+Enter only where Settings turned
-            // their shortcuts on.
+            // their shortcuts on (a running screen reader is always stopped).
             let allowed = |action: &Action| match action {
                 Action::ToggleColorFilter => data.config.color_filter.shortcut,
-                Action::ScreenReader => data.config.screen_reader.shortcut,
+                Action::ScreenReader => data.screen_reader_shortcut(),
                 _ => true,
             };
             match shortcut(&data.config.bindings, mods, sym, modified, locked, inhibited).filter(allowed) {

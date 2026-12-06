@@ -75,14 +75,16 @@ class EapTest(unittest.TestCase):
         self.assertEqual((settings["private-key-password"], settings["private-key-password-flags"]), ("k", 0))
         self.assertNotIn("phase2-auth", settings)
         # One PKCS#12 file holds both.
-        bundle = nmp.eap_settings(nmp.Eap(method="tls", identity="asha", client_cert=p12, remember=False))
+        bundle = nmp.eap_settings(nmp.Eap(method="tls", identity="asha", client_cert=p12, remember=False,
+                                          domain="radius.example.com"))
         self.assertEqual((bundle["client-cert"], bundle["private-key"], bundle["private-key-password-flags"]),
                          (p12, p12, 2))
         # The wrong file in the wrong place is refused before anything is sent.
         self.assertIn("key, not a certificate", nmp.eap_problem(nmp.Eap(method="tls", identity="a", ca="file",
                                                                          ca_file=key, client_cert=cert)))
         self.assertIn("certificate, not a private key",
-                      nmp.eap_problem(nmp.Eap(method="tls", identity="a", client_cert=cert, private_key=cert)))
+                      nmp.eap_problem(nmp.Eap(method="tls", identity="a", client_cert=cert, private_key=cert,
+                                              domain="radius.example.com")))
 
     def test_what_cannot_work_is_refused(self):
         for eap in (nmp.Eap(identity=""), nmp.Eap(identity="a\nb", password="p"), nmp.Eap(identity="a"),
@@ -93,20 +95,60 @@ class EapTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 nmp.eap_settings(eap)
         # Editing: an empty password keeps the saved one.
-        self.assertEqual(nmp.eap_problem(nmp.Eap(identity="a", editing=True)), "")
-        self.assertNotIn("password", nmp.eap_settings(nmp.Eap(identity="a", editing=True)))
+        self.assertEqual(nmp.eap_problem(nmp.Eap(identity="a", domain="radius.example.com", editing=True)), "")
+        self.assertNotIn("password", nmp.eap_settings(nmp.Eap(identity="a", domain="radius.example.com",
+                                                              editing=True)))
+
+    def test_the_system_authorities_are_trusted_only_for_a_domain(self):
+        # Any public authority signs certificates for anybody: without a domain (or with a top-level one) a
+        # look-alike network with any such certificate would receive the password.
+        for domain in ("", "  ", "com", ".org", "*.net"):
+            eap = nmp.Eap(identity="asha@example.com", password="pw", ca="system", domain=domain)
+            self.assertEqual(nmp.eap_problem(eap), nmp.NO_DOMAIN, domain)
+            with self.assertRaises(ValueError):
+                nmp.eap_settings(eap)
+        for domain in ("radius.example.com", "example.com", "nps.example.com;radius.example.org"):
+            self.assertEqual(nmp.eap_problem(nmp.Eap(identity="a", password="p", domain=domain)), "", domain)
+        # With the organisation's own authority, or (warned) none, the domain is up to the person.
+        files = Files()
+        ca = files.write("ca.pem", CERT)
+        self.assertEqual(nmp.eap_problem(nmp.Eap(identity="a", password="p", ca="file", ca_file=ca)), "")
+        self.assertEqual(nmp.eap_problem(nmp.Eap(identity="a", password="p", ca="none")), "")
+        self.assertTrue(nmp.eap_problem(nmp.Eap(identity="a", password="p", ca="keep")), "nothing to keep")
+
+    def test_editing_keeps_the_saved_certificate_and_domain(self):
+        # The review's case: a profile that checks with a CA file and a domain, edited to change the password.
+        shown = "\n".join([
+            "connection.id:Office", "connection.uuid:" + UUID, "802-1x.eap:peap", "802-1x.identity:asha@example.com",
+            "802-1x.anonymous-identity:", "802-1x.phase2-auth:mschapv2",
+            "802-1x.domain-suffix-match:radius.example.com", "802-1x.system-ca-certs:no", "802-1x.ca-cert:<hidden>",
+            "802-1x.password-flags:0 (none)",
+        ])
+        read = nmp.parse_8021x(shown)
+        self.assertEqual((read.ca, read.domain), ("keep", "radius.example.com"))
+        read.password = "new password"
+        saved = nmp.eap_settings(read)
+        self.assertEqual((saved["ca-cert"], saved["system-ca-certs"], saved["domain-suffix-match"]),
+                         ({"keep": True}, False, "radius.example.com"))
+        # A path (made with nmcli) is kept the same way; only a profile that checks nothing reads as "none".
+        self.assertEqual(nmp.parse_8021x(shown.replace("<hidden>", "/etc/ssl/office-ca.pem")).ca, "keep")
+        self.assertEqual(nmp.parse_8021x(shown.replace("802-1x.ca-cert:<hidden>", "802-1x.ca-cert:")).ca, "none")
+        self.assertIn("802-1x.ca-cert", nmp.EAP_FIELDS)
+        # Choosing otherwise is the person's to do.
+        read.ca = "none"
+        self.assertNotIn("ca-cert", nmp.eap_settings(read))
 
     def test_whole_profiles(self):
-        wifi = nmp.wifi_enterprise_profile("Office", nmp.Eap(identity="a", password="p"))
+        wifi = nmp.wifi_enterprise_profile("Office", nmp.Eap(identity="a", password="p", domain="radius.example.com"))
         self.assertEqual(wifi["connection"], {"id": "Office", "type": "802-11-wireless"})
         self.assertEqual(wifi["802-11-wireless-security"], {"key-mgmt": "wpa-eap"})
-        self.assertEqual(nmp.wifi_enterprise_profile("Lab", nmp.Eap(identity="a", password="p"),
-                                                     suite_b=True)["802-11-wireless-security"]["key-mgmt"],
+        lab = nmp.Eap(identity="a", password="p", domain="lab.example.com")
+        self.assertEqual(nmp.wifi_enterprise_profile("Lab", lab, suite_b=True)["802-11-wireless-security"]["key-mgmt"],
                          "wpa-eap-suite-b-192")
-        wired = nmp.wired_enterprise_profile("Wired connection 1", nmp.Eap(identity="a", password="p"))
+        wired = nmp.wired_enterprise_profile("Wired connection 1", nmp.Eap(identity="a", password="p", ca="none"))
         self.assertEqual(set(wired), {"connection", "802-1x"}, "the Ethernet setting of the profile stays as it is")
         with self.assertRaises(ValueError):
-            nmp.wifi_enterprise_profile("x" * 33, nmp.Eap(identity="a", password="p"))
+            nmp.wifi_enterprise_profile("x" * 33, nmp.Eap(identity="a", password="p", domain="radius.example.com"))
 
 
 class CertificateTest(unittest.TestCase):
@@ -122,6 +164,15 @@ class CertificateTest(unittest.TestCase):
                      b"-----BEGIN OPENSSH PRIVATE" b" KEY-----\nAAAA\n-----END OPENSSH PRIVATE" b" KEY-----\n",
                      bytes([0x30, 0x02, 0x05, 0x00, 0xFF]), bytes([0x30, 0x84, 0xFF, 0xFF, 0xFF, 0xFF])):
             self.assertEqual(nmp.certificate_format(junk), "", junk)
+
+    def test_what_networkmanager_reads_as_a_path_is_no_certificate(self):
+        # NetworkManager takes bytes that start with these as a file path or a token's URI, whatever follows.
+        files = Files()
+        for prefix in (b"file:///home/asha/notes", b"pkcs11:token=x;"):
+            data = prefix + CERT + b"\0"
+            self.assertEqual(nmp.certificate_format(data), "", prefix)
+            self.assertTrue(nmp.certificate_problem(files.write("odd.pem", data), "ca"))
+        self.assertEqual(nmp.certificate_format(CERT + b"file://"), "cert")
 
     def test_files_are_opened_safely(self):
         files = Files()
@@ -247,6 +298,10 @@ if PYSIDE:
             dialog.identity.setText("asha")
             dialog.password.setText("pw")
             testing.process()
+            self.assertFalse(dialog.primary_button.isEnabled(), "the system certificates need the domain")
+            self.assertEqual(dialog.problem.text(), nmp.NO_DOMAIN)
+            dialog.domain.setText("radius.example.com")
+            testing.process()
             self.assertTrue(dialog.primary_button.isEnabled())
             self.assertFalse(dialog.client_cert.isVisible())
             dialog.method.setCurrentIndex(dialog.method.findData("tls"))
@@ -263,6 +318,23 @@ if PYSIDE:
             dialog.reject()
             testing.process()
             self.assertEqual(dialog.password.text(), "", "the password box is emptied")
+
+        def test_editing_offers_to_keep_the_saved_certificate(self):
+            eap = nmp.Eap(identity="asha", ca="keep", domain="radius.example.com", editing=True)
+            dialog = netprofiles.EnterpriseDialog(self.host, "Office", eap)
+            dialog.open()
+            testing.process()
+            self.assertEqual((dialog.ca.currentData(), dialog.ca.currentText()), ("keep", nmp.CA_KEEP))
+            self.assertTrue(dialog.domain.isVisible() and not dialog.ca_file.isVisible() and not dialog.warning.isVisible())
+            self.assertTrue(dialog.primary_button.isEnabled(), "a new password is not needed to save")
+            dialog.password.setText("new")
+            saved = nmp.eap_settings(dialog.eap())
+            self.assertEqual((saved["ca-cert"], saved["domain-suffix-match"]), ({"keep": True}, "radius.example.com"))
+            dialog.reject()
+            # A new profile has nothing to keep.
+            fresh = netprofiles.EnterpriseDialog(self.host, "Office")
+            self.assertEqual(fresh.ca.findData("keep"), -1)
+            fresh.reject()
 
         def test_the_vpn_dialog_and_the_saver(self):
             dialog = netprofiles.VpnDialog(self.host)

@@ -317,7 +317,8 @@ T}
 Super+Ctrl+Enter|T{
 screen reader on or off (when \fB[screen_reader] shortcut\fR is true; also
 while the session is locked, on the login screen and while a program has
-taken the other shortcuts; the screen reader can never grab it)
+taken the other shortcuts; the screen reader can never grab it, and a
+running screen reader is always stopped by it)
 T}
 Print|T{
 capture the screen
@@ -560,11 +561,18 @@ screen reader is the one program allowed to watch the keyboard. The
 compositor serves \fBorg.freedesktop.a11y.KeyboardMonitor\fR (the interface
 of Mutter 48 that Orca 48 uses through libatspi) as
 \fBorg.freedesktop.a11y.Manager\fR on the session bus, and answers only the
-process it started as the screen reader: that process is told the keys it
-watches, and the keys it grabs (its modifier, Insert or Caps Lock, with the
-keys pressed while it is held) reach no program. Super+Ctrl+Enter is never
-taken by a grab. On the login screen the screen reader keeps its settings
-in the runtime directory.
+process it started as the screen reader, known on every call by the
+process descriptor the bus gives for the connection (\fBProcessFD\fR): that
+process is told the keys it watches, and the keys it grabs (its modifier,
+Insert or Caps Lock, with the keys pressed while it is held) reach no
+program. Super+Ctrl+Enter is never taken by a grab, nor Super and Ctrl as
+its modifiers. The screen reader is started without the Python, loader,
+GTK, GIO and GStreamer paths of the session's environment and without the
+user's own Python packages; Python code in its settings folder
+(\fI~/.local/share/orca\fR), which Orca runs, is named in the log. On the
+login screen the screen reader keeps its settings in the runtime directory,
+and only the greeter's and the screen reader's own windows are shown (not a
+help or web browser it opens).
 .TP
 .B [color_filter]
 \fBenabled\fR; \fBfilter\fR: "grayscale" (the default), "inverted",
