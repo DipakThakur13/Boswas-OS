@@ -14,9 +14,13 @@
 //! (what the surface noted for it, its tooltip, or the text drawn inside
 //! it), its state (checked, expanded, selected, disabled), its place and its
 //! default action; text drawn outside any control becomes labels, and text
-//! boxes expose their text and caret (a password as bullets only). The
-//! control the keyboard is on is the focused node, and a click asked for by
-//! the screen reader activates the control as a click would. Toasts, the
+//! boxes expose their text and caret (a password as bullets only, also
+//! while it is shown on screen). The control the keyboard is on is the
+//! focused node, and a click asked for by the screen reader activates the
+//! control as a click would, except on controls that reveal a secret or
+//! give consent ([`guarded`]): any program of the person can ask what a
+//! screen reader asks, so there the request only moves the keyboard and
+//! the person presses Enter. Toasts, the
 //! on-screen displays and what the compositor announces (the window
 //! switcher's selection) are live regions: Orca reads them as they appear.
 //!
@@ -72,14 +76,15 @@ pub enum Note {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field {
     pub rect: Rect,
-    /// The text, or for a password one bullet per character (at most
-    /// what the screen shows).
+    /// The text, or for a secret one bullet per character (at most what a
+    /// hidden one shows), also while the person has it shown on screen.
     pub text: String,
     /// The caret, in characters.
     pub cursor: usize,
     pub placeholder: String,
     pub focused: bool,
-    pub masked: bool,
+    /// A password or passphrase (whether or not it is shown on screen).
+    pub secret: bool,
 }
 
 /// A control drawn without a hit (a disabled button or slider).
@@ -513,7 +518,7 @@ pub fn build(snapshot: &Snapshot) -> Tree {
 
     // Text boxes, with their text and caret.
     for (index, field) in snapshot.collect.fields.iter().enumerate() {
-        let role = if field.masked { AxRole::PasswordInput } else { AxRole::TextInput };
+        let role = if field.secret { AxRole::PasswordInput } else { AxRole::TextInput };
         let mut node = Node::new(role);
         if !field.placeholder.is_empty() {
             node.set_label(field.placeholder.clone());
@@ -668,13 +673,37 @@ pub struct A11y {
     announcement: Option<String>,
     /// The surface the keyboard is on.
     keyboard: Option<u64>,
+    /// A [`guarded`] control a screen reader's request put the keyboard
+    /// on: a key does not press it until the person moves the keyboard
+    /// there themselves.
+    placed: Option<Action>,
 }
 
 impl A11y {
     /// No adapter is made before [`A11y::start`] (the unit tests of the
     /// surfaces run without one).
     pub fn new() -> Self {
-        Self { sender: None, windows: Vec::new(), trees: Vec::new(), announcement: None, keyboard: None }
+        Self { sender: None, windows: Vec::new(), trees: Vec::new(), announcement: None, keyboard: None, placed: None }
+    }
+
+    /// A screen reader's request put the keyboard on `action`.
+    pub fn placed_on(&mut self, action: &Action) {
+        self.placed = guarded(action).then(|| action.clone());
+    }
+
+    /// The person moved the keyboard (Tab, the arrows): what it is on now
+    /// they chose.
+    pub fn moved_by_keyboard(&mut self) {
+        self.placed = None;
+    }
+
+    /// Whether Enter (or Space) may press the focused `action`: not when it
+    /// is a guarded control that a screen reader's request, which any
+    /// program of the person can send, put the keyboard on. Otherwise that
+    /// program could put it on "Allow" and wait for the next Enter typed
+    /// for something else.
+    pub fn may_press(&self, action: &Action) -> bool {
+        self.placed.as_ref() != Some(action)
     }
 
     pub fn start(&mut self, sender: Sender<Request>) {
@@ -814,6 +843,7 @@ impl crate::Shell {
                 match act(&self.a11y, key, &request) {
                     Some(Act::Activate(action)) => self.activate(action, index),
                     Some(Act::Focus(action)) => {
+                        self.a11y.placed_on(&action);
                         self.st.focus = Some(action);
                         self.mark(role);
                     }
@@ -837,10 +867,34 @@ pub enum Act {
     FocusField,
 }
 
+/// Whether a control reveals a secret or gives consent: "Show password",
+/// a dialog's default button (Allow a screen capture, Allow or Pair a
+/// Bluetooth device, Share a screen, Authenticate, Connect, Sign in), the
+/// lock screen's submit button (what was typed so far would be sent),
+/// "Remember my sign-in info", how a network's certificate is checked,
+/// and which monitor is shared.
+///
+/// A screen reader's request is no proof that a person asked: any program
+/// of the person can switch AT-SPI on (`org.a11y.Status.IsEnabled`) and
+/// call `DoAction` and `GrabFocus`. On these controls a request only puts
+/// the keyboard there (and Enter does not press them until the person
+/// moved there themselves, [`A11y::may_press`]); a person with a screen
+/// reader reaches them with Tab and presses Enter, as everyone does.
+pub fn guarded(action: &Action) -> bool {
+    use crate::{dialogs::Act as Dialog, lock, netprompt::Choice, quick};
+    matches!(
+        action,
+        Action::Lock(lock::Act::Reveal | lock::Act::Submit)
+            | Action::Quick(quick::Act::Reveal)
+            | Action::Dialog(Dialog::Reveal | Dialog::Primary | Dialog::Check | Dialog::Choose(Choice::Certificate(_)) | Dialog::Output(_))
+    )
+}
+
 /// The shell's answer to an AccessKit action request.
 pub fn act(a11y: &A11y, key: u64, request: &ActionRequest) -> Option<Act> {
     let control = a11y.control(key, request.target_node);
     match (request.action, control) {
+        (AxAction::Click | AxAction::Focus, Some(action)) if guarded(&action) => Some(Act::Focus(action)),
         (AxAction::Click, Some(action)) => Some(Act::Activate(action)),
         (AxAction::Focus, Some(action)) => Some(Act::Focus(action)),
         (AxAction::Focus, None) if a11y.is_field(key, request.target_node) => Some(Act::FocusField),
@@ -932,7 +986,7 @@ mod tests {
     fn the_keyboard_focus_is_the_focused_node_and_text_boxes_have_text_and_caret() {
         let hits = vec![hit(0.0, 0.0, 40.0, 40.0, Action::Start(start::Act::Power)), hit(50.0, 0.0, 40.0, 40.0, Action::Start(start::Act::User))];
         let mut collect = Collect { on: true, ..Collect::default() };
-        collect.fields.push(Field { rect: Rect::new(0.0, 60.0, 300.0, 32.0), text: "fire fox".into(), cursor: 4, placeholder: "Search for apps".into(), focused: true, masked: false });
+        collect.fields.push(Field { rect: Rect::new(0.0, 60.0, 300.0, 32.0), text: "fire fox".into(), cursor: 4, placeholder: "Search for apps".into(), focused: true, secret: false });
         collect.text(Rect::new(8.0, 66.0, 50.0, 20.0), "fire fox");
         let focus = Action::Start(start::Act::User);
         let tree = build(&snapshot(&hits, &collect, Some(&focus)));
@@ -953,7 +1007,7 @@ mod tests {
     #[test]
     fn a_password_is_bullets_and_a_disabled_button_is_still_there() {
         let mut collect = Collect { on: true, ..Collect::default() };
-        collect.fields.push(Field { rect: Rect::new(0.0, 0.0, 300.0, 32.0), text: "\u{2022}".repeat(6), cursor: 6, placeholder: "Password".into(), focused: true, masked: true });
+        collect.fields.push(Field { rect: Rect::new(0.0, 0.0, 300.0, 32.0), text: "\u{2022}".repeat(6), cursor: 6, placeholder: "Password".into(), focused: true, secret: true });
         collect.inert.push(Inert { rect: Rect::new(0.0, 40.0, 100.0, 32.0), kind: Kind::Button, name: "Connect".into() });
         let tree = build(&snapshot(&[], &collect, None));
         let node = tree.node(tree.fields[0]).unwrap();
@@ -1008,7 +1062,7 @@ mod tests {
     fn the_screen_readers_click_and_focus_reach_the_controls() {
         let hits = vec![hit(0.0, 0.0, 40.0, 40.0, Action::Quick(quick::Act::Dnd))];
         let mut collect = Collect { on: true, ..Collect::default() };
-        collect.fields.push(Field { rect: Rect::new(0.0, 60.0, 300.0, 32.0), text: String::new(), cursor: 0, placeholder: "Search".into(), focused: false, masked: false });
+        collect.fields.push(Field { rect: Rect::new(0.0, 60.0, 300.0, 32.0), text: String::new(), cursor: 0, placeholder: "Search".into(), focused: false, secret: false });
         let tree = build(&snapshot(&hits, &collect, None));
         let mut a11y = A11y::new();
         // A surface's tree without an adapter: the tree alone decides.
@@ -1043,7 +1097,7 @@ mod tests {
         area.focusable = false;
         let hits = vec![area];
         let mut collect = Collect { on: true, ..Collect::default() };
-        collect.fields.push(Field { rect: Rect::new(0.0, 0.0, 300.0, 36.0), text: "term".into(), cursor: 4, placeholder: "Search".into(), focused: true, masked: false });
+        collect.fields.push(Field { rect: Rect::new(0.0, 0.0, 300.0, 36.0), text: "term".into(), cursor: 4, placeholder: "Search".into(), focused: true, secret: false });
         collect.text(Rect::new(40.0, 8.0, 30.0, 20.0), "term");
         let tree = build(&snapshot(&hits, &collect, None));
         assert_eq!(tree.reading_order().len(), 2, "the box and its text run: {:?}", tree.reading_order());
@@ -1151,6 +1205,201 @@ mod tests {
         let apps: Vec<&str> = tree.nodes.iter().filter(|(_, n)| n.role() == AxRole::ListItem).filter_map(|(_, n)| n.label()).collect();
         assert!(!apps.is_empty() && apps.iter().all(|name| !name.is_empty()), "{apps:?}");
         assert!(find(&tree, AxRole::Button, "Power").is_some());
+    }
+
+    /// A dialog drawn as the shell draws it, with its tree.
+    fn dialog_tree(dialog: crate::dialogs::Dialog) -> Tree {
+        let mut st = crate::state::State::for_tests();
+        let (w, h) = dialog.size();
+        st.dialog = Some(dialog);
+        let pad = crate::PAD;
+        drawn((w + 2.0 * pad, h + 2.0 * pad), crate::Role::Dialog, &st, |f| crate::dialogs::draw(f, &st, st.dialog.as_ref().unwrap(), Rect::new(pad, pad, w, h)))
+    }
+
+    /// Nothing in the tree (names, values, descriptions, text runs) holds
+    /// `secret`, and its text box is a password box with bullets.
+    fn keeps(tree: &Tree, secret: &str) {
+        for (_, node) in &tree.nodes {
+            for text in [node.label(), node.value(), node.description(), node.placeholder()].into_iter().flatten() {
+                assert!(!text.contains(secret), "the tree says {text:?}");
+            }
+        }
+        let field = tree.nodes.iter().map(|(_, n)| n).find(|n| n.role() == AxRole::PasswordInput).expect("a password box");
+        assert_eq!(field.value(), Some("\u{2022}".repeat(secret.chars().count()).as_str()));
+    }
+
+    /// What the shell does when a screen reader (or any program on the
+    /// session bus) asks a control of `tree` to be clicked.
+    fn click(tree: &Tree, action: &Action) -> Option<Act> {
+        let mut a11y = A11y::new();
+        a11y.trees.push((1, tree.clone()));
+        let target_node = tree.id_of(action).unwrap_or_else(|| panic!("{action:?} is not in the tree"));
+        act(&a11y, 1, &ActionRequest { action: AxAction::Click, target_tree: TreeId::ROOT, target_node, data: None })
+    }
+
+    fn auth_dialog(reveal: bool) -> crate::dialogs::Dialog {
+        let mut auth = crate::dialogs::AuthDialog::new(boswas_services::AuthRequest {
+            cookie: "c1".into(),
+            action_id: "org.boswas.sysops.install".into(),
+            message: "Authentication is required to install software".into(),
+            icon_name: String::new(),
+            users: vec!["root".into()],
+        });
+        auth.progress(boswas_services::AuthProgress::Prompt { text: "Password: ".into(), echo: false });
+        auth.field.insert("Adm1n-pw");
+        auth.reveal = reveal;
+        crate::dialogs::Dialog::Auth(auth)
+    }
+
+    fn secret_dialog() -> crate::netprompt::SecretDialog {
+        use boswas_services::{SecretField, SecretKind, SecretRequest};
+        let field = |key: &str, secret: bool, value: &str| SecretField { key: key.into(), label: key.into(), secret, value: value.into(), optional: false };
+        let mut dialog = crate::netprompt::SecretDialog::new(SecretRequest {
+            id: 1, kind: SecretKind::WifiEnterprise, connection: "Office".into(), vpn_type: String::new(), message: String::new(),
+            fields: vec![field("identity", false, "asha@example.com"), field("password", true, "")], remember: Some(false), retry: false,
+        });
+        dialog.fields[1].insert("Wifi-s3cret");
+        dialog.active = 1;
+        dialog
+    }
+
+    fn enterprise_dialog() -> crate::netprompt::EnterpriseDialog {
+        let mut dialog = crate::netprompt::EnterpriseDialog::new("Office".into());
+        dialog.fields[crate::netprompt::IDENTITY].insert("asha@example.com");
+        dialog.fields[crate::netprompt::PASSWORD].insert("Corp-s3cret");
+        dialog.fields[crate::netprompt::DOMAIN].insert("radius.example.com");
+        dialog.active = crate::netprompt::PASSWORD;
+        dialog
+    }
+
+    fn pairing_dialog(kind: boswas_services::PairingKind) -> crate::dialogs::Dialog {
+        let mut pairing = crate::btagent::PairingDialog::new(boswas_services::PairingRequest {
+            id: 2, address: "AA:BB:CC:00:00:01".into(), name: "Headphones".into(), icon: String::new(), kind, solicited: false,
+        });
+        // Long enough on screen for a person's click to count.
+        pairing.opened = std::time::Instant::now() - std::time::Duration::from_secs(2);
+        crate::dialogs::Dialog::Pairing(pairing)
+    }
+
+    #[test]
+    fn a_password_shown_on_screen_is_still_bullets_for_the_screen_reader() {
+        // The lock screen, its password shown with the eye button.
+        let mut st = crate::state::State::for_tests();
+        st.mode = crate::state::Mode::Lock;
+        st.auth.stage = crate::lock::Stage::SignIn;
+        st.auth.display_name = "Asha Rao".into();
+        st.auth.password.insert("hunter2");
+        st.auth.reveal = true;
+        keeps(&drawn((1280.0, 800.0), crate::Role::Auth, &st, |f| crate::lock::draw(f, &st, true)), "hunter2");
+        // An administrator's password in the authentication dialog.
+        keeps(&dialog_tree(auth_dialog(true)), "Adm1n-pw");
+        // NetworkManager's question; the user name stays readable.
+        let mut secret = secret_dialog();
+        secret.reveal = true;
+        let tree = dialog_tree(crate::dialogs::Dialog::Secret(secret));
+        keeps(&tree, "Wifi-s3cret");
+        assert!(tree.nodes.iter().any(|(_, n)| n.role() == AxRole::TextInput && n.value() == Some("asha@example.com")), "a user name is no secret");
+        // The enterprise sign-in.
+        let mut sign_in = enterprise_dialog();
+        sign_in.reveal = true;
+        keeps(&dialog_tree(crate::dialogs::Dialog::Enterprise(sign_in)), "Corp-s3cret");
+        // A Wi-Fi passphrase in quick settings.
+        let mut st = crate::state::State::for_tests();
+        st.flyout = Some(crate::state::Flyout::Quick);
+        st.quick.open_page(crate::quick::Page::Wifi);
+        let ap = st.sys.network.access_points.iter().find(|ap| crate::quick::needs_passphrase(ap)).expect("a network with a passphrase").clone();
+        st.quick.select_network(&ap);
+        st.quick.passphrase.insert("Home-p4ss");
+        st.quick.reveal = true;
+        let (w, h) = crate::quick::panel_size(&st, (1366.0, 768.0));
+        let tree = drawn((w + 2.0 * crate::PAD, h + 2.0 * crate::PAD), crate::Role::Flyout, &st, |f| crate::quick::draw(f, &st, Rect::new(crate::PAD, crate::PAD, w, h)));
+        keeps(&tree, "Home-p4ss");
+    }
+
+    #[test]
+    fn a_screen_readers_click_on_consent_or_reveal_only_moves_the_keyboard() {
+        use crate::{
+            dialogs::{Act as D, Dialog},
+            lock, netprompt, quick,
+        };
+        use boswas_services::{CaChoice, EapMethod, PairingKind};
+        let focus = |action: Action| Some(Act::Focus(action));
+        // Screen capture: "Allow" only gets the keyboard; "Don't allow" works.
+        let tree = dialog_tree(Dialog::Screen { id: 9, program: "recorder".into(), opened: std::time::Instant::now() - std::time::Duration::from_secs(2) });
+        assert_eq!(click(&tree, &Action::Dialog(D::Primary)), focus(Action::Dialog(D::Primary)));
+        assert_eq!(click(&tree, &Action::Dialog(D::Cancel)), Some(Act::Activate(Action::Dialog(D::Cancel))));
+        // Bluetooth: Allow (pairing, a service) and Pair (a code to compare).
+        for kind in [PairingKind::Authorize, PairingKind::Service("audio".into()), PairingKind::Confirm(123_456)] {
+            let tree = dialog_tree(pairing_dialog(kind));
+            assert_eq!(click(&tree, &Action::Dialog(D::Primary)), focus(Action::Dialog(D::Primary)));
+        }
+        // The screen chooser: Share, and which monitor.
+        let monitor = |name: &str, x: i32| crate::chooser::Monitor { name: name.into(), model: String::new(), pixels: (1920, 1080), area: (x, 0, 1920, 1080) };
+        let mut chooser = crate::chooser::ChooserDialog::new(3, vec![monitor("eDP-1", 0), monitor("HDMI-A-1", 1920)]);
+        chooser.choose(0);
+        let tree = dialog_tree(Dialog::Chooser(chooser));
+        assert_eq!(click(&tree, &Action::Dialog(D::Primary)), focus(Action::Dialog(D::Primary)));
+        assert_eq!(click(&tree, &Action::Dialog(D::Output(1))), focus(Action::Dialog(D::Output(1))));
+        // Authentication: Authenticate, and Show.
+        let tree = dialog_tree(auth_dialog(false));
+        for action in [Action::Dialog(D::Primary), Action::Dialog(D::Reveal)] {
+            assert_eq!(click(&tree, &action), focus(action.clone()));
+        }
+        assert_eq!(click(&tree, &Action::Dialog(D::Cancel)), Some(Act::Activate(Action::Dialog(D::Cancel))));
+        // NetworkManager's question: Connect, Show and Remember.
+        let tree = dialog_tree(Dialog::Secret(secret_dialog()));
+        for action in [Action::Dialog(D::Primary), Action::Dialog(D::Reveal), Action::Dialog(D::Check)] {
+            assert_eq!(click(&tree, &action), focus(action.clone()));
+        }
+        // The enterprise sign-in: not checking the certificate, Connect;
+        // the sign-in method is an ordinary choice.
+        let mut sign_in = enterprise_dialog();
+        sign_in.more = true;
+        let tree = dialog_tree(Dialog::Enterprise(sign_in));
+        let unchecked = Action::Dialog(D::Choose(netprompt::Choice::Certificate(CaChoice::DoNotValidate)));
+        assert_eq!(click(&tree, &unchecked), focus(unchecked.clone()));
+        assert_eq!(click(&tree, &Action::Dialog(D::Primary)), focus(Action::Dialog(D::Primary)));
+        let ttls = Action::Dialog(D::Choose(netprompt::Choice::Method(EapMethod::Ttls)));
+        assert_eq!(click(&tree, &ttls), Some(Act::Activate(ttls.clone())));
+        // The lock screen: Show password, and submitting what was typed.
+        let mut st = crate::state::State::for_tests();
+        st.mode = crate::state::Mode::Lock;
+        st.auth.stage = crate::lock::Stage::SignIn;
+        st.auth.password.insert("hunter2");
+        let tree = drawn((1280.0, 800.0), crate::Role::Auth, &st, |f| crate::lock::draw(f, &st, true));
+        for action in [Action::Lock(lock::Act::Reveal), Action::Lock(lock::Act::Submit)] {
+            assert_eq!(click(&tree, &action), focus(action.clone()));
+        }
+        // Quick settings: the passphrase's Show.
+        let mut st = crate::state::State::for_tests();
+        st.flyout = Some(crate::state::Flyout::Quick);
+        st.quick.open_page(quick::Page::Wifi);
+        let ap = st.sys.network.access_points.iter().find(|ap| quick::needs_passphrase(ap)).unwrap().clone();
+        st.quick.select_network(&ap);
+        let (w, h) = quick::panel_size(&st, (1366.0, 768.0));
+        let tree = drawn((w + 2.0 * crate::PAD, h + 2.0 * crate::PAD), crate::Role::Flyout, &st, |f| quick::draw(f, &st, Rect::new(crate::PAD, crate::PAD, w, h)));
+        assert_eq!(click(&tree, &Action::Quick(quick::Act::Reveal)), focus(Action::Quick(quick::Act::Reveal)));
+    }
+
+    #[test]
+    fn enter_presses_a_consent_button_only_where_the_person_moved_the_keyboard() {
+        use crate::dialogs::Act as D;
+        let (allow, deny) = (Action::Dialog(D::Primary), Action::Dialog(D::Cancel));
+        let mut a11y = A11y::new();
+        assert!(a11y.may_press(&allow), "reached with Tab: Enter presses it");
+        // A request put the keyboard on "Allow": the next Enter (typed for
+        // something else, perhaps) does not press it.
+        a11y.placed_on(&allow);
+        assert!(!a11y.may_press(&allow));
+        assert!(a11y.may_press(&deny));
+        // The person moves away and back with Tab: now it is theirs.
+        a11y.moved_by_keyboard();
+        assert!(a11y.may_press(&allow));
+        // An ordinary control put under the keyboard by a request is
+        // pressed as usual, and it ends the hold on the other.
+        a11y.placed_on(&allow);
+        a11y.placed_on(&deny);
+        assert!(a11y.may_press(&deny) && a11y.may_press(&allow));
     }
 
     #[test]

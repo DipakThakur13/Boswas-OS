@@ -8,7 +8,7 @@ use boswas_ui::tokens::tokens;
 use crate::{
     action::Action,
     state::State,
-    ui::{ramp, ButtonKind, Frame, Rect, TextField},
+    ui::{ramp, ButtonKind, Echo, Frame, Rect, TextField},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -395,8 +395,9 @@ pub fn draw(f: &mut Frame, st: &State, dialog: &Dialog, panel: Rect) {
             } else {
                 auth.prompt.trim_end_matches([':', ' '])
             };
-            let masked = !auth.echo && !auth.reveal;
-            f.text_box(field, &auth.field, placeholder, !auth.busy && !auth.prompt.is_empty(), masked, 10.0, 40.0);
+            // An answer the helper does not echo (a password) is a secret.
+            let echo = if auth.echo { Echo::Plain } else { Echo::Secret { shown: auth.reveal } };
+            f.text_box(field, &auth.field, placeholder, !auth.busy && !auth.prompt.is_empty(), echo, 10.0, 40.0);
             if !auth.echo {
                 let eye = if auth.reveal { "eye-closed-symbolic" } else { "eye-open-symbolic" };
                 f.icon_button(Rect::new(field.right() - 34.0, field.y + 2.0, 28.0, 28.0), eye, if auth.reveal { "Hide" } else { "Show" }, Action::Dialog(Act::Reveal));
@@ -445,7 +446,7 @@ pub fn draw(f: &mut Frame, st: &State, dialog: &Dialog, panel: Rect) {
             f.text_wrapped("Type the name of an application or a command to start it.", x, panel.y + 52.0, w, 2, &ramp("caption", theme.text_secondary));
             let field = Rect::new(x, panel.y + 80.0, w, 32.0);
             f.area(field, Action::Dialog(Act::Field));
-            f.text_box(field, &run.field, "Command", true, false, 10.0, 10.0);
+            f.text_box(field, &run.field, "Command", true, Echo::Plain, 10.0, 10.0);
             if let Some(error) = &run.error {
                 f.text_left(error, Rect::new(x, field.bottom() + 2.0, w, 18.0), &ramp("caption", theme.danger));
             }

@@ -16,7 +16,7 @@ use crate::{
     action::Action,
     dialogs::{self, Act},
     glyph::Glyph,
-    ui::{ramp, ButtonKind, Frame, Rect, TextField},
+    ui::{ramp, ButtonKind, Echo, Frame, Rect, TextField},
 };
 
 pub const WIDTH: f32 = 460.0;
@@ -216,7 +216,8 @@ pub fn checkbox(f: &mut Frame, rect: Rect, label: &str, on: bool, enabled: bool,
 #[allow(clippy::too_many_arguments)]
 fn field_box(f: &mut Frame, rect: Rect, text: &TextField, placeholder: &str, focused: bool, secret: bool, reveal: bool, index: usize) {
     f.area(rect, Action::Dialog(Act::Input(index)));
-    f.text_box(rect, text, placeholder, focused, secret && !reveal, 10.0, if secret { 40.0 } else { 10.0 });
+    let echo = if secret { Echo::Secret { shown: reveal } } else { Echo::Plain };
+    f.text_box(rect, text, placeholder, focused, echo, 10.0, if secret { 40.0 } else { 10.0 });
     if secret && focused {
         let eye = if reveal { "eye-closed-symbolic" } else { "eye-open-symbolic" };
         f.icon_button(Rect::new(rect.right() - 34.0, rect.y + 2.0, 28.0, 28.0), eye, if reveal { "Hide" } else { "Show" }, Action::Dialog(Act::Reveal));

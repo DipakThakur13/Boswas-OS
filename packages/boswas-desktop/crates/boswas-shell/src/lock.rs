@@ -14,7 +14,7 @@ use crate::{
     action::Action,
     glyph::Glyph,
     state::State,
-    ui::{ramp, Frame, Rect, TextField},
+    ui::{ramp, Echo, Frame, Rect, TextField},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -298,7 +298,7 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
         let rect = Rect::new(x, y, field_w, 36.0);
         f.area(rect, Action::Lock(Act::FocusUser));
         glass_field(f, rect);
-        f.text_box(rect, user, "User name", view.editing_user, false, 12.0, 12.0);
+        f.text_box(rect, user, "User name", view.editing_user, Echo::Plain, 12.0, 12.0);
         y += 44.0;
     }
     if let Some(change) = &view.change {
@@ -379,7 +379,7 @@ fn password_field(f: &mut Frame, view: &AuthView, rect: Rect) {
     let checking = view.state == AuthState::Checking;
     let placeholder = if checking { "Checking…" } else { "Password" };
     glass_field(f, rect);
-    f.text_box(rect, &view.password, placeholder, !view.editing_user && !checking, !view.reveal, 12.0, 76.0);
+    f.text_box(rect, &view.password, placeholder, !view.editing_user && !checking, Echo::Secret { shown: view.reveal }, 12.0, 76.0);
     if !view.password.is_empty() {
         let eye = if view.reveal { "eye-closed-symbolic" } else { "eye-open-symbolic" };
         f.icon_button(Rect::new(rect.right() - 68.0, rect.y + 4.0, 28.0, 28.0), eye, if view.reveal { "Hide password" } else { "Show password" }, Action::Lock(Act::Reveal));

@@ -826,6 +826,7 @@ impl Shell {
         match ui::navigate(&surface.hits, self.st.focus.as_ref(), nav) {
             Some(action) => {
                 self.st.focus = Some(action);
+                self.a11y.moved_by_keyboard();
                 self.mark(role);
                 true
             }
@@ -840,6 +841,14 @@ impl Shell {
         };
         if !self.surfaces[index].hits.iter().any(|h| h.action == action) {
             return false;
+        }
+        if !self.a11y.may_press(&action) {
+            // A screen reader's request (which any program can send) put
+            // the keyboard on "Allow", "Show password" or the like: the
+            // key is taken, and the person moves there themselves first.
+            self.a11y.announce("To use this button, move to it with Tab, then press Enter.");
+            self.mark(Role::Taskbar);
+            return true;
         }
         self.activate(action, index);
         true

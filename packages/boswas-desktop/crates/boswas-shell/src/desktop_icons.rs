@@ -54,7 +54,7 @@ use crate::{
     menu::{Cmd, Item},
     settings::{DesktopIcons, IconSize, SystemIcon},
     state::{Mode, State},
-    ui::{self, ramp, text_scale, Frame, Hit, Nav, Rect, TextField},
+    ui::{self, ramp, text_scale, Echo, Frame, Hit, Nav, Rect, TextField},
     Role, Shell, Spec, PAD,
 };
 
@@ -619,7 +619,7 @@ pub fn draw_rename(f: &mut Frame, st: &State) {
     let (w, h) = (f.canvas.width(), f.canvas.height());
     let field = Rect::new(PAD, PAD, w - 2.0 * PAD, h - 2.0 * PAD);
     f.area(Rect::new(0.0, 0.0, w, h), Action::None);
-    f.text_box(field, &renaming.field, "", true, false, 6.0, 6.0);
+    f.text_box(field, &renaming.field, "", true, Echo::Plain, 6.0, 6.0);
     if renaming.fresh {
         // The selected name, as a highlight over its letters.
         let style = ramp("body", f.theme().text);

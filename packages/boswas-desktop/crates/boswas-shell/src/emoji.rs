@@ -26,7 +26,7 @@ use smithay_client_toolkit::seat::keyboard::{KeyEvent, Keysym};
 use crate::{
     action::Action,
     state::State,
-    ui::{fit_line, ramp, text_scale, Frame, Rect, TextField, Touch},
+    ui::{fit_line, ramp, text_scale, Echo, Frame, Rect, TextField, Touch},
     Role, Shell,
 };
 
@@ -482,7 +482,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
         Tab::Kaomoji => "Search kaomoji",
         Tab::Symbols => "Search symbols",
     };
-    f.text_box(lay.search, &panel_state.search, placeholder, true, false, 34.0, 8.0);
+    f.text_box(lay.search, &panel_state.search, placeholder, true, Echo::Plain, 34.0, 8.0);
     let icon = 16.0;
     crate::clipview::symbol(f, "edit-find-symbolic", Rect::new(lay.search.x + 10.0, lay.search.y + (lay.search.h - icon) / 2.0, icon, icon), theme.text_secondary);
 

@@ -27,7 +27,7 @@ use crate::{
     action::Action,
     glyph::Glyph,
     lock::Act,
-    ui::{ramp, Frame, Rect, TextField},
+    ui::{ramp, Echo, Frame, Rect, TextField},
 };
 
 /// What boswas-sysops writes when the device joins a domain.
@@ -188,7 +188,7 @@ pub fn draw_change(f: &mut Frame, change: &ChangeView, rect: Rect, checking: boo
             boswas_ui::glass::draw_surface(f.canvas, field_rect.x, field_rect.y, field_rect.w, field_rect.h, radius, &g, GlassKind::Card, g.card, None);
         }
         let shown = if checking && index == 1 { "Changing the password…" } else { placeholder };
-        f.text_box(field_rect, field, shown, change.focus == index && !checking, true, 12.0, if index == 1 { 44.0 } else { 12.0 });
+        f.text_box(field_rect, field, shown, change.focus == index && !checking, Echo::Secret { shown: false }, 12.0, if index == 1 { 44.0 } else { 12.0 });
         y += rect.h + 8.0;
     }
     let confirm = Rect::new(rect.x, rect.y + rect.h + 8.0, rect.w, rect.h);
