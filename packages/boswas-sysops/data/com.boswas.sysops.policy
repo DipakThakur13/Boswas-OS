@@ -207,4 +207,64 @@
     <annotate key="org.freedesktop.policykit.exec.argv1">android-service</annotate>
   </action>
 
+  <action id="com.boswas.sysops.realm-discover">
+    <description>Find a work or school domain</description>
+    <message>Authentication is required to look for a domain.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">realm-discover</annotate>
+  </action>
+
+  <action id="com.boswas.sysops.realm-status">
+    <description>Check this device's work or school domain</description>
+    <message>Authentication is required to check the domain of this device.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">realm-status</annotate>
+  </action>
+
+  <action id="com.boswas.sysops.realm-join">
+    <description>Join this device to a work or school domain</description>
+    <message>Authentication is required to join this device to a domain. People with an account of the domain will be able to sign in to it.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">realm-join</annotate>
+  </action>
+
+  <action id="com.boswas.sysops.realm-leave">
+    <description>Remove this device from its work or school domain</description>
+    <message>Authentication is required to remove this device from its domain.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">realm-leave</annotate>
+  </action>
+
+  <action id="com.boswas.sysops.realm-permit">
+    <description>Choose who of the domain may sign in to this device</description>
+    <message>Authentication is required to change who may sign in to this device.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">realm-permit</annotate>
+  </action>
+
 </policyconfig>

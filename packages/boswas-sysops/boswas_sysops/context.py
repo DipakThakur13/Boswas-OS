@@ -12,6 +12,7 @@ warning and the operation runs to completion.
 from __future__ import annotations
 
 import os
+import select
 import threading
 import time
 from dataclasses import dataclass
@@ -76,6 +77,46 @@ def watch_stdin(stream, cancel: CancelRequest) -> threading.Thread:
     return thread
 
 
+SECRET_TIMEOUT = 120.0
+SECRET_LIMIT = 4096
+
+
+def stdin_secret(stream, timeout: float = SECRET_TIMEOUT, limit: int = SECRET_LIMIT):
+    """A function that reads one line (a password) from ``stream``'s descriptor: bytes, or None.
+
+    Only operations that need a secret call it (realm-join); they are not
+    cancellable, so standard input is not watched for "cancel" at the same
+    time. Reading stops at the first line break, at ``limit`` bytes, at the
+    end of the input or after ``timeout`` seconds (None: no secret came).
+    """
+
+    def read() -> bytes | None:
+        try:
+            fd = stream.fileno()
+        except (AttributeError, OSError, ValueError):
+            return None
+        data = b""
+        deadline = time.monotonic() + timeout
+        while b"\n" not in data and len(data) <= limit:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            try:
+                ready, _w, _x = select.select([fd], [], [], remaining)
+                if not ready:
+                    return None
+                chunk = os.read(fd, 1024)
+            except (OSError, ValueError):
+                return None
+            if not chunk:
+                break
+            data += chunk
+        line = data.split(b"\n", 1)[0]
+        return line if data and len(line) <= limit else None
+
+    return read
+
+
 @dataclass
 class Context:
     root: Root
@@ -85,6 +126,8 @@ class Context:
     uid: int | None
     kernel_release: str
     cancellable: bool = False
+    # Reads a secret (one line of standard input) when an operation needs one; None in the tests that need none.
+    secret: object = None
 
 
 class Reporter:

@@ -78,6 +78,36 @@ Google components).
 .BR "android-service start" | stop | restart
 Start, stop or restart the Android runtime service (read-only class: allowed
 for the active local session).
+.TP
+.BI "realm-discover " DOMAIN
+Find a work or school domain (Active Directory, Samba AD, Microsoft Entra
+Domain Services, FreeIPA) with realm discover, and name the packages this
+device still needs to join it (read-only).
+.TP
+.B realm-status
+The domain this device belongs to, who may sign in, whether the domain
+answers, whether SSSD is online and when its cache was last refreshed
+(read-only).
+.TP
+.BI "realm-join " "DOMAIN USER" " \fR[\fB\-\-computer\-ou=\fIDN\fR] [\fB\-\-computer\-name=\fINAME\fR]"
+Join this device to the domain with realmd, SSSD and adcli (Active
+Directory) or ipa-client-install (FreeIPA). The password of
+.I USER
+is the first line of standard input: it is never an argument, never in the
+environment and never logged. After the join the helper writes
+.IR /etc/sssd/conf.d/50-boswas-DOMAIN.conf
+(cached credentials for signing in without the network),
+.I /etc/firefox-esr/boswas-sso.js
+(Kerberos single sign-on to the domain's web sites) and
+.IR /var/lib/boswas/identity/domain.conf .
+.TP
+.BI "realm-leave " DOMAIN
+Remove this device's configuration for the domain, and the files above. The
+computer account stays in the directory.
+.TP
+.BI "realm-permit " DOMAIN " all" \fR|\fBnone\fR|\fBlisted " user:NAME" \fR|\fBgroup:NAME\fR ...
+Who of the domain may sign in: everyone, nobody, or only the listed users
+and members of the listed groups (at most 50 names).
 .SH OUTPUT
 JSON Lines on standard output: one
 .B start
@@ -125,8 +155,14 @@ result code.
 .TP
 .I /usr/share/boswas/sysops/flatpak-remotes/
 Flatpak remotes approved by Boswas.
+.TP
+.I /var/lib/boswas/identity/domain.conf
+The work or school domain of this device, written by realm-join for the login
+screen and Control Center.
 .SH SEE ALSO
 .BR pkexec (1),
 .BR polkit (8),
 .BR apt-get (8),
+.BR realm (8),
+.BR sssd (8),
 .BR boswas-control-center (1)

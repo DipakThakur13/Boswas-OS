@@ -15,8 +15,8 @@ import os
 import sys
 from dataclasses import dataclass
 
-from . import android, apt, audit, firmware, flatpak, maintenance
-from .context import CancelRequest, Context, watch_stdin
+from . import android, apt, audit, firmware, flatpak, maintenance, realm
+from .context import CancelRequest, Context, stdin_secret, watch_stdin
 from .protocol import EXIT_CODES, Emitter, SysopsError
 from .rootfs import Root
 from .runner import SAFE_ENV, Runner
@@ -65,6 +65,17 @@ OPERATIONS = {
                                 "Authentication is required to repair the Android runtime."),
     "android-service": Operation(android.service, False, True, "Start or stop the Android runtime",
                                  "Authentication is required to start or stop the Android runtime."),
+    "realm-discover": Operation(realm.discover, False, True, "Find a work or school domain",
+                                "Authentication is required to look for a domain."),
+    "realm-status": Operation(realm.status, False, True, "Check this device's work or school domain",
+                              "Authentication is required to check the domain of this device."),
+    "realm-join": Operation(realm.join, False, False, "Join this device to a work or school domain",
+                            "Authentication is required to join this device to a domain. People with an account "
+                            "of the domain will be able to sign in to it."),
+    "realm-leave": Operation(realm.leave, False, False, "Remove this device from its work or school domain",
+                             "Authentication is required to remove this device from its domain."),
+    "realm-permit": Operation(realm.permit, False, False, "Choose who of the domain may sign in to this device",
+                              "Authentication is required to change who may sign in to this device."),
 }
 
 
@@ -89,7 +100,9 @@ def main(argv: list[str] | None = None, *, ctx: Context | None = None, euid: int
         os.environ.clear()
         os.environ.update(SAFE_ENV)
         os.umask(0o022)
-        ctx = Context(Root("/"), Runner(), emitter, CancelRequest(), uid, os.uname().release)
+        source = stdin if stdin not in (None, False) else sys.stdin.buffer
+        ctx = Context(Root("/"), Runner(), emitter, CancelRequest(), uid, os.uname().release,
+                      secret=stdin_secret(source))
     if not argv or argv[0] not in OPERATIONS:
         name = argv[0] if argv else ""
         emitter.result(False, "INVALID_ARGUMENT", f"Unknown operation {name[:60]!r}.",

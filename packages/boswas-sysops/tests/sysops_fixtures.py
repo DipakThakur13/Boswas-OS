@@ -50,6 +50,7 @@ class FakeRunner:
 
     def __init__(self, cancel: CancelRequest | None = None):
         self.calls: list[tuple[str, list[str]]] = []
+        self.secrets: list[tuple[list[str], bytes]] = []     # (argv, secret) of every run() given one
         self.handlers: list[tuple[object, object]] = []
         self.scripts: list[dict] = []
         self.cancel = cancel
@@ -70,10 +71,13 @@ class FakeRunner:
     def available(self, path: str) -> bool:
         return path in runner_module.ALLOWED_PATHS
 
-    def run(self, command, timeout: float = 60.0) -> Completed:
+    def run(self, command, timeout: float = 60.0, *, secret: bytes | None = None) -> Completed:
         runner_module._check(command)
+        runner_module._stdin(command, secret)          # the real runner's rule: a secret only for realm join
         assert timeout and timeout > 0
         self.calls.append(("run", list(command)))
+        if secret is not None:
+            self.secrets.append((list(command), secret))
         for predicate, response in self.handlers:
             if self._matches(predicate, command):
                 return response(command) if callable(response) else response
