@@ -26,6 +26,7 @@ boswas-winapp remove com.example.app            # delete it and its prefix
 boswas-winapp catalog                           # compatibility catalog and effective policy
 boswas-winapp runtime                           # Wine, bubblewrap, AppArmor, policy: healthy?
 boswas-winapp manifest validate FILE...         # check manifests (administrators, CI)
+boswas-compat-report --out ~/report setup.exe   # test installers, write report.json and report.html
 ```
 
 Every command accepts `--json`. `boswas winapp ...` runs the same tool.
@@ -319,7 +320,39 @@ local additions go in `/etc/apparmor.d/local/boswas-winapp`.
 | `network` grant | Applications that need the network | The host network namespace: interface addresses, including MAC addresses, and abstract unix sockets (for example an X server's, where one runs) are visible |
 | `ptrace` and `/proc/<pid>/mem` within the profile | wineserver implements Read/WriteProcessMemory | Same-profile peers only |
 | Read-only system information: `/proc/<pid>/net/*`, CPU topology, the sandbox root and `/dev` listings, public CA certificates | Wine's network-adapter APIs, CPU detection, path lookups on `Z:\`, TLS certificate validation | Reads only. Inside the sandbox they show its own network namespace, minimal `/dev` and empty root |
-| Running `/usr/bin/wine` directly is not mediated | Debian's wine is a normal user program | Users cannot gain privileges through it. Restricting direct use remains open (roadmap) |
+| Running Wine directly | Debian's wine is a normal user program | Since ADR-0069 denied outside the sandbox: see [Direct Wine](#direct-wine). Users cannot gain privileges through it either way |
+
+### Direct Wine
+
+Since ADR-0069 an ordinary user cannot start Windows programs outside
+`boswas-winapp`. The AppArmor profile `boswas-wine-direct`
+(`security/apparmor/boswas-wine-direct`, installed as
+`/usr/share/boswas/compat/apparmor/boswas-wine-direct`, deliberately not
+in `/etc/apparmor.d`) attaches to Debian's Wine loaders and wineservers
+(`/usr/lib/wine/wine`, `wine64`, `wineserver32`, `wineserver64`) and grants
+nothing but the terminal and standard streams the caller passed: started
+by an unconfined process (`wine setup.exe`, a script, Debian's wrapper
+scripts), the loader cannot load a single library and stops with
+"Permission denied", and the kernel logs `apparmor="DENIED"
+profile="boswas-wine-direct"` (auditd, the journal). Inside the sandbox
+the `boswas-winapp` profile starts the same loaders with `ix`, so they
+stay in `boswas-winapp` and never enter this profile.
+
+- **Loaded or not by policy:** `boswas-wine-policy.service` (root, only
+  `CAP_MAC_ADMIN`, after `apparmor.service`, before
+  `systemd-user-sessions.service`) loads the profile at boot unless the
+  WinCompat policy says `DIRECT_WINE="allow"`, and unloads it when it does;
+  the device agent starts it again after applying a signed policy
+  (`compat.direct_wine`). Removing `boswas-compat` unloads it (prerm).
+- **`boswas status`:** `wine-direct` PASS when the profile is enforcing,
+  WARN when direct Wine is allowed or the profile is not loaded.
+- **`boswas-winapp`** reads Wine's version from the package database
+  instead of running Wine outside the sandbox.
+- **Limits:** a Wine build a user brings along (copied or downloaded into
+  the home folder) is not blocked; that would need `noexec` home folders
+  or application allow-listing. Not yet run on a kernel with AppArmor
+  enforcing (a live test is ready: the tests as root with
+  `BOSWAS_WINE_DIRECT_LIVE=1`).
 
 ### Rules that always hold
 
@@ -385,6 +418,7 @@ tests:
 | `WINETRICKS_ALLOWED` | (empty) | winetricks verbs manifests may use |
 | `BLOCKED_APPLICATIONS` | (empty) | Application IDs that may not be installed or started |
 | `ALLOWED_APPLICATIONS` | (empty) | Empty: no allow list. Otherwise only these IDs; `none` allows nothing |
+| `DIRECT_WINE` | (not set: `deny`) | `deny`: Wine's loaders cannot be started outside `boswas-winapp` ([Direct Wine](#direct-wine)); `allow`: an administrator's opt-out. Missing or invalid means `deny` (ADR-0069). Like the two keys above it is not written in the shipped file |
 
 A missing file or an invalid value always results in the **more
 restrictive** setting:
@@ -401,9 +435,36 @@ device policy (ADR-0020):
 - a managed file that is not a regular, root-owned file without group or
   world write access is ignored in favour of the restrictive defaults;
 - a signed policy cannot switch off `REQUIRE_APPARMOR`;
+- the policy's optional `compat.direct_wine` becomes `DIRECT_WINE` (the
+  managed file always names it, `deny` unless the policy allows it);
 - unenrolling removes the file.
 
 `boswas-winapp catalog` and `runtime` show which policy is in effect.
+
+## Testing your applications: the compatibility report kit
+
+`boswas-compat-report` (ADR-0067) tests the Windows applications an
+organisation depends on, on the computer in front of it, and writes a
+report to hand over. For each installer (`.exe` or `.msi`): inspection
+(`boswas-winapp inspect`), installation into a fresh sandbox of its own,
+a search of the prefix for kernel drivers (`.sys`), a launch on a private
+headless compositor started for the test (its own run directory, a
+1920x1080 screen; the person's session is never touched), a screenshot of
+the first window that appears (`--wait`, 90 seconds by default), and
+removal (`--keep` keeps it). One row per installer in `report.json` and
+`report.html` (installed, starts, window, its title, the screenshot,
+drivers found, timings, notes); rows of earlier runs in the same folder
+are kept, so twenty applications can be tested one by one. Nothing is
+sent anywhere.
+
+What Wine cannot do, and the report therefore shows rather than fixes:
+kernel-mode drivers (anti-cheat, copy protection, VPN clients, USB
+dongles, some printer, scanner and signature-pad tools), Windows services
+that need the real Windows kernel, DRM and anti-cheat systems that refuse
+Wine, Microsoft Office's activation and Teams' desktop client, and
+hardware makers' Windows-only drivers (the device must be supported by
+Linux itself). The kit has not run with Wine yet (none is in the build
+environment).
 
 ## "Run with Boswas" (graphical flow)
 
