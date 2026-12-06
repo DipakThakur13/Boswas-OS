@@ -48,11 +48,6 @@ CONTRACT_OPERATIONS = {
     "tpm-status": "yes", "tpm-enroll": "auth_admin_keep", "tpm-reseal": "auth_admin_keep",
     "recovery-key-rotate": "auth_admin_keep", "recovery-key-show": "auth_admin",
 }
-# Operations whose rows the coordinator adds to section 1 of platform-contracts.md with the ADRs of device
-# encryption and of switching user (the documentation is not edited together with the code); remove names as
-# they appear there.
-CONTRACT_PENDING = {"tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show",
-                    "switch-user"}
 FORBIDDEN_MODULES = {"multiprocessing", "pty", "pexpect", "ctypes", "pickle", "shelve", "marshal", "importlib",
                      "runpy", "code", "codeop", "asyncio", "socket", "urllib", "http", "ftplib", "webbrowser"}
 FORBIDDEN_OS = {"system", "popen", "fork", "forkpty", "execv", "execve", "execl", "execle", "execlp", "execlpe",
@@ -84,8 +79,6 @@ class PolkitPolicyTest(unittest.TestCase):
         if CONTRACT.exists():
             text = CONTRACT.read_text(encoding="utf-8")
             for name in OPERATIONS:
-                if name in CONTRACT_PENDING and f"`{name}`" not in text:
-                    continue
                 self.assertIn(f"`{name}`", text)
 
     def test_one_action_per_operation(self):

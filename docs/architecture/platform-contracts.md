@@ -38,6 +38,11 @@ Never setuid, never a daemon, never a shell, never an arbitrary command.
   `/usr/libexec/boswas/sysops` and `org.freedesktop.policykit.exec.argv1` =
   `<operation>`). Read-only operations: `allow_active=yes`; everything else:
   `allow_active=auth_admin_keep`; `allow_any` and `allow_inactive` are `no`.
+  Two exceptions (ADR-0070, ADR-0071): `recovery-key-show` returns a secret
+  and is `auth_admin` (an administrator every time, never kept), and
+  `switch-user` is `yes` like the read-only operations, because it changes
+  nothing of the system and acts only in front of the caller's own locked
+  session.
 * Environment is replaced: `PATH=/usr/sbin:/usr/bin:/sbin:/bin`,
   `LC_ALL=C.UTF-8`, `DEBIAN_FRONTEND=noninteractive`,
   `APT_LISTCHANGES_FRONTEND=none`.
@@ -99,6 +104,20 @@ command); it never appears in arguments, the environment, messages, `data`
 or `sysops.log`, and is masked in `data.detail` should a tool print it
 (ADR-0065).
 
+**A key on stdin (`--key-on-stdin` of `tpm-enroll`, `tpm-reseal` and
+`recovery-key-rotate`).** When the device has no stored copy of its
+recovery key, these operations answer `NOT_ALLOWED` with `data.reason`
+`key-required`, and the caller runs them again with `--key-on-stdin` and
+the disk's passphrase or recovery key as the first line of stdin (the same
+limits as above; a recovery key may be typed with spaces, dots or dashes
+between the groups). The helper checks it against the volume (`cryptsetup
+open --test-passphrase`, `NOT_ALLOWED` with `key-wrong` if it opens
+nothing) and passes keys to `cryptsetup` and `clevis` only on their
+standard input or a pipe descriptor (`@KEY_FD@`, `runner.KEYED`); never an
+argument, the environment, a message, `data`, `sysops.log` or a temporary
+file. An unexpected error of the five key operations is reported without
+its text (ADR-0070).
+
 ### Operations (v1)
 
 | operation | arguments | polkit default | notes |
@@ -123,16 +142,70 @@ or `sysops.log`, and is masked in `data.detail` should a tool print it
 | `realm-status` | – | yes | ADR-0065. `realm list`, `realm discover`, `systemctl is-active sssd.service`, `sssctl domain-status --online`. `data`: `available` (realmd installed), `joined`, the realm's facts, `reachable`, `sssd_active`, `online` (`null` when unknown), `cache_updated` (time of SSSD's cache file) |
 | `realm-join` | `DOMAIN USER [--computer-ou=DN] [--computer-name=NAME]` | auth_admin_keep | ADR-0065. The password is the first line of stdin (above). Discovers first; refuses another domain while one is joined (`NOT_ALLOWED`), a server that is neither Active Directory nor FreeIPA and missing packages (`UNSUPPORTED`). `realm join --verbose --client-software=sssd --user=USER` with `--membership-software=adcli` (Active Directory) or `--server-software=ipa`, then writes the three files below and restarts SSSD. DOMAIN: lower-case DNS name of at least two labels; USER `^[A-Za-z0-9][A-Za-z0-9._$-]{0,63}(@...)?$`; DN `OU=`/`CN=` then `OU=`, `CN=`, `DC=` parts; NAME 1 to 15 letters, digits and hyphens, not only digits, Active Directory only. On failure `data.reason`: `credentials`, `permission`, `clock`, `unreachable`, `packages`, `already-joined`, `unsupported` or `other`; success `data.warnings` lists files or the SSSD restart that failed |
 | `realm-leave` | `DOMAIN` | auth_admin_keep | ADR-0065. `realm leave --verbose DOMAIN` (the computer account stays in the directory); removes the three files only where they carry the helper's marker. `data.removed` |
-| `realm-permit` | `DOMAIN all\|none\|listed user:NAME\|group:NAME...` (1 to 50 names for `listed`) | auth_admin_keep | ADR-0065. `realm permit --all`, `realm deny --all`, or for `listed` `realm permit [--withdraw] [--groups] --realm=DOMAIN NAME...`, users as `user@domain`. `data`: `login_policy` (`all`, `listed`, `none`), `permitted_logins`, `permitted_groups` |
+| `realm-permit` | `DOMAIN all\|none\|listed user:NAME\|group:NAME...` (1 to 50 names for `listed`) | auth_admin_keep | ADR-0065. `realm permit --all`, `realm deny --all`, or for `listed` `realm permit [--withdraw] [--groups] --realm=DOMAIN NAME...`, users as `user@domain`. `data`: `login_policy` (`all`, `listed`, `none`), `permitted_logins`, `permitted_groups`. Since the security review the names `realm list` reports must pass the user and group rules before `--withdraw` gets them |
+| `tpm-status` | `[--check-tpm]` | yes | ADR-0070. The encryption of the system disk: refreshes and returns the state document (below); `--check-tpm` asks the TPM to unseal each TPM protector now (`tpm_check.result`: `ok`, `refused`, `error`, `no-protector`, `no-tpm`), changing nothing. Root not on LUKS: `data.encrypted` false |
+| `tpm-enroll` | `[--remove-passphrase] [--key-on-stdin]` | auth_admin_keep | ADR-0070. Turns TPM unlock on: a recovery key in its own keyslot with its `boswas-recovery` token and stored copy when there is none, then a TPM protector sealed to the policy's PCRs (sha256 bank), unsealed by the TPM before an older one is removed; `--remove-passphrase` then removes the keyslots no token names (only with a stored copy that opens the disk). `UNSUPPORTED` without a TPM 2.0 (`reason` `no-tpm`), when `/` is not on LUKS (`not-encrypted`) or on LUKS1 (`luks1`); `LOCKED` while another change runs. `data`: `key_id`, `short_id`, `recovery_key_created`, `tpm_slot`, `pcrs`, `passphrases_removed`, `state` |
+| `tpm-reseal` | `[--key-on-stdin]` | auth_admin_keep | ADR-0070. A new TPM protector sealed to the current PCR values, verified, then the old ones removed (after a firmware or Secure Boot change made the boot ask for the recovery key). `data`: `tpm_slot`, `pcrs`, `replaced`, `state` |
+| `recovery-key-rotate` | `[--key-on-stdin]` | auth_admin_keep | ADR-0070. A new recovery key in a new keyslot and token, stored and verified before the old recovery keyslots and tokens are removed; the device agent escrows it. `data`: `key_id`, `short_id`, `slot`, `created_at`, `previous_key_ids`, `state` (never the key) |
+| `recovery-key-show` | – | auth_admin | ADR-0070. The only operation that returns a key: `data`: `key_id`, `short_id`, `volume_uuid`, `created_at`, `recovery_key` (48 digits in 8 dashed groups). `NOT_FOUND` with `reason` `no-local-copy` or `stale-local-copy` when the stored copy is missing or no longer opens the disk |
+| `switch-user` | – | yes | ADR-0071. Refuses (`NOT_ALLOWED`) unless `loginctl show-seat seat0` names an active session that is the caller's (`PKEXEC_UID`), local (`Remote=no`), on `seat0`, of class `user` and type `wayland` or `x11`, with `LockedHint=yes`; then starts `boswas-switch-greeter@N.service` (N 1 to 4, the first `inactive` or `failed`, a failed one `reset-failed` first; `LOCKED` when all four run) with `systemctl start --no-block`. `data`: `slot`, `session` |
 
 The files `realm-join` writes, each with the marker "Written by
 boswas-sysops" (ADR-0065):
 
 | File | Mode | Content |
 |------|------|---------|
-| `/etc/sssd/conf.d/50-boswas-DOMAIN.conf` | 0600 | `[domain/DOMAIN]` `cache_credentials = True`, `krb5_store_password_if_offline = True` and, for Active Directory, `ad_gpo_map_interactive = +greetd, +boswas-lock`; `[pam]` `offline_credentials_expiration = 0`, `offline_failed_login_attempts = 5`, `offline_failed_login_delay = 5` (minutes); for Active Directory `[sssd]` `services = nss, pam, ifp` |
-| `/etc/firefox-esr/boswas-sso.js` | 0644 | `pref("network.negotiate-auth.trusted-uris", ".DOMAIN")`; only where `/etc/firefox-esr` exists |
+| `/etc/sssd/conf.d/50-boswas-DOMAIN.conf` | 0600 | `[domain/DOMAIN]` `cache_credentials = True`, `krb5_store_password_if_offline = True`, `override_homedir = /home/%u@%d` and, for Active Directory, `ad_gpo_map_interactive = +greetd, +boswas-lock`; `[pam]` `offline_credentials_expiration = N` (`OFFLINE_SIGN_IN_DAYS` of `/etc/boswas/identity.conf`, default 30, 0 to 3650, 0 meaning no limit), `offline_failed_login_attempts = 5`, `offline_failed_login_delay = 5` (minutes); for Active Directory `[sssd]` `services = nss, pam, ifp` |
+| `/etc/firefox-esr/boswas-sso.js` | 0644 | `pref("network.negotiate-auth.trusted-uris", "https://DOMAIN")` (https sites of the domain only); only where `/etc/firefox-esr` exists |
 | `/var/lib/boswas/identity/domain.conf` | 0644 | `DOMAIN`, `REALM`, `SERVER_SOFTWARE`, `JOINED` (UTC), as `KEY="value"` lines; read by the login screen and Control Center |
+
+Since the security review of round 8 (ADR-0065) `realm-discover` and
+`realm-join` validate the names realmd reports (the domain, the realm, the
+server software); `realm-join` refuses (`NOT_ALLOWED`, nothing changed)
+when the discovered domain is not the one typed, and passes the validated
+typed name to `realm join`. `/etc/boswas/identity.conf` (a conffile of
+`boswas-identity`, read when a device joins) holds
+`OFFLINE_SIGN_IN_DAYS="30"`; an invalid value means 30, with a warning in
+the operation's log.
+
+**Device encryption** (ADR-0070). Files of `boswas-sysops`; none of the
+world-readable ones holds a key:
+
+| File | Mode | Content |
+|------|------|---------|
+| `/var/lib/boswas/disk/state.json` | 0644 | `boswas-disk-encryption-state/1`: `encrypted`, `tpm` (`present`, `version`, `device`), `policy` (`tpm_protector`, `pcrs`, `pcr_bank`, `pcrs_source`, `installer_passphrase`, `require_secure_boot`), `last_boot` (`tpm`, `mapping`, `at`, from the record below), `provisioning` (`pending` or `none`), `volume` (`uuid`, `device`, `mapping`, `luks_version`), `protectors` (`tpm`: slot, PCRs, bank; `recovery_key`: slot, `key_id`, `created_at`, `short_id`; the counts `recovery_keys`, `passphrases`, `other`), `local_copy`, and `tpm_check` after `--check-tpm`. Written at every boot and after every operation; read by `boswas status`, Control Center and the device agent |
+| `/var/lib/boswas/disk/private/recovery-key.json` | 0600 in a 0700 directory, root | `boswas-recovery-key/1`: `volume_uuid`, `key_id`, `created_at`, `recovery_key`. Read by the helper and, for escrow only, by the device agent (`CAP_DAC_READ_SEARCH`); used only when it is a regular file nobody else can read |
+| `/var/lib/boswas/disk/provision-pending` | 0600 | `ATTEMPTS=N`: the first boot after the installation still has to seal the TPM protector (at most three attempts) |
+| `/etc/boswas/disk-encryption.conf` | 0644 (conffile) | `TPM_PROTECTOR` (`auto`, `off`), `TPM_PCRS` (`"7"`; 7 always, plus any of 4, 9, 14), `INSTALLER_PASSPHRASE` (`remove`, `keep`); a signed policy's `TPM_PCRS` in `managed-security.conf` wins |
+| `/run/boswas-disk/unlock` | 0644 in a 0755 directory | Written by the initramfs: `MAPPING="..."`, `TPM="unlocked\|refused\|absent\|error"`, `AT="UTC time"` |
+| `/run/lock/boswas-disk-encryption.lock` | 0600 | One change of protectors at a time (`LOCKED` otherwise) |
+
+The LUKS2 token of a recovery key: `{"type": "boswas-recovery", "keyslots":
+["N"], "key_id": "<32 hex>", "created": "UTC time"}`; the boot screen shows
+the first 8 hex digits of `key_id` in upper case. TPM protectors are clevis
+tokens with the `tpm2` pin. `/usr/libexec/boswas/disk-encryption` (root,
+no pkexec; same JSON Lines and log) has three commands: `boot`
+(`boswas-disk-encryption.service`, every boot: finishes the installation's
+set-up, then writes `state.json`), `rotate-requested`
+(`boswas-recovery-key-rotate.service`, started by the device agent:
+rotates the key `/var/lib/boswas/agent/recovery-key-rotation.json` names,
+if it is still the current one) and `installer-setup` (the installer, the
+passphrase on stdin: adds the recovery key and leaves `provision-pending`;
+prints the key's ID, never the key). The installer step is
+`/usr/lib/boswas/installer/disk-protect`, run by the preseed's
+`late_command`.
+
+`boswas-security`'s initramfs script
+(`/usr/share/initramfs-tools/scripts/local-top/boswas-tpm-unlock`) handles
+crypttab entries of type LUKS2 with the key `none`, no `keyscript` and no
+`header` that carry a clevis token: `clevis decrypt` piped into
+cryptsetup-initramfs's `unlock_mapping`, and when that fails
+`boswas-bootsplash recovery DISK --key-id ID --reason tpm-refused|no-tpm|tpm-error
+[--passphrase]`, which the client sends to the boot screen's daemon as the
+protocol request `RECOVERY DISK KEYID passphrase|no-passphrase REASON`
+(DISK a device-mapper name of at most 64 characters, KEYID 8 upper-case
+hex digits; `packages/boswas-bootsplash/README.md`). The prompt that
+`askpass` opens for that disk then asks for the recovery key.
 
 `firmware-report` data:
 
