@@ -1116,15 +1116,15 @@ mod tests {
         // An explicit 1.0 (a file of an earlier version, or a choice) is kept.
         let dir = tempfile::tempdir().unwrap();
         let old = file(dir.path(), "old.toml", "[output]\nscale = 1.0\n");
-        let (c, warnings) = Config::load_from(&[Path::new("/nonexistent")], Some(&old));
+        let (c, warnings) = Config::load_from(&[dir.path().join("absent.toml").as_path()], Some(&old));
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(c.output_scale("eDP-1", 1.5), 1.0);
         // A monitor's own setting wins over both.
         let own = file(dir.path(), "own.toml", "[output]\nscale = 1.0\n[outputs.eDP-1]\nscale = 1.25\n");
-        let (c, _) = Config::load_from(&[Path::new("/nonexistent")], Some(&own));
+        let (c, _) = Config::load_from(&[dir.path().join("absent.toml").as_path()], Some(&own));
         assert_eq!((c.output_scale("eDP-1", 1.5), c.output_scale("HDMI-A-1", 1.5)), (1.25, 1.0));
         let only_one = file(dir.path(), "one.toml", "[outputs.eDP-1]\nscale = 2.0\n");
-        let (c, _) = Config::load_from(&[Path::new("/nonexistent")], Some(&only_one));
+        let (c, _) = Config::load_from(&[dir.path().join("absent.toml").as_path()], Some(&only_one));
         assert_eq!((c.output_scale("eDP-1", 1.5), c.output_scale("DP-1", 1.25)), (2.0, 1.25), "the others keep their recommendation");
         // The administrator's choice for every output counts, and a user's file can still say otherwise.
         let admin = file(dir.path(), "admin.toml", "[output]\nscale = 1.25\n");
@@ -1336,7 +1336,7 @@ mod tests {
         assert_eq!(c.lock.idle_seconds, 300, "never-lock is still cut back to the policy");
         assert!(warnings.iter().any(|w| w.contains("[lock] command")), "{warnings:?}");
         let user = file(dir.path(), "user2.toml", "[lock]\nshow_weather = false\n");
-        let (c, _) = Config::load_from(&[Path::new("/nonexistent")], Some(&user));
+        let (c, _) = Config::load_from(&[dir.path().join("absent.toml").as_path()], Some(&user));
         assert!(!c.lock.show_weather);
         // A value of the wrong kind rejects the user's file as a whole, like
         // any other key: what the system files say stays.
@@ -1356,7 +1356,7 @@ mod tests {
         assert_eq!(shipped.clipboard, Clipboard::default());
         assert!(shipped.clipboard.history, "on unless turned off, as on Windows");
         let user = file(dir.path(), "user.toml", "[clipboard]\nhistory = false\ncleared_at = 1764180000\n");
-        let (c, warnings) = Config::load_from(&[Path::new("/nonexistent")], Some(&user));
+        let (c, warnings) = Config::load_from(&[dir.path().join("absent.toml").as_path()], Some(&user));
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(c.clipboard, Clipboard { history: false, cleared_at: 1_764_180_000 });
         // A time before 1970 means never.

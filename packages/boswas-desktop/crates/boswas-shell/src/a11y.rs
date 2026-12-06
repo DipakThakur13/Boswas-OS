@@ -159,11 +159,16 @@ pub fn describe(role: crate::Role, st: &crate::state::State) -> Option<Look> {
         Role::Tooltip => look("Tooltip", Some(AxRole::Tooltip), false),
         Role::Preview => look("Window previews", None, false),
         Role::Dialog => look(
-            match st.dialog.as_ref()? {
-                Dialog::Auth(_) => "Authentication required",
-                Dialog::Confirm { .. } => "Confirm",
-                Dialog::Run(_) => "Run",
-                Dialog::Screen { .. } => "Share the screen",
+            &match st.dialog.as_ref()? {
+                Dialog::Auth(_) => "Authentication required".to_owned(),
+                Dialog::Confirm { .. } => "Confirm".to_owned(),
+                Dialog::Run(_) => "Run".to_owned(),
+                Dialog::Screen { .. } => "Share the screen".to_owned(),
+                // The connection dialogs are read by the question they ask.
+                Dialog::Secret(secret) => secret.title(),
+                Dialog::Enterprise(sign_in) => format!("Sign in to {}", sign_in.ssid),
+                Dialog::Pairing(pairing) => pairing.title(),
+                Dialog::Chooser(_) => "Choose a screen to share".to_owned(),
             },
             Some(AxRole::Dialog),
             false,
@@ -1107,6 +1112,28 @@ mod tests {
         assert_eq!(field.value(), Some("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}"));
         assert!(!tree.nodes.iter().any(|(_, n)| n.value().is_some_and(|v| v.contains("hunter2")) || n.label().is_some_and(|l| l.contains("hunter2"))));
         assert_eq!(tree.node(tree.focus).unwrap().role(), AxRole::PasswordInput, "the password box has the keyboard");
+    }
+
+    #[test]
+    fn the_connection_dialogs_are_read_by_their_question() {
+        use crate::dialogs::Dialog;
+        use boswas_services::{PairingKind, PairingRequest, SecretKind, SecretRequest};
+        let mut st = crate::state::State::for_tests();
+        let title = |st: &crate::state::State| describe(crate::Role::Dialog, st).map(|look| (look.title, look.container));
+        st.dialog = Some(Dialog::Secret(crate::netprompt::SecretDialog::new(SecretRequest {
+            id: 1, kind: SecretKind::Vpn, connection: "Office VPN".into(), vpn_type: String::new(), message: String::new(),
+            fields: Vec::new(), remember: None, retry: false,
+        })));
+        assert_eq!(title(&st), Some(("Connect to Office VPN".to_owned(), Some(AxRole::Dialog))));
+        st.dialog = Some(Dialog::Enterprise(crate::netprompt::EnterpriseDialog::new("CorpWiFi".into())));
+        assert_eq!(title(&st).unwrap().0, "Sign in to CorpWiFi");
+        st.dialog = Some(Dialog::Pairing(crate::btagent::PairingDialog::new(PairingRequest {
+            id: 2, address: "AA:BB:CC:00:00:01".into(), name: "Headphones".into(), icon: String::new(),
+            kind: PairingKind::Authorize, solicited: true,
+        })));
+        assert_eq!(title(&st).unwrap().0, "Pair with Headphones?");
+        st.dialog = Some(Dialog::Chooser(crate::chooser::ChooserDialog::new(3, Vec::new())));
+        assert_eq!(title(&st).unwrap().0, "Choose a screen to share");
     }
 
     #[test]

@@ -138,7 +138,7 @@ impl SecretDialog {
         self.fields.get_mut(self.active)
     }
 
-    fn title(&self) -> String {
+    pub(crate) fn title(&self) -> String {
         let name = &self.request.connection;
         match self.request.kind {
             SecretKind::Wifi => format!("Enter the password for {name}"),

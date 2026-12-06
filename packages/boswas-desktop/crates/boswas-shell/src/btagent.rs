@@ -79,7 +79,7 @@ impl PairingDialog {
         112.0 + body + warning + 72.0
     }
 
-    fn title(&self) -> String {
+    pub(crate) fn title(&self) -> String {
         let name = &self.request.name;
         match &self.request.kind {
             PairingKind::Service(_) => format!("Allow {name}?"),
