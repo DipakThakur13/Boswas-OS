@@ -16,13 +16,26 @@
 #
 # What it does not change: inside the sandbox the in-sandbox runner runs
 # under the boswas-winapp profile, which starts these same loaders with "ix"
-# (inherit): they stay in boswas-winapp and never enter this profile.
+# (inherit): they stay in boswas-winapp and never enter this profile. That
+# profile attaches only at /run/boswas-winapp/winapp-exec, a path that exists
+# only inside the sandbox, so the installed runner
+# (/usr/lib/boswas/compat/winapp-exec) started on the host is unconfined and
+# cannot carry Wine past this profile.
 #
-# Limits: this closes the direct, unmediated path to Wine for ordinary users.
-# It is not a boundary against a user who brings a Wine build of their own
-# (copied or downloaded binaries run from the home directory); that needs
-# noexec home directories or application allow-listing, which Boswas OS does
-# not enforce. Administrators who need Wine outside the sandbox set
+# Limits: this stops casual and accidental use (typing `wine setup.exe`, a
+# script, a desktop file, the runner started on the host). It is not a
+# security boundary against a user who sets out to run Wine outside the
+# sandbox. AppArmor attaches a profile by the path of the file executed, so
+# these routes stay open:
+#   - the dynamic loader: `/lib64/ld-linux-x86-64.so.2 /usr/lib/wine/wine64`
+#     executes ld.so, not the Wine loader (wineserver started the same way);
+#   - user namespaces, which Boswas OS allows (bubblewrap needs them): in a
+#     mount namespace of their own a user can bind the loader, or the runner
+#     at its sandbox path, wherever they like;
+#   - a copied, or downloaded, Wine build run from the home directory.
+# Closing them needs noexec home and temporary directories, restricted
+# unprivileged user namespaces, or application allow-listing, which Boswas
+# OS does not enforce. Administrators who need Wine outside the sandbox set
 # DIRECT_WINE="allow" (by policy, audited: /etc/boswas is watched by auditd).
 
 abi <abi/4.0>,

@@ -2,9 +2,20 @@
 Description=Boswas WinCompat: direct Wine allowed or denied by policy (AppArmor)
 Documentation=man:boswas-winapp(1)
 # Loads the boswas-wine-direct profile (direct Wine denied) unless DIRECT_WINE
-# is "allow", after AppArmor is up and before anyone can log in.
+# is "allow", after AppArmor is up and before anything runs a user's programs:
+# logins (systemd-user-sessions.service, which the user managers of lingering
+# users also wait for), cron and at jobs. Drop-ins shipped with this unit
+# (boswas-wine-policy-order.conf) make those units want this one and start
+# after it has finished, so it is always part of their start-up, even if
+# this unit is disabled (only masking it skips it).
+#
+# If it fails, they still start (Wants=, not Requires=): the profile stops
+# casual use and is not a boundary (see the profile), so a failure must not
+# lock everyone out of the device. A failure is not silent: `boswas status`
+# (check wine-direct) reports the profile as not loaded, and the Control Plane
+# shows the device as not compliant.
 After=apparmor.service
-Before=systemd-user-sessions.service
+Before=systemd-user-sessions.service cron.service atd.service
 ConditionSecurity=apparmor
 
 [Service]

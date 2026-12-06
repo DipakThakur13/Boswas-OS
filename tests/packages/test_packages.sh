@@ -574,6 +574,15 @@ check "direct Wine: profile outside /etc/apparmor.d, root helper (0755) and unit
 		test -x '$rx/usr/lib/boswas/compat/boswas-wine-policy' &&
 		grep -qx 'CapabilityBoundingSet=CAP_MAC_ADMIN' '$rx/usr/lib/systemd/system/boswas-wine-policy.service' &&
 		grep -q 'apparmor_parser --remove' '$rc/compat/prerm'"
+# Security review, round 8: logins, cron and at wait for the policy unit; the sandbox profile attaches only at
+# the runner's in-sandbox path (nothing is installed there).
+check "direct Wine: logins, cron and at want the policy unit and start after it (drop-ins); runner not at its sandbox path" \
+	bash -c "for u in systemd-user-sessions cron atd; do
+			grep -qx 'Wants=boswas-wine-policy.service' '$rx/usr/lib/systemd/system/'\$u'.service.d/boswas-wine-policy.conf' &&
+			grep -qx 'After=boswas-wine-policy.service' '$rx/usr/lib/systemd/system/'\$u'.service.d/boswas-wine-policy.conf' || exit 1
+		done
+		! test -e '$rx/run/boswas-winapp' &&
+		grep -q '^profile boswas-winapp /run/boswas-winapp/winapp-exec ' '$rx/etc/apparmor.d/boswas-winapp'"
 if command -v apparmor_parser >/dev/null 2>&1 && [ -e /usr/share/apparmor-features/features ]; then
 	if out="$(apparmor_parser -Q -K -T --base /etc/apparmor.d --features-file /usr/share/apparmor-features/features \
 		"$rx/usr/share/boswas/compat/apparmor/boswas-wine-direct" 2>&1)"; then

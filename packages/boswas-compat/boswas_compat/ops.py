@@ -129,7 +129,7 @@ def check_runtime(ctx: Context) -> None:
     for path, what in ((ctx.runtime.loader, "Wine loader (package wine64)"),
                        (ctx.runtime.server, "wineserver (package wine64)"),
                        (paths.BWRAP, "bubblewrap"),
-                       (paths.RUNNER, "Boswas runner (package boswas-compat)")):
+                       (paths.RUNNER_FILE, "Boswas runner (package boswas-compat)")):
         if not os.access(paths.system_path(path), os.X_OK):
             raise Unavailable(f"{what} is missing: {path}", reason="runtime-missing")
 
@@ -1111,7 +1111,7 @@ def runtime_info(ctx: Context) -> dict:
         return os.access(paths.system_path(path), os.X_OK)
 
     wine_ok, server_ok = available(ctx.runtime.loader), available(ctx.runtime.server)
-    bwrap_ok, runner_ok = available(paths.BWRAP), available(paths.RUNNER)
+    bwrap_ok, runner_ok = available(paths.BWRAP), available(paths.RUNNER_FILE)
     bwrap = _bwrap_version() if bwrap_ok else None
     profile = _apparmor_profile_mode()
     confinement_ok = (not ctx.policy.require_apparmor) or profile in ("enforce", "unknown")
@@ -1124,7 +1124,7 @@ def runtime_info(ctx: Context) -> dict:
         "winearch": ctx.runtime.winearch,
         "bubblewrap": {"available": bwrap_ok, "version": ".".join(map(str, bwrap)) if bwrap else None,
                        "disable_userns": bool(bwrap and bwrap >= (0, 8))},
-        "runner": {"available": runner_ok, "path": paths.RUNNER},
+        "runner": {"available": runner_ok, "path": paths.RUNNER_FILE, "sandbox_path": paths.RUNNER},
         "apparmor": {"profile": paths.APPARMOR_PROFILE, "mode": profile, "required": ctx.policy.require_apparmor},
         "policy": {"source": ctx.policy.source, "managed": ctx.policy.managed, "problems": list(ctx.policy.problems)},
         "healthy": wine_ok and server_ok and bwrap_ok and runner_ok and confinement_ok,

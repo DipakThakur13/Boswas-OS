@@ -114,8 +114,8 @@ check "AppArmor profile grants exactly the runtime's Wine loaders (64-bit, 32-bi
 wine_exec="$(grep -E '^[[:space:]]*/usr/lib/wine/[^ ]+ [a-z]*x[a-z]*,' "$profile" | awk '{ print $1 }' | sort | tr '\n' ' ')"
 check "AppArmor profile executes only the two loaders, wineserver64 and the wineserver wrapper (no preloaders, no wineserver32)" \
 	test "$wine_exec" = "/usr/lib/wine/wine /usr/lib/wine/wine64 /usr/lib/wine/wineserver /usr/lib/wine/wineserver64 "
-check "runner path agrees between profile, code and package" \
-	bash -c "grep -q 'profile boswas-winapp /usr/lib/boswas/compat/winapp-exec ' '$profile' && grep -q 'RUNNER = \"/usr/lib/boswas/compat/winapp-exec\"' packages/boswas-compat/boswas_compat/paths.py && grep -q 'usr/lib/boswas/compat/winapp-exec' packages/boswas-compat/debian/rules"
+check "runner path agrees between profile, code and package (attached only at its in-sandbox path)" \
+	bash -c "grep -q 'profile boswas-winapp /run/boswas-winapp/winapp-exec ' '$profile' && grep -q 'RUNNER = \"/run/boswas-winapp/winapp-exec\"' packages/boswas-compat/boswas_compat/paths.py && grep -q 'RUNNER_FILE = \"/usr/lib/boswas/compat/winapp-exec\"' packages/boswas-compat/boswas_compat/paths.py && grep -q 'usr/lib/boswas/compat/winapp-exec' packages/boswas-compat/debian/rules && ! grep -q 'profile boswas-winapp /usr/' '$profile'"
 for rule in 'deny capability,' 'deny mount,' 'deny pivot_root,' 'deny userns,' 'deny dbus,' 'audit deny @{HOME}/** rwklmx,' 'audit deny /home/** rwklmx,' 'deny /etc/machine-id r,' 'deny @{sys}/devices/**/net/** r,' 'deny @{sys}/devices/virtual/dmi/** r,'; do
 	contains "AppArmor profile keeps '$rule'" "$profile" "$rule"
 done

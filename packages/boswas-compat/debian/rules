@@ -34,6 +34,11 @@ override_dh_auto_install:
 	install -D -m 0644 $(REPO)/security/apparmor/boswas-wine-direct $(SHARE)/apparmor/boswas-wine-direct
 	install -D -m 0755 bin/boswas-wine-policy $(PKG)/usr/lib/boswas/compat/boswas-wine-policy
 	install -D -m 0644 systemd/boswas-wine-policy.service $(PKG)/usr/lib/systemd/system/boswas-wine-policy.service
+	# Logins, cron and at always wait for it (drop-ins: Wants= and After=)
+	for unit in systemd-user-sessions cron atd; do \
+		install -D -m 0644 systemd/boswas-wine-policy-order.conf \
+			$(PKG)/usr/lib/systemd/system/$$unit.service.d/boswas-wine-policy.conf || exit 1; \
+	done
 	install -D -m 0644 $(COMPAT)/policies/policy.conf $(PKG)/etc/boswas/compat/policy.conf
 	install -d -m 0755 $(PKG)/etc/boswas/compat/manifests
 	# Runtime facts, installer types, prefix defaults, manifest schema, catalog

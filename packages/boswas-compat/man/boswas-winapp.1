@@ -101,7 +101,15 @@ the Wine loaders cannot be started directly by an ordinary user (AppArmor
 profile
 .BR boswas-wine-direct ,
 loaded at boot by
-.BR boswas-wine-policy.service ).
+.BR boswas-wine-policy.service ,
+which logins, cron and at wait for). This stops casual use; it is not a
+security boundary: Wine started through the dynamic loader (ld.so), in a
+user namespace of the user's own, or from a copied Wine build is not
+blocked. The sandbox's runner is confined by
+.B boswas-winapp
+only at
+.IR /run/boswas-winapp/winapp-exec ,
+where the sandbox shows it; started on the host it runs nothing.
 .B DIRECT_WINE="allow"
 is an administrator's opt-out; run
 .B systemctl start boswas-wine-policy.service
