@@ -59,6 +59,12 @@ impl ScreenReader {
     }
 }
 
+/// How a window of the switcher or Task View is read out.
+pub fn window_line(title: &str, index: usize, count: usize) -> String {
+    let title = if title.trim().is_empty() { "Untitled window" } else { title.trim() };
+    format!("{title}, {} of {count}", index + 1)
+}
+
 /// Super+Ctrl+Enter (either Enter key), the screen reader's shortcut.
 pub fn is_toggle(mods: &ModifiersState, sym: u32) -> bool {
     mods.logo && mods.ctrl && !mods.alt && !mods.shift && matches!(sym, keysyms::KEY_Return | keysyms::KEY_KP_Enter)
@@ -244,6 +250,25 @@ impl Boswas {
         grabbed
     }
 
+    /// What the compositor's own surfaces (the window switcher, Task View,
+    /// the window menu) select is read out by the screen reader: the shell
+    /// puts it in its tree as a live region (`announce` event).
+    pub fn announce(&mut self, text: String) {
+        if self.screen_reader.running() && !text.is_empty() {
+            self.ipc_event("announce", serde_json::json!({ "text": text }));
+        }
+    }
+
+    /// The selected window of the switcher, for the screen reader.
+    pub fn announce_switcher(&mut self) {
+        let Some(switcher) = &self.switcher else {
+            return;
+        };
+        let (index, count) = (switcher.index, switcher.order.len());
+        let title = switcher.selected().and_then(|id| self.window_by_id(id)).map(|w| w.title()).unwrap_or_default();
+        self.announce(window_line(&title, index, count));
+    }
+
     /// The `screen-reader` answer of the control socket.
     pub fn screen_reader_json(&self) -> serde_json::Value {
         serde_json::json!({
@@ -271,6 +296,12 @@ mod tests {
         assert!(!is_toggle(&mods(true, true, false, true), keysyms::KEY_Return));
         assert!(!is_toggle(&mods(true, true, true, false), keysyms::KEY_Return));
         assert!(!is_toggle(&mods(true, true, false, false), keysyms::KEY_space));
+    }
+
+    #[test]
+    fn windows_are_read_with_their_place() {
+        assert_eq!(window_line("Files", 0, 3), "Files, 1 of 3");
+        assert_eq!(window_line("  ", 2, 3), "Untitled window, 3 of 3");
     }
 
     #[test]

@@ -465,6 +465,9 @@ impl Boswas {
         if let Some(overview) = &mut self.overview {
             overview.selected = id;
             self.schedule_redraw();
+            if let Some(title) = id.and_then(|id| self.window_by_id(id)).map(|w| w.title()) {
+                self.announce(crate::a11y::window_line(&title, 0, 1).replace(", 1 of 1", ""));
+            }
         }
     }
 

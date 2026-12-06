@@ -320,7 +320,11 @@ impl Boswas {
             MenuKey::Step(by) => {
                 if let Some(menu) = &mut self.window_menu {
                     menu.hover = step(&menu.items, menu.hover, by);
+                    let label = menu.hover.and_then(|index| menu.items.get(index)).map(|item| item.label.clone());
                     self.schedule_redraw();
+                    if let Some(label) = label {
+                        self.announce(label);
+                    }
                 }
             }
         }

@@ -14,6 +14,8 @@
 //! `desk.rs` holds what the desktop does, `input.rs` how the pointer and
 //! the keyboard reach it.
 
+// The accessibility tree of every surface, for screen readers.
+mod a11y;
 mod action;
 mod agenda;
 mod apps;
@@ -261,6 +263,8 @@ pub(crate) struct Surface {
     /// the region last sent.
     pub blur: Option<ExtBackgroundEffectSurfaceV1>,
     pub blur_region: Vec<(i32, i32, i32, i32)>,
+    /// The surface's window in the accessibility tree (a11y.rs).
+    pub a11y_id: u64,
 }
 
 impl Drop for Surface {
@@ -458,6 +462,9 @@ pub(crate) struct Shell {
     pub prewarm: prewarm::Prewarm,
     /// Single-pixel buffers for the surfaces of one colour.
     solid: solid::Solid,
+    /// The accessibility tree of the surfaces, for screen readers (a11y.rs).
+    pub a11y: a11y::A11y,
+    next_a11y_id: u64,
 }
 
 /// The C library's memory settings the compositor starts the shell with
@@ -537,6 +544,7 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
     let mut event_loop: EventLoop<'static, Shell> = EventLoop::try_new()?;
     let (auth_sender, auth_channel): (Sender<AuthResult>, Channel<AuthResult>) = channel::channel();
     let (service_sender, service_channel): (Sender<Event>, Channel<Event>) = channel::channel();
+    let (a11y_sender, a11y_channel): (Sender<a11y::Request>, Channel<a11y::Request>) = channel::channel();
 
     let scheme = match std::env::var("BOSWAS_SCHEME").as_deref() {
         Ok("light") => Scheme::Light,
@@ -705,7 +713,16 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
         exit: None,
         prewarm: prewarm::Prewarm::default(),
         solid: solid::Solid::bind(&globals, &qh),
+        a11y: a11y::A11y::new(),
+        next_a11y_id: 1,
     };
+    // Screen readers: the surfaces' windows over AT-SPI (a11y.rs).
+    shell.a11y.start(a11y_sender);
+    event_loop.handle().insert_source(a11y_channel, |event, _, shell| {
+        if let channel::Event::Msg(request) = event {
+            shell.a11y_request(request);
+        }
+    })?;
 
     // The desktop shares the background it draws; the lock screen starts
     // from it (wallpaper.rs).
@@ -897,7 +914,9 @@ impl Shell {
             changed_at: None,
             blur,
             blur_region: Vec::new(),
+            a11y_id: self.next_a11y_id,
         });
+        self.next_a11y_id += 1;
     }
 
     pub fn create_layer(&mut self, role: Role, output: &wl_output::WlOutput, spec: Spec) {
@@ -1024,6 +1043,9 @@ impl Shell {
                 self.draw(index);
             }
         }
+        // The windows of surfaces that are gone leave the tree.
+        let alive: Vec<u64> = self.surfaces.iter().map(|s| s.a11y_id).collect();
+        self.a11y.retain(&alive);
     }
 
     /// Makes the blurred wallpaper for an output available to the drawing
@@ -1065,6 +1087,7 @@ impl Shell {
             st,
             compositor_state,
             solid,
+            a11y,
             ..
         } = self;
         let surface = &mut surfaces[index];
@@ -1130,6 +1153,8 @@ impl Shell {
             let mut hits = Vec::new();
             res.glass_regions.clear();
             res.magnifying.clear();
+            // While a screen reader listens, the drawing collects the tree.
+            res.access.on = a11y.active() && a11y::describe(role, st).is_some();
             let panel = Rect::new(PAD, PAD, w - 2.0 * PAD, h - 2.0 * PAD);
             {
                 let mut frame = Frame {
@@ -1221,6 +1246,25 @@ impl Shell {
                 }
             }
             surface.hover = surface.pointer.and_then(|p| ui::hit_at(&hits, p));
+            if let Some(look) = a11y::describe(role, st) {
+                let collected = std::mem::take(&mut res.access);
+                let announcement = if role == Role::Taskbar { a11y.announcement().map(str::to_owned) } else { None };
+                let snapshot = a11y::Snapshot {
+                    title: look.title,
+                    container: look.container,
+                    live: look.live,
+                    size: (w, h),
+                    hits: &hits,
+                    collect: &collected,
+                    focus: st.focus.as_ref(),
+                    announcement: announcement.as_deref(),
+                };
+                if collected.on {
+                    a11y.update(surface.a11y_id, surface.origin, &snapshot);
+                } else {
+                    a11y.ensure(surface.a11y_id);
+                }
+            }
             surface.hits = hits;
             let (pw, ph) = canvas.pixel_size();
             match surface.front.as_mut() {
@@ -1692,9 +1736,15 @@ impl SeatHandler for Shell {
 }
 
 impl KeyboardHandler for Shell {
-    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {}
+    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, surface: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {
+        // The screen reader follows the keyboard into the surface.
+        let key = self.surface_index(surface).map(|index| self.surfaces[index].a11y_id);
+        self.a11y.keyboard_on(key);
+    }
 
-    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {}
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
+        self.a11y.keyboard_on(None);
+    }
 
     fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, serial: u32, event: KeyEvent) {
         self.serial = serial;

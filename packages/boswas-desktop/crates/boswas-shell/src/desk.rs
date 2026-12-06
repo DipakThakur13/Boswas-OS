@@ -294,6 +294,11 @@ impl Shell {
                 self.mark(Role::Taskbar);
             }
             ControlEvent::Launcher => self.toggle_flyout(Flyout::Start, None),
+            ControlEvent::Announce(text) => {
+                // The taskbar's tree carries the live region (a11y.rs).
+                self.a11y.announce(&text);
+                self.mark(Role::Taskbar);
+            }
             ControlEvent::QuickSettings => self.toggle_flyout(Flyout::Quick, None),
             ControlEvent::Notifications => self.toggle_flyout(Flyout::Notifications, None),
             ControlEvent::Clipboard => self.toggle_flyout(Flyout::Clipboard, None),

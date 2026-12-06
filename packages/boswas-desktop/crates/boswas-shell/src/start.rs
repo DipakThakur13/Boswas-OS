@@ -828,6 +828,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
 
     // Search box: always has the caret, whatever else is focused.
     let touch = f.area(geo.search, Action::Start(Act::SearchBox));
+    f.field(geo.search, &st.start.query, "Search for apps, settings, and commands", true, false);
     let fill = if touch.hovered { f.res.fill("control-hover") } else { f.res.fill("control") };
     let stroke = f.res.stroke("control");
     let round = geo.search.h / 2.0;

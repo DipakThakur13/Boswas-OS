@@ -239,6 +239,7 @@ impl Boswas {
                 });
             }
         }
+        self.announce_switcher();
         self.schedule_redraw();
     }
 
@@ -247,6 +248,7 @@ impl Boswas {
         if let Some(switcher) = &mut self.switcher {
             let len = switcher.order.len() as i32;
             switcher.index = (switcher.index as i32 + step).rem_euclid(len) as usize;
+            self.announce_switcher();
             self.schedule_redraw();
         }
     }
