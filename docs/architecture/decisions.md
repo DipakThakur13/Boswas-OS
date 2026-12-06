@@ -68,7 +68,12 @@ The Debian Installer's preseeding is declarative and already supports guided
 LUKS. *(Changed by ADR-0070: after the guided encrypted installation a
 late step adds a 48-digit recovery key in its own keyslot and shows it once;
 the first boot seals a TPM protector and removes the installer's passphrase.
-Secure Boot can be required by the signed policy.)*
+Secure Boot can be required by the signed policy.)* *(Changed by ADR-0072:
+that late step hands the passphrase to the target with debconf's channels
+closed and loads its templates into the running frontend; the first image
+of the native desktop was built from Debian 13 with live-build
+1:20250505+deb13u1, booted with Secure Boot enforced and installed offline
+on NVMe with LUKS2 in QEMU.)*
 
 ## ADR-0004 Explicit manifest with build-time exclusions
 
@@ -85,6 +90,13 @@ deliberately kept out are pinned to priority -1 in
 - the KDE Welcome Center
 
 The full resolved package list of every build is recorded in its manifest.
+*(Changed by ADR-0072: the image check also requires the packages of
+printing, work accounts, the screen reader, office, mail, the browser and
+TPM unlock, and refuses `system-config-printer` and `notification-daemon`;
+every build also writes a CycloneDX SBOM. The first build of the native
+desktop's manifest held 1,641 packages. A pin does not stop a virtual
+package: with `notification-daemon` pinned out, APT installed
+`xfce4-notifyd`, which provides it.)*
 
 **Why.** "Install Recommends, but never these" is reviewable and fails loudly:
 if a hard dependency ever needs an excluded package, the build fails instead
@@ -255,6 +267,15 @@ Every build records:
 - the builder image
 
 `SOURCE_DATE_EPOCH` follows the commit time for clean, committed trees.
+
+*(Changed by ADR-0072: the image's own APT sources come from
+`BOSWAS_MIRROR_BINARY` and `BOSWAS_MIRROR_BINARY_SECURITY`, apart from the
+build mirrors, so a cache used for building never reaches the image;
+`--debs=DIR` builds the image from packages built beforehand; every build
+writes a CycloneDX SBOM next to the ISO; `BOSWAS_MIN_FREE_GB` sets the
+free space required, and the ISO is moved, not copied. The round-8 image
+was built natively on an Ubuntu 24.04 host with
+`BOSWAS_ALLOW_UNSUPPORTED_HOST=1`, not in the builder container.)*
 
 **Not yet.** Bit-for-bit reproducibility additionally needs the package
 inputs pinned to a `snapshot.debian.org` timestamp. That is planned for the
@@ -704,7 +725,13 @@ cover it, and the build records the ISO size.
   `/var/log/boswas/install-report.txt`.
 - **Firmware index:** `/usr/share/boswas/firmware/index.tsv` (built from
   Debian's Contents indices) names the package for a firmware file a driver
-  could not load (`boswas-sysops firmware-report`).
+  could not load (`boswas-sysops firmware-report`). *(Changed by
+  ADR-0072: its generator, `build/scripts/firmware-index.sh`, had lost
+  its executable bit, so no image build could start; fixed, with a static
+  check. The index of the round-8 image names 4,941 files, and
+  `boswas hwreport` uses it too. The offline installation of that image
+  on NVMe in QEMU completed, and its installation report listed no
+  firmware the installer had to load.)*
 - **Known limitation (inherited from Debian):** the installer cannot load
   `firmware-sof-signed` (Intel SOF audio DSP). Its preinst calls
   `dpkg-maintscript-helper`, which Debian Installer lacks, so hw-detect
@@ -1261,7 +1288,11 @@ its Wayland greeter depends on a compositor Boswas no longer ships.
   hand-over to the user's compositor), the text-login fallback, and the
   live session's automatic login. *(Since ADR-0044 these have been booted
   in a virtual machine, on another distribution's base system; not yet on
-  Debian 13 or on hardware.)* Verified: the drop-in and configuration
+  Debian 13 or on hardware. Since ADR-0072, on the image in QEMU: the
+  live session signed in by itself under the real live-config, and the
+  installed system's login screen signed a local account in to the
+  desktop; the text-login fallback was not tried there, and nothing on
+  hardware.)* Verified: the drop-in and configuration
   contents by static and package tests, and the greeter's message encoding
   by unit tests.
 
@@ -2826,7 +2857,14 @@ login is a poor desktop and a sufficient way in.
   medium as built, the boot loader changes, real hardware, a login screen
   without any output, the boot screen's hand-over to a compositor other
   than through a stand-in, rescue mode, and a desktop shell that keeps
-  failing on a booted system (tests only).
+  failing on a booted system (tests only). *(Since ADR-0072 the image has
+  been built from Debian 13 and booted in QEMU: its initramfs-tools with
+  the boot screen and the DRM drivers (an initramfs of 142 MB), the live
+  medium as built, the boot loader under Secure Boot, the boot screen's
+  passphrase and recovery prompts on an encrypted disk, the login screen
+  and the desktop with pixman. Still not: real hardware, a login screen
+  without any output, rescue mode, the text-login fallbacks on the
+  image.)*
 
 **Revisit when** the image is built and booted on Debian 13, and when
 hardware validation shows a path to a screen without a login that this
@@ -6136,7 +6174,11 @@ Control Plane's dashboard knew only the API tokens of its own operators.
   ticket and an SMB share with it); the login and lock screens on a real
   boot; the dashboard in a browser (its script passes `node --check` and
   the static tests); multi-tenant issuers; the package build, lintian,
-  the package stage, the image build and any boot.
+  the package stage, the image build and any boot. *(Since ADR-0072 the
+  package build, lintian, the package stage and the image build have run,
+  and the image requires `sssd` and `realmd`; in its boots a local
+  account signed in at the login screen. No domain was joined on the
+  image.)*
 
 **Revisit when** Debian ships SSSD's `idp` provider or Himmelblau (Entra
 ID sign-in with MFA), the login screen shows PAM's messages (IdM with an
@@ -6400,7 +6442,11 @@ ask for a code, and xdg-desktop-portal-wlr ran without a chooser.
   activation, 802.1X user names returned through the agent. A real BlueZ,
   a real portal, the chooser end to end (the picture of two monitors comes
   from the picture test), hardware, the package build, lintian, the
-  package stage, the image build and any boot.
+  package stage, the image build and any boot. *(Since ADR-0072 the
+  package build, lintian, the package stage and the image build have run;
+  on the image in QEMU the shell registered with the real NetworkManager
+  as its secret agent, live and installed. No connection asked it for a
+  secret there; no Bluetooth controller was emulated.)*
 
 **Revisit when** a real NetworkManager or BlueZ shows a difference, the
 portal back end can share windows, or a VPN needs web sign-in.
@@ -6720,7 +6766,15 @@ for, and nothing on the image opened an office document.
   screen sharing in Teams or Meet; the report kit with Wine; a scanner,
   `ipp-usb` or a USB printer; APT resolving the lists in a trixie chroot;
   the package build, lintian, the package stage, the image build and any
-  boot.
+  boot. *(Since ADR-0072 APT resolved the lists, and the package build,
+  lintian, the package stage and the image build have run; on the image
+  in QEMU CUPS runs, cups-pk-helper is activatable, and `cups-browsed`,
+  `system-config-printer` and `notification-daemon` are not installed.
+  No printer was added. But the pin does not keep a second notification
+  server out: APT installed `xfce4-notifyd` 0.9.7-2, which provides
+  `notification-daemon` for `chromium-common`'s Recommends and is
+  D-Bus-activatable as `org.freedesktop.Notifications` (its autostart
+  entry is for Xfce only); not fixed yet.)*
 
 **Revisit when** cups-pk-helper or discovery behave differently on the
 image, the image's size matters more than its contents (then: the optional
@@ -7040,7 +7094,14 @@ it receives the keyboard and grabs its own keys.
   with the cleaned environment; once
   the first Tab in quick settings was not spoken (a timing race in Orca);
   the per-frame cost of the pixman filter; the package build, lintian,
-  the package stage, the image build and any boot.
+  the package stage, the image build and any boot. *(Since ADR-0072 the
+  package build, lintian, the package stage and the image build have run.
+  On the installed image in QEMU, Super+Ctrl+Enter at the login screen
+  started Orca, AT-SPI, speech-dispatcher with espeak-ng and
+  PipeWire-Pulse for `_greetd`, espeak-ng opened its audio output and the
+  shortcut stopped it again; the machine had no sound device, so nothing
+  was heard, and speech-dispatcher ran in the C locale without its symbol
+  dictionaries, which is being fixed.)*
 
 **Revisit when** the greeter's speech needs a sound server, GTK programs
 must follow the contrast themes, several monitors need correct screen
@@ -7225,6 +7286,10 @@ agreement."
   and devices have no Boswas source. `build.sh` does not call
   `generate-sbom.py` or `sign-artifacts` (the signing key is deliberately
   not on the builder); the release manager runs them on the signing host.
+  *(Changed by ADR-0072: `build.sh` writes the SBOM in every build, from
+  the chroot's dpkg status before the chroot is removed, as
+  `build/output/<image>.sbom.cdx.json`; the round-8 image's has 2,028
+  components. Signing stays on the signing host.)*
   The builder image needs `gpg` (and, optionally, the CycloneDX schema
   files with `python3-jsonschema`), otherwise the release tests are
   skipped.
@@ -7360,7 +7425,17 @@ agreement."
   enough for the unit; the two units under systemd; the EDR vendors'
   support of Debian 13; the CIS section numbers; Debian 13's end-of-support
   dates; a real SIEM; the package build, lintian, the package stage, the
-  image build and any boot.
+  image build and any boot. *(Since ADR-0072 the package build, lintian,
+  the package stage and the image build have run, and the image was
+  booted in QEMU: AppArmor is enabled in its kernel, the
+  `boswas-wine-direct` profile was loaded at boot (so the policy unit's
+  one capability was enough there), `wine` and `wine64` started directly
+  were denied, `winapp-exec` run on the host exited 77, the compat tests
+  as root with `BOSWAS_WINE_DIRECT_LIVE=1` passed 18 of 18, and
+  `boswas status` reported `wine-direct` PASS. The image's SBOM was not
+  validated against the CycloneDX schema; Debian 13's apt (with `sqv`)
+  against a Boswas repository, the key ceremony and a Windows application
+  in the real sandbox were not tried.)*
 
 **Revisit when** the key ceremony has taken place and the repository is
 served (then: unattended upgrades for the Boswas suite, signing in the
@@ -7677,6 +7752,48 @@ image builds its initramfs with initramfs-tools; Debian 13 has clevis 20
   dashboard pages in a browser (route and script tests only); the package
   stage's new checks; the package build, lintian, the image build and any
   boot.
+- *(Changed by ADR-0072, which booted the image in QEMU with OVMF's
+  Secure Boot firmware and swtpm as TPM 2.0.)* **The first real
+  installation found two bugs in the installer's step:** the passphrase
+  fed to `in-target` on standard input was read as debconf's answers
+  (no recovery key, debconf out of step, an installation that could not
+  boot), and templates loaded with `debconf-loadtemplate` never reached
+  the running frontend; `disk-protect` now runs the keyed call with
+  debconf's variables unset and descriptor 3 closed, and loads its
+  templates with `X_LOADTEMPLATEFILE`. `boswas-security` gained the
+  `update-initramfs` trigger its initramfs script needs, and the boot
+  unit and the rotation unit no longer fail where `/var/log/boswas` does
+  not exist (the live system).
+- **Verified on the image** (ADR-0072, QEMU without acceleration):
+  - the installer's note with the 48-digit key and its ID, the question
+    showing it again on "No"; disk-protect's log records only the key ID;
+  - the first start asked for the installer's passphrase on the boot
+    screen; `boswas-disk-encryption` then sealed a clevis token to PCR 7
+    (sha256) and removed the passphrase in 43 s, leaving the clevis token
+    and the `boswas-recovery` token; the initramfs held
+    `boswas-tpm-unlock`, clevis, `clevis-decrypt-tpm2`, `tpm2_*`, jose,
+    `libtss2-tcti-device`, `cryptsetup/functions` and the crypttab, and the
+    kernel has `TCG_CRB` built in;
+  - the second start needed no prompt (`TPM="unlocked"`); `boswas status`
+    was COMPLIANT with 18 passes, `tpm` and `disk-encryption` among them;
+  - with Secure Boot turned off in the firmware variables (`virt-fw-vars`)
+    the boot screen asked for the recovery key with its ID and the reason
+    `tpm-refused`; a wrong key was refused with a message; the key copied
+    off the installer's screen opened the disk; `TPM="refused"`, and
+    `boswas status` warned for Secure Boot and TPM;
+  - `tpm-reseal` (through pkexec) made the next start, Secure Boot still
+    off, unlock without a key; `recovery-key-rotate` replaced the key
+    (a new ID);
+  - neither key nor passphrase in `/var/log` (the installer's syslog and
+    `cdebconf/questions.dat` included), `/var/cache/debconf`,
+    `state.json`, `/etc` or the journal.
+- **Still not verified:** the desktop notice after a start with the
+  recovery key (it fails: Debian's QtDBus refuses the `Notify` call with a
+  `QVariantMap` argument; being fixed); Control Center's Device encryption
+  page and its Seal again in a session; the polkit dialogs; escrow on the
+  image (no Control Plane host); a real TPM, a vendor's firmware, PCR 7
+  after a firmware update, and how long the 142 MB initramfs takes to load
+  on hardware; the boot-test scenario `tpm` run unattended.
 
 **Revisit when** a boot on hardware or in QEMU with a TPM shows a
 difference, Debian's clevis gains a PIN or the image moves to a systemd
@@ -7938,10 +8055,329 @@ fixed; there is no shortcut editor".
   Electron and Java reading the scale (from their documentation); the
   package stage's new checks (run against the files laid out as the
   package installs them, without a package); the package build, lintian,
-  the image build and any boot.
+  the image build and any boot. *(Since ADR-0072 the package build,
+  lintian, the package stage, with this record's checks, and the image
+  build have run. Nothing of this record was tried in the image's boots
+  (one virtual display on one graphics device): not Switch user, X11
+  programs or the shortcut editor.)*
 
 **Revisit when** Smithay has a server side for colour management and
 connector properties in its DRM compositor (then: HDR), a hybrid laptop
 or dock shows the copy's cost (then: Smithay's multi-GPU renderer), logind
 or greetd can keep sessions apart without a second greetd, or a Cast
 target is chosen.
+
+## ADR-0072 The real image: built from Debian 13's mirrors, booted with Secure Boot and a TPM, installed with disk encryption; and a hardware certification kit
+
+Changes ADR-0003 (the installer's disk-protect step had to be rebuilt
+around debconf), ADR-0004 (the image check requires and refuses more
+packages), ADR-0009 (the build: separate mirrors for the image's own
+sources, packages built beforehand, an SBOM in every build), ADR-0023
+(the firmware index could not be built), ADR-0069 (`build.sh` writes the
+SBOM) and ADR-0070 (the units on the live system, the initramfs trigger,
+and what the boots showed). Round 8, after its second batch, 2026-12-06
+(see ADR-0065).
+
+**Context.** Among the buyer's gaps: Boswas OS had "never run on real
+hardware or from its own image on Debian 13". That was so. No ISO had
+been built since the native desktop replaced Plasma; the last image that
+booted was the KDE Plasma image of 2026-11-12. The packages of the native desktop had been
+booted only on another distribution's base system (ADR-0044). The
+package lists of the native desktop and of round 8 had never been
+resolved by APT, and the
+QEMU boot test had been rewritten for the new desktop and never run.
+Device encryption (ADR-0070) had run only in a lab without
+device-mapper, a boot or a firmware. And there was no way to tell
+whether a given laptop model works, short of trying everything by hand.
+
+**Decision.**
+
+- **The image is built from Debian 13's own mirrors** with Debian 13's
+  live-build (1:20250505+deb13u1), and `config/live-build/auto/config`
+  names no mirror itself:
+  - **Two sets of mirrors.** The build reads its packages from
+    `BOSWAS_MIRROR` and `BOSWAS_MIRROR_SECURITY` (bootstrap, chroot and
+    the firmware index); the image's own APT sources, which installed
+    devices use, come from the new `BOSWAS_MIRROR_BINARY` and
+    `BOSWAS_MIRROR_BINARY_SECURITY` (lb's `--mirror-binary` and
+    `--mirror-binary-security`, until now fixed `http://` URLs). A cache
+    or mirror used for building is therefore never written into the
+    image's sources. Their defaults stay `http://deb.debian.org/debian/`
+    and `http://deb.debian.org/debian-security/`: APT checks the signed
+    Release files, and an organisation that wants HTTPS sources sets the
+    two variables. `build.sh` passes all four, and `BOSWAS_MIN_FREE_GB`,
+    into the builder container. A static check refuses a fixed mirror in
+    `auto/config`; where live-build is installed, it runs `lb config`
+    with HTTPS mirrors and reads them back from `config/bootstrap`.
+  - **`--debs=DIR`** takes the packages `build/scripts/build-packages.sh`
+    built beforehand (the server package in `DIR/server`), so package CI
+    and the image build are separate steps; `build.sh` checks that
+    `boswas-os` and the Control Plane's package are there and never
+    deletes that directory. In container mode `DIR` must be inside the
+    repository, given relative to it.
+  - **An SBOM in every build:** `generate-sbom.py` writes
+    `build/output/<image>.sbom.cdx.json` (CycloneDX 1.5) from the
+    chroot's dpkg status and copyright files, the Boswas packages and the
+    Rust lock files, before `lb clean` removes the chroot. Signing stays
+    on the signing host (ADR-0069).
+  - **Less disk:** `BOSWAS_MIN_FREE_GB` (a whole number, default 25)
+    sets the free space the build requires, and the ISO is moved out of
+    the work tree instead of copied (3 GB less) unless `--keep-work`.
+  - **The firmware index** (ADR-0023): `build/scripts/firmware-index.sh`
+    had been committed without its executable bit, so every image build
+    stopped with "Permission denied" before live-build started. A static
+    check now requires every `build/scripts/*.sh` but the sourced
+    `lib.sh` to be executable in git.
+  - **The image check** (`0100-boswas-verify.hook.chroot`) also requires
+    `cups`, `avahi-daemon`, `sssd`, `realmd`, `orca`,
+    `speech-dispatcher`, `thunderbird`, `libreoffice-writer`, `chromium`,
+    `clevis-tpm2`, `clevis-initramfs` and `tpm2-tools`, refuses
+    `system-config-printer` and `notification-daemon` (`cups-browsed` was
+    refused already), and requires the TPM unlock step
+    (`scripts/local-top/boswas-tpm-unlock`) in every initramfs. Both
+    builds of this round passed it.
+  - **Building on a host that is not Debian 13** (here Ubuntu 24.04,
+    where plain HTTP to deb.debian.org does not resolve and the outgoing
+    proxy re-signs TLS with a certificate that APT inside the chroot does
+    not trust): `BOSWAS_ALLOW_UNSUPPORTED_HOST=1 ./build.sh --native
+    --debs=DIR`, with `http_proxy` pointing at a local forwarder that
+    fetched every `http://deb.debian.org` and `security.debian.org`
+    request over HTTPS (a scratch script of that host, not part of the
+    repository). APT in the chroot still verified the signed Release
+    files, so the forwarder was not trusted for content.
+- **Packaging slips found by the package stage** on the built packages
+  (six failures on its first run): `boswas-security` ships an initramfs
+  script, for which `dh_installinitramfs` adds no trigger (it does so only
+  for hooks), so installing or upgrading the package never rebuilt the
+  initramfs with the TPM unlock step; `debian/boswas-security.triggers`
+  now activates `update-initramfs`. `boswas-compat`'s prerm called
+  `/usr/sbin/apparmor_parser` by its full path (a lintian warning, which
+  fails the stage). Control Center's Device encryption entry named an
+  icon that is not an application icon of the Prism pack (now
+  `boswas-security-center`). `tests/packages/test_packages.sh` deleted
+  the package listing before four device-encryption checks read it.
+- **The installer's disk-protect step** (`installer/disk-encryption/disk-protect`,
+  ADR-0070):
+  - **The passphrase reaches the target without touching debconf.** The
+    step is a `late_command`, so it runs inside the installer's debconf
+    session, where standard input and descriptor 3 are debconf's answer
+    and command channels, and in-target's preparation of the target calls
+    `debconf-get` three times (`mirror/protocol`, `debconf/priority`,
+    `debian-installer/locale`) whenever `DEBIAN_HAS_FRONTEND` is set.
+    With the key file on standard input those calls read the passphrase
+    as debconf's answers: `installer-setup` in the target found no
+    passphrase and added no recovery key, debconf's real answers stayed
+    in the channel, the main menu came back with "OK", "critical" and
+    "false" as its entries, and `10update-initramfs` and
+    `remove-live-packages` never ran, so the installed system could not
+    boot. This was reproduced in the installer's shell (the three `GET`
+    commands appear on descriptor 3). The keyed call (`keyed_in_target`)
+    now runs with `DEBIAN_HAS_FRONTEND`, `DEBIAN_FRONTEND`,
+    `DEBCONF_FRONTEND`, `DEBCONF_REDIR`, `DEBCONF_READFD` and
+    `DEBCONF_WRITEFD` unset and descriptor 3 closed, so `debconf-get`
+    reads the installer's database instead. A static check runs it
+    against a stand-in `in-target` that asks debconf like the real one;
+    it fails on the old script.
+  - **The templates go into the running frontend** through
+    `X_LOADTEMPLATEFILE` (`db_x_loadtemplatefile`). `debconf-loadtemplate`
+    wrote them into cdebconf's database files behind the frontend, which
+    keeps its own copy, so `db_input` failed, `db_get` never answered and
+    the "Have you written down the recovery key?" loop could never end. A
+    failing `db_get` now ends it (the key can still be backed up in
+    Control Center). Static check added.
+- **The units on the live system.** `boswas-disk-encryption.service`
+  failed with 226/NAMESPACE on the live system, which has no
+  `/var/log/boswas`, and left it "degraded". The `ReadWritePaths=` entries
+  that may not exist yet are optional: `-/var/lib/boswas` and
+  `-/var/log/boswas` in it, `-/var/lib/boswas/disk` and `-/var/log/boswas`
+  in `boswas-recovery-key-rotate.service`, with a test. sysops's log
+  writer already tolerated a log it cannot write.
+- **A hardware certification kit.**
+  - **`boswas hwreport [-o DIR] [--include-serials] [--checklist]
+    [--json]`** (`packages/boswas-cli/boswas_cli/hwreport.py`, standard
+    library only) reads `/sys`, `/proc`, the kernel messages and a few
+    read-only tools offline: model and firmware; CPU and memory; UEFI,
+    Secure Boot and the TPM with its driver; each GPU with its driver and
+    whether the desktop draws with OpenGL ES or pixman; the displays
+    (EDID name, size, preferred mode and refresh range, and inside a
+    session the mode, refresh rate, scale and adaptive sync the
+    compositor uses); NVMe, SATA, USB, eMMC and virtio storage; Wi-Fi,
+    Ethernet and Bluetooth adapters with driver, firmware version
+    (`ethtool -i`) and radio switches; the firmware files a driver could
+    not load in this boot, with the Debian package that ships each (from
+    the image's firmware index); sound (SOF or HDA), cameras (UVC, and
+    MIPI cameras on an Intel IPU), fingerprint readers; batteries with
+    their health, sleep states, lid, keyboard backlight and input
+    devices; the posture checks of `boswas status`; and findings marked
+    `blocker`, `warning` or `info`.
+  - **Schema `boswas-hwreport/1`.** Without `-o` the report is Markdown
+    on standard output, or JSON inside the CLI's `boswas-cli/1` document
+    with `--json`. With `-o DIR` it is three new files (JSON, Markdown,
+    HTML) named after the model and the time, mode 0600, created with
+    `O_EXCL|O_NOFOLLOW` in a directory made 0700 if missing; a directory
+    that is a symbolic link is refused.
+  - **Private by default:** never a host name, user name, network name or
+    IP address; serial numbers, MAC addresses and the system UUID only
+    with `--include-serials`. Text read from devices and firmware is
+    reduced to printable ASCII and cut at 200 characters.
+  - **`--checklist`** asks twelve manual checks in a terminal (keyboard
+    backlight, brightness, volume, microphone-mute, airplane-mode and
+    other function keys, touchpad, lid, speakers and headphones,
+    microphone, camera, external displays); without it they are listed as
+    not checked.
+  - **The renderer** is read from the compositor's "drawing with" message
+    in this boot's journal, because its `version` answer has no renderer
+    field.
+  - `boswas-cli` recommends `ethtool` (1:6.14.2-1 in Debian 13) and
+    `pci.ids` (0.0~2025.06.09-1). The test plan for a model is
+    `docs/deployment/certification.md`.
+- **A boot-test scenario `tpm`** in `tests/boot/qemu_boot_test.py`
+  (`./test.sh --install-test` runs it within `full`), written from these
+  boots: swtpm on QEMU's CRB interface, OVMF with Secure Boot and the
+  Microsoft keys, the ISO as a USB stick, an NVMe disk, no network but the
+  test preseed; the installer's note, the first start sealing PCR 7, the
+  second start without a prompt, the key in no log, Secure Boot turned off
+  with `virt-fw-vars`, the recovery key, `tpm-reseal`, TPM unlock again.
+  Its detector of the installer's note was checked against real
+  screenshots; the scenario itself has not run end to end.
+
+**Alternatives rejected.**
+
+| Rejected | Why |
+|----------|-----|
+| One mirror setting for the build and the image | A local cache or proxy used for building would end up in every installed device's APT sources |
+| Proxy and CA settings inside the chroot | Specific to one build host, and they could leak into the image |
+| HTTPS as the image's default sources | APT verifies the signed Release files either way; an organisation that wants HTTPS sets `BOSWAS_MIRROR_BINARY*` |
+| `chroot /target` in disk-protect, without in-target | It would skip in-target's preparation of the target system |
+| `debconf-loadtemplate` for the installer's templates | It writes behind the running frontend, which never sees them |
+| Reading the renderer from the compositor's `version` answer | It has no such field (adding one is suggested) |
+| Serial numbers in the report by default | A submitted report goes into the repository; serial numbers identify one machine and its owner |
+
+**The boots.** QEMU 8.2 without hardware acceleration (TCG), q35, OVMF's
+Secure Boot firmware with the Microsoft keys enrolled, swtpm as TPM 2.0 on
+the CRB interface, 4 GB of memory, 4 virtual CPUs, standard VGA (the
+`bochs` DRM driver, so the desktop drew with pixman), the ISO as a USB
+stick and an empty NVMe disk, the network limited to the test preseed.
+The machine was driven step by step with a scratch QEMU driver (screen
+dumps, keys, the serial console), not by `tests/boot/qemu_boot_test.py`.
+Two ISOs were booted: the first, from b963ef6, and the final one,
+`BOS-3.0~alpha1-20261206T190105Z` from d119d32 (3,170,951,168 bytes,
+SHA-256 `ab99d65fd60fbe4faea0dfcb0d3ff6711aa25ca203f7f29de0ec29105385558d`,
+Debian 13.8, kernel 6.12.118+deb13-amd64, 1,641 packages, an SBOM of
+2,028 components; the commits after it change only `tests/boot`). Times
+are those of this emulated machine.
+
+| Step | Result | Times |
+|------|--------|-------|
+| Live USB with Secure Boot enforced: boot menu, boot screen, the native desktop without signing in (both ISOs) | Passed | Menu about 20 s after power-on; serial login 179 s (first ISO) and 162 s (final) after GRUB; 28.6 s kernel and 1 min 56.6 s user space (first ISO) |
+| Start opens; Calculator opens from Start (first ISO) | Passed | |
+| `systemctl is-system-running` on the live system | First ISO "degraded" (the disk-encryption unit, fixed above); final ISO "running" | |
+| `boswas status` on the live system | Passed: 11 pass and 1 warning (AppArmor profiles load only once installed); as root 13 pass and the same warning | |
+| `boswas hwreport` on the live system | Passed: UEFI, Secure Boot on, TPM 2.0 through `tpm_crb`, `bochs-drm` drawing with pixman, NVMe, virtio-net, deep sleep; as root, no missing firmware | |
+| Files | **Failed**: crashes on start every time (SIGSEGV in `boswas_fluent/paint.py:125`, `painter.drawPixmap` in `paint.glass`, called from `files/window.py:45`), under Wayland with Qt 6.8.2 and PySide6 6.8.2.1; not offscreen, and also with Qt's SIMD paths turned off. Calculator and Control Center do not crash | |
+| Offline installation on NVMe with LUKS2 (first ISO) | **Failed**: no recovery key, debconf out of step, the system could not boot (fixed above); the disk was repaired from the live system to go on | |
+| Offline installation (final ISO) | Passed | 68 min from GRUB to power-off: about 25 min copying, and two regenerations of a 142 MB initramfs of about 10 min each |
+| The installer's recovery-key note | Passed: the 48-digit key and its ID (5A1C454E); "No" showed the key again, "Yes" went on; the installer's logs were saved; disk-protect's log records only the key ID | |
+| First start | Passed: the boot screen asked for the installer's passphrase; `boswas-disk-encryption` sealed a clevis token to PCR 7 in keyslot 2 and removed the passphrase (passphrases 0); a `boswas-recovery` token on keyslot 1 | Prompt 56 s after power-on; login 57 s after typing it; sealing 43 s |
+| The initramfs | Passed: `boswas-tpm-unlock`, clevis with `clevis-decrypt-tpm2`, `tpm2_*`, jose, `libtss2-tcti-device`, the boot screen's daemon, `cryptsetup/functions` and the crypttab; `TCG_CRB` is built into the kernel | |
+| Second start | Passed: no prompt, `TPM="unlocked"` | Login 83 to 103 s after power-on; 52.6 to 58.9 s in systemd-analyze; desktop about 20 s after signing in |
+| `boswas status` on the installed system | Passed: COMPLIANT, 18 pass, 0 warnings, 0 failures | |
+| Recovery: Secure Boot turned off in the firmware variables (`virt-fw-vars`) | Passed: "Enter the recovery key", "Recovery key ID", and "The TPM did not unlock the disk: the start-up changed since it was set up."; a wrong key refused with a message; the key copied off the installer's screen opened the disk; `TPM="refused"`, and `boswas status` warned for Secure Boot and TPM | Login 34 s after the key |
+| The desktop's notice after a start with the recovery key | **Failed**: `securitynotices.py`'s `Notify` call through `QMetaObject.invokeMethod` with a `QVariantMap` argument is refused by Debian's QtDBus ("No such method"; the hints, `a{sv}`, are not mapped to `QVariantMap`) | |
+| Sealing again (`tpm-reseal` through pkexec, first installation) | Passed: the next start, Secure Boot still off, needed no key | |
+| Replacing the recovery key (`recovery-key-rotate`, first installation) | Passed: ID C2B7CFB6 became 1BD2C820 | |
+| Leak check (both installations) | Passed: neither the key nor the passphrase in `/var/log` (`installer/syslog` and `cdebconf/questions.dat` included), `/var/cache/debconf`, `state.json`, `/etc` or the journal; the only hits were sudo's record of the check's own command | |
+| The screen reader at the login screen (Super+Ctrl+Enter, first installation) | Passed, without sound: Orca, AT-SPI, speech-dispatcher with espeak-ng and PipeWire-Pulse start for `_greetd`, espeak-ng opened its audio output, the shortcut stops it. There is no sound device, so nothing was heard, and speech-dispatcher ran in the C locale (its symbol dictionaries not loaded) | |
+| Direct Wine (first installation) | Passed: `winapp-exec` run directly exits 77; `wine` and `wine64` are denied (the `boswas-wine-direct` profile is loaded at boot); the compat suite as root with `BOSWAS_WINE_DIRECT_LIVE=1` 18 of 18, the live test included | |
+| NetworkManager and printing | Passed: the shell registered as NetworkManager's secret agent (live and installed); CUPS runs; cups-pk-helper is activatable; `cups-browsed`, `system-config-printer` and `notification-daemon` are not installed | |
+| Not attempted | Adding a printer in Control Center through cups-pk-helper and its polkit dialogs; Bluetooth pairing (no controller is emulated); escrow end to end (no Control Plane host); Control Center's Seal again and its Device encryption page; the `tpm` scenario run unattended; the other scenarios of `qemu_boot_test.py` and the image stages of `./test.sh` | |
+
+The first installation's disk was repaired from the live system (the real
+`update-initramfs` run around live-tools' wrapper, the live packages
+purged); first start, second start, recovery, sealing again and rotation
+first passed there, and all but the last two were repeated on the clean
+second installation from the final ISO.
+
+**What a virtual machine cannot prove.** Real GPUs (OpenGL ES, NVIDIA, a
+second GPU, more than 60 Hz, external monitors, docks); Wi-Fi, Bluetooth,
+sound and speech output, cameras, fingerprint readers; a vendor's
+firmware (its Secure Boot key databases, PCR 7 after a firmware update,
+firmware TPMs, how long a 142 MB initramfs takes to load); suspend,
+resume, the lid, battery life and heat; function keys and the keyboard
+backlight; real NVMe controllers. `certification.md` is the plan for
+those, model by model.
+
+**Bugs the boots found.**
+
+| Bug | State |
+|-----|-------|
+| No image build could start (`firmware-index.sh` not executable) | Fixed (b963ef6) |
+| Six packaging slips (the initramfs trigger, the prerm's path, an icon, the stage's listing) | Fixed (7a9e49f) |
+| `boswas-disk-encryption.service` failed on the live system | Fixed (bd76c20) |
+| disk-protect's passphrase read by debconf: no recovery key, an installation that could not boot | Fixed (93c61f7) |
+| disk-protect's question loop could never end | Fixed (d119d32) |
+| `boswas hwreport`: the compositor's `outputs` answer is `{ok, data}`; virtio devices had no PCI IDs | Fixed (3924d00, 409d813) |
+| Files crashes on start on the image | Found; being fixed |
+| Qt desktop notifications fail on Debian's Qt 6.8 (`securitynotices.py`, Clock's alarms in `reminders/notifier.py`, `boswas_fluent/desktop.py`); `callWithArgumentList` reaches the shell but sends `replaces_id` as `i`, not `u` | Found; being fixed |
+| live-tools stays installed on the target, with its `update-initramfs` wrapper | Found; being fixed |
+| The 142 MB initramfs (two regenerations of about 10 minutes during the installation) | Found; being fixed |
+| The login screen's speech runs in the C locale | Found; being fixed |
+| The screen chooser's monitor icon is a placeholder square (ADR-0066) | Being fixed with the above |
+| The boot screen's daemon test does not run in the package build (and this build made the two Rust packages without their tests) | Open |
+| QEMU 8.2 crashed once on a warm reboot with swtpm and froze once in the installer's shell | Test infrastructure: use cold starts |
+
+Found while this record was written, from the final build's log and
+Debian 13's package: the pin of `notification-daemon` (ADR-0067) does not
+keep a second notification server off the image. `chromium-common`
+recommends `notification-daemon`; with the real package pinned out, APT
+installed `xfce4-notifyd` 0.9.7-2, which provides it. Its autostart entry
+is `OnlyShowIn=XFCE` (the user manager skipped it in the Boswas session),
+but it ships a D-Bus service file for `org.freedesktop.Notifications`, so
+a notification sent while the shell does not hold that name would start
+it. The image check refuses `notification-daemon` only. Not assigned yet.
+
+**Consequences.**
+
+- **Boswas OS has been built from Debian 13 and booted from its own
+  image**, under Secure Boot with a TPM, installed offline with disk
+  encryption, unlocked by the TPM and opened with its recovery key, in a
+  virtual machine. It has still never run on physical hardware.
+- **Every package name of the lists resolved** in Debian 13: both builds
+  passed without a change to any list.
+- **Security:** before the disk-protect fix the installer's passphrase was
+  consumed as debconf answers; the leak check found it in no log, and the
+  fix unsets debconf's variables and closes descriptor 3 for the keyed
+  call only. The SBOM of every build lists what an image contains. The
+  hardware report is private by default, and its files are created only
+  new, never through a link. The forwarder of the build host was not
+  trusted for content (APT verified Debian's signatures).
+- **The packages in this image** were built on the development host
+  (Ubuntu 24.04) with Rust 1.85.0 from rustup and the build dependencies
+  not checked (`dpkg-buildpackage -d`), the two Rust packages without
+  their tests (`nocheck`: a release build with `--locked` only); a
+  release build belongs in the Debian 13 builder container.
+- **Verified:** the package build with the unit tests of twelve packages
+  (android 109, apps 2,362, branding 423, CLI 71, Compatibility Manager
+  111, compat 132, Control Center 826, device agent 127, identity 10, os
+  9, sysops 195, Control Plane 121), the CLI's 16 new tests among them,
+  with stand-in `/sys` and `/proc` trees of a laptop and a virtual
+  machine (the CLI's 71 also pass as an unprivileged user); the package
+  stage (`tests/packages/test_packages.sh`, run by a copy that takes the
+  built packages instead of building them again) 135 passed, 0 failed, 4
+  skipped for tools missing on the host (`apparmor_parser` twice,
+  `desktop-file-validate`, `update-desktop-database`), and lintian with
+  `--fail-on error,warning` clean on all 15 packages, both on the
+  packages of 7a9e49f (`boswas-cli` and `boswas-sysops` were rebuilt
+  afterwards for bd76c20 and 409d813 and not put through the stage
+  again); the static stage 94 at the worker and 93 on the merged tree
+  (a267ba1), where live-build is not installed, so the check that runs
+  `lb config` with HTTPS mirrors does not run; the image check and the
+  firmware check in both builds; the boots above.
+- **Not verified:** physical hardware of any kind; `./test.sh`'s image
+  stages and its scripted boot test, the `tpm` scenario among them; the
+  image's SBOM against the CycloneDX schema; a build in the Debian 13
+  builder container; everything "Not attempted" above.
+
+**Revisit when** a laptop model has been through `certification.md`, the
+fixes listed as being made are merged and booted, the `tpm` scenario has
+run unattended, or the package build moves into the Debian 13 builder.
