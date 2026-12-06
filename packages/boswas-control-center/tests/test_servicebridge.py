@@ -250,6 +250,12 @@ class CommandTest(unittest.TestCase):
             ({"cmd": "set-brightness", "level": 0.25}, b'{"cmd":"set-brightness","level":0.25}\n'),
             ({"cmd": "set-power-profile", "profile": "power-saver"},
              b'{"cmd":"set-power-profile","profile":"power-saver"}\n'),
+            ({"cmd": "vpn-connect", "uuid": "6c1f4a2e-9b0d-4c3e-8f1a-2b3c4d5e6f70"},
+             b'{"cmd":"vpn-connect","uuid":"6c1f4a2e-9b0d-4c3e-8f1a-2b3c4d5e6f70"}\n'),
+            ({"cmd": "vpn-disconnect", "uuid": "6c1f4a2e-9b0d-4c3e-8f1a-2b3c4d5e6f70"},
+             b'{"cmd":"vpn-disconnect","uuid":"6c1f4a2e-9b0d-4c3e-8f1a-2b3c4d5e6f70"}\n'),
+            ({"cmd": "profile-save", "request": 2, "profile": {"connection": {"id": "W", "type": "vpn"}}},
+             b'{"cmd":"profile-save","request":2,"profile":{"connection":{"id":"W","type":"vpn"}}}\n'),
         ]
         self.assertEqual({c["cmd"] for c, _l in cases}, set(sb.COMMANDS))
         for command, expected in cases:

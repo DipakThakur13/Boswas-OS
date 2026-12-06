@@ -388,7 +388,7 @@ class NetworkTest(PageCase):
             fx.completed("", 4, "Error: Connection activation failed: Secrets were required, but not provided.")
         office.connect_button.click()
         self.settle(w)
-        self.assertIn("no prompt", section.error.message())
+        self.assertIn("answer the prompt", section.error.message())    # the desktop asks for VPN secrets
         self.answer = False
         section.list.row(fx.WG_UUID).remove_button.click()
         self.settle(w)
@@ -402,7 +402,7 @@ class NetworkTest(PageCase):
         self.chosen = str(wg)
         self.cmd.outputs[tuple(commands.nmcli_change_argv("connection", "import", "type", "wireguard", "file",
                                                           str(wg)))] = fx.completed("Connection added.\n")
-        section.add_button.click()
+        section.file_button.click()                                     # Add VPN types one in; this imports
         self.settle(w)
         self.assertEqual(self.questions[-1][0], "Add this WireGuard connection?")
         self.assertEqual([c for c in self.ran("nmcli") if "import" in c],

@@ -6,10 +6,13 @@ Page "vpn":
                        Remove after a question, and Add: a WireGuard or
                        OpenVPN file the person chooses is recognised by its
                        content and imported (`nmcli connection import type
-                       ... file ...`). No secret is ever on a command line; a
-                       VPN that asks for a password each time needs a
-                       password prompt for NetworkManager, which the desktop
-                       does not have yet: the page says so when it happens.
+                       ... file ...`), or typed in (netprofiles.VpnDialog:
+                       OpenConnect, L2TP/IPsec, Cisco IPsec, OpenVPN) and
+                       saved through the services bridge (profile-save),
+                       with Edit for those kinds. No secret is ever on a
+                       command line; a VPN that asks for a password or a
+                       code when it connects is answered in the desktop's
+                       prompt (the shell is NetworkManager's secret agent).
 Page "advanced-network":
   Network adapters     every adapter with its state and connection, the data
                        it moved since the device started (sysfs), its
@@ -29,6 +32,9 @@ Page "ethernet":
                        uses, changed with `nmcli connection modify uuid UUID`
                        (validated properties only) and applied with
                        `nmcli connection up uuid UUID` when it is active.
+                       802.1X authentication (netprofiles.EnterpriseDialog)
+                       is saved over the adapter's profile through the
+                       services bridge.
                        Whether the cable is in is the bridge's
                        connectivity.EthernetSection above it.
 
@@ -41,9 +47,10 @@ import boswas_fluent as fluent
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QComboBox, QFormLayout, QLineEdit, QVBoxLayout, QWidget
 
-from ... import commands, netconfig, probes, sysinfo
+from ... import commands, netconfig, nmprofiles, probes, sysinfo
 from ...errors import Failed
 from . import context
+from .netprofiles import EnterpriseDialog, ProfileSaver, VpnDialog
 from .system import CHANGE_TIMEOUT, READ_TIMEOUT, ToolSection, tool_failure
 from .widgets import RowList, ask, window_of
 
@@ -52,9 +59,8 @@ TYPE_ICONS = {"wifi": "network-wireless-symbolic", "ethernet": "network-wired-sy
               "wireguard": "network-vpn-symbolic", "tun": "network-vpn-symbolic", "bt": "bluetooth-active-symbolic"}
 METERED_TEXT = ("Programs that respect it download less, such as updates in the background, while this connection is "
                 "used")
-SECRETS_TEXT = ("This VPN asks for a password or another secret when it connects, and this desktop has no prompt "
-                "for NetworkManager's secrets yet. Save the secret in the connection with nmtui in a terminal, or "
-                "use a WireGuard or certificate-based connection.")
+SECRETS_TEXT = ("This VPN needs a password or another secret to connect, and none was given: the prompt was "
+                "cancelled, or the desktop's sign-in prompt is not running. Connect again and answer the prompt.")
 
 
 def nmcli_failure(what: str, result: commands.Completed) -> Failed:
@@ -72,12 +78,19 @@ class VpnSection(ToolSection):
     def __init__(self, parent: QWidget | None = None, *, runner=None):
         super().__init__(parent)
         self.runner = runner or context.runner()
-        self.add_button = fluent.Button("Add VPN…", self, accent=True)
-        self.add_button.setAccessibleName("Add a VPN connection from a file")
-        self.add_button.clicked.connect(self.add_vpn)
+        self.add_button = fluent.Button("Add VPN", self, accent=True)
+        self.add_button.setAccessibleName("Add a VPN connection by typing its settings")
+        self.add_button.clicked.connect(self.add_typed)
+        self.file_button = fluent.Button("From a file…", self)
+        self.file_button.setAccessibleName("Add a VPN connection from a file")
+        self.file_button.clicked.connect(self.add_vpn)
         self.header = self.add(fluent.SettingsCard(
-            "Add a VPN connection", "From a WireGuard (.conf) or OpenVPN (.ovpn) file your VPN provider or "
-            "organisation gave you", fluent.icon("network-vpn-symbolic"), self.add_button, self))
+            "Add a VPN connection", "OpenConnect (AnyConnect and compatible), L2TP/IPsec, Cisco IPsec or OpenVPN; "
+            "or a WireGuard (.conf) or OpenVPN (.ovpn) file from your VPN provider or organisation",
+            fluent.icon("network-vpn-symbolic"), self.add_button, self))
+        self.header.add_control(self.file_button)
+        self.saver = ProfileSaver(self)
+        self.dialog: fluent.ContentDialog | None = None
         self.list = self.add(RowList(self))
         self.empty = self.add(fluent.SettingsCard("No VPN connection yet", "", None, None, self))
         self.empty.hide()
@@ -111,7 +124,10 @@ class VpnSection(ToolSection):
         card.connect_button.clicked.connect(lambda _c=False, u=uuid: self.toggle(u))
         card.remove_button = fluent.Button("Remove", card, subtle=True)
         card.remove_button.clicked.connect(lambda _c=False, u=uuid: self.remove(u))
+        card.edit_button = fluent.Button("Edit", card, subtle=True)
+        card.edit_button.clicked.connect(lambda _c=False, u=uuid: self.edit(u))
         card.set_control(card.connect_button)
+        card.add_control(card.edit_button)
         card.add_control(card.remove_button)
         return card
 
@@ -121,15 +137,85 @@ class VpnSection(ToolSection):
         card.connect_button.setText("Disconnect" if connection.active else "Connect")
         card.connect_button.setAccessibleName(f"{'Disconnect' if connection.active else 'Connect'} {connection.name}")
         card.remove_button.setAccessibleName(f"Remove {connection.name}")
-        for button in (card.connect_button, card.remove_button):
+        card.edit_button.setAccessibleName(f"Edit {connection.name}")
+        card.edit_button.setVisible(connection.kind == "vpn")
+        for button in (card.connect_button, card.remove_button, card.edit_button):
             button.setEnabled(not self.busy)
 
     def set_enabled(self, enabled: bool) -> None:
         self.add_button.setEnabled(enabled)
+        self.file_button.setEnabled(enabled)
         for uuid in self.list.keys():
             row = self.list.row(uuid)
-            for button in (row.connect_button, row.remove_button):
+            for button in (row.connect_button, row.remove_button, row.edit_button):
                 button.setEnabled(enabled)
+
+    def _choose_certificate(self) -> str | None:
+        window = window_of(self)
+        return window.choose_file("Choose a certificate", "Certificates (*.pem *.crt *.cer *.der);;All files (*)") \
+            if window is not None else None
+
+    def add_typed(self) -> None:
+        self._open(VpnDialog(self, choose=self._choose_certificate), None)
+
+    def edit(self, uuid: str) -> None:
+        connection = self._connection(uuid)
+        if connection is None or self.busy:
+            return
+
+        def read() -> nmprofiles.Vpn | None:
+            result = self.runner.run(commands.argv("nmcli", "-t", "-f", nmprofiles.VPN_FIELDS, "connection", "show",
+                                                   "uuid", uuid), READ_TIMEOUT)
+            if result.code != 0:
+                raise tool_failure(f"Reading {connection.name}", result)
+            return nmprofiles.parse_vpn(result.stdout)
+
+        def loaded(vpn) -> None:
+            if vpn is None:
+                self.show_error(f"{connection.name} cannot be edited here. Remove it and add it again.")
+            elif self.active:
+                self._open(VpnDialog(self, vpn, choose=self._choose_certificate), uuid)
+
+        fluent.run_in_thread(read, loaded, lambda exc: self.show_error(str(exc)))
+
+    def _open(self, dialog: VpnDialog, uuid: str | None) -> None:
+        if self.dialog is not None and self.dialog.is_open():
+            return
+        self.dialog = dialog
+
+        def finished(result) -> None:
+            vpn = dialog.value() if result == fluent.ContentDialog.Result.PRIMARY else None
+            dialog.deleteLater()
+            self.dialog = None
+            if vpn is not None:
+                self.save(vpn, uuid)
+
+        dialog.finished.connect(finished)
+        dialog.open()
+
+    def save(self, vpn: nmprofiles.Vpn, uuid: str | None) -> None:
+        try:
+            profile = nmprofiles.vpn_profile(vpn)
+        except ValueError as exc:
+            self.show_error(str(exc))
+            return
+        name = vpn.name.strip()
+
+        def done(ok: bool, _uuid: str, message: str) -> None:
+            if ok:
+                self.show_notice(f"{name} was saved. Connect it in the list." if uuid is None else f"{name} was saved.",
+                                 "success")
+            else:
+                self.show_error(f"{name} was not saved: {message}")
+            if self.active:
+                self.reload()
+
+        self.saver.save(profile, done, uuid)
+
+    def deactivate(self) -> None:
+        super().deactivate()
+        if self.dialog is not None and self.dialog.is_open():
+            self.dialog.reject()
 
     def _connection(self, uuid: str) -> netconfig.Connection | None:
         return next((c for c in self.connections if c.uuid == uuid), None)
@@ -429,6 +515,10 @@ class WiredAdapter(QWidget):
         self.metered = fluent.SettingsCard("Metered connection", METERED_TEXT,
                                            fluent.icon("folder-download-symbolic"),
                                            self.metered_switch, self)
+        self.eap_button = fluent.Button("Set up", self)
+        self.eap_button.clicked.connect(lambda: section.edit_8021x(device))
+        self.eap = fluent.SettingsCard("802.1X authentication", "", fluent.icon("changes-prevent-symbolic"),
+                                       self.eap_button, self)
         self.missing = fluent.SettingsCard("No settings for this adapter yet",
                                            "NetworkManager makes a connection for it when a network cable is "
                                            "plugged in.", fluent.icon("network-wired-symbolic"), None, self)
@@ -438,8 +528,20 @@ class WiredAdapter(QWidget):
         self.properties = fluent.SettingsExpander("Properties", "", fluent.icon("dialog-information-symbolic"),
                                                   self.copy_button, self)
         self.rows: list[fluent.SettingsCard] = []
-        for widget in (self.ip, self.dns, self.metered, self.missing, self.properties):
+        for widget in (self.ip, self.dns, self.metered, self.eap, self.missing, self.properties):
             layout.addWidget(widget)
+
+    def update_8021x(self, eap, available: bool, busy: bool) -> None:
+        """The wired network's sign-in (802.1X), when the adapter has a profile."""
+        self.eap.setVisible(available)
+        if eap is None:
+            self.eap.set_description("Off: the network does not ask this device to sign in")
+        else:
+            method = nmprofiles.EAP_METHODS.get(eap.method, eap.method)
+            self.eap.set_description(f"On: {method}" + (f", as {eap.identity}" if eap.identity else ""))
+        self.eap_button.setText("Edit" if eap is not None else "Set up")
+        self.eap_button.setAccessibleName(f"{self.eap_button.text()} 802.1X authentication of {self.device}")
+        self.eap_button.setEnabled(not busy and available)
 
     def update_state(self, device: sysinfo.NetDevice, settings: netconfig.WiredSettings | None,
                      details: netconfig.WiredDetails, busy: bool) -> None:
@@ -513,7 +615,14 @@ class WiredSection(ToolSection):
             except (Failed, ValueError):
                 shown = ""
             details = netconfig.parse_device_details(shown, netconfig.link_speed(root, device.device))
-            state[device.device] = (device, settings, details, profile)
+            eap = None
+            if profile is not None:
+                try:
+                    eap = nmprofiles.parse_8021x(run("-f", nmprofiles.EAP_FIELDS, "connection", "show", "uuid",
+                                                     profile.uuid))
+                except (Failed, ValueError):
+                    eap = None
+            state[device.device] = (device, settings, details, profile, eap)
         return state
 
     def show_state(self, state) -> None:
@@ -521,6 +630,8 @@ class WiredSection(ToolSection):
         self.show_notice("")
         self.list.sync(list(state), lambda name: WiredAdapter(self, name, self.list),
                        lambda name, row: row.update_state(*state[name][:3], self.busy))
+        for name in self.list.keys():
+            self.list.row(name).update_8021x(state[name][4], state[name][3] is not None, self.busy)
         self.empty.setVisible(not state)
 
     def load_failed(self, exc: Exception) -> None:
@@ -529,8 +640,9 @@ class WiredSection(ToolSection):
 
     def set_enabled(self, enabled: bool) -> None:
         for name in self.list.keys():
-            device, settings, details, _profile = self.state[name]
+            device, settings, details, profile, eap = self.state[name]
             self.list.row(name).update_state(device, settings, details, not enabled)
+            self.list.row(name).update_8021x(eap, profile is not None, not enabled)
 
     def deactivate(self) -> None:
         super().deactivate()
@@ -598,6 +710,49 @@ class WiredSection(ToolSection):
         self.change(apply, f"{what}: saved for {settings.name}. " +
                     ("The connection was started again to use the change." if profile.active else
                      "The change is used when the connection starts."))
+
+    def edit_8021x(self, device: str) -> None:
+        """Set up or change how the wired network signs this device in."""
+        entry = self.state.get(device)
+        if entry is None or entry[3] is None or self.busy or (self.dialog is not None and self.dialog.is_open()):
+            return
+        profile, eap = entry[3], entry[4]
+        window = window_of(self)
+
+        def choose() -> str | None:
+            return window.choose_file("Choose a certificate", "Certificates and keys (*.pem *.crt *.cer *.der *.key "
+                                      "*.p12 *.pfx);;All files (*)") if window is not None else None
+
+        dialog = EnterpriseDialog(self, f"802.1X on {device}", eap, choose=choose, wifi=False)
+        self.dialog = dialog
+
+        def finished(result) -> None:
+            chosen = dialog.eap() if result == fluent.ContentDialog.Result.PRIMARY else None
+            dialog.deleteLater()
+            self.dialog = None
+            if chosen is None:
+                return
+            try:
+                settings = nmprofiles.wired_enterprise_profile(profile.name, chosen)
+            except ValueError as exc:
+                self.show_error(str(exc))
+                return
+
+            def done(ok: bool, _uuid: str, message: str) -> None:
+                if ok:
+                    self.show_notice(f"802.1X authentication: saved for {profile.name}. It is used when the "
+                                     "connection starts.", "success")
+                else:
+                    self.show_error(f"802.1X authentication was not saved: {message}")
+                if self.active:
+                    self.reload()
+
+            if not hasattr(self, "saver"):
+                self.saver = ProfileSaver(self)
+            self.saver.save(settings, done, profile.uuid)
+
+        dialog.finished.connect(finished)
+        dialog.open()
 
     def copy(self, device: str) -> None:
         entry = self.state.get(device)

@@ -50,6 +50,7 @@ class _Signals(QObject):
     brightness_changed = Signal(object)   # servicebridge.BrightnessState
     status_changed = Signal(str)          # stopped, starting, running or unavailable
     error_received = Signal(str)          # the bridge did not understand a command (a bug, shown as text)
+    profile_saved = Signal(object)        # servicebridge.ProfileSaved: the answer to profile-save
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
@@ -162,6 +163,8 @@ class BridgeClient(_Signals):
             if name == "ready":
                 self.version = state.version
                 self._set_status(sb.RUNNING)
+            elif name == "profile-saved":
+                self.profile_saved.emit(state)
             elif name == "error":
                 self.error_received.emit(state.message)
             else:

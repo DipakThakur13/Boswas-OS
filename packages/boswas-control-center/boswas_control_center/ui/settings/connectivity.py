@@ -3,7 +3,10 @@
 Category "Network & internet":
   Wi-Fi               (page wifi) the master switch, the connected network,
                       the visible networks (strongest first) with Connect,
-                      Forget and a passphrase dialog, and Scan
+                      Forget and a passphrase dialog, and Scan; an
+                      enterprise (802.1X) network opens the sign-in settings
+                      (netprofiles.EnterpriseDialog), saved as its profile
+                      through the services bridge, and a saved one has Edit
   Ethernet            (page ethernet) the wired connection, connected or not;
                       its settings (IP and DNS assignment, metered) and
                       properties follow below it (netadmin.WiredSection)
@@ -17,7 +20,9 @@ VPN connections and the network adapters are in netadmin.py.
 Page "bluetooth":
   Bluetooth           the master switch, Add device (discovery), paired
                       devices with Connect / Disconnect / Remove, and the
-                      devices found with Pair
+                      devices found with Pair; a PIN, a passkey or a code to
+                      compare is asked by the desktop's pairing agent (the
+                      shell), which the bridge leaves the pairing to
 
 Wi-Fi, Ethernet, airplane mode and Bluetooth show the services bridge's state
 (ui/bridgeclient.py) and change things by its commands, so they always agree
@@ -39,8 +44,10 @@ from ... import commands, netinfo
 from ... import servicebridge as sb
 from ...errors import CommandUnavailable, user_message
 from .. import bridgeclient
+from ... import nmprofiles
 from . import context
-from .widgets import BridgeSection, Busy, ElidedLabel, RowList, Section, set_checked
+from .netprofiles import EnterpriseDialog, ProfileSaver
+from .widgets import BridgeSection, Busy, ElidedLabel, RowList, Section, set_checked, window_of
 
 CONNECT_SECONDS = 50.0
 STATUS_HEIGHT = 52             # the passphrase dialog's line for "Connecting…" or an error
@@ -150,6 +157,7 @@ class NetworkRow(fluent.SettingsCard):
 
     connect_requested = Signal(str)
     forget_requested = Signal(str)
+    edit_requested = Signal(str)
 
     def __init__(self, ssid: str, parent: QWidget | None = None):
         super().__init__(ssid, "", None, None, parent)
@@ -164,6 +172,10 @@ class NetworkRow(fluent.SettingsCard):
         self.forget_button.setToolTip("Remove the saved password and settings of this network")
         self.forget_button.clicked.connect(lambda: self.forget_requested.emit(self.ssid))
         self.add_control(self.forget_button)
+        self.edit_button = fluent.Button("Edit", self, subtle=True)
+        self.edit_button.setAccessibleName(f"Edit the sign-in of {ssid}")
+        self.edit_button.clicked.connect(lambda: self.edit_requested.emit(self.ssid))
+        self.add_control(self.edit_button)
         self.busy = Busy("Connecting…", self)
         self.add_control(self.busy)
         self.lock = fluent.IconWidget(fluent.icon("changes-prevent-symbolic"), 16, self)
@@ -174,7 +186,8 @@ class NetworkRow(fluent.SettingsCard):
     def update_point(self, point: sb.AccessPoint, enabled: bool, connecting: bool) -> None:
         self.point = point
         self.set_icon(signal_icon(point.strength))
-        words = [SIGNAL_WORDS[sb.signal_bars(point.strength)], "Secured" if point.secured else "Open"]
+        words = [SIGNAL_WORDS[sb.signal_bars(point.strength)],
+                 "Enterprise (802.1X)" if point.enterprise else "Secured" if point.secured else "Open"]
         if point.known:
             words.append("Saved")
         self.set_description(" · ".join(words))
@@ -184,6 +197,8 @@ class NetworkRow(fluent.SettingsCard):
         self.connect_button.setVisible(not connecting)
         self.connect_button.setEnabled(enabled)
         self.forget_button.setEnabled(enabled and not connecting)
+        self.edit_button.setVisible(point.known and point.enterprise)
+        self.edit_button.setEnabled(enabled and not connecting)
 
 
 class WifiSection(BridgeSection):
@@ -215,6 +230,9 @@ class WifiSection(BridgeSection):
         self._closed_dialog: PassphraseDialog | None = None    # deleted when the next one opens or the page is left
         self.attempt: str | None = None            # the SSID a connection was asked for here
         self._seen_error: str | None = None
+        self.saver = ProfileSaver(self, self._bridge)
+        self.sign_in: EnterpriseDialog | None = None
+        self.connect_when_saved: str | None = None  # an enterprise network whose new profile is on its way
 
     # --- showing ---
     def render(self, state: sb.NetworkState) -> None:
@@ -236,6 +254,11 @@ class WifiSection(BridgeSection):
         self.master.set_description(text)
 
         self._follow_attempt(state)
+        waiting = self.connect_when_saved
+        if waiting is not None and any(p.ssid == waiting and p.known for p in state.access_points):
+            # The profile is known now: connect with it.
+            self.connect_when_saved = None
+            self._connect(waiting, None)
         points = sorted(state.access_points, key=lambda p: (-p.strength, p.ssid.casefold()))
         on = state.wifi_enabled and present
         connected = next((p for p in points if p.connected or p.ssid == state.wifi_connected), None)
@@ -270,6 +293,7 @@ class WifiSection(BridgeSection):
         row = NetworkRow(ssid, self.networks)
         row.connect_requested.connect(self.connect_to)
         row.forget_requested.connect(self.forget)
+        row.edit_requested.connect(self.edit_sign_in)
         return row
 
     def _follow_attempt(self, state: sb.NetworkState) -> None:
@@ -326,10 +350,75 @@ class WifiSection(BridgeSection):
         if point is None:
             self.show_error(f"{ssid} is not in range any more.")
             return
-        if point.secured and not point.known:
+        if point.enterprise and not point.known:
+            self._ask_sign_in(ssid, None, None)
+        elif point.secured and not point.known:
             self._ask_passphrase(ssid)
         else:
             self._connect(ssid, None)
+
+    # --- enterprise (802.1X) networks ---
+    def _choose_certificate(self) -> str | None:
+        window = window_of(self)
+        return window.choose_file("Choose a certificate", "Certificates and keys (*.pem *.crt *.cer *.der *.key "
+                                  "*.p12 *.pfx);;All files (*)") if window is not None else None
+
+    def _ask_sign_in(self, ssid: str, eap: nmprofiles.Eap | None, uuid: str | None) -> None:
+        if self.sign_in is not None and self.sign_in.is_open():
+            return
+        dialog = EnterpriseDialog(self, f"Sign in to {ssid}", eap, choose=self._choose_certificate)
+        self.sign_in = dialog
+
+        def finished(result) -> None:
+            chosen = dialog.eap() if result == fluent.ContentDialog.Result.PRIMARY else None
+            dialog.deleteLater()
+            self.sign_in = None
+            if chosen is not None:
+                self._save_sign_in(ssid, chosen, uuid)
+
+        dialog.finished.connect(finished)
+        dialog.open()
+
+    def _save_sign_in(self, ssid: str, eap: nmprofiles.Eap, uuid: str | None) -> None:
+        try:
+            profile = nmprofiles.wifi_enterprise_profile(ssid, eap)
+        except ValueError as exc:
+            self.show_error(str(exc))
+            return
+
+        def done(ok: bool, _uuid: str, message: str) -> None:
+            if not ok:
+                self.show_error(f"The sign-in for {ssid} was not saved: {message}")
+            elif uuid is None:
+                self.connect_when_saved = ssid       # connected once the network shows as saved
+                self.refresh()
+            else:
+                self.show_notice(f"The sign-in for {ssid} was saved.", "success")
+
+        self.saver.save(profile, done, uuid)
+
+    def edit_sign_in(self, ssid: str) -> None:
+        """Change the 802.1X settings of a saved enterprise network (its profile is named after it)."""
+        runner = context.runner()
+
+        def read():
+            listing = runner.run(commands.argv("nmcli", "-t", "-f", "NAME,UUID,TYPE", "connection", "show"), 10.0)
+            for line in (listing.stdout or "").splitlines():
+                name, uuid, kind = (netinfo_split(line) + ["", "", ""])[:3]
+                if name == ssid and kind == "802-11-wireless" and commands.NMCLI_UUID_RE.fullmatch(uuid):
+                    shown = runner.run(commands.argv("nmcli", "-t", "-f", nmprofiles.EAP_FIELDS, "connection", "show",
+                                                     "uuid", uuid), 10.0)
+                    return uuid, nmprofiles.parse_8021x(shown.stdout if shown.code == 0 else "")
+            return None, None
+
+        def loaded(found) -> None:
+            uuid, eap = found
+            if uuid is None:
+                self.show_error(f"The saved settings of {ssid} were not found.")
+            elif self.active:
+                self._ask_sign_in(ssid, eap or nmprofiles.Eap(editing=True), uuid)
+
+        fluent.run_in_thread(read, loaded, lambda exc: self.show_error(user_message(exc)))
 
     def _connect(self, ssid: str, passphrase: str | None) -> None:
         fields = {"ssid": ssid} if passphrase is None else {"ssid": ssid, "passphrase": passphrase}
@@ -384,8 +473,11 @@ class WifiSection(BridgeSection):
     def deactivate(self) -> None:
         if self.dialog is not None and self.dialog.is_open():
             self.dialog.reject()
+        if self.sign_in is not None and self.sign_in.is_open():
+            self.sign_in.reject()
         self._drop_closed_dialog()
         self.attempt = None
+        self.connect_when_saved = None
         super().deactivate()
 
 
@@ -720,8 +812,9 @@ class BluetoothSection(BridgeSection):
         on = state.available and state.enabled
         discovering = bool(self.shown("discovering", state.discovering)) and on
         self.add_card.setVisible(on)
-        self.add_card.set_description("Put the device into pairing mode. It appears below when it is found."
-                                      if discovering else "Headphones, keyboards, mice, phones and other devices")
+        self.add_card.set_description("Put the device into pairing mode. It appears below when it is found; if it "
+                                      "shows or asks for a code, the desktop asks you." if discovering else
+                                      "Headphones, keyboards, mice, phones and other devices")
         self.add_button.setText("Stop searching" if discovering else "Add device")
         self.add_button.set_accent(not discovering)
         self.add_button.setEnabled(usable)
@@ -814,3 +907,9 @@ class BluetoothSection(BridgeSection):
 
 
 SECTIONS = (WifiSection, EthernetSection, AirplaneSection, DetailsSection, ProxySection, BluetoothSection)
+
+
+def netinfo_split(line: str) -> list[str]:
+    """The fields of one line of nmcli's terse output."""
+    from ... import sysinfo
+    return sysinfo.split_terse(line)

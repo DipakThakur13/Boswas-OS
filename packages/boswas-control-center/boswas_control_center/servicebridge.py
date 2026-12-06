@@ -42,6 +42,8 @@ SERVICES = (NETWORK, BLUETOOTH, AUDIO, POWER, BRIGHTNESS)
 
 MAX_LINE = 256 * 1024          # an event line longer than this is dropped
 MAX_COMMAND = 16 * 1024        # the longest line the bridge reads
+MAX_VPNS = 64
+UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 MAX_SSID_BYTES = 32
 MAX_SECRET_BYTES = 256
 MAX_ACCESS_POINTS = 256
@@ -64,6 +66,25 @@ class AccessPoint:
     known: bool = False          # NetworkManager has a profile: connecting needs no passphrase
     connected: bool = False
     connecting: bool = False
+    enterprise: bool = False     # signs in with 802.1X: the first connection needs the sign-in dialog
+
+
+@dataclass(frozen=True)
+class VpnConnection:
+    uuid: str
+    name: str
+    kind: str = "VPN"            # WireGuard, OpenVPN, OpenConnect, L2TP/IPsec, Cisco IPsec (vpnc), VPN
+    active: bool = False
+    connecting: bool = False
+
+
+@dataclass(frozen=True)
+class ProfileSaved:
+    """The answer to profile-save: the profile's UUID, or why NetworkManager refused it."""
+    request: int
+    ok: bool
+    uuid: str = ""
+    message: str = ""
 
 
 @dataclass(frozen=True)
@@ -79,6 +100,7 @@ class NetworkState:
     vpn: bool = False
     airplane: bool = False
     error: str | None = None     # the last failed connection attempt, in the bridge's words
+    vpns: tuple[VpnConnection, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -195,7 +217,15 @@ def _access_point(doc: dict) -> AccessPoint | None:
             or "\0" in ssid:
         return None
     return AccessPoint(ssid, _percent(doc.get("strength")) or 0, _flag(doc.get("secured")), _flag(doc.get("known")),
-                       _flag(doc.get("connected")), _flag(doc.get("connecting")))
+                       _flag(doc.get("connected")), _flag(doc.get("connecting")), _flag(doc.get("enterprise")))
+
+
+def _vpn(doc: dict) -> VpnConnection | None:
+    uuid = doc.get("uuid")
+    if not isinstance(uuid, str) or not UUID_RE.fullmatch(uuid):
+        return None
+    return VpnConnection(uuid, _text(doc.get("name"), 128) or uuid, _text(doc.get("kind"), 40) or "VPN",
+                         _flag(doc.get("active")), _flag(doc.get("connecting")))
 
 
 def _network(doc: dict) -> NetworkState:
@@ -215,7 +245,8 @@ def _network(doc: dict) -> NetworkState:
         wifi_connected=connected if isinstance(connected, str) and connected and "\0" not in connected
         and len(connected.encode("utf-8", "replace")) <= MAX_SSID_BYTES else None,
         wifi_scanning=_flag(doc.get("wifi_scanning")), access_points=tuple(points), vpn=_flag(doc.get("vpn")),
-        airplane=_flag(doc.get("airplane")), error=_optional_text(doc.get("error"), 400))
+        airplane=_flag(doc.get("airplane")), error=_optional_text(doc.get("error"), 400),
+        vpns=tuple(v for v in (_vpn(item) for item in _dicts(doc.get("vpns"), MAX_VPNS)) if v is not None))
 
 
 def _bluetooth_device(doc: dict) -> BluetoothDevice | None:
@@ -303,6 +334,12 @@ def parse_event(doc: object) -> tuple[str, object] | None:
         return name, Ready(_text(doc.get("version"), 64))
     if name == "error":
         return name, BridgeError(_text(doc.get("message"), 400))
+    if name == "profile-saved":
+        request, uuid = doc.get("request"), doc.get("uuid")
+        return name, ProfileSaved(request if isinstance(request, int) and not isinstance(request, bool) else -1,
+                                  _flag(doc.get("ok")),
+                                  uuid if isinstance(uuid, str) and UUID_RE.fullmatch(uuid) else "",
+                                  _text(doc.get("message"), 400))
     return None
 
 
@@ -418,6 +455,28 @@ def _refresh(command: dict) -> dict:
     return {"service": command["service"]}
 
 
+def _need_uuid(command: dict) -> str:
+    uuid = command.get("uuid")
+    if not isinstance(uuid, str) or not UUID_RE.fullmatch(uuid):
+        raise ValueError(f"{command.get('cmd')}: uuid must be a connection UUID")
+    return uuid
+
+
+def _profile_save(command: dict) -> dict:
+    """A connection profile for the bridge: settings (dictionaries of keys) that the bridge checks key by key
+    against its allowlist; here only their shape is checked (and the line's size by encode())."""
+    request, profile = command.get("request"), command.get("profile")
+    if not isinstance(request, int) or isinstance(request, bool) or not 0 <= request < 2 ** 32:
+        raise ValueError("profile-save: request must be a number")
+    if not isinstance(profile, dict) or not profile or len(profile) > 8 or \
+            not all(isinstance(k, str) and isinstance(v, dict) for k, v in profile.items()):
+        raise ValueError("profile-save: profile must be settings of keys")
+    fields = {"request": request, "profile": profile}
+    if "uuid" in command:
+        fields["uuid"] = _need_uuid(command)
+    return fields
+
+
 def _profile(command: dict) -> dict:
     if command.get("profile") not in PROFILES:
         raise ValueError("set-power-profile: unknown profile")
@@ -446,6 +505,9 @@ COMMANDS = {
     "set-default-input": lambda c: {"id": _need_id(c)},
     "set-brightness": lambda c: {"level": _need_number(c, "level", 0.0, 1.0)},
     "set-power-profile": _profile,
+    "vpn-connect": lambda c: {"uuid": _need_uuid(c)},
+    "vpn-disconnect": lambda c: {"uuid": _need_uuid(c)},
+    "profile-save": _profile_save,
 }
 
 
@@ -457,7 +519,7 @@ def validated(command: object) -> dict:
     if builder is None:
         raise ValueError(f"{command['cmd']!r} is not a command of the services bridge")
     unknown = set(command) - {"cmd", "ssid", "passphrase", "enabled", "address", "volume", "muted", "id", "level",
-                              "profile", "service"}
+                              "profile", "service", "uuid", "request"}
     if unknown:
         raise ValueError(f"{command['cmd']}: unknown field {sorted(unknown)[0]!r}")
     return {"cmd": command["cmd"], **builder(command)}
@@ -479,7 +541,7 @@ def describe(command: object) -> str:
     for key, value in command.items():
         if key == "cmd":
             continue
-        parts.append(f"{key}=<withheld>" if key == "passphrase" else f"{key}={value!r}")
+        parts.append(f"{key}=<withheld>" if key in ("passphrase", "profile") else f"{key}={value!r}")
     return " ".join(parts)
 
 
