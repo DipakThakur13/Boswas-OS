@@ -402,6 +402,10 @@ mod shared {
     }
 }
 
+/// For the fuzz tests (fuzz_tests.rs).
+#[cfg(test)]
+pub(crate) use shared::{decode as decode_shared_background, encode as encode_shared_background};
+
 /// The file the desktop shares its background in, in the user's runtime
 /// directory.
 pub fn shared_file() -> Option<PathBuf> {

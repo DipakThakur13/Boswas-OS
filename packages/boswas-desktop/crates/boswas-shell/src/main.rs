@@ -67,6 +67,9 @@ mod quicklinks;
 #[cfg(test)]
 mod round_pictures;
 mod security;
+// Fuzz-style tests of the parsers of untrusted input.
+#[cfg(test)]
+mod fuzz_tests;
 
 use std::{
     collections::HashMap,

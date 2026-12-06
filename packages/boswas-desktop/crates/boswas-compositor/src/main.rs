@@ -28,6 +28,9 @@ mod supervise;
 mod nightlight;
 mod projection;
 mod winkeys;
+// Fuzz-style tests of the configuration and policy files.
+#[cfg(test)]
+mod fuzz_tests;
 
 use std::{path::PathBuf, time::Duration};
 
