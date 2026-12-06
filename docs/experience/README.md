@@ -872,7 +872,13 @@ Boswas Terminal starts bash with `/usr/share/boswas/terminal/bashrc`.
   Task View and the window menu select. Orca's own keys (Insert, or Caps
   Lock in the laptop layout) reach it through the compositor, which gives
   the keyboard to no other program. Braille needs `brltty` from the
-  Software Center.
+  Software Center. On buttons that show a password or agree to something
+  (Allow, Pair, Share, Authenticate, Show password), Orca's own "click"
+  only moves the keyboard there: press Tab to reach the button and Enter
+  to press it, so that no other program can press it through the
+  accessibility interface (the security review of round 8). Keyboard
+  shortcuts can be changed in Settings > Accessibility > Keyboard
+  shortcuts (ADR-0071).
 - **High contrast:** **Contrast themes** (Settings > Accessibility >
   Contrast themes; ADR-0068), like Windows': Lagoon, Dune (light), Dusk
   and Starlight, every text at least 7:1 against its background, outlines

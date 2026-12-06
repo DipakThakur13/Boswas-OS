@@ -64,7 +64,7 @@ release's), **N/A** (does not apply to Boswas OS).
 |-------------|-------------------|-----------------|-------------|--------|
 | 4.1 Configure a single firewall utility | nftables only (no ufw, no iptables rules) | `firewall` | (none) | Implemented |
 | 4.2 Configure UncomplicatedFirewall | ufw is not used | (none) | (none) | N/A |
-| 4.3 Configure nftables | `/etc/boswas/firewall/nftables.conf`: inbound and forward default drop, loopback and replies allowed, ICMP needed by IP, mDNS answers and WS-Discovery replies from the local link only (ADR-0067), rate-limited drop log; outbound allowed (a workstation) | `firewall` (FAIL if nftables is inactive) | `systemctl enable --now nftables`; local additions in `/etc/boswas/firewall/input.d/` | Implemented (Deviation: outbound open by design; egress control belongs to the network) |
+| 4.3 Configure nftables | `/etc/boswas/firewall/nftables.conf`: inbound and forward default drop, loopback and replies allowed, ICMP needed by IP, mDNS answers and WS-Discovery replies from the local link only (ADR-0067; since the internal security review WS-Discovery replies only from private and link-local addresses, and every discovery rule only on Ethernet-like interfaces, never through a tunnel), rate-limited drop log; outbound allowed (a workstation) | `firewall` (FAIL if nftables is inactive) | `systemctl enable --now nftables`; local additions in `/etc/boswas/firewall/input.d/` | Implemented (Deviation: outbound open by design; egress control belongs to the network) |
 | 4.4 Configure iptables | iptables is not used | (none) | (none) | N/A |
 
 ## 5 Access Control

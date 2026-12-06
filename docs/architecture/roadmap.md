@@ -65,11 +65,11 @@ full account.
 | **C0** | Runs in a window on the developer machine and shows one client | **Implemented** (`--backend winit`; also `headless`) |
 | **C1** | Runs on real hardware with one monitor, keyboard and mouse | **Implemented, not boot-tested**: `udev` back end (DRM/KMS, GBM, OpenGL ES, libinput, libseat) |
 | **C2** | Complete window protocol support; the Boswas Shell runs on it | **Implemented**: xdg-shell with popups and decorations, layer shell, selections and drag-and-drop, dmabuf, viewporter, presentation time, pointer constraints and gestures, activation, idle inhibit and idle notification, security context, touch, tablets, text input, xdg-foreign, alpha modifier, content type, the system bell and the background effect for live blur (ADR-0063); input method and virtual keyboard for the configured input method only (ADR-0036); the shell runs on it. Not offered: an output-management protocol (monitors are set in the configuration file) |
-| **C3** | Multiple monitors, hotplug, fractional scaling, XWayland | **Implemented, not boot-tested**: several monitors on the primary GPU with hotplug, and mode, scale, position, rotation and on or off per monitor (ADR-0036), each starting at the scale recommended for its size and resolution (ADR-0055); X11 applications through Xwayland (ADR-0034), drawn at scale 1. Open: a second GPU |
+| **C3** | Multiple monitors, hotplug, fractional scaling, XWayland | **Implemented, not boot-tested**: several monitors on the primary GPU with hotplug, and mode, scale, position, rotation and on or off per monitor (ADR-0036), each starting at the scale recommended for its size and resolution (ADR-0055); X11 applications through Xwayland (ADR-0034), sharp at the monitors' scale since ADR-0071; monitors on a second graphics device as copies of the primary's frames (ADR-0071, compile-checked only) |
 | **C4** | Materials, shadows, rounded corners, full animation set, snap layouts | **Implemented, with one decision against the plan** (ADR-0036): Fluent window frames with 8 px corners and shadows, client content clipped to the rounded corners on OpenGL ES, animations for opening, closing, minimising, restoring and switching desktops, snap layouts by dragging, by keys and from the maximise button. The shell and the compositor's own surfaces are Boswas glass, blurring the windows behind them live on OpenGL ES and drawn from the wallpaper with pixman (ADR-0063); not yet seen on a real GPU |
 | **C5** | Screen capture, portals, input methods, screen-reader support, session lock | **Partly**: session lock (ADR-0028); screen capture for the user (the shell's capture screen) and for other programs behind the user's consent (ADR-0037); `xdg-desktop-portal-gtk` for file dialogs and `xdg-desktop-portal-wlr` for screen sharing, the latter **not tested**; input-method support in the compositor, with no input method in the image. Open: screen-reader support |
 | **C6** | Whole team uses it daily; offered as a preview session | Open |
-| **C7** | NVIDIA proprietary driver, performance hardening (variable refresh rate and high refresh rates: ADR-0048) | Open |
+| **C7** | NVIDIA proprietary driver, performance hardening (variable refresh rate and high refresh rates: ADR-0048) | **Partly**: the GBM path and a kernel mode-setting option for NVIDIA's driver (ADR-0071), never tested; no explicit sync |
 
 Performance budgets (frame time, memory, start time, dropped frames): **not
 measured.** There is no benchmark job yet, and nothing in this repository
@@ -145,6 +145,9 @@ booted system.
 | Printing, scanning, smart cards and tokens, LibreOffice, Thunderbird, web apps | ADR-0067 |
 | A screen reader for the whole desktop, contrast themes, colour filters without a GPU | ADR-0068 |
 | Signed-release tooling, SBOM, certificate renewal, audit checkpoints, direct Wine denied, EDR and benchmark checks | ADR-0069 |
+| The fixes of the internal security review of ADR-0065 to ADR-0069 (AT-SPI and secrets, 802.1X, the keyboard monitor's caller, renewal, the discovery firewall, direct Wine, and fifteen low findings) | ADR-0065 to ADR-0069 |
+| Device encryption like BitLocker: TPM unlock, recovery keys with escrow, Secure Boot required by policy | ADR-0070 |
+| Sharp X11 applications on scaled monitors, monitors on a second graphics device, NVIDIA's kernel mode setting, Switch user, a shortcut editor | ADR-0071 |
 
 ### Planned work on the native desktop
 
@@ -180,15 +183,23 @@ In rough order of what a user misses first:
    magnifier, colour filters, sticky and filter keys, always visible
    scroll bars and `reduced_motion` exist (ADR-0049); they have not run on
    real hardware.
-8. **Graphics**: a second GPU, HDR, the NVIDIA
-   proprietary driver; sharp X11 windows on scaled monitors. Direct
-   scan-out is left to Smithay's DRM compositor and has not been observed
-   on hardware.
+8. **Graphics**: HDR (ADR-0071 lists what it would take: the
+   colour-management protocols, KMS HDR metadata, 10-bit scan-out,
+   compositing in linear light); a faster second-GPU path (Smithay's
+   multi-GPU renderer, damage tracking, PRIME offload) and explicit sync
+   for NVIDIA; Cast to a wireless display (Super+K). Monitors on a second
+   GPU, the NVIDIA option and sharp X11 windows exist since ADR-0071, not
+   tested on hardware. Direct scan-out is left to Smithay's DRM compositor
+   and has not been observed on hardware.
 9. **Materials**: live blur in the Qt applications through the protocol
    the compositor offers since ADR-0063, and live blur measured on a real
    GPU.
-10. **Session integration**: fingerprint unlock where policy allows, user
-    switching, notifications that survive a restart of the shell.
+10. **Session integration**: fingerprint unlock where policy allows,
+    notifications that survive a restart of the shell; user switching
+    exists since ADR-0071 and has not run on real virtual terminals.
+    Device encryption (ADR-0070): a PIN with the TPM, FIDO2 and network
+    unlock, resealing after firmware and kernel updates by itself (then
+    PCR 9 by default).
 11. **Build**: vendored crates for offline builds, an advisory check for
     the Rust dependencies (ADR-0032; the SBOM exists since ADR-0069, but
     `build.sh` does not make it yet); the performance benchmark job of the
@@ -232,7 +243,8 @@ In rough order of what a user misses first:
     chain (done in ADR-0069: signed checkpoints, copied to the journal for
     a SIEM).
 - **Device agent:**
-  - TPM-backed credential store;
+  - TPM-backed credential store (the TPM seals the disk key since
+    ADR-0070, not the device's own key);
   - `UPDATE_AGENT` needs a Boswas APT repository (M7) to be useful;
   - application commands go to the active user only (no per-user targeting).
 
