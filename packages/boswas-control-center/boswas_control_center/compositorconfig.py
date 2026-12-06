@@ -72,7 +72,7 @@ import tomllib
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Mapping
 
-from . import userfiles
+from . import shortcuts, userfiles
 
 DEFAULTS_FILE = "/usr/share/boswas/compositor/compositor.toml"
 SYSTEM_FILE = "/etc/boswas/compositor.toml"
@@ -108,6 +108,7 @@ DESKTOP_SYSTEM_ICONS = ("home", "trash", "computer")    # the system icons the d
 DESKTOP_ICON_SIZES = ("small", "medium", "large")       # 32, 48 and 96 pixels
 WINDOW_SCOPES = ("desktop", "all")              # windows of the current desktop, or of every desktop
 TOAST_SECONDS = (5, 7, 15, 30, 60, 300)
+XWAYLAND_SCALING = ("native", "enlarge")        # X11 apps: sharp at the monitor's resolution, or enlarged
 MAX_MUTED = 256                                 # applications whose banners can be off
 
 HEADER = ("# Settings of this user for the Boswas desktop, written by Boswas Control Center.\n"
@@ -344,6 +345,17 @@ def _nearest(values: tuple[int, ...]) -> Callable[[int], int]:
     return lambda value: value if value in values else min(values, key=lambda v: (abs(v - value), v))
 
 
+def _shortcut(action_id: str) -> Key:
+    """The key combinations of one action of [shortcuts] (a list; the compositor also reads one string)."""
+    def check(value: object) -> list[str]:
+        try:
+            return shortcuts.check(action_id, value)
+        except ValueError as exc:
+            raise InvalidValue(str(exc)) from None
+    return Key("strings", list(shortcuts.BY_ID[action_id].defaults), shortcuts.accepts, check,
+               lambda value: shortcuts.tidy(action_id, value))
+
+
 def _mode() -> Key:
     def check(value: object) -> str:
         if parse_mode(value) is None:
@@ -418,7 +430,10 @@ SCHEMA: dict[str, dict[str, Key]] = {
     },
     "shell": {"command": _program(("/usr/libexec/boswas/boswas-shell",), user=False)},
     "input_method": {"command": _program((), user=False)},
-    "xwayland": {"enabled": _boolean(True)},
+    # X11 apps on scaled monitors: "native" (sharp, they are told the scale) or "enlarge" (drawn at 100 % and
+    # enlarged by the compositor).
+    "xwayland": {"enabled": _boolean(True),
+                 "scaling": _choice("native", XWAYLAND_SCALING, "way X11 apps are scaled", "native")},
     "apps": {
         "terminal": _program(("boswas-terminal",)),
         "files": _program(("boswas-files",)),
@@ -497,6 +512,8 @@ SCHEMA: dict[str, dict[str, Key]] = {
         # When "Clear clipboard data" was used (Unix seconds); the compositor reads a negative time as 0.
         "cleared_at": _integer(0, 0, 2 ** 63 - 1, storage=_I64, what="time", clamped=False),
     },
+    # Settings > Accessibility > Keyboard shortcuts: action -> key combinations (shortcuts.py).
+    "shortcuts": {action.id: _shortcut(action.id) for action in shortcuts.ACTIONS},
     "policy": {
         "lock_idle_max_seconds": Key("int", 600, lambda v: _is_int(v) and _U32[0] <= v <= _U32[1], _same, _same,
                                      user=False),
@@ -517,7 +534,7 @@ OUTPUT_KEYS: dict[str, Key] = {
 _TABLE_ORDER = ("keyboard", "pointer", "touchpad", "output", "outputs", "night_light", "power", "lock", "xwayland",
                 "apps", "appearance", "accessibility", "screen_reader", "color_filter", "magnifier", "taskbar", "start",
                 "multitasking",
-                "desktop", "notifications", "clipboard")
+                "desktop", "notifications", "clipboard", "shortcuts")
 # Which of the user's two files holds an [appearance] key (see the module text).
 _APPEARANCE_FILE_KEYS = ("scheme", "wallpaper")
 

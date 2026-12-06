@@ -287,9 +287,12 @@ assert g["policy"]["privileged_protocols"] == "shell" and g["shell"]["command"][
 # chooses and confirms. Windows, input and screenshots stay with the shell.
 # (The screen reader on or off: what Super+Ctrl+Enter does, for Settings' switch; the program is the one the
 # system files name.)
-check "compositor: public control connections get version, lock, reload-config, the monitor list, the capture screen and the screen reader switch only" \
+# (Settings' shortcut editor: "shortcuts" lists the combinations in use, which the files say anyway;
+# "capture-keys" records one combination, only for the program whose window has the keyboard and never
+# Super+L, Ctrl+Alt+Del or VT switching: keycapture.rs.)
+check "compositor: public control connections get version, lock, reload-config, the monitor list, the capture screen, the screen reader switch and the shortcut editor's two only" \
 	bash -c "ipc=packages/boswas-desktop/crates/boswas-compositor/src/ipc.rs
-		awk '/Available to every connection/,/if !trusted/' \$ipc | grep -oE '^            \"[a-z-]+\" =>' | tr -d ' \"=>' | sort | tr '\n' ' ' | grep -qx 'capture lock outputs reload-config screen-reader version '"
+		awk '/Available to every connection/,/if !trusted/' \$ipc | grep -oE '^            \"[a-z-]+\" =>' | tr -d ' \"=>' | sort | tr '\n' ' ' | grep -qx 'capture capture-keys lock outputs reload-config screen-reader shortcuts version '"
 # unsafe is confined to the files that need it (a foreign library, a raw
 # descriptor, an EGL context, the copy into a client's shared memory);
 # everything else is safe Rust. This covers the

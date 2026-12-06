@@ -17,6 +17,7 @@ mod handlers;
 mod input;
 mod ipc;
 mod keyaccess;
+mod keycapture;
 mod paste;
 mod render;
 mod scale;
@@ -307,6 +308,7 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             state.reap_children();
             state.reap_screen_reader();
             state.screencopy_tick();
+            state.key_capture_tick();
             TimeoutAction::ToDuration(Duration::from_secs(1))
         })?;
 

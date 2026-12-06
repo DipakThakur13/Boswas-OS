@@ -1501,6 +1501,76 @@ impl Compositor {
 const KEY_NUMLOCK: u32 = 69;
 
 #[test]
+fn the_shortcut_editor_records_a_combination_instead_of_running_it() {
+    const KEY_E: u32 = 18;
+    const KEY_J: u32 = 36;
+    const KEY_L: u32 = 38;
+    const KEY_ESC: u32 = 1;
+    let compositor = Compositor::start(TRUSTED, "none");
+    let mut keys = compositor.control();
+    // Sends a request without waiting for its answer, which comes later.
+    let ask = |control: &mut Control, request: Value| {
+        control.reader.get_mut().write_all((request.to_string() + "\n").as_bytes()).unwrap();
+    };
+    let answer = |control: &mut Control| -> Value {
+        let mut line = String::new();
+        control.reader.read_line(&mut line).expect("an answer");
+        serde_json::from_str(&line).unwrap()
+    };
+
+    // Nobody's window has the keyboard: the test process may not record.
+    let mut editor = compositor.control();
+    let refused = editor.call(json!({"cmd": "capture-keys", "id": 1}));
+    assert_eq!(refused["ok"], false, "{refused}");
+
+    // With its window focused it may; Super+E is recorded, not run, and
+    // the window does not get the E.
+    let conn = compositor.wayland();
+    let mut window = Window::open(&conn, "com.boswas.ControlCenter", "x");
+    window.state.keys.clear();
+    ask(&mut editor, json!({"cmd": "capture-keys", "id": 2}));
+    std::thread::sleep(Duration::from_millis(100));
+    key(&mut keys, KEY_LEFTMETA, true);
+    tap(&mut keys, KEY_E);
+    key(&mut keys, KEY_LEFTMETA, false);
+    let recorded = answer(&mut editor);
+    assert_eq!(recorded, json!({"id": 2, "ok": true, "data": {"keys": "Super+E", "unusable": null}}));
+    window.until("the Super key's release", |s| s.keys.contains(&(KEY_LEFTMETA, false)));
+    assert!(!window.state.keys.iter().any(|(code, _)| *code == KEY_E), "{:?}", window.state.keys);
+    assert_eq!(control_windows(&mut keys), 1, "Super+E started nothing");
+
+    // Escape on its own cancels; a combination that cannot be a shortcut
+    // is recorded with the reason.
+    ask(&mut editor, json!({"cmd": "capture-keys", "id": 3}));
+    std::thread::sleep(Duration::from_millis(100));
+    tap(&mut keys, KEY_ESC);
+    assert_eq!(answer(&mut editor)["data"]["cancelled"], true);
+    ask(&mut editor, json!({"cmd": "capture-keys", "id": 4}));
+    std::thread::sleep(Duration::from_millis(100));
+    tap(&mut keys, KEY_J);
+    let typing = answer(&mut editor);
+    assert_eq!(typing["data"]["keys"], "J");
+    assert!(typing["data"]["unusable"].is_string(), "{typing}");
+
+    // Super+L is never recorded: it locks, and locking ends the recording.
+    ask(&mut editor, json!({"cmd": "capture-keys", "id": 5, "seconds": 20}));
+    std::thread::sleep(Duration::from_millis(100));
+    key(&mut keys, KEY_LEFTMETA, true);
+    tap(&mut keys, KEY_L);
+    key(&mut keys, KEY_LEFTMETA, false);
+    let locked = answer(&mut editor);
+    assert_eq!(locked["data"]["cancelled"], true, "{locked}");
+    assert_eq!(keys.ok(json!({"cmd": "version"}))["locked"], true);
+    let refused = editor.call(json!({"cmd": "capture-keys", "id": 6}));
+    assert_eq!(refused["ok"], false, "not while locked: {refused}");
+}
+
+/// How many windows the compositor lists.
+fn control_windows(control: &mut Control) -> usize {
+    control.ok(json!({"cmd": "windows"})).as_array().map_or(0, Vec::len)
+}
+
+#[test]
 fn num_lock_is_on_as_the_setting_says_at_start_and_after_a_change_in_settings() {
     let compositor = Compositor::start(&format!("{TRUSTED}[keyboard]\nnumlock = true\n"), "none");
     let mut control = compositor.control();

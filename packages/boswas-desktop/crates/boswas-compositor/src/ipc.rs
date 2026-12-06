@@ -45,6 +45,9 @@ struct Connection {
     buffer: Vec<u8>,
     trusted: bool,
     subscribed: bool,
+    /// The peer's process, from the kernel (`capture-keys` is for the
+    /// program whose window has the keyboard).
+    peer_pid: Option<i32>,
 }
 
 /// What a capture request wants a picture of.
@@ -137,6 +140,7 @@ impl Boswas {
             return None;
         }
         stream.set_nonblocking(true).ok()?;
+        let peer_pid = rustix::net::sockopt::socket_peercred(&stream).ok().map(|cred| cred.pid.as_raw_nonzero().get());
         let writer = stream.try_clone().ok()?;
         let id = self.ipc.next_id;
         self.ipc.next_id += 1;
@@ -162,6 +166,7 @@ impl Boswas {
             buffer: Vec::new(),
             trusted,
             subscribed: false,
+            peer_pid,
         });
         Some(id)
     }
@@ -514,6 +519,17 @@ impl Boswas {
                 self.request_capture(region);
                 return reply(Ok(Value::Null));
             }
+            // Settings' shortcut editor records the next key combination;
+            // only for the program whose window has the keyboard, and never
+            // Super+L, Ctrl+Alt+Del or VT switching (keycapture.rs). The
+            // answer comes with the keys.
+            "capture-keys" => {
+                let peer = self.ipc.connections.iter().find(|c| c.id == connection).and_then(|c| c.peer_pid);
+                let seconds = request.get("seconds").and_then(Value::as_f64);
+                return self.start_key_capture(connection, id, peer, seconds);
+            }
+            // The shortcuts in use, their defaults and which cannot change.
+            "shortcuts" => return reply(Ok(self.config.bindings.json())),
             _ => {}
         }
         if !trusted {

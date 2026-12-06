@@ -197,6 +197,9 @@ pub enum Action {
     /// Super+Ctrl+Enter: the screen reader on or off (a11y/), also while
     /// locked and while a program has taken the other shortcuts.
     ScreenReader,
+    /// A combination recorded for Settings' shortcut editor
+    /// (keycapture.rs).
+    CapturedKeys(Combo),
 }
 
 /// What a magnifier key does.
@@ -872,7 +875,17 @@ impl Boswas {
 
             // Super on its own opens the launcher when it is released
             // without any other key or button in between.
-            data.super_tap = is_logo(modified) && !mods.ctrl && !mods.alt && !mods.shift;
+            data.super_tap = is_logo(modified) && !mods.ctrl && !mods.alt && !mods.shift && data.key_capture.is_none();
+            // Settings records a shortcut (keycapture.rs): the combination
+            // goes to it, except the ones that always work (what is left of
+            // the shortcuts for a program that took them).
+            if data.key_capture.is_some() && !is_modifier(modified) {
+                let always = shortcut(&data.config.bindings, mods, sym, modified, locked, true);
+                if always.is_none() && data.capturing_keys() {
+                    data.suppressed_keys.insert(keycode);
+                    return FilterResult::Intercept(Action::CapturedKeys(Combo::pressed(mods, sym.raw())));
+                }
+            }
             // The switcher and Task View take the keys they understand;
             // Task View keeps every other key from the applications too.
             if data.switcher.is_some() {
@@ -937,6 +950,7 @@ impl Boswas {
         let event = |state: &mut Self, name: &str| state.ipc_event(name, serde_json::json!({}));
         match action {
             Action::Swallow => {}
+            Action::CapturedKeys(combo) => self.finish_key_capture(combo),
             Action::Switcher(SwitcherKey::Step(step)) => self.switcher_step(step),
             Action::Switcher(SwitcherKey::Accept) => self.finish_switcher(false),
             Action::Switcher(SwitcherKey::Cancel) => self.finish_switcher(true),

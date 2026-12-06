@@ -73,6 +73,7 @@ impl Boswas {
             self.lock.locked = true;
             self.ipc_event("lock", serde_json::json!({ "locked": true }));
         }
+        self.cancel_key_capture("the session was locked");
         self.switcher = None;
         self.window_menu = None;
         self.key_adjust = None;

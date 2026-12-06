@@ -312,6 +312,8 @@ pub struct Boswas {
     pub xwayland_client: Option<smithay::reexports::wayland_server::Client>,
     /// The X11 scale, cursor and settings the X server was last told.
     pub x11_told: Option<crate::xscale::Told>,
+    /// Settings waits for a key combination to record (keycapture.rs).
+    pub key_capture: Option<crate::keycapture::KeyCapture>,
 
     // Seat
     pub seat: Seat<Boswas>,
@@ -554,6 +556,7 @@ impl Boswas {
             x_display: None,
             xwayland_client: None,
             x11_told: None,
+            key_capture: None,
             seat,
             pointer,
             keyboard,
