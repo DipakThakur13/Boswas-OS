@@ -13,15 +13,18 @@ org.freedesktop.Notifications:
 A click opens Privacy & security > Device encryption (gio launch of its desktop entry, the one program it
 starts). With nothing to say it ends at once; otherwise it waits for a click for at most WAIT_MS.
 
-The Notify call is made as the reminders' notifier does: through a QDBusInterface with typed arguments, so
-the unsigned ID and the urgency byte have the types the service expects.
+The Notify call goes through boswas_fluent.notifications, as the reminders' notifier and the toolkit's
+notify do: exactly ``susssasa{sv}i`` (an unsigned replaces_id, the hints as a dictionary of variants, the
+urgency hint a byte) on a connection of its own, on which the click (ActionInvoked) is also received. The
+desktop's notification service (zbus) refuses any other signature.
 """
 
 from __future__ import annotations
 
 import sys
 
-from PySide6.QtCore import Q_ARG, Q_RETURN_ARG, SLOT, QCoreApplication, QMetaObject, QObject, Qt, QTimer, Slot
+from boswas_fluent import notifications
+from PySide6.QtCore import SLOT, QCoreApplication, QObject, QTimer, Slot
 from PySide6.QtDBus import QDBusArgument, QDBusConnection, QDBusInterface
 
 from .. import commands
@@ -35,16 +38,11 @@ APP_NAME = "Boswas Security"
 ICON = "security-high-symbolic"
 DESKTOP_ENTRY = "com.boswas.DeviceEncryption"
 WAIT_MS = 30 * 60 * 1000
-TIMEOUT_MS = 3000
+TIMEOUT_MS = notifications.TIMEOUT_MS
 
 
 def urgency_byte(critical: bool) -> QDBusArgument | None:
-    argument = QDBusArgument()
-    try:
-        argument << chr(2 if critical else 1)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return argument if argument.currentSignature() == "y" else None
+    return notifications.urgency_byte(2 if critical else 1)
 
 
 def hints(notice: de.Notice) -> dict[str, object]:
@@ -58,15 +56,13 @@ def hints(notice: de.Notice) -> dict[str, object]:
 
 
 def show(interface: QDBusInterface, notice: de.Notice) -> int:
+    """Show one notice through ``interface`` (``notifications.proxy``); its ID, or 0 when it was not shown."""
     try:
-        result = QMetaObject.invokeMethod(
-            interface, "Notify", Qt.ConnectionType.DirectConnection, Q_RETURN_ARG("uint"),
-            Q_ARG(str, APP_NAME), Q_ARG("uint", 0), Q_ARG(str, ICON), Q_ARG(str, notice.summary),
-            Q_ARG(str, notice.body), Q_ARG("QStringList", ["default", "Open Device encryption"]),
-            Q_ARG("QVariantMap", hints(notice)), Q_ARG(int, 0 if notice.critical else -1))
-    except (RuntimeError, TypeError, ValueError):
+        return notifications.notify(interface, app_name=APP_NAME, icon=ICON, summary=notice.summary,
+                                    body=notice.body, actions=["default", "Open Device encryption"],
+                                    hints=hints(notice), timeout_ms=0 if notice.critical else -1)
+    except notifications.NotificationError:
         return 0
-    return int(result) if isinstance(result, int) and not isinstance(result, bool) and result > 0 else 0
 
 
 class Clicks(QObject):
@@ -87,18 +83,18 @@ class Clicks(QObject):
         self.app.quit()
 
 
-def main(root: str = "/", runner=None) -> int:
+def main(root: str = "/", runner=None, bus: QDBusConnection | None = None) -> int:
+    """Show the notices of ``root``'s device encryption state; ``bus``: the connection (default: a connection
+    of its own to the session bus)."""
     items = de.notices(de.read(root))
     if not items:
         return 0
     app = QCoreApplication.instance() or QCoreApplication(sys.argv[:1])
-    bus = QDBusConnection.sessionBus()
-    if not bus.isConnected():
+    try:
+        interface = notifications.proxy(bus)
+    except notifications.NotificationError:
         return 0
-    interface = QDBusInterface(SERVICE, PATH, INTERFACE, bus)
-    if not interface.isValid():
-        return 0
-    interface.setTimeout(TIMEOUT_MS)
+    bus = interface.connection()
     shown = {show(interface, notice) for notice in items} - {0}
     if not shown:
         return 0

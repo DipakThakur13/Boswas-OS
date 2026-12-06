@@ -21,6 +21,7 @@ Modules
   app         run(), SingleInstance
   worker      Worker, run_in_thread
   desktop     directories, open_url, open_path, notify
+  notifications  Notify and CloseNotification with the exact D-Bus types (QtDBus)
   shortcuts   standard shortcuts
   testing     helpers for unittest
   gallery     python3 -m boswas_fluent.gallery
@@ -73,7 +74,7 @@ _EXPORTS = {
     "add_shortcut": "shortcuts", "add_shortcuts": "shortcuts",
 }
 _MODULES = ("tokens", "appearance", "qss", "assets", "theming", "animation", "polish", "icons", "paint", "app",
-            "worker", "desktop", "shortcuts", "testing", "gallery", "widgets", "glass", "magnify")
+            "worker", "desktop", "notifications", "shortcuts", "testing", "gallery", "widgets", "glass", "magnify")
 
 __all__ = sorted([*_EXPORTS, "__version__"])
 

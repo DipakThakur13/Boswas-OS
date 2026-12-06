@@ -7,30 +7,31 @@ the action's key, or ``default`` for a click on the notification itself),
 ``closed(id, reason)`` when a notification goes away, and
 ``available(bool)`` when the notification service appears or leaves.
 
-How the call is made. The method ``Notify`` wants an unsigned 32-bit
-number and, for the urgency hint, a byte. A Python number sent through
-QDBusMessage arrives as a signed 32-bit one, which a notification service
-rejects. So the call goes through a QDBusInterface (which learns the
-signature from the service's introspection data) with typed arguments,
-and the byte is built with QDBusArgument, where a one-character string
-selects the byte overload. Both are checked: when the byte cannot be
-built the urgency hint is left out and the notification is still shown.
-The call blocks for at most ``TIMEOUT_MS``.
+How the call is made: through ``boswas_fluent.notifications``, which sends
+exactly the signature of the specification (``susssasa{sv}i``: an unsigned
+``replaces_id``, the hints as a dictionary of variants, the urgency hint a
+byte) on a connection of its own, and refuses to call rather than send other
+types; a notification service such as the desktop's own (zbus) rejects any
+other signature. The signals are subscribed on that same connection. When
+the byte cannot be built the urgency hint is left out and the notification
+is still shown. The call blocks for at most ``TIMEOUT_MS``.
 """
 
 from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import SLOT, Q_ARG, Q_RETURN_ARG, QMetaObject, QObject, Qt, Signal, Slot
-from PySide6.QtDBus import (QDBusArgument, QDBusConnection, QDBusInterface, QDBusServiceWatcher)
+from PySide6.QtCore import SLOT, QObject, Signal, Slot
+from PySide6.QtDBus import QDBusArgument, QDBusConnection, QDBusInterface, QDBusServiceWatcher
+
+from boswas_fluent import notifications
 
 from . import messages, paths
 
 SERVICE = "org.freedesktop.Notifications"
 PATH = "/org/freedesktop/Notifications"
 INTERFACE = "org.freedesktop.Notifications"
-TIMEOUT_MS = 3000
+TIMEOUT_MS = notifications.TIMEOUT_MS
 APPS = {
     messages.CLOCK: ("Clock", "com.boswas.Clock", "preferences-system-time"),
     messages.CALENDAR: ("Calendar", "com.boswas.Calendar", "office-calendar"),
@@ -44,12 +45,7 @@ def escape_body(text: str) -> str:
 
 def urgency_byte(level: int) -> QDBusArgument | None:
     """The urgency (0, 1 or 2) as a D-Bus byte, or None when this PySide cannot build one."""
-    argument = QDBusArgument()
-    try:
-        argument << chr(max(0, min(2, int(level))))
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return argument if argument.currentSignature() == "y" else None
+    return notifications.urgency_byte(level)
 
 
 class Notifier(QObject):
@@ -65,7 +61,7 @@ class Notifier(QObject):
         self.bus: QDBusConnection | None = bus
         if bus is None and (os.environ.get("DBUS_SESSION_BUS_ADDRESS") or paths.runtime_dir() is not None):
             # Without an address and without a runtime directory Qt would try to start a bus of its own.
-            self.bus = QDBusConnection.sessionBus()
+            self.bus = QDBusConnection.connectToBus(QDBusConnection.BusType.SessionBus, notifications.CONNECTION)
         if self.bus is None or not self.bus.isConnected():
             self.bus = None
             self.last_error = "there is no session bus"
@@ -96,14 +92,14 @@ class Notifier(QObject):
             self.last_error = "there is no session bus"
             return None
         if self._interface is None or not self._interface.isValid():
-            interface = QDBusInterface(SERVICE, PATH, INTERFACE, self.bus, self)
             if self._interface is not None:
                 self._interface.deleteLater()
-            self._interface = interface
-            if not interface.isValid():
-                self.last_error = interface.lastError().message() or "no notification service is running"
+                self._interface = None
+            try:
+                self._interface = notifications.proxy(self.bus, self)
+            except notifications.NotificationError as exc:
+                self.last_error = str(exc)
                 return None
-            interface.setTimeout(TIMEOUT_MS)
         return self._interface
 
     def notify(self, message: messages.Message, replaces_id: int = 0) -> int:
@@ -122,29 +118,19 @@ class Notifier(QObject):
         for key, label in message.actions:
             actions += [key, label]
         try:
-            result = QMetaObject.invokeMethod(
-                interface, "Notify", Qt.ConnectionType.DirectConnection, Q_RETURN_ARG("uint"),
-                Q_ARG(str, name), Q_ARG("uint", max(0, int(replaces_id))), Q_ARG(str, icon),
-                Q_ARG(str, message.summary[:500]), Q_ARG(str, escape_body(message.body[:4000])),
-                Q_ARG("QStringList", actions), Q_ARG("QVariantMap", hints), Q_ARG(int, int(message.timeout)))
-        except (RuntimeError, TypeError, ValueError) as exc:
+            result = notifications.notify(interface, app_name=name, replaces_id=replaces_id, icon=icon,
+                                          summary=message.summary[:500], body=escape_body(message.body[:4000]),
+                                          actions=actions, hints=hints, timeout_ms=int(message.timeout))
+        except (notifications.NotificationError, TypeError, ValueError) as exc:
             self.last_error = str(exc)
             self._interface = None
             return 0
-        if isinstance(result, bool) or not isinstance(result, int) or result <= 0:
-            self.last_error = interface.lastError().message() or "the notification service did not answer"
-            self._interface = None
-            return 0
         self.last_error = ""
-        return int(result)
+        return result
 
     def close(self, identifier: int) -> None:
         """Take a notification away (nothing happens when it is gone already)."""
         interface = self._get_interface()
         if interface is None or identifier <= 0:
             return
-        try:
-            QMetaObject.invokeMethod(interface, "CloseNotification", Qt.ConnectionType.DirectConnection,
-                                     Q_ARG("uint", int(identifier)))
-        except (RuntimeError, TypeError, ValueError):
-            pass
+        notifications.close(interface, int(identifier))

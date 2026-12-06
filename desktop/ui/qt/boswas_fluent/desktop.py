@@ -16,8 +16,6 @@ APP_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 URL_SCHEMES = ("http", "https", "mailto")
 XDG_OPEN = ("/usr/bin/xdg-open", "/bin/xdg-open")
 _PORTAL = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.OpenURI")
-_NOTIFICATIONS = ("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-                  "org.freedesktop.Notifications")
 _MAX_URL = 8192
 _DBUS_TIMEOUT_MS = 1500
 
@@ -179,21 +177,17 @@ def notify(summary: str, body: str = "", *, app_name: str | None = None, icon: s
     icon and group. Text is sent as plain text: markup characters are
     escaped, because a service may render basic markup in the body.
 
-    The call waits for the service's answer for at most 1.5 seconds.
+    The call is made with the types of the specification (``notifications``)
+    and waits for the service's answer for at most 3 seconds.
     """
     if not isinstance(summary, str) or not summary.strip():
         return 0
-    bus = _session_bus()
-    if bus is None or not _service_running(bus, _NOTIFICATIONS[0]):
+    from . import notifications
+    bus = notifications.session_connection()
+    if bus is None or not _service_running(bus, notifications.SERVICE):
         return 0
-    from PySide6.QtCore import Q_ARG, Q_RETURN_ARG, QMetaObject, Qt
-    from PySide6.QtDBus import QDBusInterface
     from PySide6.QtGui import QGuiApplication
 
-    interface = QDBusInterface(*_NOTIFICATIONS, bus)
-    if not interface.isValid():
-        return 0
-    interface.setTimeout(_DBUS_TIMEOUT_MS)
     app = QGuiApplication.instance()
     name = app_name or (app.applicationDisplayName() or app.applicationName() if app is not None else "") or ""
     hints: dict[str, object] = {}
@@ -202,11 +196,8 @@ def notify(summary: str, body: str = "", *, app_name: str | None = None, icon: s
         hints["desktop-entry"] = entry
     escaped = body.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     try:
-        result = QMetaObject.invokeMethod(
-            interface, "Notify", Qt.ConnectionType.DirectConnection, Q_RETURN_ARG("uint"),
-            Q_ARG(str, name[:200]), Q_ARG("uint", max(0, int(replaces_id))), Q_ARG(str, icon[:200]),
-            Q_ARG(str, summary[:500]), Q_ARG(str, escaped[:4000]), Q_ARG("QStringList", []),
-            Q_ARG("QVariantMap", hints), Q_ARG(int, int(timeout_ms)))
-    except (RuntimeError, TypeError, ValueError):
+        interface = notifications.proxy(bus)
+        return notifications.notify(interface, app_name=name, summary=summary, body=escaped, icon=icon,
+                                    replaces_id=replaces_id, hints=hints, timeout_ms=timeout_ms)
+    except (notifications.NotificationError, TypeError, ValueError):
         return 0
-    return int(result) if isinstance(result, int) and not isinstance(result, bool) else 0

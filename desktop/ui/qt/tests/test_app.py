@@ -6,7 +6,6 @@ import os
 import shutil
 import signal
 import socket
-import subprocess
 import sys
 import tempfile
 import threading
@@ -491,65 +490,6 @@ class DesktopTest(Base):
         self.assertEqual(fluent.notify("Done", "The copy finished."), 0)
         self.assertEqual(fluent.notify("", "empty summary"), 0)
         self.assertEqual(self.callback_errors, [])
-
-    @unittest.skipUnless(shutil.which("dbus-run-session") and shutil.which("dbus-daemon"), "no dbus-daemon")
-    def test_notify_reaches_a_notification_service(self):
-        """On a private bus, with a stand-in service in a process of its own: the call arrives with the
-        argument types of the notification specification, and the service's ID comes back."""
-        script = self.tmp / "notify_check.py"
-        script.write_text(NOTIFY_CHECK.replace("@QT_DIR@", str(support.QT_DIR)))
-        environment = {k: v for k, v in os.environ.items() if k != "DBUS_SESSION_BUS_ADDRESS"}
-        environment["QT_QPA_PLATFORM"] = "offscreen"
-        done = subprocess.run(["dbus-run-session", "--", sys.executable, "-B", str(script)], capture_output=True,
-                              text=True, timeout=60, env=environment)
-        lines = [line for line in done.stdout.splitlines() if line.startswith(("NOTIFY", "ID"))]
-        self.assertEqual(lines, ["NOTIFY ('Example', 0, 'folder', 'Copy finished', '3 files &lt;b&gt;', [], "
-                                 "{'desktop-entry': 'com.boswas.Example'}, 3000)", "ID 42"], done.stdout + done.stderr)
-
-
-NOTIFY_CHECK = r'''
-import subprocess
-import sys
-
-sys.path.insert(0, "@QT_DIR@")
-SERVICE = """
-import sys
-from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, QTimer, Slot
-from PySide6.QtDBus import QDBusConnection
-
-
-@ClassInfo({"D-Bus Interface": "org.freedesktop.Notifications"})
-class Service(QObject):
-    @Slot(str, "uint", str, str, str, "QStringList", "QVariantMap", int, result="uint")
-    def Notify(self, app, replaces, icon, summary, body, actions, hints, timeout):
-        print("NOTIFY", repr((app, replaces, icon, summary, body, list(actions), dict(hints), timeout)), flush=True)
-        return 42
-
-
-app = QCoreApplication(["service"])
-bus = QDBusConnection.sessionBus()
-service = Service()
-assert bus.registerObject("/org/freedesktop/Notifications", service, QDBusConnection.RegisterOption.ExportAllSlots)
-assert bus.registerService("org.freedesktop.Notifications")
-print("READY", flush=True)
-QTimer.singleShot(15000, app.quit)
-app.exec()
-"""
-service = subprocess.Popen([sys.executable, "-B", "-c", SERVICE], stdout=subprocess.PIPE, text=True)
-assert service.stdout.readline().strip() == "READY"
-
-from PySide6.QtWidgets import QApplication
-
-import boswas_fluent as fluent
-
-app = QApplication(["check"])
-app.setApplicationDisplayName("Example")
-app.setDesktopFileName("com.boswas.Example")
-identifier = fluent.notify("Copy finished", "3 files <b>", icon="folder", timeout_ms=3000)
-print(service.stdout.readline().strip(), flush=True)
-print("ID", identifier, flush=True)
-service.terminate()
-'''
 
 
 @unittest.skipUnless(support.PYSIDE, support.SKIP_QT)

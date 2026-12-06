@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -21,6 +24,8 @@ import cc_fixtures as fx  # noqa: E402
 from boswas_control_center import commands, jobs  # noqa: E402
 from boswas_control_center import deviceencryption as de  # noqa: E402
 
+# The toolkit's stand-in org.freedesktop.Notifications (wire protocol, no QtDBus type annotations, strict).
+STAND_IN = Path(fx.PACKAGE).parents[1] / "desktop" / "ui" / "qt" / "tests" / "notification_service.py"
 KEY = "123456-234567-345678-456789-567890-678901-789012-890123"
 KEY_ID = "8a947c795012831ba81fd50a4ca82d66"
 SECRET = "Installer passphrase 2026"
@@ -281,6 +286,86 @@ class NoticesTest(unittest.TestCase):
         from boswas_control_center.ui import securitynotices as sn
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(sn.main(tmp), 0)
+
+    @unittest.skipUnless(shutil.which("dbus-daemon"), "dbus-daemon is not installed")
+    def test_notices_reach_a_strict_notification_service_and_a_click_opens_the_page(self):
+        """The notice after a start with the recovery key (and the Secure Boot one), on a private bus, against
+        the toolkit's stand-in service: no QtDBus type annotations in its introspection (as the desktop's zbus
+        service) and only Notify(susssasa{sv}i) is accepted. With Debian's QtDBus 6.8 the old call never
+        arrived ("No such method ... QDBusRawType<0x617b73767d>")."""
+        from PySide6.QtCore import QCoreApplication, QTimer
+        from PySide6.QtDBus import QDBusConnection
+
+        from boswas_control_center.ui import securitynotices as sn
+        app = QCoreApplication.instance() or QCoreApplication(["test"])
+        bus_dir = tempfile.TemporaryDirectory(prefix="cc-bus-", dir="/tmp")
+        self.addCleanup(bus_dir.cleanup)
+        tmp = Path(bus_dir.name)
+        daemon = subprocess.Popen([shutil.which("dbus-daemon"), "--session", "--nofork", "--print-address=1",
+                                   f"--address=unix:path={tmp}/bus"], stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(daemon.wait, 10)
+        self.addCleanup(daemon.terminate)
+        self.addCleanup(daemon.stdout.close)
+        address = daemon.stdout.readline().strip()
+        log = tmp / "service.log"
+        service = subprocess.Popen([sys.executable, "-I", "-B", str(STAND_IN), str(log)], stdin=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, text=True,
+                                   env=dict(os.environ, DBUS_SESSION_BUS_ADDRESS=address))
+        self.addCleanup(service.wait, 10)
+        self.addCleanup(service.terminate)
+        self.addCleanup(service.stdin.close)
+
+        def calls(kind="Notify"):
+            try:
+                return [entry for entry in map(json.loads, log.read_text().splitlines()) if entry["call"] == kind]
+            except OSError:
+                return []
+
+        deadline = time.monotonic() + 15
+        while not calls("ready") and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(calls("ready"))
+        name = f"cc-notices-{os.getpid()}"
+        bus = QDBusConnection.connectToBus(address, name)
+        self.addCleanup(QDBusConnection.disconnectFromBus, name)
+        root = tmp / "root"
+        write_state(root, last="refused")
+        fx.write(root / de.MANAGED.lstrip("/"), 'REQUIRED_EDR=""\nREQUIRE_SECURE_BOOT="yes"\n')
+        fx.write(root / de.SECURE_BOOT_VAR.lstrip("/"), b"\x06\x00\x00\x00\x00")
+        started: list[list[str]] = []
+
+        class Runner:
+            def start(self, argv):
+                started.append(list(argv))
+
+        def click_when_shown():
+            shown = calls()
+            if len(shown) < 2:
+                QTimer.singleShot(50, click_when_shown)
+                return
+            service.stdin.write(f"action {shown[-1]['id']} default\n")
+            service.stdin.flush()
+
+        QTimer.singleShot(50, click_when_shown)
+        QTimer.singleShot(20000, app.quit)                     # never hang the suite
+        self.assertEqual([notice.key for notice in de.notices(de.read(str(root)))], ["secure-boot", "tpm-refused"])
+        self.assertEqual(sn.main(str(root), Runner(), bus=bus), 0)
+        shown = calls()
+        self.assertEqual([call["signature"] for call in shown], ["susssasa{sv}i"] * 2)
+        self.assertEqual(calls("refused"), [])
+        self.assertEqual(len({call["summary"] for call in shown}), 2)
+        for call in shown:
+            self.assertEqual((call["app"], call["replaces"], call["icon"], call["actions"]),
+                             (sn.APP_NAME, 0, sn.ICON, ["default", "Open Device encryption"]))
+            self.assertEqual(call["hints"]["desktop-entry"], ["s", sn.DESKTOP_ENTRY])
+        critical = [call for call in shown if "resident" in call["hints"]]
+        self.assertEqual(len(critical), 1)
+        self.assertEqual((critical[0]["hints"]["urgency"], critical[0]["hints"]["resident"], critical[0]["timeout"]),
+                         (["y", 2], ["b", True], 0))
+        normal = [call for call in shown if "resident" not in call["hints"]][0]
+        self.assertEqual((normal["hints"]["urgency"], normal["timeout"]), (["y", 1], -1))
+        self.assertEqual(started, [commands.argv("gio", "launch", de.DESKTOP_ENTRY)])
 
 
 if __name__ == "__main__":
