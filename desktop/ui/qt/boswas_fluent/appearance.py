@@ -22,10 +22,15 @@ the wrong type or out of range; the defaults are dark, motion on, the iris
 accent, the default background, transparency on, text at 100 % and thin
 scroll bars.
 
+``contrast`` is the contrast theme of ``[accessibility] contrast_theme``
+(one of ``tokens.CONTRAST_THEMES``, or "" for none): its colours replace the
+scheme's.
+
 ``high_contrast`` is True while the user's desktop preset is a
 high-contrast one (``HIGH_CONTRAST_PRESETS``): ``boswas-preset`` records the
-preset as ``Current`` in the ``[Preset]`` group of ``$XDG_CONFIG_HOME/boswasrc``.
-Boswas glass is off then, as it is with transparency off.
+preset as ``Current`` in the ``[Preset]`` group of ``$XDG_CONFIG_HOME/boswasrc``,
+and while a contrast theme is chosen. Boswas glass is off then, as it is
+with transparency off.
 """
 
 from __future__ import annotations
@@ -36,7 +41,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from .tokens import ACCENTS, DEFAULT_ACCENT, DEFAULT_SCHEME, SCHEMES, TEXT_SCALE_RANGE
+from .tokens import ACCENTS, CONTRAST_THEMES, DEFAULT_ACCENT, DEFAULT_SCHEME, SCHEMES, TEXT_SCALE_RANGE
 
 SYSTEM_FILES = (Path("/usr/share/boswas/compositor/compositor.toml"), Path("/etc/boswas/compositor.toml"))
 _MAX_BYTES = 256 * 1024
@@ -54,6 +59,7 @@ class Appearance:
     wallpaper: str = ""
     transparency: bool = True
     high_contrast: bool = False
+    contrast: str = ""
 
 
 def config_home() -> Path:
@@ -124,7 +130,7 @@ def read_appearance(system_files: tuple[Path, ...] | None = None, user: Path | N
     layers = [(path, False) for path in (SYSTEM_FILES if system_files is None else system_files)]
     layers += [(directory / "compositor.toml", False), (directory / "appearance.toml", True)]
     scheme, reduced, accent, text_scale, scrollbars = DEFAULT_SCHEME, False, DEFAULT_ACCENT, 100, False
-    wallpaper, transparency = "", True
+    wallpaper, transparency, contrast = "", True, ""
     for path, only in layers:
         document = _document(path, only)
         if document is None:
@@ -147,7 +153,11 @@ def read_appearance(system_files: tuple[Path, ...] | None = None, user: Path | N
             text_scale = max(TEXT_SCALE_RANGE[0], min(TEXT_SCALE_RANGE[1], size))     # clamped, as the compositor does
         if isinstance(access.get("always_show_scrollbars"), bool):
             scrollbars = access["always_show_scrollbars"]
+        theme = access.get("contrast_theme")
+        if theme == "none" or theme in CONTRAST_THEMES:
+            contrast = "" if theme == "none" else theme
     if preset_record is None and user is not None:
         preset_record = directory.parent / "boswasrc"
-    high_contrast = current_preset(preset_record) in HIGH_CONTRAST_PRESETS
-    return Appearance(scheme, reduced, accent, text_scale, scrollbars, wallpaper, transparency, high_contrast)
+    high_contrast = current_preset(preset_record) in HIGH_CONTRAST_PRESETS or bool(contrast)
+    return Appearance(scheme, reduced, accent, text_scale, scrollbars, wallpaper, transparency, high_contrast,
+                      contrast)

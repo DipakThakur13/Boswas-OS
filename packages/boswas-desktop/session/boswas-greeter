@@ -32,9 +32,19 @@ log=""
 [ -S /run/systemd/journal/stdout ] && [ -x /usr/bin/systemd-cat ] &&
 	log="/usr/bin/systemd-cat --identifier=boswas-greeter"
 
+# The screen reader of the login screen (Super+Ctrl+Enter) talks to the
+# compositor and to the login screen over a session bus of its own, which
+# the greeter's account does not otherwise have.
+bus=""
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-run-session >/dev/null 2>&1; then
+	bus="dbus-run-session --"
+fi
+export QT_ACCESSIBILITY=1
+unset NO_AT_BRIDGE
+
 started=$(uptime_seconds)
 # shellcheck disable=SC2086
-$log /usr/bin/boswas-compositor --config /usr/share/boswas/compositor/greeter.toml
+$log $bus /usr/bin/boswas-compositor --config /usr/share/boswas/compositor/greeter.toml
 status=$?
 [ "$status" -eq 0 ] && exit 0
 
