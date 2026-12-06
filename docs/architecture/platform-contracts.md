@@ -312,9 +312,17 @@ configuration, which it writes through its one file writer
 control socket; `outputs` for the monitors; `version`, whose
 `color_filters` says whether the colour filters can be offered; and the
 shell's list of notification senders, which it reads and never writes. It
-never writes `[policy]`, `[shell]`, `[input_method]`, `[lock] command` or
-`[screen_reader] command`. It switches the screen reader with the public
-`screen-reader` command (ADR-0068).
+never writes `[policy]`, `[shell]`, `[input_method]`, `[lock] command`,
+`[screen_reader] command` or `[switch_user] command`. It switches the
+screen reader with the public `screen-reader` command (ADR-0068), and its
+Keyboard shortcuts page reads the bindings with the public `shortcuts`
+command and records keys with `capture-keys` (ADR-0071). The Device
+encryption page and `--security-notices` read the world-readable disk
+state, escrow and policy files of section 1 and section 5, and change
+protectors only through sysops `tpm-enroll`, `tpm-reseal`,
+`recovery-key-rotate` and `recovery-key-show`; a typed passphrase or
+recovery key goes to the helper's standard input (`--key-on-stdin`), never
+to a command line (ADR-0070).
 The colour mode and the wallpaper go to `appearance.toml`; every other
 key, the accent colour included, goes to the user's `compositor.toml`,
 because `boswas-preset` replaces `appearance.toml` as a whole.
