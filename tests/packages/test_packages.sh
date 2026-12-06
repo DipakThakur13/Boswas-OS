@@ -562,7 +562,7 @@ dpkg-deb -e "$debs/boswas-compat_${BOSWAS_VERSION_ID}_all.deb" "$rc/compat"
 dpkg-deb -e "$debs/boswas-cli_${BOSWAS_VERSION_ID}_all.deb" "$rc/cli"
 check "release: boswas-os writes the Boswas APT source (0755 tool, confined oneshot unit enabled at installation)" \
 	bash -c "test -x '$rx/usr/lib/boswas/apt/boswas-apt-sources' &&
-		grep -qx 'ReadWritePaths=/etc/apt/sources.list.d' '$rx/usr/lib/systemd/system/boswas-apt-sources.service' &&
+		grep -qx 'ReadWritePaths=/etc/apt/sources.list.d /etc/apt/preferences.d' '$rx/usr/lib/systemd/system/boswas-apt-sources.service' &&
 		grep -q \"deb-systemd-helper enable 'boswas-apt-sources.service'\" '$rc/os/postinst'"
 if [ -f "$BOSWAS_REPO_ROOT/config/apt/boswas-archive-keyring.pgp" ]; then
 	check "release: the Boswas archive keyring is shipped (public key, 0644)" \

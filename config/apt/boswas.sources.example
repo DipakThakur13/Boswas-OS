@@ -7,6 +7,10 @@
 # trixie-qa, trixie-stable. The channel is CHANNEL in update.conf, or the
 # channel the device's signed Control Plane policy selects (updates.channel).
 # A policy chooses the channel only, never the address or the key.
+# Next to it, /etc/apt/preferences.d/boswas-channel.pref pins Boswas packages
+# to the release named "<codename>-<channel>" (Pin: release o=Boswas,n=...,
+# 500; every other Boswas release -1): one key signs every channel, so a
+# mirror serving another channel's signed files here gets them ignored.
 #
 # The keyring holds ONLY the public repository signing key, exported with
 # build/scripts/release-repo.py export-key and committed as

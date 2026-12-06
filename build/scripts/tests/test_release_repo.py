@@ -436,6 +436,44 @@ class ReleaseRepoTests(unittest.TestCase):
         self.assertRegex(download.stdout + download.stderr, r"(?i)hash sum mismatch|size mismatch|hashes")
 
     @unittest.skipUnless(HAVE_APT, "apt-get is not installed")
+    def test_a_mirror_cannot_serve_another_channel_in_place_of_this_one(self):
+        """Security review, round 8 (office-release finding 5). All channels are signed with one key, and apt only
+        warns ("Conflicting distribution") when the trixie-stable address serves trixie-dev's signed files. The pin
+        that boswas-apt-sources writes next to the source keeps those packages from ever being installed."""
+        self.publish("dev")
+        shutil.copytree(self.repo / "dists/trixie-dev", self.repo / "dists/trixie-stable")   # the mirror's swap
+        update = self.apt(self.keys.keyring, "trixie-stable", "update")
+        self.assertEqual(update.returncode, 0, "apt itself only warns")
+        self.assertIn("Conflicting distribution", update.stdout + update.stderr)
+        self.assertEqual(self.apt(self.keys.keyring, "trixie-stable", "download", "boswas-test-tool").returncode, 0,
+                         "without the pin the dev package is taken")
+        (self.tmp / "apt/etc/preferences.d/boswas-channel.pref").write_text(self.channel_pin("stable"))
+        download = self.apt(self.keys.keyring, "trixie-stable", "download", "boswas-test-lib")
+        self.assertNotEqual(download.returncode, 0)
+        self.assertIn("no candidate", download.stdout + download.stderr)
+        # The right release at the right address is used as before.
+        shutil.rmtree(self.repo / "dists/trixie-stable")
+        shutil.rmtree(self.tmp / "apt")
+        self.publish("stable")
+        self.assertEqual(self.apt(self.keys.keyring, "trixie-stable", "update").returncode, 0)
+        (self.tmp / "apt/etc/preferences.d/boswas-channel.pref").write_text(self.channel_pin("stable"))
+        download = self.apt(self.keys.keyring, "trixie-stable", "download", "boswas-test-lib")
+        self.assertEqual(download.returncode, 0, download.stdout + download.stderr)
+
+    def channel_pin(self, channel: str) -> str:
+        """The pin config/apt/boswas-apt-sources writes for ``channel`` (run against a temporary root)."""
+        root = self.tmp / f"device-{channel}"
+        for rel, text in (("usr/lib/os-release", "VERSION_CODENAME=trixie\n"),
+                          ("usr/share/keyrings/boswas-archive-keyring.pgp", "key"),
+                          ("etc/boswas/update.conf", f'CHANNEL="{channel}"\nREPOSITORY="https://repo.boswas.invalid/"\n')):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(text)
+        script = HERE.parents[3] / "config/apt/boswas-apt-sources"
+        subprocess.run(["sh", str(script)], check=True, capture_output=True,
+                       env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "BOSWAS_ROOT": str(root)})
+        return (root / "etc/apt/preferences.d/boswas-channel.pref").read_text()
+
+    @unittest.skipUnless(HAVE_APT, "apt-get is not installed")
     def test_apt_refuses_expired_metadata(self):
         self.publish(now=NOW - 30 * 86400)
         update = self.apt(self.keys.keyring, "trixie-dev", "update")
