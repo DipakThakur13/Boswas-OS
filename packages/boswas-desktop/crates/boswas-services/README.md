@@ -151,10 +151,16 @@ untrusted device that wants a service) becomes `Event::PairingRequest` and
 is answered with `Command::PairingRespond`; only BlueZ may ask, one request
 is shown at a time (another is refused at once), a request nobody answers
 is refused after 60 seconds, and a device the person turned down is refused
-without asking for 20 seconds. A service of a device the person asked to
+without asking for 20 seconds. Requests nobody asked for (no connect from
+the shell or Settings to that device in the last minute) are shown at most
+three a minute from all devices together, and none for 20 seconds after
+the person turned one down, so that a device that changes its address
+cannot keep the dialog on screen. A service of a device the person asked to
 connect to in the last minute is allowed without a question. A PIN is 1 to
 16 letters or digits and a passkey at most six digits; anything else typed
-is not passed on. A device the person agreed to is marked as trusted.
+is not passed on. A device the person agreed to pair with is marked as
+trusted; allowing one service of a device leaves it untrusted, so its next
+service asks too.
 
 **NetworkManager's secrets.** The desktop's instance (`Config::secret_agent`)
 registers with NetworkManager's agent manager as `org.boswas.shell` with the
@@ -171,18 +177,26 @@ limit end it. The agent keeps nothing: "Remember" changes the profile's flag
 (NetworkManager keeps the secret, or asks every time) once the connection is
 up, because changing a profile during its activation ends the activation.
 OpenConnect needs a session cookie, not a password: the agent runs
-`openconnect --authenticate` (path in `Environment`) with the password and an
-optional second code on its standard input, the environment emptied, the
-server's certificate checked against the system's authorities, and parses
-its output strictly. Secrets are wiped where this crate copies them.
+`openconnect --authenticate --non-inter` (path in `Environment`) with the
+password and an optional second code on its standard input, the environment
+emptied, the server's certificate checked against the system's authorities
+(a certificate that fails ends the sign-in: openconnect does not ask
+"accept?" on standard input, where the second code is), and parses its
+output strictly. Secrets are wiped where this crate copies them.
 
 **Profiles from Settings.** `profile::parse` accepts only the settings and
 keys of its allowlist, each with its type and check (no
 `connection.permissions`, no UUID); certificate files are read as the
 person (no symbolic link, a regular file, at most 256 KiB) and must be PEM,
-DER or PKCS#12 by their structure; NetworkManager gets their bytes. A new
-profile is private to the person unless they may change system-wide
-settings; a change keeps what it does not name.
+DER or PKCS#12 by their structure, and never start with `file://` or
+`pkcs11:` (NetworkManager would take such bytes as a path); NetworkManager
+gets their bytes. The system's certificate authorities (`system-ca-certs`)
+are accepted only with a domain of at least two labels
+(`domain-suffix-match`): without one any publicly trusted certificate would
+pass. A new profile is private to the person unless they may change
+system-wide settings; a change keeps what it does not name, and a
+certificate sent as `{"keep": true}` keeps the saved one (nothing is saved
+when there is none).
 
 **The screen chooser.** The desktop's instance owns `org.boswas.ScreenChooser`
 on the session bus; `boswas-shell --choose-output` (the portal's chooser)

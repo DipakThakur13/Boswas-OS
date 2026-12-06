@@ -157,6 +157,17 @@ screen. Neither answer is the default, and Enter alone allows nothing.
 While a program may capture, a red mark on the taskbar says which; a click
 on it stops the capture.
 .RE
+.IP
+Questions that a program, a network or a device asks (this one, the
+network and Bluetooth prompts, authentication, the screen chooser) ignore
+every key but Escape for 0.7 seconds after they appear, so that typing
+meant for another window answers nothing. The shell's controls are
+described to screen readers (AT\-SPI); a password is described as bullets
+only, also while it is shown. A screen reader's request (which any program
+of the user can send) to press "Allow", "Pair", "Share", "Authenticate",
+"Connect", the lock screen's submit button or "Show password" only moves
+the keyboard there, and Enter presses it only once the user moved there
+with Tab or the arrow keys.
 .TP
 .B \-\-lock
 The lock screen. It shows the clock and, after a key or a click, asks for
