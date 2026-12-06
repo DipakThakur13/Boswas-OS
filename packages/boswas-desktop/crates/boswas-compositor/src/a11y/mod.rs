@@ -49,7 +49,7 @@ use std::{
 use smithay::input::keyboard::{keysyms, ModifiersState};
 use tracing::{info, warn};
 
-use crate::state::Boswas;
+use crate::state::{Boswas, ClientState, Trust};
 
 use self::{
     bus::{Service, Shared},
@@ -194,7 +194,35 @@ fn orca_code(dir: &std::path::Path) -> Vec<String> {
     found
 }
 
+/// Whether a window of a client may be shown: anywhere but on the login
+/// screen, always; there, only the greeter's (the shell's) and the screen
+/// reader's own (its preferences), never one of a program they start. The
+/// screen reader can open other programs (Orca's Help opens `help:orca`
+/// with the system's handler, and a link with the web browser), which
+/// would run as the login screen's account in front of whoever sits there.
+pub fn login_screen_window(login_screen: bool, trust: Option<Trust>, client: Option<u32>, screen_reader: Option<u32>) -> bool {
+    !login_screen || trust == Some(Trust::Shell) || (client.is_some() && client == screen_reader)
+}
+
 impl Boswas {
+    /// Whether the window of `surface` may be shown ([`login_screen_window`]).
+    pub fn may_show_window(&self, surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface) -> bool {
+        use smithay::reexports::wayland_server::Resource;
+        if !self.config.is_login_screen() {
+            return true;
+        }
+        let Some(client) = surface.client() else {
+            return false;
+        };
+        let trust = client.get_data::<ClientState>().map(|state| state.trust);
+        let pid = client.get_credentials(&self.display_handle).ok().and_then(|credentials| u32::try_from(credentials.pid).ok());
+        let allowed = login_screen_window(true, trust, pid, self.screen_reader.child.as_ref().map(Child::id));
+        if !allowed {
+            warn!("login screen: a window of process {pid:?}, which is neither the greeter nor the screen reader, was not shown");
+        }
+        allowed
+    }
+
     /// Starts the screen reader, or stops it.
     pub fn toggle_screen_reader(&mut self) {
         let on = !self.screen_reader.running();
@@ -485,6 +513,22 @@ mod tests {
         if cfg!(target_arch = "x86_64") {
             assert_eq!(set("GST_PLUGIN_SYSTEM_PATH_1_0"), Some("/usr/lib/x86_64-linux-gnu/gstreamer-1.0".into()), "no plugins from the person's folder");
         }
+    }
+
+    #[test]
+    fn the_login_screen_shows_only_the_greeters_and_the_screen_readers_windows() {
+        // In a session, every program's windows.
+        assert!(login_screen_window(false, Some(Trust::Normal), Some(900), None));
+        // On the login screen: the greeter, and the screen reader itself
+        // (its preferences)...
+        assert!(login_screen_window(true, Some(Trust::Shell), Some(10), Some(20)));
+        assert!(login_screen_window(true, Some(Trust::Normal), Some(20), Some(20)));
+        // ...but not a help or web browser it started, nor anything while
+        // no screen reader runs.
+        assert!(!login_screen_window(true, Some(Trust::Normal), Some(21), Some(20)));
+        assert!(!login_screen_window(true, Some(Trust::Normal), Some(21), None));
+        assert!(!login_screen_window(true, Some(Trust::Normal), None, None), "a client whose process is unknown");
+        assert!(!login_screen_window(true, None, None, None));
     }
 
     #[test]
