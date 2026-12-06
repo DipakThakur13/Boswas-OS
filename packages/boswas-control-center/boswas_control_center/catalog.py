@@ -274,10 +274,12 @@ PAGES = (
           ("account", "password", "picture", "user", "family", "add user"),
           heading="Users", description="Your account, its password and picture, and the other people who use "
                                        "this device."),
-    _page("accounts", "work", "Access work or school", "Whether your organisation manages this device",
+    _page("accounts", "work", "Access work or school", "Domain sign-in, device management",
           ("boswas-device-agent", "preferences-system"),
-          ("work", "school", "organisation", "organization", "enrolment", "enrollment", "device management", "mdm"),
-          description="Whether your organisation manages this device through the Boswas device agent."),
+          ("work", "school", "organisation", "organization", "enrolment", "enrollment", "device management", "mdm",
+           "domain", "active directory", "entra", "azure", "freeipa", "kerberos", "join", "sso", "single sign-on"),
+          description="Connect this device to your organisation's domain so people sign in with their work or "
+                      "school account, and see whether your organisation manages it."),
 
     # --- Time & language ---
     _category("time-language", "Time & language", "Date, time, time zone, language and regional formats.",

@@ -93,13 +93,15 @@ class DeviceManagementPage(Page):
     data_keys = ("agent",)
 
     def build(self) -> None:
+        # The work or school account sections (ui/settings/workaccess.py) come first, as Connect does on Windows.
+        self.add_sections()
         self.device = Card("Device management", self.content)
         self.grid = InfoGrid(self.device)
         self.device.addWidget(self.grid)
         self.body.addWidget(self.device)
         self.body.addWidget(muted_label("An administrator enrols a device with the boswas-device tool. Control Center "
                                         "shows the state and never changes it.", parent=self.content))
-        self.add_settings()
+        self.add_programs()
 
     def render(self) -> None:
         agent = self.store.get("agent")

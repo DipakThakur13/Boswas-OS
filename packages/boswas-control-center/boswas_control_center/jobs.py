@@ -58,6 +58,8 @@ class JobSpec:
     title: str                      # "Installing updates"
     origin: str = ""                # page key that started it
     timeout: float = 4 * 3600.0
+    # realm-join only: the password, written to the helper's standard input (never shown, compared or logged).
+    secret: str = field(default="", repr=False, compare=False)
 
 
 @dataclass(frozen=True)

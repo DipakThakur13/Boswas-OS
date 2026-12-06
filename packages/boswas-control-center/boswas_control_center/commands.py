@@ -55,6 +55,13 @@ arguments (the user's own password) on a pseudo-terminal by converse(),
 which types the answers of a conversation object and never keeps or logs
 what was typed or printed.
 
+realm (realmd) only as ``realm list``: which work or school domain the
+device belongs to and who may sign in, read over D-Bus without privileges.
+Finding, joining and leaving a domain and choosing who may sign in are the
+helper's realm-* operations; the password for realm-join is written to the
+helper's standard input by stream() (``secret``), never to a command line,
+and no other command is given one.
+
 The services bridge (/usr/libexec/boswas/boswas-services-bridge) is the one
 program not started here: it is a long-lived child that speaks on pipes,
 started without arguments by ui/bridgeclient.py.
@@ -106,6 +113,7 @@ EXECUTABLES = {
     "udisksctl": "/usr/bin/udisksctl",                            # udisks2: only udisksctl_argv() (Eject)
     "dbus-update-activation-environment": "/usr/bin/dbus-update-activation-environment",
     # dbus-bin: only XCURSOR_SIZE=N (cursor_environment_argv())
+    "realm": "/usr/sbin/realm",                                   # realmd: only `realm list` (read-only)
 }
 ALLOWED_PATHS = frozenset(EXECUTABLES.values())
 
@@ -119,7 +127,10 @@ NO_ADMIN = ("Administrator operations are not available on this system (polkit's
 SYSOPS_OPERATIONS = frozenset({
     "apt-refresh", "apt-upgrade", "apt-install", "apt-remove", "apt-install-local", "apt-clean",
     "journal-vacuum", "firmware-report", "flatpak-remote-enable", "flatpak-remote-disable",
+    "realm-discover", "realm-status", "realm-join", "realm-leave", "realm-permit",
 })
+# The one operation that reads a secret (the password of the account that joins the device) from its standard input.
+SECRET_OPERATIONS = frozenset({"realm-join"})
 PACKAGE_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]{0,99}(:(amd64|i386|all))?$")
 # apt-install's one option (boswas-sysops 3.0~alpha1 and later): leave out what the packages only recommend.
 NO_RECOMMENDS = "--no-recommends"
@@ -261,6 +272,8 @@ def argv(name: str, *args: str) -> list[str]:
         raise ValueError(f"{name} is started only through {name}_argv()")
     if name == "busctl":
         raise ValueError("busctl is started only through accounts_argv()")
+    if name == "realm" and tuple(args) != ("list",):
+        raise ValueError("realm is only used as `realm list` (changes go through the system helper)")
     if name == "passwd":
         raise ValueError("passwd is started only through passwd_argv(), on a pseudo-terminal")
     if name == "flatpak":
@@ -547,8 +560,49 @@ def _validate_sysops(operation: str, args: tuple[str, ...]) -> None:
     elif operation in ("flatpak-remote-enable", "flatpak-remote-disable"):
         if len(args) != 1 or not REMOTE_RE.fullmatch(args[0]):
             raise ValueError(f"{operation} needs one remote name")
+    elif operation.startswith("realm-"):
+        _validate_realm(operation, args)
     elif args:
         raise ValueError(f"{operation} takes no arguments")
+
+
+def _validate_realm(operation: str, args: tuple[str, ...]) -> None:
+    """The arguments of the work and school account operations (the helper checks them again)."""
+    from . import workaccess as wa
+    if operation == "realm-status":
+        if args:
+            raise ValueError("realm-status takes no arguments")
+        return
+    if not args or not _plain(args[0]) or not wa.DOMAIN_RE.fullmatch(args[0]):
+        raise ValueError(f"{operation} needs a domain name first")
+    rest = args[1:]
+    if operation in ("realm-discover", "realm-leave"):
+        if rest:
+            raise ValueError(f"{operation} takes one domain")
+    elif operation == "realm-join":
+        if not rest or not wa.USER_RE.fullmatch(rest[0]):
+            raise ValueError("realm-join needs the account that joins the device")
+        seen = set()
+        for option in rest[1:]:
+            key, sep, value = option.partition("=")
+            ok = sep and key not in seen and (
+                (key == "--computer-ou" and not wa.ou_problem(value) and value) or
+                (key == "--computer-name" and not wa.computer_problem(value) and value))
+            if not ok:
+                raise ValueError(f"realm-join: {option[:40]!r} is not allowed")
+            seen.add(key)
+    elif operation == "realm-permit":
+        mode, names = (rest[0], rest[1:]) if rest else ("", ())
+        if mode in ("all", "none") and not names:
+            return
+        if mode != "listed" or not 1 <= len(names) <= wa.MAX_NAMES:
+            raise ValueError("realm-permit needs all, none, or listed with 1 to 50 names")
+        for item in names:
+            kind, _, name = item.partition(":")
+            if not ((kind == "user" and wa.USER_RE.fullmatch(name)) or (kind == "group" and wa.GROUP_RE.fullmatch(name))):
+                raise ValueError(f"realm-permit: {item[:40]!r} is not user:NAME or group:NAME")
+    else:
+        raise ValueError(f"{operation!r} is not an allowed boswas-sysops operation")
 
 
 def sysops_argv(operation: str, *args: str) -> list[str]:
@@ -650,7 +704,7 @@ def _check(command: list[str]) -> None:
     elif command[0] == EXECUTABLES["flatpak"] and args[:1] == ["permission-remove"]:
         if len(args) != 4 or command != permission_remove_argv(*args[1:]):
             raise ValueError("flatpak permission-remove takes a table, an object and an application")
-    elif name in ("systemctl", "fc-list", "lpstat", "locale", "ip", "gio") and command != argv(name, *args):
+    elif name in ("systemctl", "fc-list", "lpstat", "locale", "ip", "gio", "realm") and command != argv(name, *args):
         raise ValueError(f"{name} is used in its fixed forms only")
 
 
@@ -845,17 +899,24 @@ class CommandRunner:
         if code != 0:
             raise CommandFailed(name, f"{name} stopped right after it was started (exit code {code}).", code)
 
-    def stream(self, command: list[str], on_line, handle: StreamHandle, timeout: float = STREAM_TIMEOUT) -> int:
+    def stream(self, command: list[str], on_line, handle: StreamHandle, timeout: float = STREAM_TIMEOUT, *,
+               secret: bytes | None = None) -> int:
         """Run a long operation, calling on_line(text) for every output line; return its exit code.
 
         Standard output and standard error are read together, line by line
         (lines are cut at MAX_LINE characters). The program's standard input stays
         open so handle.cancel() can ask it to stop. After `timeout` seconds the
-        program is killed and CommandFailed is raised.
+        program is killed and CommandFailed is raised. ``secret`` (one line) is
+        written to the standard input first, for the helper's realm-join only;
+        it is never part of the command line, the environment or a message.
         """
         _check(command)
         if not timeout or timeout <= 0:
             raise ValueError("every command needs a timeout")
+        if secret is not None and (len(command) < 3 or command[0] != EXECUTABLES["pkexec"] or
+                                   command[2] not in SECRET_OPERATIONS or not isinstance(secret, bytes) or
+                                   not secret or b"\n" in secret or b"\0" in secret):
+            raise ValueError("only the helper's realm-join reads a secret, and a secret is one line")
         name = program_name(command)
         if not self.available(command[0]):
             raise CommandUnavailable(name)
@@ -864,6 +925,12 @@ class CommandRunner:
                                     stderr=subprocess.STDOUT, env=self._env(), close_fds=True)
         except OSError as exc:
             raise CommandFailed(name, f"{name} could not be started ({exc.strerror or exc}).") from None
+        if secret is not None:
+            try:
+                proc.stdin.write(secret + b"\n")
+                proc.stdin.flush()
+            except (OSError, ValueError):
+                pass                       # the program ended at once; its exit code says so
         handle.attach(proc)
         expired = threading.Event()
 

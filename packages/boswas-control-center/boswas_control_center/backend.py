@@ -298,8 +298,9 @@ class Backend:
             state.feed(event)
             on_event(event)
 
+        extra = {"secret": spec.secret.encode("utf-8")} if spec.secret else {}
         try:
-            code = self.commands.stream(command, line, handle, spec.timeout)
+            code = self.commands.stream(command, line, handle, spec.timeout, **extra)
         except CommandFailed as exc:
             return jobs.Outcome(False, jobs.TIMEOUT, exc.message, detail=vm.one_line(" ".join(state.text[-3:])))
         if handle.killed and state.result is None:
