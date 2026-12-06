@@ -40,6 +40,9 @@ pub struct Config {
     pub lock: Lock,
     pub shell: Shell,
     pub input_method: InputMethod,
+    /// Switch user: the program that starts the sign-in screen for another
+    /// person once the session is locked (logind.rs).
+    pub switch_user: SwitchUser,
     pub xwayland: Xwayland,
     /// Which graphics device draws (backend/gpus.rs).
     pub graphics: Graphics,
@@ -219,6 +222,21 @@ pub struct InputMethod {
     /// It is started as a trusted client, because an input method sees
     /// what is typed and may type itself: only the system files may name it.
     pub command: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SwitchUser {
+    /// What starts another person's sign-in screen once the session is
+    /// locked (boswas-sysops `switch-user` through pkexec); empty turns
+    /// Switch user off. Only the system files may name it.
+    pub command: Vec<String>,
+}
+
+impl Default for SwitchUser {
+    fn default() -> Self {
+        Self { command: vec!["/usr/bin/pkexec".into(), "/usr/libexec/boswas/sysops".into(), "switch-user".into()] }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -486,6 +504,7 @@ impl Default for Config {
             lock: Lock::default(),
             shell: Shell::default(),
             input_method: InputMethod::default(),
+            switch_user: SwitchUser::default(),
             xwayland: Xwayland::default(),
             graphics: Graphics::default(),
             apps: Apps::default(),
@@ -713,7 +732,7 @@ impl Default for Policy {
 
 /// Tables whose `command` names a program the compositor starts as a
 /// trusted client. Only the system files may set them.
-const TRUSTED_PROGRAM_SECTIONS: &[&str] = &["shell", "lock", "input_method", "screen_reader"];
+const TRUSTED_PROGRAM_SECTIONS: &[&str] = &["shell", "lock", "input_method", "screen_reader", "switch_user"];
 
 impl Config {
     /// Loads the three layers. Unreadable or invalid files are reported and

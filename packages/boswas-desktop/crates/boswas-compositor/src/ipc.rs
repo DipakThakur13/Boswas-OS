@@ -483,6 +483,8 @@ impl Boswas {
                     // The scale X11 applications draw at (xscale.rs); null
                     // without an X server.
                     "x11": self.x11_told.as_ref().map(|told| crate::xscale::json(told, &self.config.xwayland.scaling, self.x_display)),
+                    // The shell offers Switch user where this is true.
+                    "switch_user": self.can_switch_user(),
                 })))
             }
             "lock" => {
@@ -704,6 +706,10 @@ impl Boswas {
                 self.stop();
                 Ok(Value::Null)
             }
+            // Switch user (Ctrl+Alt+Del, Start's account menu): the session
+            // locks, then the sign-in screen for another person is started
+            // (logind.rs); the result comes as the "switch-user" event.
+            "switch-user" => self.switch_user().map(|()| Value::Null),
             // The clipboard history and the emoji panel: paste what the
             // shell put on the clipboard into the focused window. No keys
             // are named; see paste.rs.

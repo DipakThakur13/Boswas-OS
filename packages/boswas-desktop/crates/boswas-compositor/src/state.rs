@@ -314,6 +314,8 @@ pub struct Boswas {
     pub x11_told: Option<crate::xscale::Told>,
     /// Settings waits for a key combination to record (keycapture.rs).
     pub key_capture: Option<crate::keycapture::KeyCapture>,
+    /// LockedHint and Switch user (logind.rs).
+    pub logind: crate::logind::Logind,
 
     // Seat
     pub seat: Seat<Boswas>,
@@ -557,6 +559,7 @@ impl Boswas {
             xwayland_client: None,
             x11_told: None,
             key_capture: None,
+            logind: crate::logind::Logind::default(),
             seat,
             pointer,
             keyboard,

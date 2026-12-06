@@ -18,6 +18,7 @@ mod input;
 mod ipc;
 mod keyaccess;
 mod keycapture;
+mod logind;
 mod paste;
 mod render;
 mod scale;

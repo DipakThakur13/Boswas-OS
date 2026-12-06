@@ -1565,6 +1565,37 @@ fn the_shortcut_editor_records_a_combination_instead_of_running_it() {
     assert_eq!(refused["ok"], false, "not while locked: {refused}");
 }
 
+#[test]
+fn switch_user_locks_the_session_before_the_sign_in_screen_starts() {
+    let config = format!("{TRUSTED}[switch_user]\ncommand = @HELPER@\n");
+    let compositor = Compositor::start(&config, "switch-user");
+    let mut control = compositor.control();
+    let version = control.ok(json!({"cmd": "version"}));
+    assert_eq!((version["switch_user"].clone(), version["locked"].clone()), (json!(true), json!(false)));
+    let mut events = compositor.control();
+    events.ok(json!({"cmd": "subscribe"}));
+    control.ok(json!({"cmd": "switch-user"}));
+    // The program that starts the sign-in screen found the session locked.
+    wait_for("the switch command", || compositor.helper_output().contains("switch-user started").then_some(()));
+    assert!(compositor.helper_output().contains("locked=true"), "{}", compositor.helper_output());
+    // Its answer comes back for the lock screen.
+    let answer = loop {
+        let mut line = String::new();
+        events.reader.read_line(&mut line).expect("an event");
+        let event: Value = serde_json::from_str(&line).unwrap();
+        if event["event"] == "switch-user" {
+            break event["data"].clone();
+        }
+    };
+    assert_eq!(answer, json!({"ok": true, "message": "A sign-in screen for another person was started."}));
+    assert_eq!(control.ok(json!({"cmd": "version"}))["locked"], true, "and stays locked");
+    // The public side cannot ask for it.
+    let public = Compositor::start(LOCKED_DOWN, "none");
+    let refused = public.control().call(json!({"cmd": "switch-user"}));
+    assert_eq!(refused["ok"], false);
+    assert_eq!(public.control().ok(json!({"cmd": "version"}))["locked"], false);
+}
+
 /// How many windows the compositor lists.
 fn control_windows(control: &mut Control) -> usize {
     control.ok(json!({"cmd": "windows"})).as_array().map_or(0, Vec::len)
@@ -1737,6 +1768,16 @@ fn trusted_helper() {
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&out).unwrap();
         writeln!(file, "{line}").unwrap();
     };
+    if role == "switch-user" {
+        // Started as [switch_user] command, as boswas-sysops would be: it
+        // finds the session locked already, and answers in sysops' JSON Lines.
+        let socket = std::env::var("BOSWAS_COMPOSITOR_SOCKET").expect("the public control socket");
+        let version = Control::connect(Path::new(&socket)).call(json!({"cmd": "version"}));
+        report(&format!("switch-user started; locked={}", version["data"]["locked"]));
+        println!("{}", json!({"type": "start", "operation": "switch-user"}));
+        println!("{}", json!({"type": "result", "ok": true, "code": "OK", "message": "A sign-in screen for another person was started."}));
+        return;
+    }
     // The trusted Wayland connection the compositor handed over.
     let conn = Connection::connect_to_env().expect("WAYLAND_SOCKET");
     match role.as_str() {

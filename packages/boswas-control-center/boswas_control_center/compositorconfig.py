@@ -431,6 +431,8 @@ SCHEMA: dict[str, dict[str, Key]] = {
     },
     "shell": {"command": _program(("/usr/libexec/boswas/boswas-shell",), user=False)},
     "input_method": {"command": _program((), user=False)},
+    # Switch user: what starts the sign-in screen for another person (the administrator's).
+    "switch_user": {"command": _program(("/usr/bin/pkexec", "/usr/libexec/boswas/sysops", "switch-user"), user=False)},
     # X11 apps on scaled monitors: "native" (sharp, they are told the scale) or "enlarge" (drawn at 100 % and
     # enlarged by the compositor).
     "xwayland": {"enabled": _boolean(True),
@@ -671,7 +673,7 @@ def _layer(name: str, path: str | None) -> Layer:
         # The compositor takes these out of a user's file before it looks at the rest.
         document = {table: (dict(entries) if isinstance(entries, dict) else entries)
                     for table, entries in document.items() if table != "policy"}
-        for table in ("shell", "lock", "input_method", "screen_reader"):
+        for table in ("shell", "lock", "input_method", "screen_reader", "switch_user"):
             if isinstance(document.get(table), dict):
                 document[table].pop("command", None)
     elif name == "appearance":
