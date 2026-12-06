@@ -12,7 +12,10 @@ The Boswas Control Plane manages Boswas OS devices: device registry and
 enrollment, heartbeats and inventory, typed management commands, signed
 device policies, the catalog of 64-bit Windows applications, and an audit
 trail. Devices authenticate with certificates (mutual TLS); operators with
-API tokens over the HTTPS API and the web dashboard.
+API tokens over the HTTPS API and the web dashboard, or sign in to the
+dashboard with the organisation's OpenID Connect provider (Microsoft Entra
+ID, Okta, Google, Keycloak), which gives them the role mapped from a claim
+of their ID token. API tokens keep working beside single sign-on.
 .PP
 There is no remote shell: commands are typed operations (install, update,
 remove, launch, stop and repair an application; refresh the inventory; apply
@@ -91,7 +94,16 @@ Configuration (no secrets): device port
 .RB ( LISTEN_ADDRESS ", " LISTEN_PORT ", " PUBLIC_URL ),
 operator port
 .RB ( OPERATOR_LISTEN_ADDRESS ", " OPERATOR_LISTEN_PORT ;
-an empty port disables it), data and dashboard directories, limits.
+an empty port disables it), data and dashboard directories, limits, and
+single sign-on
+.RB ( OIDC_ISSUER ", " OIDC_CLIENT_ID ", " OIDC_REDIRECT_URL ", " OIDC_ROLE_CLAIM ,
+.BR OIDC_ADMIN_VALUES ", " OIDC_OPERATOR_VALUES ", " OIDC_VIEWER_VALUES ", ...)."
+.TP
+.I /etc/credstore/boswas\-cp.oidc\-client\-secret
+The client secret of single sign-on (root only; the service receives it
+through systemd's ImportCredential=). Without systemd,
+.B OIDC_CLIENT_SECRET_FILE
+is read (mode 0600 or 0640).
 .TP
 .I /var/lib/boswas\-control\-plane/
 Database, CAs, server and policy keys, stored installers (0700).

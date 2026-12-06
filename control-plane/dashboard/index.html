@@ -54,6 +54,10 @@
   <div class="signin-card">
     <img class="signin-mark" src="favicon.svg" alt="" width="48" height="48">
     <h1 id="signin-title">Sign in to the Control Plane</h1>
+    <div class="signin-sso" id="signin-sso" hidden>
+      <button type="button" class="button button--primary" id="signin-sso-button">Sign in with your organisation</button>
+      <p class="signin-or muted">Or, if single sign-on is not available, use an operator API token.</p>
+    </div>
     <p class="muted">Paste your operator API token. It is kept only for this browser tab and is forgotten when you sign out or close the tab.</p>
     <form id="signin-form" novalidate autocomplete="off">
       <label for="signin-token">Operator API token</label>

@@ -3,6 +3,8 @@
 Every route declares who may call it:
 
   public     no credentials (health only)
+  signin     operator port, no credentials: how to sign in, and the steps of
+             an OpenID Connect sign-in (oidc.py)
   enroll     no client certificate; the body carries a one-time token
   device     mutual TLS: the device certificate must belong to the device
              named in the path, and the device must be active
@@ -32,11 +34,13 @@ import re
 import secrets
 import time
 from dataclasses import dataclass, field
+from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from typing import Callable
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import __version__
+from . import oidc
 from .auth import FailureLimiter, OperatorAuthenticator, Principal
 from .service import ControlPlane, ServiceError
 
@@ -52,8 +56,8 @@ SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-
                     "Strict-Transport-Security": "max-age=31536000", "Cross-Origin-Opener-Policy": "same-origin",
                     "Cross-Origin-Resource-Policy": "same-origin"}
 DEVICE, OPERATOR = "device", "operator"
-LISTENERS = {"public": {DEVICE, OPERATOR}, "enroll": {DEVICE}, "device": {DEVICE}, "artifact": {DEVICE},
-             "viewer": {OPERATOR}, "operator": {OPERATOR}, "admin": {OPERATOR}}
+LISTENERS = {"public": {DEVICE, OPERATOR}, "signin": {OPERATOR}, "enroll": {DEVICE}, "device": {DEVICE},
+             "artifact": {DEVICE}, "viewer": {OPERATOR}, "operator": {OPERATOR}, "admin": {OPERATOR}}
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
@@ -101,8 +105,10 @@ class Route:
 
 class Api:
     def __init__(self, cp: ControlPlane, authenticator: OperatorAuthenticator, *, dashboard: Path | None = None,
-                 limiter: FailureLimiter | None = None, max_upload: int | None = None):
+                 limiter: FailureLimiter | None = None, max_upload: int | None = None,
+                 oidc_login: oidc.OidcLogin | None = None):
         self.cp, self.authenticator = cp, authenticator
+        self.oidc = oidc_login
         self.dashboard = Path(dashboard) if dashboard else None
         self.limiter = limiter or FailureLimiter()
         self.max_upload = max_upload or cp.max_artifact_bytes
@@ -226,6 +232,68 @@ class Api:
         artifact = self.cp.add_artifact(principal, tmp, digest.hexdigest(), req.length, name)
         return json_response(201, artifact)
 
+    # --- single sign-on (OpenID Connect) ---------------------------------------------------------
+    @staticmethod
+    def cookie(req: Request, name: str) -> str | None:
+        try:
+            jar = SimpleCookie(req.headers.get("cookie", ""))
+        except CookieError:
+            return None
+        morsel = jar.get(name)
+        return morsel.value if morsel is not None and len(morsel.value) <= 128 else None
+
+    @staticmethod
+    def set_cookie(name: str, value: str, path: str, max_age: int, same_site: str) -> str:
+        return f"{name}={value}; Path={path}; Max-Age={max_age}; Secure; HttpOnly; SameSite={same_site}"
+
+    def _oidc_failed(self, req: Request, exc: oidc.OidcError) -> Response:
+        """Back to the dashboard with the reason (a code and a sentence, never a token or a provider's answer)."""
+        self.limiter.failure(req.client)
+        self.cp.record("SECURITY_EVENT", actor="oidc:-", detail={"action": "sign-in-refused", "method": "oidc",
+                                                                 "reason": exc.code})
+        log.warning("OIDC sign-in from %s refused: %s", req.client, exc.code)
+        return Response(302, headers={"Location": f"/#/signin-error/{quote(exc.code, safe='')}"})
+
+    def _oidc_start(self, req: Request) -> Response:
+        if self.oidc is None:
+            raise ServiceError("SSO_NOT_CONFIGURED", "single sign-on is not configured", status=404)
+        if self.limiter.blocked(req.client):
+            return error(429, "TOO_MANY_ATTEMPTS", "too many failed authentication attempts")
+        try:
+            url, binding = self.oidc.start()
+        except oidc.OidcError as exc:
+            return self._oidc_failed(req, exc)
+        return Response(302, headers={"Location": url, "Set-Cookie": self.set_cookie(
+            oidc.STATE_COOKIE, binding, "/api/v1/auth/oidc", int(oidc.STATE_TTL), "Lax")})
+
+    def _oidc_callback(self, req: Request) -> Response:
+        if self.oidc is None:
+            raise ServiceError("SSO_NOT_CONFIGURED", "single sign-on is not configured", status=404)
+        if self.limiter.blocked(req.client):
+            return error(429, "TOO_MANY_ATTEMPTS", "too many failed authentication attempts")
+        try:
+            if self.q(req, "error"):
+                raise oidc.OidcError("PROVIDER_REFUSED", "The provider did not sign you in.")
+            _token, session, handoff = self.oidc.callback(self.q(req, "state"), self.q(req, "code"),
+                                                          self.cookie(req, oidc.STATE_COOKIE))
+        except oidc.OidcError as exc:
+            return self._oidc_failed(req, exc)
+        self.cp.record("OPERATOR_CHANGED", actor=session.actor, detail={"action": "signed-in", "method": "oidc",
+                                                                       "role": session.role})
+        return Response(302, headers={"Location": "/#/signed-in", "Set-Cookie": self.set_cookie(
+            oidc.HANDOFF_COOKIE, handoff, "/api/v1/auth/oidc/session", int(oidc.HANDOFF_TTL), "Strict")})
+
+    def _oidc_session(self, req: Request) -> Response:
+        token = self.oidc.take_handoff(self.cookie(req, oidc.HANDOFF_COOKIE)) if self.oidc else None
+        session = self.oidc.sessions.lookup(token) if token else None
+        clear = self.set_cookie(oidc.HANDOFF_COOKIE, "", "/api/v1/auth/oidc/session", 0, "Strict")
+        if session is None:
+            self.limiter.failure(req.client)
+            return error(401, "UNAUTHORIZED", "no sign-in to complete", **{"Set-Cookie": clear})
+        return json_response(200, {"token": token, "actor": session.actor, "role": session.role,
+                                   "expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(session.expires))},
+                             **{"Set-Cookie": clear})
+
     # --- routes ---------------------------------------------------------------------------------
     def _register(self) -> None:
         cp, r = self.cp, self.route
@@ -234,6 +302,31 @@ class Api:
         @r("GET", "/api/v1/health", "public")
         def health(req):
             return json_response(200, {"status": "ok", "version": __version__, "api": "v1", "time": cp.stamp()})
+
+        # Signing in -------------------------------------------------------------------------------
+        @r("GET", "/api/v1/auth/methods", "signin")
+        def auth_methods(req):
+            return json_response(200, {"token": True, "oidc": {"enabled": self.oidc is not None, "provider":
+                                                               self.oidc.settings.provider_name if self.oidc else ""}})
+
+        @r("GET", "/api/v1/auth/oidc/start", "signin")
+        def oidc_start(req):
+            return self._oidc_start(req)
+
+        @r("GET", "/api/v1/auth/oidc/callback", "signin")
+        def oidc_callback(req):
+            return self._oidc_callback(req)
+
+        @r("POST", "/api/v1/auth/oidc/session", "signin")
+        def oidc_session(req):
+            return self._oidc_session(req)
+
+        @r("POST", "/api/v1/auth/logout", "viewer")
+        def logout(req, principal):
+            header = req.headers.get("authorization", "")
+            revoked = bool(self.oidc) and header.startswith("Bearer bcs_") and \
+                self.oidc.sessions.revoke(header[7:].strip())
+            return json_response(200, {"signed_out": revoked})
 
         # Devices -------------------------------------------------------------------------------
         @r("POST", "/api/v1/enroll", "enroll")

@@ -36,7 +36,8 @@ from pathlib import Path
 
 from . import __version__
 from .api import DEVICE, OPERATOR, Api
-from .auth import LocalTokenAuthenticator, Principal
+from . import oidc
+from .auth import CompositeAuthenticator, LocalTokenAuthenticator, Principal
 from .pki import Pki
 from .server import serve
 from .service import ControlPlane, ServiceError
@@ -47,7 +48,12 @@ CONFIG = Path("/etc/boswas-control-plane/control-plane.conf")
 DEFAULTS = {"LISTEN_ADDRESS": "0.0.0.0", "LISTEN_PORT": "8443", "PUBLIC_URL": "",
             "OPERATOR_LISTEN_ADDRESS": "0.0.0.0", "OPERATOR_LISTEN_PORT": "9443",
             "DATA_DIR": "/var/lib/boswas-control-plane", "DASHBOARD_DIR": "/usr/share/boswas-control-plane/dashboard",
-            "DEVICE_CERT_DAYS": "365", "OFFLINE_AFTER_SECONDS": "180", "MAX_UPLOAD_MB": "4096", "LOG_LEVEL": "info"}
+            "DEVICE_CERT_DAYS": "365", "OFFLINE_AFTER_SECONDS": "180", "MAX_UPLOAD_MB": "4096", "LOG_LEVEL": "info",
+            # Single sign-on for the dashboard (OpenID Connect); empty OIDC_ISSUER: local operator tokens only.
+            "OIDC_ISSUER": "", "OIDC_CLIENT_ID": "", "OIDC_REDIRECT_URL": "", "OIDC_SCOPES": "openid profile email",
+            "OIDC_ROLE_CLAIM": "groups", "OIDC_ADMIN_VALUES": "", "OIDC_OPERATOR_VALUES": "", "OIDC_VIEWER_VALUES": "",
+            "OIDC_PROVIDER_NAME": "", "OIDC_CA_FILE": "", "OIDC_SESSION_HOURS": "8",
+            "OIDC_CLIENT_SECRET_FILE": "/etc/boswas-control-plane/oidc-client-secret"}
 LOCAL_ADMIN = Principal("local-admin:boswas-cp", "admin")
 
 
@@ -135,8 +141,14 @@ def cmd_serve(args, settings: Settings) -> int:
     if not settings["PUBLIC_URL"]:
         raise SystemExit("boswas-cp: set PUBLIC_URL in the configuration")
     cp.public_url = settings["PUBLIC_URL"].rstrip("/")
-    api = Api(cp, LocalTokenAuthenticator(cp.store), dashboard=Path(settings["DASHBOARD_DIR"]),
-              max_upload=settings.number("MAX_UPLOAD_MB") * 1024 * 1024)
+    try:
+        sso = oidc.settings_from(settings.values, os.environ.get("CREDENTIALS_DIRECTORY"))
+    except ValueError as exc:
+        raise SystemExit(f"boswas-cp: single sign-on: {exc}") from None
+    sessions = oidc.Sessions()
+    api = Api(cp, CompositeAuthenticator(LocalTokenAuthenticator(cp.store), sessions),
+              dashboard=Path(settings["DASHBOARD_DIR"]), max_upload=settings.number("MAX_UPLOAD_MB") * 1024 * 1024,
+              oidc_login=oidc.OidcLogin(sso, sessions) if sso else None)
     listeners = [(DEVICE, settings["LISTEN_ADDRESS"], settings.number("LISTEN_PORT"), cp.pki.server_context())]
     if settings["OPERATOR_LISTEN_PORT"]:                  # empty: no operator API (administer with boswas-cp)
         listeners.append((OPERATOR, settings["OPERATOR_LISTEN_ADDRESS"], settings.number("OPERATOR_LISTEN_PORT"),
@@ -154,6 +166,9 @@ def cmd_serve(args, settings: Settings) -> int:
         log.info("%s port listening on %s:%s", listener, host, port)
         sys.stdout.write(f"boswas-cp: {listener} port on https://{host}:{port}\n")
     log.info("devices use %s", cp.public_url)
+    if sso:
+        log.info("dashboard single sign-on with %s (%s)", sso.issuer, "confidential client" if sso.client_secret
+                 else "public client with PKCE")
     sys.stdout.flush()
     stop.wait()
     sweeper.stop()

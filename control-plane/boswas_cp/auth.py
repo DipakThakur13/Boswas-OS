@@ -3,13 +3,11 @@
 Devices authenticate with their certificate (mutual TLS; server.py and
 service.device_for_certificate). Operators authenticate with an API token
 issued locally with `boswas-cp operator add` and sent as
-`Authorization: Bearer bcp_<prefix>_<secret>`.
-
-Boswas ID is not part of this release. OperatorAuthenticator is the
-attachment point for a future identity provider (an implementation of
-boswas_agent.user_identity.IdentityProvider would map an authenticated
-principal to an actor and role here); nothing in the Control Plane depends
-on user identity otherwise, and device identity never derives from it.
+`Authorization: Bearer bcp_<prefix>_<secret>`, or sign in to the dashboard
+with the organisation's OpenID Connect provider (oidc.py), which gives
+them a session token `bcs_<prefix>_<secret>` with the role mapped from a
+claim. CompositeAuthenticator accepts both; the local tokens stay the
+break-glass access. Device identity never derives from user identity.
 
 Secrets (operator tokens, enrollment tokens) are stored only as scrypt
 hashes; the clear token is shown once when it is created.
@@ -108,6 +106,21 @@ class LocalTokenAuthenticator(OperatorAuthenticator):
             self.store.execute("UPDATE operators SET last_used_at = ? WHERE id = ?",
                                (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), row["id"]))
         return Principal(actor=f"operator:{row['name']}", role=row["role"])
+
+
+class CompositeAuthenticator(OperatorAuthenticator):
+    """Local operator tokens (bcp_...) and, when single sign-on is configured, OIDC sessions (bcs_...)."""
+
+    def __init__(self, local: OperatorAuthenticator, sessions=None):
+        self.local, self.sessions = local, sessions
+
+    def authenticate(self, authorization: str | None) -> Principal | None:
+        if not authorization or not authorization.startswith("Bearer "):
+            return None
+        token = authorization[7:].strip()
+        if token.startswith("bcs_"):
+            return self.sessions.principal(token) if self.sessions is not None else None
+        return self.local.authenticate(authorization)
 
 
 class FailureLimiter:

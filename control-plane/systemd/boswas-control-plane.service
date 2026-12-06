@@ -11,6 +11,9 @@ Type=simple
 User=boswas-cp
 Group=boswas-cp
 ExecStart=/usr/bin/boswas-cp serve
+# The client secret of the dashboard's single sign-on, from systemd's credential store (root only);
+# nothing happens when it is not there.
+ImportCredential=boswas-cp.oidc-client-secret
 Restart=on-failure
 RestartSec=5s
 StateDirectory=boswas-control-plane

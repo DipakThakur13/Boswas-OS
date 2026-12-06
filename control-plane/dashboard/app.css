@@ -776,6 +776,10 @@ select option:disabled { color: var(--muted); }
 .signin-mark { display: block; border-radius: 10px; }
 .signin-card h1 { margin: 14px 0 6px; font-size: 22px; }
 .signin-card > p { margin: 0; }
+.signin-sso { display: flex; flex-direction: column; gap: 10px; margin: 18px 0 14px; padding-bottom: 16px;
+  border-bottom: 1px solid var(--border); }
+.signin-sso .button { align-self: stretch; }
+.signin-or { margin: 0; font-size: 14px; }
 #signin-form { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
 #signin-form label { font-size: 14px; font-weight: 600; }
 #signin-form .button { align-self: flex-start; margin-top: 4px; }

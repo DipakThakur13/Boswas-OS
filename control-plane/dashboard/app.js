@@ -26,6 +26,17 @@
   const API_PREFIX = "/api/v1/";
   const TOKEN_KEY = "boswas-cp.operator-token";
   const TOKEN_RE = /^bcp_[0-9a-f]{12}_[A-Za-z0-9_-]{43}$/;
+  // Single sign-on (OpenID Connect): the browser goes to this server's start address, which sends it on to the
+  // provider; the provider sends it back, and the session token is collected once with POST .../oidc/session.
+  const SSO_START_PATH = "/api/v1/auth/oidc/start";
+  const SSO_ERRORS = {
+    NO_ROLE: "Your account has no role in the Control Plane. Ask an administrator to give your group a role.",
+    TOO_MANY_GROUPS: "Your account is in too many groups for the provider to list them. Ask an administrator to map application roles instead.",
+    PROVIDER_UNREACHABLE: "The sign-in provider could not be reached. Try again later, or use an operator token.",
+    PROVIDER_REFUSED: "The sign-in provider did not sign you in.",
+    UNKNOWN_STATE: "This sign-in expired or was started in another browser. Sign in again.",
+    EXPIRED: "The sign-in took too long or the clocks differ. Sign in again.",
+  };
   const REFRESH_MS = 15000;
   const REQUEST_TIMEOUT_MS = 30000;
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -1035,6 +1046,47 @@
     startTimer();
     if (!location.hash.startsWith("#/")) history.replaceState(null, "", "#/overview");
     await render();
+  }
+
+  async function showSignInMethods() {
+    try {
+      const methods = await apiGet("/api/v1/auth/methods");
+      const sso = methods && methods.oidc;
+      if (sso && sso.enabled === true) {
+        const name = typeof sso.provider === "string" && sso.provider.trim() ? sso.provider.trim() : "your organisation";
+        $("signin-sso-button").textContent = `Sign in with ${name}`;
+        $("signin-sso").hidden = false;
+      }
+    } catch (err) {
+      // An older server, or none reachable: the token form still works.
+    }
+  }
+
+  function startSingleSignOn() {
+    $("signin-sso-button").disabled = true;
+    window.location.assign(SSO_START_PATH);
+  }
+
+  async function finishSingleSignOn() {
+    history.replaceState(null, "", "#/overview");
+    try {
+      const result = await api("POST", "/api/v1/auth/oidc/session", {});
+      if (!result || typeof result.token !== "string" || !result.token.startsWith("bcs_")) {
+        throw new ApiError(0, "UNEXPECTED_ANSWER", "The Control Plane sent an unexpected answer.");
+      }
+      setToken(result.token);
+      await startSession();
+    } catch (err) {
+      clearToken();
+      showSignIn("Single sign-on could not be completed. Sign in again.", true);
+    }
+  }
+
+  function revokeSession() {
+    const token = getToken();
+    if (token && token.startsWith("bcs_")) {
+      api("POST", "/api/v1/auth/logout").catch(() => undefined);
+    }
   }
 
   async function onSignIn(event) {
@@ -2489,7 +2541,11 @@
   // ---------------------------------------------------------------------------
   function boot() {
     listen($("signin-form"), "submit", onSignIn);
-    listen($("sign-out"), "click", () => signOut("You have signed out.", false));
+    listen($("signin-sso-button"), "click", startSingleSignOn);
+    listen($("sign-out"), "click", () => {
+      revokeSession();
+      signOut("You have signed out.", false);
+    });
     listen($("nav-toggle"), "click", toggleNav);
     listen($("skip-link"), "click", (event) => {
       event.preventDefault();
@@ -2504,7 +2560,15 @@
     listen(document, "visibilitychange", onVisibilityChange);
     listen($("view"), "input", markEditing);
     listen($("view"), "change", markEditing);
-    if (getToken()) {
+    showSignInMethods();
+    const ssoError = /^#\/signin-error\/([A-Z_]{2,40})$/.exec(location.hash);
+    if (location.hash === "#/signed-in") {
+      finishSingleSignOn();
+    } else if (ssoError) {
+      history.replaceState(null, "", "#/overview");
+      clearToken();
+      showSignIn(SSO_ERRORS[ssoError[1]] || `Single sign-on did not work (${ssoError[1]}). Try again, or use an operator token.`, true);
+    } else if (getToken()) {
       startSession().catch((err) => {
         if (err && err.status === 401) return;              // signOut() already showed the sign-in form
         showSignIn(`The Control Plane could not be reached: ${(err && err.message) || err}. Reload the page to try again.`, true);
