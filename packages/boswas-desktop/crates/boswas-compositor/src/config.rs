@@ -63,7 +63,14 @@ pub struct Config {
     /// The desktop's icons: the user's desktop folder and the system icons
     /// on the wallpaper, passed on to the shell like the taskbar.
     pub desktop: Desktop,
+    /// The keyboard shortcuts: action name to key combinations
+    /// (shortcuts.rs).
+    pub shortcuts: crate::shortcuts::Shortcuts,
     pub policy: Policy,
+    /// The combinations in use, worked out from `shortcuts` when the
+    /// configuration is read.
+    #[serde(skip)]
+    pub bindings: crate::shortcuts::Bindings,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -213,11 +220,16 @@ pub struct InputMethod {
 pub struct Xwayland {
     /// Run an X server for X11 applications.
     pub enabled: bool,
+    /// How X11 applications meet a scaled monitor (xwayland.rs): `native`
+    /// (they draw at the monitors' own resolution and are told the scale,
+    /// so they are sharp) or `enlarge` (they draw at 100 % and the
+    /// compositor enlarges them, for programs that size themselves wrongly).
+    pub scaling: String,
 }
 
 impl Default for Xwayland {
     fn default() -> Self {
-        Self { enabled: true }
+        Self { enabled: true, scaling: "native".into() }
     }
 }
 
@@ -472,7 +484,9 @@ impl Default for Config {
             multitasking: Multitasking::default(),
             clipboard: Clipboard::default(),
             desktop: Desktop::default(),
+            shortcuts: crate::shortcuts::Shortcuts::default(),
             policy: Policy::default(),
+            bindings: crate::shortcuts::Bindings::default(),
         }
     }
 }
@@ -852,6 +866,7 @@ impl Config {
         choice("desktop", "icon_size", &mut self.desktop.icon_size, &[DESKTOP_ICON_SIZES[1], DESKTOP_ICON_SIZES[0], DESKTOP_ICON_SIZES[2]]);
         choice("multitasking", "taskbar_windows", &mut self.multitasking.taskbar_windows, &["desktop", "all"]);
         choice("multitasking", "alt_tab_windows", &mut self.multitasking.alt_tab_windows, &["desktop", "all"]);
+        choice("xwayland", "scaling", &mut self.xwayland.scaling, &["native", "enlarge"]);
         self.accessibility.text_scale = self.accessibility.text_scale.clamp(100, 225);
         self.magnifier.zoom = self.magnifier.zoom.clamp(100, 1600);
         if !MAGNIFIER_STEPS.contains(&self.magnifier.step) {
@@ -910,6 +925,7 @@ impl Config {
             warnings.push("policy.privileged_protocols must be \"shell\" or \"all\"; using shell".into());
             self.policy.privileged_protocols = "shell".into();
         }
+        self.bindings = crate::shortcuts::Bindings::resolve(&self.shortcuts, warnings);
         let max = self.policy.lock_idle_max_seconds;
         if max > 0 && (self.lock.idle_seconds == 0 || self.lock.idle_seconds > max) {
             warnings.push(format!("lock.idle_seconds limited to {max} by policy"));
@@ -1076,6 +1092,43 @@ mod tests {
         assert_eq!(c.policy.lock_idle_max_seconds, 600);
         assert_eq!(c.policy.privileged_protocols, "shell");
         assert!(!c.trust_all_clients());
+    }
+
+    #[test]
+    fn x11_applications_draw_natively_unless_enlarging_is_chosen() {
+        assert_eq!(Config::default().xwayland.scaling, "native");
+        assert_eq!(Config::from_toml("[xwayland]\nscaling = \"enlarge\"\n").unwrap().xwayland.scaling, "enlarge");
+        let dir = tempfile::tempdir().unwrap();
+        let path = file(dir.path(), "c.toml", "[xwayland]\nscaling = \"blurry\"\n");
+        let (c, warnings) = Config::load_from(&[path.as_path()], None);
+        assert_eq!(c.xwayland.scaling, "native");
+        assert!(warnings.iter().any(|w| w.contains("xwayland.scaling")), "{warnings:?}");
+    }
+
+    #[test]
+    fn shortcuts_of_the_user_file_are_used_and_a_bad_table_is_ignored_as_a_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = file(dir.path(), "system.toml", "[shortcuts]\nfiles = \"Super+F\"\n");
+        let user = file(dir.path(), "user.toml", "[shortcuts]\nsearch = [\"Super+J\"]\n");
+        let (c, warnings) = Config::load_from(&[system.as_path()], Some(user.as_path()));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let logo = smithay::input::keyboard::ModifiersState { logo: true, ..Default::default() };
+        use smithay::input::keyboard::keysyms;
+        assert_eq!(c.bindings.action(&logo, keysyms::KEY_f), Some(crate::input::Action::Files), "the administrator's");
+        assert_eq!(c.bindings.action(&logo, keysyms::KEY_j), Some(crate::input::Action::Search), "the user's");
+        assert_eq!(c.bindings.action(&logo, keysyms::KEY_s), None);
+        // An unknown action makes the user's file invalid; the system's stays.
+        let bad = file(dir.path(), "bad.toml", "[shortcuts]\nlaunch_rockets = \"Super+Q\"\n[xwayland]\nscaling = \"enlarge\"\n");
+        let (c, warnings) = Config::load_from(&[system.as_path()], Some(bad.as_path()));
+        assert!(warnings.iter().any(|w| w.contains("bad.toml") && w.contains("launch_rockets")), "{warnings:?}");
+        assert_eq!(c.xwayland.scaling, "native", "nothing of the invalid file is used");
+        assert_eq!(c.bindings.action(&logo, keysyms::KEY_f), Some(crate::input::Action::Files));
+        // A combination that is taken is a warning, the rest of the file counts.
+        let taken = file(dir.path(), "taken.toml", "[shortcuts]\nwidgets = \"Super+L\"\n[xwayland]\nscaling = \"enlarge\"\n");
+        let (c, warnings) = Config::load_from(&[], Some(taken.as_path()));
+        assert!(warnings.iter().any(|w| w.contains("Super+L")), "{warnings:?}");
+        assert_eq!(c.xwayland.scaling, "enlarge");
+        assert!(c.bindings.of("widgets").is_empty());
     }
 
     #[test]

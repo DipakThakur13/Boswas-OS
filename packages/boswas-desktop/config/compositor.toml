@@ -51,6 +51,15 @@ show_weather = true
 [shell]
 command = ["/usr/libexec/boswas/boswas-shell"]
 
+[xwayland]
+# X11 applications run through Xwayland. "native": they draw at the
+# monitors' own resolution and are told the scale (Xft.dpi, XSETTINGS), so
+# their text is sharp on a scaled monitor; "enlarge": they draw at 100 %
+# and the compositor enlarges them (soft, for programs that size
+# themselves wrongly). An administrator may set enabled = false.
+enabled = true
+scaling = "native"
+
 [apps]
 terminal = ["boswas-terminal"]
 files = ["boswas-files"]
@@ -153,6 +162,61 @@ toast_seconds = 5
 # ("Clear clipboard data"): what was copied before then is forgotten.
 history = true
 cleared_at = 0
+
+[shortcuts]
+# The keyboard shortcuts (Settings > Accessibility > Keyboard shortcuts):
+# action = the key combinations that run it, at most four ("Super+E",
+# "Ctrl+Alt+T", "Print"); [] for none. lock and security_options cannot be
+# changed. Super (Start), Super+1 to 9 (the taskbar), Alt+Tab and
+# Ctrl+Alt+F1 to F12 (the other screens) are fixed and cannot be taken.
+# boswas-compositor(1) lists the key names.
+lock = ["Super+L"]
+security_options = ["Ctrl+Alt+Delete", "Ctrl+Alt+KeypadDelete"]
+screen_reader = ["Super+Ctrl+Enter", "Super+Ctrl+KeypadEnter"]
+capture_screen = ["Print"]
+capture_region = ["Shift+Print", "Super+Shift+S"]
+close_window = ["Alt+F4"]
+window_menu = ["Alt+Space"]
+fullscreen = ["F11", "Super+F11"]
+snap_up = ["Super+Up"]
+snap_down = ["Super+Down"]
+snap_left = ["Super+Left"]
+snap_right = ["Super+Right"]
+stretch_up = ["Super+Shift+Up"]
+stretch_down = ["Super+Shift+Down"]
+move_to_left_monitor = ["Super+Shift+Left"]
+move_to_right_monitor = ["Super+Shift+Right"]
+show_desktop = ["Super+D"]
+minimize_all = ["Super+M"]
+restore_minimized = ["Super+Shift+M"]
+minimize_others = ["Super+Home", "Super+KeypadHome"]
+task_view = ["Super+Tab", "Super+Shift+Tab"]
+previous_desktop = ["Super+Ctrl+Left"]
+next_desktop = ["Super+Ctrl+Right"]
+new_desktop = ["Super+Ctrl+D"]
+close_desktop = ["Super+Ctrl+F4"]
+search = ["Super+S"]
+run = ["Super+R"]
+quick_links = ["Super+X"]
+quick_settings = ["Super+A"]
+notifications = ["Super+N"]
+calendar = ["Super+Alt+D"]
+widgets = ["Super+W"]
+focus_taskbar = ["Super+T"]
+focus_tray = ["Super+B"]
+clipboard = ["Super+V"]
+emoji = ["Super+Period", "Super+Semicolon"]
+next_layout = ["Super+Space"]
+project = ["Super+P"]
+files = ["Super+E"]
+settings = ["Super+I"]
+accessibility_settings = ["Super+U"]
+terminal = ["Ctrl+Alt+T"]
+task_manager = ["Ctrl+Shift+Esc"]
+zoom_in = ["Super+Plus", "Super+Equal", "Super+KeypadPlus", "Super+Shift+Equal"]
+zoom_out = ["Super+Minus", "Super+KeypadMinus"]
+zoom_off = ["Super+Esc"]
+color_filter = ["Super+Ctrl+C"]
 
 [policy]
 # Users may shorten the lock timeout but not lengthen or disable it.

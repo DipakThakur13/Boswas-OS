@@ -21,6 +21,7 @@ mod paste;
 mod render;
 mod scale;
 mod shell;
+mod shortcuts;
 mod state;
 mod stats;
 mod steady;

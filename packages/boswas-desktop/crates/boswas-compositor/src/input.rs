@@ -41,6 +41,7 @@ use crate::{
         windowmenu::{AdjustKey, MenuKey},
         wm::snap_step,
     },
+    shortcuts::{self, Bindings, Combo},
     state::{root_surface, Boswas, Under},
 };
 
@@ -269,8 +270,18 @@ fn overview_key(sym: Keysym, shift: bool) -> Option<OverviewKey> {
 /// Maps a key press to a shortcut. `sym` is the key's symbol on the Latin
 /// layout when there is one, so shortcuts work the same while typing in
 /// Hindi, Bengali, Tamil or any other layout; `modified` is the symbol with
-/// the current modifiers applied (VT switching, media keys).
-pub fn shortcut(mods: &ModifiersState, sym: Keysym, modified: Keysym, locked: bool, inhibited: bool) -> Option<Action> {
+/// the current modifiers applied (VT switching, media keys). Which
+/// combination runs which action is `bindings` (`[shortcuts]`,
+/// shortcuts.rs); VT switching, the media keys and the taskbar's Super+1
+/// to 9 are fixed.
+pub fn shortcut(
+    bindings: &Bindings,
+    mods: &ModifiersState,
+    sym: Keysym,
+    modified: Keysym,
+    locked: bool,
+    inhibited: bool,
+) -> Option<Action> {
     let raw = modified.raw();
     if (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&raw) {
         return Some(Action::SwitchVt((raw - keysyms::KEY_XF86Switch_VT_1 + 1) as i32));
@@ -280,133 +291,56 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym, modified: Keysym, locked: bo
     if let Some(key) = MediaKey::from_keysym(raw) {
         return Some(Action::Media(key));
     }
-    if crate::a11y::is_toggle(mods, sym.raw()) {
-        return Some(Action::ScreenReader);
+    let sym = sym.raw();
+    let bound = bindings.find(Combo::pressed(mods, sym));
+    // The screen reader's shortcut works everywhere, the lock screen too.
+    if let Some(entry) = bound.filter(|entry| entry.action == Action::ScreenReader) {
+        return Some(entry.action);
     }
     if locked {
         return None;
     }
-    let sym = sym.raw();
-    let lower = if (keysyms::KEY_A..=keysyms::KEY_Z).contains(&sym) {
-        sym + (keysyms::KEY_a - keysyms::KEY_A)
-    } else {
-        sym
-    };
-    let only_logo = mods.logo && !mods.ctrl && !mods.alt;
-    if only_logo && !mods.shift && lower == keysyms::KEY_l {
-        return Some(Action::Lock);
-    }
-    // Ctrl+Alt+Del, like Super+L, reaches the desktop even while a program
-    // (a remote desktop, a virtual machine) has taken the other shortcuts.
-    if mods.ctrl && mods.alt && !mods.logo && !mods.shift && matches!(lower, keysyms::KEY_Delete | keysyms::KEY_KP_Delete) {
-        return Some(Action::SecurityOptions);
+    // Super+L and Ctrl+Alt+Del reach the desktop even while a program (a
+    // remote desktop, a virtual machine) has taken the other shortcuts.
+    if let Some(entry) = bound.filter(|entry| entry.reserved) {
+        return Some(entry.action);
     }
     if inhibited {
         // A client (remote desktop, virtual machine) has taken the window
         // management shortcuts; locking and VT switching stay available.
         return None;
     }
-    if raw == keysyms::KEY_Print && !mods.alt && !mods.ctrl && !mods.logo {
-        return Some(Action::Capture { region: mods.shift });
+    if let Some(action) = taskbar_app(mods, sym) {
+        return Some(action);
     }
-    if mods.alt && !mods.ctrl && !mods.logo {
-        match lower {
-            keysyms::KEY_Tab | keysyms::KEY_ISO_Left_Tab => {
-                return Some(Action::CycleWindows { backwards: mods.shift });
-            }
-            keysyms::KEY_F4 if !mods.shift => return Some(Action::Close),
-            keysyms::KEY_space if !mods.shift => return Some(Action::WindowMenu),
-            _ => {}
-        }
+    // Alt+Tab and Alt+Shift+Tab: the window switcher, which lives as long
+    // as Alt is held.
+    if mods.alt && !mods.ctrl && !mods.logo && shortcuts::normalise(sym) == keysyms::KEY_Tab {
+        return Some(Action::CycleWindows { backwards: mods.shift });
     }
-    if mods.ctrl && mods.alt && !mods.logo && !mods.shift && lower == keysyms::KEY_t {
-        return Some(Action::Terminal);
+    bound.map(|entry| entry.action)
+}
+
+/// Super+1..9 (with Shift: a new instance of the application).
+fn taskbar_app(mods: &ModifiersState, sym: u32) -> Option<Action> {
+    if !mods.logo || mods.ctrl || mods.alt {
+        return None;
     }
-    if mods.ctrl && mods.shift && !mods.alt && !mods.logo && lower == keysyms::KEY_Escape {
-        return Some(Action::TaskManager);
-    }
-    if !mods.logo && !mods.ctrl && !mods.alt && !mods.shift && lower == keysyms::KEY_F11 {
-        return Some(Action::Fullscreen);
-    }
-    if mods.logo && mods.alt && !mods.ctrl && !mods.shift && lower == keysyms::KEY_d {
-        return Some(Action::Calendar);
-    }
-    if mods.logo && mods.ctrl && !mods.alt && !mods.shift {
-        return match lower {
-            keysyms::KEY_Left => Some(Action::SwitchDesktop { forward: false }),
-            keysyms::KEY_Right => Some(Action::SwitchDesktop { forward: true }),
-            keysyms::KEY_d => Some(Action::NewDesktop),
-            keysyms::KEY_F4 => Some(Action::CloseDesktop),
-            keysyms::KEY_c => Some(Action::ToggleColorFilter),
-            _ => None,
-        };
-    }
-    if only_logo {
-        let digit = match lower {
-            keysyms::KEY_1..=keysyms::KEY_9 => Some((lower - keysyms::KEY_1) as u8 + 1),
-            // Shift+digit yields punctuation on the US layout.
-            keysyms::KEY_exclam => Some(1),
-            keysyms::KEY_at => Some(2),
-            keysyms::KEY_numbersign => Some(3),
-            keysyms::KEY_dollar => Some(4),
-            keysyms::KEY_percent => Some(5),
-            keysyms::KEY_asciicircum => Some(6),
-            keysyms::KEY_ampersand => Some(7),
-            keysyms::KEY_asterisk => Some(8),
-            keysyms::KEY_parenleft => Some(9),
-            _ => None,
-        };
-        if let Some(index) = digit {
-            return Some(Action::TaskbarApp { index, shift: mods.shift });
-        }
-        // The magnifier: the key with + on it, with or without Shift.
-        match lower {
-            keysyms::KEY_plus | keysyms::KEY_equal | keysyms::KEY_KP_Add => return Some(Action::Magnify(Zoom::In)),
-            keysyms::KEY_minus | keysyms::KEY_KP_Subtract if !mods.shift => return Some(Action::Magnify(Zoom::Out)),
-            keysyms::KEY_Escape if !mods.shift => return Some(Action::Magnify(Zoom::Off)),
-            _ => {}
-        }
-        if mods.shift {
-            return match lower {
-                keysyms::KEY_s => Some(Action::Capture { region: true }),
-                keysyms::KEY_m => Some(Action::MinimizeAll { restore: true }),
-                keysyms::KEY_Left => Some(Action::MoveToOutput(Direction::Left)),
-                keysyms::KEY_Right => Some(Action::MoveToOutput(Direction::Right)),
-                keysyms::KEY_Up => Some(Action::Stretch { up: true }),
-                keysyms::KEY_Down => Some(Action::Stretch { up: false }),
-                keysyms::KEY_Tab | keysyms::KEY_ISO_Left_Tab => Some(Action::Overview),
-                _ => None,
-            };
-        }
-        return match lower {
-            keysyms::KEY_Up => Some(Action::Snap(Direction::Up)),
-            keysyms::KEY_Down => Some(Action::Snap(Direction::Down)),
-            keysyms::KEY_Left => Some(Action::Snap(Direction::Left)),
-            keysyms::KEY_Right => Some(Action::Snap(Direction::Right)),
-            keysyms::KEY_Tab => Some(Action::Overview),
-            keysyms::KEY_a => Some(Action::QuickSettings),
-            keysyms::KEY_n => Some(Action::Notifications),
-            keysyms::KEY_w => Some(Action::Widgets),
-            keysyms::KEY_d => Some(Action::ShowDesktop),
-            keysyms::KEY_m => Some(Action::MinimizeAll { restore: false }),
-            keysyms::KEY_e => Some(Action::Files),
-            keysyms::KEY_i => Some(Action::Settings),
-            keysyms::KEY_r => Some(Action::Run),
-            keysyms::KEY_space => Some(Action::NextLayout),
-            keysyms::KEY_F11 => Some(Action::Fullscreen),
-            keysyms::KEY_v => Some(Action::Clipboard),
-            keysyms::KEY_period | keysyms::KEY_semicolon => Some(Action::Emoji),
-            keysyms::KEY_s => Some(Action::Search),
-            keysyms::KEY_x => Some(Action::QuickLinks),
-            keysyms::KEY_t => Some(Action::FocusTaskbar { tray: false }),
-            keysyms::KEY_b => Some(Action::FocusTaskbar { tray: true }),
-            keysyms::KEY_Home | keysyms::KEY_KP_Home => Some(Action::MinimizeOthers),
-            keysyms::KEY_u => Some(Action::AccessibilitySettings),
-            keysyms::KEY_p => Some(Action::Project),
-            _ => None,
-        };
-    }
-    None
+    let index = match sym {
+        keysyms::KEY_1..=keysyms::KEY_9 => (sym - keysyms::KEY_1) as u8 + 1,
+        // Shift+digit yields punctuation on the US layout.
+        keysyms::KEY_exclam => 1,
+        keysyms::KEY_at => 2,
+        keysyms::KEY_numbersign => 3,
+        keysyms::KEY_dollar => 4,
+        keysyms::KEY_percent => 5,
+        keysyms::KEY_asciicircum => 6,
+        keysyms::KEY_ampersand => 7,
+        keysyms::KEY_asterisk => 8,
+        keysyms::KEY_parenleft => 9,
+        _ => return None,
+    };
+    Some(Action::TaskbarApp { index, shift: mods.shift })
 }
 
 /// The arrangement at the opposite side of a monitor: a window that leaves
@@ -980,7 +914,7 @@ impl Boswas {
                 Action::ScreenReader => data.config.screen_reader.shortcut,
                 _ => true,
             };
-            match shortcut(mods, sym, modified, locked, inhibited).filter(allowed) {
+            match shortcut(&data.config.bindings, mods, sym, modified, locked, inhibited).filter(allowed) {
                 Some(action) => {
                     data.suppressed_keys.insert(keycode);
                     FilterResult::Intercept(action)
@@ -1556,6 +1490,10 @@ mod tests {
             shift,
             ..ModifiersState::default()
         }
+    }
+
+    fn shortcut(m: &ModifiersState, sym: Keysym, modified: Keysym, locked: bool, inhibited: bool) -> Option<Action> {
+        super::shortcut(&Bindings::default(), m, sym, modified, locked, inhibited)
     }
 
     fn press(m: &ModifiersState, sym: u32) -> Option<Action> {
