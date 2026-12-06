@@ -39,7 +39,8 @@ apps, Software
 Center, Default apps, Startup, Optional features, Windows Compatibility,
 Android. Accounts: Your info & other users, Access work or school. Time &
 language: Date & time, Language & region. Accessibility: Text size, Visual
-effects, Mouse pointer, Magnifier, Colour filters, Keyboard. Privacy &
+effects, Mouse pointer, Magnifier, Colour filters, Contrast themes,
+Narrator, Keyboard. Privacy &
 security: Boswas Security Center, Lock screen, App
 permissions, Activity history, Diagnostics & feedback. Boswas Update: the
 update status and pending updates, Update history, Advanced options. A page
@@ -221,7 +222,15 @@ XCURSOR_SIZE
 for the programs they start from then on; the session sets it from the same
 setting at sign\-in
 .RB ( boswas\-session ),
-and programs that are open keep their size. VPN lists the VPN and
+and programs that are open keep their size. Contrast themes (Accessibility)
+previews a theme in its own colours and applies it with a button
+(\fB[accessibility] contrast_theme\fR). Narrator turns the screen reader on
+and off through the compositor's \fBscreen\-reader\fR command (as
+Super+Ctrl+Enter does), starts it at sign-in and switches its shortcut
+(\fB[screen_reader]\fR), and opens its own settings window (voice, speed,
+pitch, what it reads while typing) by having the compositor start it again
+with it, so that it stays the screen reader allowed to use the keyboard.
+VPN lists the VPN and
 WireGuard connections of NetworkManager, connects, disconnects and removes
 them and imports a WireGuard or OpenVPN file the person chooses
 .RB ( "nmcli connection" ...);
@@ -291,7 +300,7 @@ installed\-apps,
 applications (the Software Center), web\-apps, default\-apps, startup,
 optional\-features, windows, android, users, work, date\-time, region,
 text\-size, visual\-effects, mouse\-pointer, magnifier, color\-filters,
-accessibility\-keyboard, security, lock\-screen, app\-permissions,
+contrast\-themes, narrator, accessibility\-keyboard, security, lock\-screen, app\-permissions,
 recent\-files, privacy (Diagnostics & feedback), update\-history or
 update\-options. The names of earlier versions still work: system,
 devices, network and personalization open their category, and with

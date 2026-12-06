@@ -153,7 +153,30 @@ pub struct Theme {
     pub warning: Rgba,
     pub danger: Rgba,
     pub info: Rgba,
+    /// The system colours of a contrast theme, when this is one (its roles
+    /// above are made from them: see [`Theme::contrast`]).
+    pub contrast: Option<Contrast>,
 }
+
+/// The system colours of a contrast theme (`contrast` in the token file).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Contrast {
+    pub name: &'static str,
+    pub background: Rgba,
+    pub text: Rgba,
+    pub hyperlink: Rgba,
+    pub disabled_text: Rgba,
+    pub selected_text: Rgba,
+    pub selected_background: Rgba,
+    pub button_text: Rgba,
+    pub button_face: Rgba,
+}
+
+/// The contrast themes of the token file, in Settings' order.
+pub const CONTRAST_THEMES: [&str; 4] = ["lagoon", "dune", "dusk", "starlight"];
+
+/// The contrast every text of a contrast theme keeps (WCAG 2.1, 1.4.6).
+pub const CONTRAST_TEXT: f32 = 7.0;
 
 impl Theme {
     pub fn dark() -> &'static Theme {
@@ -176,6 +199,52 @@ impl Theme {
             Scheme::Dark => &tokens.dark,
             Scheme::Light => &tokens.light,
         }
+    }
+
+    /// A contrast theme by name (one of [`CONTRAST_THEMES`]). Its roles are
+    /// its system colours: surfaces are its background, all text its text
+    /// (muted text its disabled text), outlines and focus its text, the
+    /// accent its selected background with the selected text on it, and
+    /// status colours its text or links, so nothing drawn is under 7:1.
+    pub fn contrast(name: &str) -> Option<&'static Theme> {
+        tokens().contrast.iter().find(|theme| theme.contrast.is_some_and(|c| c.name == name))
+    }
+
+    /// The theme the desktop's settings ask for: a contrast theme when one
+    /// is chosen (`none` or an unknown name is none), else the scheme with
+    /// its accent.
+    pub fn chosen(scheme: Scheme, accent: &str, contrast: &str) -> &'static Theme {
+        Theme::contrast(contrast).unwrap_or_else(|| Theme::accented(scheme, accent))
+    }
+
+    /// A one-pixel outline colour of this theme (see [`Tokens::stroke`]);
+    /// in a contrast theme the text colour, opaque.
+    pub fn stroke(&self, kind: &str) -> Rgba {
+        match self.contrast {
+            Some(c) => c.text,
+            None => tokens().stroke(self.scheme, kind),
+        }
+    }
+
+    /// A state layer of this theme (see [`Tokens::fill`]); in a contrast
+    /// theme controls are the button face, and hover and pressed layers are
+    /// not drawn (an outline in the selected background shows them).
+    pub fn fill(&self, kind: &str) -> Rgba {
+        match self.contrast {
+            Some(c) if matches!(kind, "control" | "control-hover" | "control-pressed") => c.button_face,
+            Some(_) => Rgba::TRANSPARENT,
+            None => tokens().fill(self.scheme, kind),
+        }
+    }
+
+    /// The colour of text on a standard button.
+    pub fn button_text(&self) -> Rgba {
+        self.contrast.map_or(self.text, |c| c.button_text)
+    }
+
+    /// Whether this is a contrast theme.
+    pub fn is_contrast(&self) -> bool {
+        self.contrast.is_some()
     }
 
     /// The theme of `scheme` with another hue of the palette as its accent
@@ -262,6 +331,8 @@ pub struct Tokens {
     pub light: Theme,
     /// The themes with another accent: (hue, dark, light).
     accented: Vec<(&'static str, Theme, Theme)>,
+    /// The contrast themes, in the order of [`CONTRAST_THEMES`].
+    contrast: Vec<Theme>,
     /// Corner radius of windows and cards (logical pixels).
     pub radius_window: f32,
     /// Corner radius of controls.
@@ -328,6 +399,53 @@ impl Tokens {
                 warning: get("warning")?,
                 danger: get("danger")?,
                 info: get("info")?,
+                contrast: None,
+            })
+        };
+        let contrast = |name: &'static str| -> Result<Theme, String> {
+            let get = |key: &str| -> Result<Rgba, String> {
+                raw["contrast"][name][key]
+                    .as_str()
+                    .and_then(Rgba::from_hex)
+                    .ok_or_else(|| format!("missing or bad contrast.{name}.{key}"))
+            };
+            let c = Contrast {
+                name,
+                background: get("background")?,
+                text: get("text")?,
+                hyperlink: get("hyperlink")?,
+                disabled_text: get("disabled-text")?,
+                selected_text: get("selected-text")?,
+                selected_background: get("selected-background")?,
+                button_text: get("button-text")?,
+                button_face: get("button-face")?,
+            };
+            let scheme = match raw["contrast"][name]["scheme"].as_str() {
+                Some("light") => Scheme::Light,
+                Some("dark") => Scheme::Dark,
+                _ => return Err(format!("contrast.{name}.scheme is neither light nor dark")),
+            };
+            Ok(Theme {
+                scheme,
+                background: c.background,
+                surface: c.background,
+                surface_raised: c.background,
+                surface_hover: c.background,
+                chrome: c.background,
+                border: c.text,
+                text: c.text,
+                text_secondary: c.text,
+                text_muted: c.disabled_text,
+                accent: c.selected_background,
+                accent_hover: c.selected_background,
+                accent_pressed: c.selected_background,
+                on_accent: c.selected_text,
+                focus: c.text,
+                success: c.text,
+                warning: c.text,
+                danger: c.text,
+                info: c.hyperlink,
+                contrast: Some(c),
             })
         };
         let strings = |v: &Value| -> Vec<String> {
@@ -336,6 +454,7 @@ impl Tokens {
                 .unwrap_or_default()
         };
         let (dark, light) = (theme(Scheme::Dark)?, theme(Scheme::Light)?);
+        let contrast = CONTRAST_THEMES.iter().map(|name| contrast(name)).collect::<Result<Vec<_>, String>>()?;
         let accented = |base: &Theme, hue: &str| -> Option<Theme> {
             let shade = |role: &str| -> Option<Rgba> {
                 let reference = raw["semantic"][base.scheme.key()][role].as_str()?;
@@ -357,6 +476,7 @@ impl Tokens {
             dark,
             light,
             accented,
+            contrast,
             radius_window: number(&["radius", "window"])? as f32,
             radius_control: number(&["radius", "control"])? as f32,
             radius_card: number(&["radius", "card"])? as f32,
@@ -642,6 +762,48 @@ mod tests {
         assert_ne!(Some(sun.accent), tokens().color("sun.600"));
         assert!(sun.on_accent.contrast(sun.accent) < TEXT_CONTRAST + 0.6);
         assert_eq!(Some(Theme::accented(Scheme::Dark, "azure").accent), tokens().color("azure.400"));
+    }
+
+    #[test]
+    fn contrast_themes_keep_every_text_at_seven_to_one() {
+        for name in CONTRAST_THEMES {
+            let theme = Theme::contrast(name).unwrap_or_else(|| panic!("{name} is in the token file"));
+            let c = theme.contrast.expect("a contrast theme has its system colours");
+            assert_eq!(c.name, name);
+            assert!(theme.is_contrast());
+            let pairs = [
+                ("text", c.text, c.background),
+                ("hyperlink", c.hyperlink, c.background),
+                ("disabled text", c.disabled_text, c.background),
+                ("selected text", c.selected_text, c.selected_background),
+                ("button text", c.button_text, c.button_face),
+                ("button text on the background", c.button_text, c.background),
+            ];
+            for (what, fg, bg) in pairs {
+                assert!(fg.contrast(bg) >= CONTRAST_TEXT, "{name}: {what} {:.2}", fg.contrast(bg));
+            }
+            // What the shell and the compositor draw with the theme's roles.
+            for surface in [theme.background, theme.surface, theme.surface_raised, theme.chrome] {
+                for text in [theme.text, theme.text_secondary, theme.text_muted, theme.info, theme.danger] {
+                    assert!(text.contrast(surface) >= CONTRAST_TEXT, "{name}");
+                }
+                assert!(theme.focus.contrast(surface) >= 3.0, "{name}: the focus rectangle is visible");
+                assert!(theme.accent.contrast(surface) >= 3.0, "{name}: selection and hover are visible");
+                assert!(theme.stroke("control").contrast(surface) >= 3.0, "{name}: outlines are visible");
+            }
+            assert!(theme.on_accent.contrast(theme.accent) >= CONTRAST_TEXT, "{name}: text on the accent");
+            assert_eq!(theme.stroke("divider").a, 255, "{name}: outlines are opaque");
+            assert_eq!(theme.fill("subtle-hover").a, 0, "{name}: no translucent hover layer");
+            assert_eq!(theme.fill("control"), c.button_face);
+            assert_eq!(theme.button_text(), c.button_text);
+        }
+        assert_eq!(Theme::contrast("none"), None);
+        assert_eq!(Theme::chosen(Scheme::Light, "mint", "none"), Theme::accented(Scheme::Light, "mint"));
+        assert_eq!(Theme::chosen(Scheme::Light, "mint", "starlight"), Theme::contrast("starlight").unwrap());
+        assert_eq!(Theme::contrast("dune").map(|t| t.scheme), Some(Scheme::Light));
+        assert!(!Theme::dark().is_contrast());
+        assert_eq!(Theme::dark().stroke("control"), tokens().stroke(Scheme::Dark, "control"));
+        assert_eq!(Theme::light().fill("subtle-hover"), tokens().fill(Scheme::Light, "subtle-hover"));
     }
 
     #[test]

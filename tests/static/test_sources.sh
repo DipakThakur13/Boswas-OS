@@ -283,9 +283,11 @@ assert g["policy"]["privileged_protocols"] == "shell" and g["shell"]["command"][
 # "outputs" tells what every client already sees as wl_output (plus the modes
 # Settings offers); "capture" only opens the capture screen, where the user
 # chooses and confirms. Windows, input and screenshots stay with the shell.
-check "compositor: public control connections get version, lock, reload-config, the monitor list and the capture screen only" \
+# (The screen reader on or off: what Super+Ctrl+Enter does, for Settings' switch; the program is the one the
+# system files name.)
+check "compositor: public control connections get version, lock, reload-config, the monitor list, the capture screen and the screen reader switch only" \
 	bash -c "ipc=packages/boswas-desktop/crates/boswas-compositor/src/ipc.rs
-		awk '/Available to every connection/,/if !trusted/' \$ipc | grep -oE '^            \"[a-z-]+\" =>' | tr -d ' \"=>' | sort | tr '\n' ' ' | grep -qx 'capture lock outputs reload-config version '"
+		awk '/Available to every connection/,/if !trusted/' \$ipc | grep -oE '^            \"[a-z-]+\" =>' | tr -d ' \"=>' | sort | tr '\n' ' ' | grep -qx 'capture lock outputs reload-config screen-reader version '"
 # unsafe is confined to the files that need it (a foreign library, a raw
 # descriptor, an EGL context, the copy into a client's shared memory);
 # everything else is safe Rust. This covers the

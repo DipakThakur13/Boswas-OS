@@ -299,6 +299,11 @@ T}
 Super+Ctrl+C|T{
 colour filter on or off (when \fB[color_filter] shortcut\fR is true)
 T}
+Super+Ctrl+Enter|T{
+screen reader on or off (when \fB[screen_reader] shortcut\fR is true; also
+while the session is locked, on the login screen and while a program has
+taken the other shortcuts)
+T}
 Print|T{
 capture the screen
 T}
@@ -473,7 +478,27 @@ no blur is offered, and title bars have no Mica; see
 bars and the Qt applications draw their text that much larger and nothing
 else; a title bar's text grows as far as its height allows) and
 \fBalways_show_scrollbars\fR (Qt applications show full scroll bars instead
-of thin lines that widen under the pointer).
+of thin lines that widen under the pointer) and \fBcontrast_theme\fR
+("none", the default, or a contrast theme: "lagoon", "dune", "dusk" or
+"starlight"; its colours replace the scheme in the shell, the compositor's
+own surfaces and the Qt applications, every text has at least 7:1 against
+what it is drawn on, outlines and focus marks are drawn in the text colour,
+and glass is off as with a high-contrast preset).
+.TP
+.B [screen_reader]
+\fBenabled\fR (the screen reader starts when the session starts; default
+false), \fBshortcut\fR (Super+Ctrl+Enter starts and stops it; default true)
+and \fBcommand\fR (the screen reader, default
+\fI/usr/bin/orca\fR). Only the system files may set \fBcommand\fR: the
+screen reader is the one program allowed to watch the keyboard. The
+compositor serves \fBorg.freedesktop.a11y.KeyboardMonitor\fR (the interface
+of Mutter 48 that Orca 48 uses through libatspi) as
+\fBorg.freedesktop.a11y.Manager\fR on the session bus, and answers only the
+process it started as the screen reader: that process is told the keys it
+watches, and the keys it grabs (its modifier, Insert or Caps Lock, with the
+keys pressed while it is held) reach no program. Super+Ctrl+Enter is never
+taken by a grab. On the login screen the screen reader keeps its settings
+in the runtime directory.
 .TP
 .B [color_filter]
 \fBenabled\fR; \fBfilter\fR: "grayscale" (the default), "inverted",
@@ -481,10 +506,11 @@ of thin lines that widen under the pointer).
 differences a person cannot see where they can: "deuteranopia" and
 "protanopia" (red-green), "tritanopia" (blue-yellow); \fBshortcut\fR
 (Super+Ctrl+C turns the filter on and off). The whole picture is drawn
-through the filter, which needs the OpenGL ES renderer: with pixman (see
-\fBSTARTING ON REAL HARDWARE\fR) and on the headless backend colour filters
-are not available. Screenshots and screen capture show the picture without
-the filter.
+through the filter: with OpenGL ES in a shader; with pixman (see
+\fBSTARTING ON REAL HARDWARE\fR, and the headless backend) on the
+processor, a pass over every pixel of an output each time its picture
+changes while the filter is on. Screenshots and screen capture show the
+picture without the filter.
 .TP
 .B [magnifier]
 \fBenabled\fR (the screen under the pointer is enlarged), \fBzoom\fR (100
@@ -614,7 +640,12 @@ draw the colour filters), \fBlock\fR, \fBreload\-config\fR, \fBoutputs\fR
 uses when none is set), position, rotation and
 "adaptive_sync": whether it offers variable refresh rate and whether it is
 on) and
-\fBcapture\fR (opens the capture screen; "mode": "screen" or "region").
+\fBcapture\fR (opens the capture screen; "mode": "screen" or "region") and
+\fBscreen\-reader\fR ("on": true or false starts or stops the screen reader,
+"query": true only asks, nothing switches it over, "preferences": true starts
+it again with its preferences window open, \fB\-\-setup\fR added to its command;
+the answer says whether it runs, whether the shortcut is on and whether the
+program is installed).
 The window list, window control, desktops, thumbnails, screenshots, the
 answer to a program that asks to see the screen, \fBpaste\fR and \fBquit\fR
 are available to the shell only, on the descriptor the compositor hands it.

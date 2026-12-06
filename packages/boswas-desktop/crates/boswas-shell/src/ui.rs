@@ -97,6 +97,9 @@ pub struct Resources {
     /// While a drawing is planned (prewarm.rs): the panels and icons it
     /// needed and did not find kept, to make on another thread.
     pub planned: Option<Plan>,
+    /// What a drawing collects for the accessibility tree (a11y.rs), while
+    /// a screen reader listens.
+    pub access: crate::a11y::Collect,
 }
 
 /// What a planned drawing needed and did not find kept: made on another
@@ -185,7 +188,7 @@ fn paint_panel_on(canvas: &mut Canvas, rect: Rect, material: &str, theme: &'stat
     glass::fill(canvas, rect.x, rect.y, rect.w, rect.h, [radius; 4], origin, theme, kind, source);
     match Glass::of(theme).filter(|_| transparency) {
         Some(g) => glass::draw_edges(canvas, rect.x, rect.y, rect.w, rect.h, radius, &g, kind, false),
-        None => canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, 1.0, tokens().stroke(theme.scheme, "surface")),
+        None => canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, 1.0, theme.stroke("surface")),
     }
 }
 
@@ -237,6 +240,7 @@ impl Resources {
             glass_regions: Vec::new(),
             magnifying: Vec::new(),
             planned: None,
+            access: crate::a11y::Collect::default(),
         }
     }
 
@@ -265,12 +269,12 @@ impl Resources {
 
     /// A one-pixel outline colour (`control`, `surface`, `divider`, `window`).
     pub fn stroke(&self, kind: &str) -> Rgba {
-        tokens().stroke(self.theme.scheme, kind)
+        self.theme.stroke(kind)
     }
 
     /// A state layer (`control`, `control-hover`, `subtle-hover`, ...).
     pub fn fill(&self, kind: &str) -> Rgba {
-        tokens().fill(self.theme.scheme, kind)
+        self.theme.fill(kind)
     }
 }
 
@@ -461,20 +465,81 @@ impl Frame<'_> {
         }
     }
 
+    /// Notes something about the control registered last for the screen
+    /// reader (a11y.rs): only while one listens.
+    fn note(&mut self, note: crate::a11y::Note) {
+        let last = self.hits.len().checked_sub(1);
+        self.res.access.note(last, note);
+    }
+
+    /// What the screen reader calls the control registered last, when that
+    /// is not the text drawn in it.
+    pub fn name(&mut self, name: &str) {
+        self.note(crate::a11y::Note::Name(name.to_owned()));
+    }
+
+    /// The control registered last is on (a tile, a check mark).
+    pub fn checked(&mut self, on: bool) {
+        self.note(crate::a11y::Note::Checked(on));
+    }
+
+    /// The control registered last has its flyout or menu open.
+    pub fn expanded(&mut self, open: bool) {
+        self.note(crate::a11y::Note::Expanded(open));
+    }
+
+    /// The control registered last is the selected one of its group.
+    pub fn selected(&mut self, on: bool) {
+        self.note(crate::a11y::Note::Selected(on));
+    }
+
+    /// What the control registered last is, when its action does not say.
+    pub fn kind(&mut self, kind: crate::a11y::Kind) {
+        self.note(crate::a11y::Note::Kind(kind));
+    }
+
+    /// A control that cannot be used now (it registers no hit), for the
+    /// screen reader.
+    pub fn inert(&mut self, rect: Rect, kind: crate::a11y::Kind, name: &str) {
+        if self.res.access.on {
+            self.res.access.inert.push(crate::a11y::Inert { rect, kind, name: name.to_owned() });
+        }
+    }
+
+    /// A text box drawn in `rect`, for the screen reader: its text (a
+    /// password as bullets, as many as the screen shows) and its caret.
+    pub fn field(&mut self, rect: Rect, field: &TextField, placeholder: &str, focused: bool, masked: bool) {
+        if !self.res.access.on {
+            return;
+        }
+        let (text, cursor) = if masked {
+            let dots = field.len().min(MAX_DOTS);
+            ("\u{2022}".repeat(dots), field.cursor().min(dots))
+        } else {
+            (field.text().to_owned(), field.cursor())
+        };
+        self.res.access.fields.push(crate::a11y::Field { rect, text, cursor, placeholder: placeholder.to_owned(), focused, masked });
+    }
+
     pub fn text(&mut self, text: &str, x: f32, y: f32, max_width: Option<f32>, style: &TextStyle) -> f32 {
-        self.res.text.draw(self.canvas, text, x, y, max_width, style)
+        let width = self.res.text.draw(self.canvas, text, x, y, max_width, style);
+        self.res.access.text(Rect::new(x, y, width, style.line_height()), text);
+        width
     }
 
     pub fn text_centered(&mut self, text: &str, rect: Rect, style: &TextStyle) {
         let style = &fit_line(style, rect.h);
         self.res.text.draw_centered(self.canvas, text, rect.x, rect.y, rect.w, rect.h, style);
+        self.res.access.text(rect, text);
     }
 
     /// One line, vertically centred in `rect`, starting at its left edge.
     pub fn text_left(&mut self, text: &str, rect: Rect, style: &TextStyle) -> f32 {
         let style = &fit_line(style, rect.h);
         let y = rect.y + (rect.h - style.line_height()) / 2.0;
-        self.res.text.draw(self.canvas, text, rect.x, y, Some(rect.w), style)
+        let width = self.res.text.draw(self.canvas, text, rect.x, y, Some(rect.w), style);
+        self.res.access.text(Rect::new(rect.x, y, width, style.line_height()), text);
+        width
     }
 
     /// One line, vertically centred in `rect`, ending at its right edge.
@@ -483,6 +548,8 @@ impl Frame<'_> {
         let fitted = self.res.text.elide(text, style, rect.w);
         let (w, h) = self.res.text.measure(&fitted, style);
         self.res.text.draw(self.canvas, &fitted, rect.right() - w, rect.y + (rect.h - h) / 2.0, None, style);
+        // The screen reader reads the whole text, not its shortened form.
+        self.res.access.text(Rect::new(rect.right() - w, rect.y + (rect.h - h) / 2.0, w, h), text);
     }
 
     /// Wrapped text; returns the height used.
@@ -492,6 +559,7 @@ impl Frame<'_> {
         for (i, text) in lines.iter().enumerate() {
             self.res.text.draw(self.canvas, text, x, y + i as f32 * line, None, style);
         }
+        self.res.access.text(Rect::new(x, y, width, (lines.len() as f32 * line).max(line)), text);
         lines.len() as f32 * line
     }
 
@@ -710,6 +778,12 @@ impl Frame<'_> {
         if let Some(kind) = kind {
             let color = self.res.fill(kind);
             self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, color);
+            // A contrast theme draws no translucent layer: hover and the
+            // selection are an outline in its selected background.
+            if self.theme().is_contrast() {
+                let accent = self.theme().accent;
+                self.canvas.stroke_rounded_rect(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0, (radius - 1.0).max(0.0), 2.0, accent);
+            }
         }
         // On glass a control under the pointer is lighter glass with a
         // brighter hairline.
@@ -753,6 +827,11 @@ impl Frame<'_> {
         let theme = self.theme();
         let radius = tokens().radius_control;
         let touch = if enabled { self.hit(rect, action) } else { Touch::default() };
+        if enabled {
+            self.name(label);
+        } else {
+            self.inert(rect, crate::a11y::Kind::Button, label);
+        }
         let mut color = theme.text;
         match kind {
             ButtonKind::Accent => {
@@ -781,8 +860,9 @@ impl Frame<'_> {
                 let stroke = self.res.stroke("control");
                 self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, fill);
                 self.canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, 1.0, stroke);
-                if !enabled {
-                    color = theme.text_muted;
+                color = if enabled { theme.button_text() } else { theme.text_muted };
+                if enabled && theme.is_contrast() && (touch.hovered || touch.pressed) {
+                    self.canvas.stroke_rounded_rect(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0, radius - 1.0, 2.0, theme.accent);
                 }
             }
             ButtonKind::Subtle => {
@@ -828,6 +908,8 @@ impl Frame<'_> {
         let theme = self.theme();
         let rect = Rect::new(x, y, 40.0, 20.0);
         let touch = self.hit(rect, action);
+        self.kind(crate::a11y::Kind::Switch);
+        self.checked(on);
         if on {
             let fill = if touch.hovered { theme.accent_hover } else { theme.accent };
             self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, 10.0, fill);
@@ -851,6 +933,8 @@ impl Frame<'_> {
         let touch = if enabled { self.hit(rect, action) } else { Touch::default() };
         if enabled {
             self.drag();
+            self.kind(crate::a11y::Kind::Slider);
+            self.note(crate::a11y::Note::Value(value.clamp(0.0, 1.0)));
         }
         let value = value.clamp(0.0, 1.0);
         let (x0, x1) = slider_track(rect);
@@ -880,6 +964,7 @@ impl Frame<'_> {
     /// line along the bottom when it has the keyboard.
     #[allow(clippy::too_many_arguments)]
     pub fn text_box(&mut self, rect: Rect, field: &TextField, placeholder: &str, focused: bool, masked: bool, pad_left: f32, pad_right: f32) {
+        self.field(rect, field, placeholder, focused, masked);
         let theme = self.theme();
         let radius = tokens().radius_control;
         let fill = if focused { theme.background.alpha(0.55) } else { self.res.fill("control") };

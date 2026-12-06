@@ -189,6 +189,13 @@ fn tile(f: &mut Frame, rect: Rect, tile: Tile) {
     let split = tile.more.is_some();
     let left = if split { Rect::new(button.x, button.y, button.w / 2.0, TILE_H) } else { button };
     let touch = if tile.enabled { f.hit(left, Action::Quick(tile.toggle)) } else { Default::default() };
+    if tile.enabled {
+        // For the screen reader: the tile's name and whether it is on.
+        f.name(&tile.label);
+        f.checked(tile.on);
+    } else {
+        f.inert(left, crate::a11y::Kind::Toggle, &tile.label);
+    }
     let more_touch = match (&tile.more, tile.enabled) {
         (Some(more), true) => {
             let right = Rect::new(button.x + button.w / 2.0, button.y, button.w / 2.0, TILE_H);

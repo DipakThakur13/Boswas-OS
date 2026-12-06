@@ -21,6 +21,21 @@ Page "magnifier":
   Magnifier         on or off, the zoom and the zoom increment of
                     Super+Plus and Super+Minus: [magnifier] enabled, zoom,
                     step.
+Page "contrast-themes":
+  Contrast themes   [accessibility] contrast_theme: none or a theme of the
+                    token file (Lagoon, Dune, Dusk, Starlight), shown in a
+                    preview drawn with its own colours and applied with a
+                    button. The shell, the compositor's own surfaces and every
+                    Qt application take it; glass is off with it.
+Page "narrator":
+  Narrator          the screen reader (Orca) on or off now: the compositor's
+                    ``screen-reader`` command, as Super+Ctrl+Enter.
+  Start after sign-in, keyboard shortcut
+                    [screen_reader] enabled, shortcut.
+  Narrator settings voice, speed, pitch and what it reads while typing are
+                    the screen reader's own settings: the button starts it
+                    again with its preferences window open (``preferences``
+                    of the same command), so it keeps the keyboard.
 Page "accessibility-keyboard":
   Sticky keys       [keyboard] sticky_keys, sticky_keys_lock.
   Filter keys       [keyboard] filter_keys, slow_keys_ms, bounce_keys_ms.
@@ -29,9 +44,9 @@ Page "accessibility-keyboard":
 from __future__ import annotations
 
 import boswas_fluent as fluent
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QHBoxLayout, QSlider
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSlider, QWidget
 
 from ... import compositorconfig as cc
 from .display import ConfigSection, combo, select
@@ -47,6 +62,9 @@ SLOW_KEYS = ((0, "Off"), (300, "0.3 seconds"), (500, "0.5 seconds"), (1000, "1 s
              (2000, "2 seconds"))
 BOUNCE_KEYS = ((0, "Off"), (300, "0.3 seconds"), (500, "0.5 seconds"), (1000, "1 second"), (2000, "2 seconds"))
 SAMPLE = "The quick brown fox jumps over the lazy dog. Drag the slider until this text is easy to read."
+# Accessibility > Contrast themes, in the order Settings offers them ("none" first).
+CONTRAST_LABELS = (("none", "None"), ("lagoon", "Lagoon"), ("dune", "Dune"), ("dusk", "Dusk"),
+                   ("starlight", "Starlight"))
 
 
 def seconds_text(milliseconds: int) -> str:
@@ -224,6 +242,186 @@ class MagnifierSection(ConfigSection):
             self.zoom.blockSignals(blocked)
 
 
+class ContrastPreview(QWidget):
+    """A small window drawn in a contrast theme's own colours: text, a link, disabled text, a selected item and
+    a button (or, for "none", in the current theme's)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.theme_name = "none"
+        self.setMinimumHeight(176)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setAccessibleName("Contrast theme preview")
+
+    def set_theme(self, name: str) -> None:
+        self.theme_name = name
+        self.setAccessibleDescription("Preview of " + dict(CONTRAST_LABELS).get(name, name))
+        self.update()
+
+    def colours(self) -> dict[str, str]:
+        """The system colours shown: the theme's, or the current theme's roles for "none"."""
+        if self.theme_name != "none":
+            theme = fluent.Theme("dark", contrast=self.theme_name)
+            return {key: theme.system_colour(key) for key in ("background", "text", "hyperlink", "disabled-text",
+                                                              "selected-text", "selected-background", "button-text",
+                                                              "button-face")}
+        theme = fluent.theme()
+        return {"background": theme.color("background"), "text": theme.color("text"),
+                "hyperlink": theme.color("accent-text"), "disabled-text": theme.color("text-muted"),
+                "selected-text": theme.color("on-accent"), "selected-background": theme.color("accent"),
+                "button-text": theme.color("text"), "button-face": theme.color("surface")}
+
+    def paintEvent(self, _event) -> None:
+        colours = {key: QColor(value) for key, value in self.colours().items()}
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        box = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        painter.setPen(QPen(colours["text"], 1))
+        painter.setBrush(colours["background"])
+        painter.drawRoundedRect(box, 8, 8)
+        font = QFont(fluent.font("body"))
+        painter.setFont(font)
+        line = max(20, font.pixelSize() + 8)
+        x, y = box.left() + 16, box.top() + 12
+        for key, text in (("text", "Text"), ("hyperlink", "Hyperlink"), ("disabled-text", "Disabled text")):
+            painter.setPen(colours[key])
+            painter.drawText(QRectF(x, y, box.width() - 32, line), Qt.AlignmentFlag.AlignVCenter, text)
+            y += line
+        selected = QRectF(x - 6, y + 2, min(220.0, box.width() - 32), line)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(colours["selected-background"])
+        painter.drawRoundedRect(selected, 4, 4)
+        painter.setPen(colours["selected-text"])
+        painter.drawText(selected.adjusted(6, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, "Selected text")
+        y += line + 10
+        button = QRectF(x - 6, y, 120, line + 8)
+        painter.setPen(QPen(colours["button-text"], 1))
+        painter.setBrush(colours["button-face"])
+        painter.drawRoundedRect(button, 4, 4)
+        painter.setPen(colours["button-text"])
+        painter.drawText(button, Qt.AlignmentFlag.AlignCenter, "Button")
+        painter.end()
+
+
+class ContrastThemesSection(ConfigSection):
+    page = "contrast-themes"
+    title = "Contrast themes"
+    order = 10
+    keywords = ("contrast themes", "high contrast", "contrast", "low vision", "light sensitivity", "lagoon", "dune",
+                "dusk", "starlight")
+    reports_files = True
+
+    def build(self) -> None:
+        card = self.add(fluent.Card(self, padding=16, spacing=12))
+        card.add(fluent.Label("Contrast themes", "body-strong", card))
+        card.add(fluent.Label("Colours that make text and controls easier to see: every text at least 7:1 against "
+                              "what it is drawn on, outlines and the keyboard focus drawn in the text colour, and "
+                              "no transparency. The desktop and the applications take them.", "caption", card,
+                              tone="secondary", wrap=True))
+        self.preview = ContrastPreview(card)
+        card.add(self.preview)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+        self.choice = combo(((label, name) for name, label in CONTRAST_LABELS), width=220)
+        self.choice.setAccessibleName("Contrast theme")
+        self.apply_button = fluent.Button("Apply", accent=True)
+        self.apply_button.setEnabled(False)
+        row.addWidget(self.choice)
+        row.addStretch(1)
+        row.addWidget(self.apply_button)
+        card.add_layout(row)
+        self.choice.currentIndexChanged.connect(self._chosen)
+        self.apply_button.clicked.connect(self._apply)
+        self.current = "none"
+
+    def _chosen(self, _index: int = 0) -> None:
+        name = self.choice.currentData() or "none"
+        self.preview.set_theme(name)
+        self.apply_button.setEnabled(name != self.current)
+
+    def _apply(self) -> None:
+        self.change({("accessibility", "contrast_theme"): self.choice.currentData() or "none"})
+
+    def show_state(self, snapshot: cc.Snapshot) -> None:
+        self.current = snapshot.get("accessibility", "contrast_theme")
+        select(self.choice, self.current)
+        self._chosen()
+
+
+class NarratorSection(ConfigSection):
+    page = "narrator"
+    title = "Narrator"
+    order = 10
+    keywords = ("narrator", "screen reader", "orca", "read aloud", "text to speech", "speech", "voice", "blind",
+                "super+ctrl+enter")
+    reports_files = True
+
+    def build(self) -> None:
+        self.running = fluent.ToggleSwitch()
+        self.running.setAccessibleName("Narrator")
+        self.card("Narrator", "Narrator reads aloud what is on the screen and what you type. Super+Ctrl+Enter "
+                  "starts and stops it", "audio-speakers-symbolic", self.running)
+        self.running.clicked.connect(self._switch)
+        self.signin = self.toggle("Start Narrator after you sign in", "Narrator starts with the desktop",
+                                  "system-log-out-symbolic", "screen_reader", "enabled")
+        self.shortcut = self.toggle("Keyboard shortcut for Narrator", "Super+Ctrl+Enter starts and stops Narrator, "
+                                    "also on the lock screen and the sign-in screen", "input-keyboard-symbolic",
+                                    "screen_reader", "shortcut")
+        self.settings_button = fluent.Button("Open Narrator settings")
+        self.settings_button.setAccessibleName("Open Narrator settings")
+        self.card("Voice, speed and what Narrator reads", "Narrator's own settings: the voice, its speed and pitch, "
+                  "and whether it reads the characters and words you type", "preferences-desktop-accessibility",
+                  self.settings_button)
+        self.settings_button.clicked.connect(self._preferences)
+        self.unavailable = self.add(fluent.InfoBar("info", parent=self, closable=False))
+        self.unavailable.hide()
+
+    def load(self) -> object:
+        snapshot = self.config.snapshot()
+        try:
+            answer = self.config.control.request("screen-reader", query=True)
+        except cc.ControlError:
+            answer = None                      # no desktop here: the settings wait for the next sign-in
+        return snapshot, answer if isinstance(answer, dict) else None
+
+    def _ask(self, **arguments) -> None:
+        def ask() -> object:
+            return self.config.control.request("screen-reader", **arguments)
+
+        def failed(exc: Exception) -> None:
+            if isinstance(exc, cc.ControlError):
+                self.notice.show_message("warning", "Narrator can be started once the desktop is running.")
+            else:
+                self.notice.show_message("error", f"Narrator could not be started ({exc}).")
+            self.refresh()
+        fluent.run_in_thread(ask, on_done=lambda _answer: self.refresh(), on_error=failed)
+
+    def _switch(self, on: bool) -> None:
+        if not self.loading:
+            self._ask(on=bool(on))
+
+    def _preferences(self) -> None:
+        self._ask(preferences=True)
+
+    def show_state(self, state: object) -> None:
+        snapshot, answer = state
+        self.signin.setChecked(snapshot.get("screen_reader", "enabled"))
+        self.shortcut.setChecked(snapshot.get("screen_reader", "shortcut"))
+        running = bool(answer and answer.get("running"))
+        installed = answer is None or answer.get("available") is not False
+        self.running.setChecked(running)
+        self.running.setEnabled(answer is not None and installed)
+        self.settings_button.setEnabled(answer is not None and installed)
+        if not installed:
+            self.unavailable.show_message("info", "The screen reader (Orca) is not installed on this device.")
+        elif answer is None:
+            self.unavailable.show_message("info", "Narrator can be turned on once the desktop is running; the "
+                                          "settings below apply from the next sign-in.")
+        else:
+            self.unavailable.hide()
+
+
 class KeyboardAccessSection(ConfigSection):
     page = "accessibility-keyboard"
     title = "Keyboard"
@@ -274,4 +472,5 @@ class KeyboardAccessSection(ConfigSection):
             self.filter_row.set_expanded(filtering, animate=False)
 
 
-SECTIONS = (TextSizeSection, VisualEffectsSection, ColourFiltersSection, MagnifierSection, KeyboardAccessSection)
+SECTIONS = (TextSizeSection, VisualEffectsSection, ColourFiltersSection, MagnifierSection, ContrastThemesSection,
+            NarratorSection, KeyboardAccessSection)

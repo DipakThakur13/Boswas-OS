@@ -1,0 +1,27 @@
+# Boswas OS - screen reader and speech
+#
+# Explicit top-level packages only (see boswas-base.list.chroot).
+#
+# Orca reads the desktop and the applications aloud; Super+Ctrl+Enter starts
+# and stops it, also on the lock and login screens, and Settings >
+# Accessibility > Narrator starts it at sign-in. The compositor gives it the
+# keyboard (org.freedesktop.a11y.KeyboardMonitor) and the shell exposes its
+# surfaces over AT-SPI.
+orca
+# Speech: speech-dispatcher with eSpeak NG, whose data has English and
+# Hindi voices (and those of about a hundred other languages).
+speech-dispatcher
+speech-dispatcher-espeak-ng
+espeak-ng
+espeak-ng-data
+python3-speechd
+# The accessibility bus and registry, and the bridge GTK 3 programs reach
+# it through.
+at-spi2-core
+libatk-adaptor
+# Braille: Orca brings BrlAPI and liblouis, so a braille display works as
+# soon as brltty runs. brltty itself is not on the image: it is a root
+# service started at every boot that probes USB devices for braille
+# displays (generic USB serial chips among them); those who use a display
+# install it from the Software Center (Debian's brltty), as Windows
+# downloads its braille support on demand.

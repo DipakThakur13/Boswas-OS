@@ -360,6 +360,23 @@ check "desktop: depends on greetd, a session bus and the Mesa drivers; no Plasma
 	bash -c "d=\$(dpkg-deb -f '$desktop_deb' Depends Recommends Suggests);
 		for p in greetd dbus-user-session libegl1 libgl1-mesa-dri libseat1 libinput10; do grep -q \"\$p\" <<<\"\$d\" || exit 1; done;
 		! grep -qE 'plasma-workspace|plasma-desktop|kwin|sddm' <<<\"\$d\""
+# The screen reader (Orca): started by the compositor (Super+Ctrl+Enter, sign-in), which alone names it;
+# the session exports what Qt and GTK need for AT-SPI; the login screen has a bus for it; the image has it.
+check "screen reader: the compositor starts Orca by its shortcut, the login screen can too, and the session and the login screen expose AT-SPI" \
+	bash -c "c='$extract/usr/share/boswas/compositor/compositor.toml'; g='$extract/usr/share/boswas/compositor/greeter.toml';
+		for f in \$c \$g; do grep -A10 '^\\[screen_reader\\]' \$f | grep -qx 'command = \\[\"/usr/bin/orca\"\\]' &&
+			grep -A10 '^\\[screen_reader\\]' \$f | grep -qx 'shortcut = true' || exit 1; done;
+		grep -qx 'contrast_theme = \"none\"' \$c &&
+		s='$extract/usr/bin/boswas-session'; grep -qx 'export QT_ACCESSIBILITY=1' \$s &&
+		grep -qx 'export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1' \$s && grep -qx 'unset NO_AT_BRIDGE' \$s &&
+		grep -q 'QT_ACCESSIBILITY QT_LINUX_ACCESSIBILITY_ALWAYS_ON' '$extract/usr/libexec/boswas/boswas-session-ready' &&
+		grep -q 'dbus-run-session --' '$extract/usr/libexec/boswas/boswas-greeter' &&
+		'$extract/usr/bin/boswas-compositor' --help >/dev/null"
+check "screen reader: Orca, speech-dispatcher with eSpeak NG and the AT-SPI bus are on the image; brltty is not (a root service probing USB devices at every boot)" \
+	bash -c "l=$BOSWAS_REPO_ROOT/config/live-build/config/package-lists/boswas-a11y.list.chroot; test -s \$l &&
+		for p in orca speech-dispatcher speech-dispatcher-espeak-ng espeak-ng espeak-ng-data at-spi2-core libatk-adaptor; do
+			sed 's/#.*//' \$l | grep -qx \"\$p\" || exit 1; done;
+		! sed 's/#.*//' $BOSWAS_REPO_ROOT/config/live-build/config/package-lists/*.list.chroot | grep -qx brltty"
 check "desktop: KDE application defaults select the Prism colours and the Boswas Prism icons, and are the only file of that directory" \
 	bash -c "d='$extract/usr/share/boswas/kde-settings'; grep -qx 'Theme=Boswas-Prism' \$d/kdeglobals &&
 		grep -qx 'ColorScheme=BoswasPrism' \$d/kdeglobals && ! grep -q LookAndFeelPackage \$d/kdeglobals &&

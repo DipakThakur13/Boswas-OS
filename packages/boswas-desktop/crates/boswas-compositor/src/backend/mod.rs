@@ -111,16 +111,12 @@ pub enum Backend {
 }
 
 impl Backend {
-    /// Whether the picture can be drawn through a colour filter: the
-    /// renderer is OpenGL ES (`effects::BoswasRenderer::FILTERS_COLOR`).
+    /// Whether the picture can be drawn through a colour filter
+    /// (`effects::BoswasRenderer::FILTERS_COLOR`): with OpenGL ES in a
+    /// shader, with pixman on the processor; every backend draws with one
+    /// of the two.
     pub fn filters_color(&self) -> bool {
-        match self {
-            #[cfg(feature = "winit")]
-            Backend::Winit(_) => true,
-            #[cfg(feature = "udev")]
-            Backend::Udev(udev) => udev.draws_with_gles(),
-            _ => false,
-        }
+        !matches!(self, Backend::None)
     }
 
     /// Switches to another virtual terminal (real hardware only).

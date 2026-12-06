@@ -86,6 +86,9 @@ pub enum ControlEvent {
     Capturing(Vec<String>),
     /// The answer to a request sent with [`Control::send`].
     Reply { id: u64, ok: bool, data: Value },
+    /// Something the screen reader should read out now (what the window
+    /// switcher, Task View or the window menu selected).
+    Announce(String),
 }
 
 pub struct Control {
@@ -308,6 +311,12 @@ pub fn parse_message(message: &Value) -> Vec<ControlEvent> {
             mode: data.get("mode").and_then(Value::as_str).unwrap_or("extend").chars().take(16).collect(),
         }],
         Some("security") => vec![ControlEvent::Security],
+        Some("announce") => data
+            .get("text")
+            .and_then(Value::as_str)
+            .map(|text| ControlEvent::Announce(text.chars().filter(|c| !c.is_control()).take(500).collect()))
+            .into_iter()
+            .collect(),
         Some("layout") => parse_layout(data).into_iter().collect(),
         Some("overview") => data.get("active").and_then(Value::as_bool).map(ControlEvent::Overview).into_iter().collect(),
         Some("capture-request") => data
@@ -440,6 +449,8 @@ mod tests {
         assert_eq!(ev("projection", json!({"outputs": 2, "mode": "duplicate"})), [ControlEvent::Projection { outputs: 2, mode: "duplicate".into() }]);
         assert_eq!(ev("projection", json!({"outputs": 0})), [ControlEvent::Projection { outputs: 1, mode: "extend".into() }]);
         assert_eq!(ev("security", json!({})), [ControlEvent::Security]);
+        assert_eq!(ev("announce", json!({"text": "Files, 2 of 3\n"})), [ControlEvent::Announce("Files, 2 of 3".into())]);
+        assert_eq!(ev("announce", json!({})), []);
         assert_eq!(
             ev("layout", json!({"layouts": ["us", "in"], "active": 7})),
             [ControlEvent::Layout { layouts: vec!["us".into(), "in".into()], active: 1 }]

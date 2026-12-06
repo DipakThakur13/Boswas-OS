@@ -38,6 +38,20 @@ DEFAULT_ACCENT = ACCENTS[0]
 ACCENT_ROLES = ("accent", "accent-hover", "accent-pressed")
 # Accessibility > Text size: the type ramp in percent of its own sizes.
 TEXT_SCALE_RANGE = (100, 225)
+# Accessibility > Contrast themes (``contrast`` in the token file): their system colours replace the scheme's
+# roles, every text keeps CONTRAST_TEXT against what it is drawn on, outlines are the text colour, and glass is off.
+CONTRAST_THEMES = ("lagoon", "dune", "dusk", "starlight")
+CONTRAST_TEXT = 7.0
+CONTRAST_KEYS = ("background", "text", "hyperlink", "disabled-text", "selected-text", "selected-background",
+                 "button-text", "button-face")
+# The roles of a contrast theme, as its system colours.
+CONTRAST_ROLES = {
+    "background": "background", "surface": "background", "surface-raised": "background",
+    "surface-hover": "background", "chrome": "background", "border": "text", "text": "text",
+    "text-secondary": "text", "text-muted": "disabled-text", "accent": "selected-background",
+    "accent-hover": "selected-background", "accent-pressed": "selected-background", "on-accent": "selected-text",
+    "focus": "text", "success": "text", "warning": "text", "danger": "text", "info": "hyperlink",
+}
 
 _HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _MAX_TOKEN_BYTES = 1 << 20
@@ -157,7 +171,14 @@ def _check(tokens: object, source: str) -> None:
         for group in ("semantic", "stroke", "fill"):
             if not isinstance(tokens[group].get(scheme), dict):
                 raise TokenError(f"{source}: '{group}.{scheme}' is missing")
-    # Building both themes resolves every reference and every value the toolkit uses.
+    # Building both themes resolves every reference and every value the toolkit uses; so does building every
+    # contrast theme the file has.
+    contrast = tokens.get("contrast", {})
+    for name in CONTRAST_THEMES:
+        if isinstance(contrast, dict) and name in contrast:
+            theme = Theme(DEFAULT_SCHEME, tokens, contrast=name)
+            for colour in COLOUR_NAMES:
+                theme.color(colour)
     for scheme in SCHEMES:
         theme = Theme(scheme, tokens)
         for name in COLOUR_NAMES:
@@ -257,9 +278,10 @@ class Theme:
 
     accent: str = DEFAULT_ACCENT
     text_scale: int = 100
+    contrast: str | None = None
 
     def __init__(self, scheme: str = DEFAULT_SCHEME, tokens: Mapping | None = None, *,
-                 accent: str | None = None, text_scale: int = 100):
+                 accent: str | None = None, text_scale: int = 100, contrast: str | None = None):
         if scheme not in SCHEMES:
             raise TokenError(f"unknown scheme {scheme!r} (expected one of {', '.join(SCHEMES)})")
         if accent is not None and accent not in ACCENTS:
@@ -267,23 +289,42 @@ class Theme:
         if isinstance(text_scale, bool) or not isinstance(text_scale, int) \
                 or not TEXT_SCALE_RANGE[0] <= text_scale <= TEXT_SCALE_RANGE[1]:
             raise TokenError(f"a text size of {text_scale!r} percent is not offered")
-        self.scheme = scheme
         self.tokens = tokens if tokens is not None else default_tokens()
+        if contrast is not None:
+            system = self.tokens.get("contrast", {}).get(contrast) if contrast in CONTRAST_THEMES else None
+            if not isinstance(system, dict):
+                raise TokenError(f"unknown contrast theme {contrast!r} (expected one of {', '.join(CONTRAST_THEMES)})")
+            for key in CONTRAST_KEYS:
+                parse_hex(system.get(key))
+            if system.get("scheme") not in SCHEMES:
+                raise TokenError(f"contrast.{contrast}.scheme is neither dark nor light")
+            # A contrast theme brings the icons of its own scheme.
+            scheme = system["scheme"]
+        self.scheme = scheme
+        self.contrast = contrast
         self.accent = accent or DEFAULT_ACCENT
         self.text_scale = text_scale
         self._cache: dict[str, str] = {}
 
     def __repr__(self) -> str:
         extra = "".join((f", accent={self.accent!r}" if self.accent != DEFAULT_ACCENT else "",
-                         f", text_scale={self.text_scale}" if self.text_scale != 100 else ""))
+                         f", text_scale={self.text_scale}" if self.text_scale != 100 else "",
+                         f", contrast={self.contrast!r}" if self.contrast else ""))
         return f"Theme({self.scheme!r}{extra})"
 
     def __eq__(self, other: object) -> bool:
         return (isinstance(other, Theme) and other.scheme == self.scheme and other.tokens == self.tokens
-                and other.accent == self.accent and other.text_scale == self.text_scale)
+                and other.accent == self.accent and other.text_scale == self.text_scale
+                and other.contrast == self.contrast)
 
     def __hash__(self) -> int:
-        return hash((self.scheme, id(self.tokens), self.accent, self.text_scale))
+        return hash((self.scheme, id(self.tokens), self.accent, self.text_scale, self.contrast))
+
+    def system_colour(self, key: str) -> str:
+        """A system colour of the contrast theme (``CONTRAST_KEYS``); TokenError without a contrast theme."""
+        if not self.contrast:
+            raise TokenError("this theme is no contrast theme")
+        return str(self.tokens["contrast"][self.contrast][key]).upper()
 
     @property
     def is_dark(self) -> bool:
@@ -314,7 +355,9 @@ class Theme:
             return cached
         key = name[1:] if name.startswith("@") else name
         roles = self.tokens["semantic"][self.scheme]
-        if key in ACCENT_ROLES and self.accent != DEFAULT_ACCENT:
+        if self.contrast and key in CONTRAST_ROLES:
+            value = self.system_colour(CONTRAST_ROLES[key])
+        elif key in ACCENT_ROLES and self.accent != DEFAULT_ACCENT:
             value = self._accent_role(key)
         elif key in roles:
             value = self._palette(roles[key]) if not str(roles[key]).startswith("#") else str(roles[key]).upper()
@@ -408,7 +451,21 @@ class Theme:
         window), ``stroke-strong``, ``text-disabled``, ``accent-disabled``,
         ``accent-subtle`` and ``smoke``. Any opaque colour name is accepted too
         and comes back with opacity 1.
+
+        In a contrast theme outlines are the text colour, opaque; control fills are the button face, and the
+        hover and pressed layers are not drawn (a contrast theme shows them with outlines).
         """
+        if self.contrast:
+            if name.startswith("stroke-") or name == "stroke-strong":
+                return self.system_colour("text"), 1.0
+            if name in ("fill-control", "fill-control-hover", "fill-control-pressed"):
+                return self.system_colour("button-face"), 1.0
+            if name.startswith("fill-") or name == "accent-disabled":
+                return self.system_colour("background"), 0.0
+            if name == "text-disabled":
+                return self.system_colour("disabled-text"), 1.0
+            if name == "accent-subtle":
+                return self.system_colour("selected-background"), 1.0
         if name.startswith("fill-") and name[5:] in self.tokens["fill"][self.scheme]:
             layer = self.tokens["fill"][self.scheme]
             return self.color(layer["color"]), self._opacity(layer[name[5:]], name)

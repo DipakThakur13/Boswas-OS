@@ -58,7 +58,7 @@ class CatalogTest(unittest.TestCase):
                          ["background", "colours", "themes", "start", "taskbar", "fonts"])
         self.assertEqual([p.key for p in catalog.children("accessibility")],
                          ["text-size", "visual-effects", "mouse-pointer", "magnifier", "color-filters",
-                          "accessibility-keyboard"])
+                          "contrast-themes", "narrator", "accessibility-keyboard"])
         self.assertEqual(catalog.category_of("vpn"), "network")
         self.assertEqual(catalog.category_of("network"), "network")
         self.assertEqual(catalog.path("display"), ("System", "Display"))

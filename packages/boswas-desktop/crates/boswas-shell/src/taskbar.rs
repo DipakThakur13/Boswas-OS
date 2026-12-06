@@ -378,6 +378,7 @@ pub fn draw(f: &mut Frame, st: &State) {
     // Start.
     let touch = f.hit(lay.start, Action::Taskbar(Act::Start));
     f.tip("Start");
+    f.expanded(st.flyout == Some(Flyout::Start));
     f.state_layer(lay.start, radius, touch, st.flyout == Some(Flyout::Start));
     let size = if touch.pressed { 22.0 } else { 26.0 };
     let (cx, cy) = lay.start.center();
@@ -439,6 +440,7 @@ pub fn draw(f: &mut Frame, st: &State) {
     if let Some(rect) = lay.overflow {
         let touch = f.hit(rect, Action::Taskbar(Act::TrayOverflow));
         f.tip("Show hidden icons");
+        f.expanded(st.flyout == Some(Flyout::TrayOverflow));
         f.state_layer(rect, radius, touch, st.flyout == Some(Flyout::TrayOverflow));
         let (cx, cy) = rect.center();
         f.glyph(Glyph::ChevronUp, Rect::new(cx - 6.0, cy - 6.0, 12.0, 12.0), theme.text);
@@ -473,6 +475,8 @@ pub fn draw(f: &mut Frame, st: &State) {
 
     // Network, volume, battery.
     let touch = f.hit(lay.status, Action::Taskbar(Act::Status));
+    f.name("Quick settings");
+    f.expanded(st.flyout == Some(Flyout::Quick));
     let mut tip = format!("{}\n{}", st.sys.network_text(), st.sys.volume_text());
     if let Some(battery) = st.sys.battery_text() {
         tip.push('\n');
@@ -489,6 +493,7 @@ pub fn draw(f: &mut Frame, st: &State) {
 
     // Clock, with the notification mark.
     let touch = f.hit(lay.clock, Action::Taskbar(Act::Clock));
+    f.expanded(st.flyout == Some(Flyout::Notifications));
     f.tip(&chrono::Local::now().format("%A, %-d %B %Y").to_string());
     f.state_layer(lay.clock, radius, touch, st.flyout == Some(Flyout::Notifications));
     let caption = clock_style(theme.text);

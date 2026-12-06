@@ -48,6 +48,30 @@ class Tokens(unittest.TestCase):
             self.assertRegex(colour, HEX)
             self.assertNotIn(colour, ("#17C6C0", "#2ED3CD"))
 
+    def test_contrast_themes_keep_every_text_at_seven_to_one(self):
+        """Accessibility > Contrast themes: WCAG 2.1 AAA (1.4.6) for every text of every theme."""
+        themes = {name: value for name, value in self.tokens["contrast"].items() if name != "comment"}
+        self.assertEqual(sorted(themes), ["dune", "dusk", "lagoon", "starlight"])
+        keys = {"label", "scheme", "background", "text", "hyperlink", "disabled-text", "selected-text",
+                "selected-background", "button-text", "button-face"}
+        labels = set()
+        for name, theme in themes.items():
+            self.assertEqual(set(theme), keys, name)
+            self.assertIn(theme["scheme"], ("dark", "light"), name)
+            for key in keys - {"label", "scheme"}:
+                self.assertRegex(theme[key], HEX, f"{name}.{key}")
+            for text, behind in (("text", "background"), ("hyperlink", "background"), ("disabled-text", "background"),
+                                 ("selected-text", "selected-background"), ("button-text", "button-face"),
+                                 ("button-text", "background")):
+                ratio = contrast(theme[text], theme[behind])
+                self.assertGreaterEqual(ratio, 7.0, f"{name}: {text} on {behind}: {ratio:.2f}")
+            self.assertGreaterEqual(contrast(theme["selected-background"], theme["background"]), 3.0,
+                                    f"{name}: the selection and the hover outline are visible")
+            dark = luminance(theme["background"]) < luminance(theme["text"])
+            self.assertEqual(theme["scheme"], "dark" if dark else "light", f"{name}: its icons go with it")
+            labels.add(theme["label"])
+        self.assertEqual(len(labels), len(themes), "each theme has a name of its own")
+
     def test_every_reference_resolves(self):
         for scheme in ("dark", "light"):
             for name, reference in self.tokens["semantic"][scheme].items():

@@ -32,6 +32,15 @@ export CLUTTER_BACKEND=wayland
 export _JAVA_AWT_WM_NONREPARENTING=1
 export XCURSOR_THEME="${XCURSOR_THEME:-Boswas-Cursors}"
 
+# Screen readers (Orca, Super+Ctrl+Enter): applications expose what they
+# show over AT-SPI. The accessibility bus starts on demand (D-Bus activation
+# of at-spi2-core's bus launcher); Qt is told to always put its tree there,
+# GTK does so by itself, and a NO_AT_BRIDGE inherited from a login profile
+# would cut GTK 3 programs off from it.
+export QT_ACCESSIBILITY=1
+export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
+unset NO_AT_BRIDGE
+
 # The pointer size: [pointer] cursor_size of the compositor's configuration
 # (boswas-compositor(1)), from the last of its files that sets it, as the
 # compositor reads them (a file above 256 KiB is skipped), 16 to 96, 24 when

@@ -465,6 +465,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
     for (tab, rect) in Tab::ALL.iter().zip(&lay.tabs) {
         let selected = panel_state.tab == *tab;
         let touch = f.hit(*rect, Action::Emoji(Act::Tab(*tab)));
+        f.selected(selected);
         f.state_layer(rect.inset(2.0), tokens().radius_control, touch, false);
         let style = if selected { ramp("body-strong", theme.text) } else { ramp("body", theme.text_secondary) };
         let style = fit_width(f, tab.label(), &style, rect.w - 8.0);

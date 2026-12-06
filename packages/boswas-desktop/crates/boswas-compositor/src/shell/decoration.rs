@@ -544,10 +544,13 @@ fn draw_titlebar(
         let fill = match (button, pressed, hovered) {
             (Button::Close, true, _) => Some(t.shell_color("caption-close-pressed")),
             (Button::Close, _, true) => Some(t.shell_color("caption-close-hover")),
-            (_, true, _) => Some(t.fill(theme.scheme, "subtle-pressed")),
-            (_, _, true) => Some(t.fill(theme.scheme, "subtle-hover")),
+            (_, true, _) => Some(theme.fill("subtle-pressed")),
+            (_, _, true) => Some(theme.fill("subtle-hover")),
             _ => None,
         };
+        if theme.is_contrast() && (hovered || pressed) && button != Button::Close {
+            canvas.stroke_rounded_rect(x + 1.0, 1.0, BUTTON_WIDTH as f32 - 2.0, h - 2.0, 0.0, 2.0, theme.accent);
+        }
         if let Some(fill) = fill {
             let corner = if button == Button::Close { radius } else { 0.0 };
             canvas.fill_rounded_rect4(x, 0.0, BUTTON_WIDTH as f32, h, [0.0, corner, 0.0, 0.0], fill);
@@ -582,7 +585,7 @@ fn draw_titlebar(
 
     // The border: the top edge and the upper part of both sides. Drawn as a
     // rounded rectangle that continues below the bar, where it is cut off.
-    let stroke = t.stroke(theme.scheme, "window");
+    let stroke = theme.stroke("window");
     canvas.stroke_rounded_rect(0.5, 0.5, w - 1.0, h + radius + 8.0, (radius - 0.5).max(0.0), 1.0, stroke);
     Some(buffer_from(&canvas, key.scale))
 }
@@ -591,7 +594,7 @@ fn draw_titlebar(
 /// edge) and makes the side lines.
 fn draw_border(key: BorderKey, theme: &Theme) -> Option<Border> {
     let t = tokens();
-    let stroke = t.stroke(theme.scheme, "window");
+    let stroke = theme.stroke("window");
     let (w, h) = (key.size.w as f32, BOTTOM_STRIP as f32);
     let mut canvas = Canvas::new(w, h, key.scale as f32)?;
     let radius = if key.rounded { t.radius_window } else { 0.0 };

@@ -465,6 +465,9 @@ impl Boswas {
         if let Some(overview) = &mut self.overview {
             overview.selected = id;
             self.schedule_redraw();
+            if let Some(title) = id.and_then(|id| self.window_by_id(id)).map(|w| w.title()) {
+                self.announce(crate::a11y::window_line(&title, 0, 1).replace(", 1 of 1", ""));
+            }
         }
     }
 
@@ -717,13 +720,15 @@ impl Boswas {
     fn draw_overview_card(&mut self, key: &CardKey) -> Option<MemoryRenderBuffer> {
         let t = tokens();
         let theme = self.theme;
-        let scheme = theme.scheme;
         let (w, h) = (key.size.w as f32, key.size.h as f32);
         let size = card_size(key);
         let mut canvas = Canvas::new(size.w as f32, size.h as f32, key.scale as f32)?;
         tracing::trace!(target: "boswas_compositor::stats", "task view: a card drawn");
         if key.selected || key.hovered {
-            canvas.fill_rounded_rect(0.0, 0.0, w, h, t.radius_flyout, t.fill(scheme, "control-hover"));
+            canvas.fill_rounded_rect(0.0, 0.0, w, h, t.radius_flyout, theme.fill("control-hover"));
+            if theme.is_contrast() && !key.selected {
+                canvas.stroke_rounded_rect(1.0, 1.0, w - 2.0, h - 2.0, t.radius_flyout - 1.0, 2.0, theme.accent);
+            }
         }
         if key.selected {
             canvas.stroke_rounded_rect(1.0, 1.0, w - 2.0, h - 2.0, t.radius_flyout - 1.0, 2.0, theme.accent);
@@ -768,7 +773,6 @@ impl Boswas {
     fn draw_overview_strip(&mut self, key: &StripKey) -> Option<MemoryRenderBuffer> {
         let t = tokens();
         let theme = self.theme;
-        let scheme = theme.scheme;
         let strip = key.layout.strip;
         let (w, h) = (strip.size.w as f32, strip.size.h as f32);
         let mut canvas = Canvas::new(w, h, key.scale as f32)?;
@@ -776,7 +780,7 @@ impl Boswas {
         // Glass over the blurred desktop (opaque with glass off).
         let source = if key.translucent { boswas_ui::glass::Source::Live } else { boswas_ui::glass::Source::Off };
         boswas_ui::glass::fill(&mut canvas, 0.0, 0.0, w, h, [0.0; 4], (0.0, 0.0), theme, boswas_ui::glass::Kind::Taskbar, source);
-        canvas.fill_rect(0.0, 0.0, w, 1.0, t.stroke(scheme, "divider"));
+        canvas.fill_rect(0.0, 0.0, w, 1.0, theme.stroke("divider"));
 
         let caption = t.type_style("caption");
         let local = |rect: Rectangle<i32, Logical>| {
@@ -793,19 +797,22 @@ impl Boswas {
             let hovered = matches!(key.hover, Some(Hit::Desktop(i) | Hit::CloseDesktop(i)) if i == index);
             canvas.fill_rounded_rect(x, y, tw, th, radius, theme.surface);
             if hovered {
-                canvas.fill_rounded_rect(x, y, tw, th, radius, t.fill(scheme, "control-hover"));
+                canvas.fill_rounded_rect(x, y, tw, th, radius, theme.fill("control-hover"));
+                if theme.is_contrast() {
+                    canvas.stroke_rounded_rect(x + 3.0, y + 3.0, tw - 6.0, th - 6.0, radius - 3.0, 2.0, theme.accent);
+                }
             }
             for [mx, my, mw, mh] in key.maps.get(index).map(Vec::as_slice).unwrap_or_default() {
                 let scaled = |value: i32, of: f32| value as f32 / 1000.0 * of;
                 let (rx, ry) = (x + scaled(*mx, tw), y + scaled(*my, th));
                 let (rw, rh) = (scaled(*mw, tw).max(3.0), scaled(*mh, th).max(3.0));
                 canvas.fill_rounded_rect(rx, ry, rw, rh, 1.5, theme.surface_hover);
-                canvas.stroke_rounded_rect(rx + 0.5, ry + 0.5, rw - 1.0, rh - 1.0, 1.5, 1.0, t.stroke(scheme, "surface"));
+                canvas.stroke_rounded_rect(rx + 0.5, ry + 0.5, rw - 1.0, rh - 1.0, 1.5, 1.0, theme.stroke("surface"));
             }
             if index == key.active {
                 canvas.stroke_rounded_rect(x + 1.0, y + 1.0, tw - 2.0, th - 2.0, radius - 1.0, 2.0, theme.accent);
             } else {
-                canvas.stroke_rounded_rect(x + 0.5, y + 0.5, tw - 1.0, th - 1.0, radius - 0.5, 1.0, t.stroke(scheme, "surface"));
+                canvas.stroke_rounded_rect(x + 0.5, y + 0.5, tw - 1.0, th - 1.0, radius - 0.5, 1.0, theme.stroke("surface"));
             }
             if hovered && key.layout.desktops.len() > 1 {
                 let size = CLOSE_SIZE as f32;
@@ -828,8 +835,8 @@ impl Boswas {
         let (x, y, tw, th) = local(key.layout.new_desktop);
         let hovered = key.hover == Some(Hit::NewDesktop);
         let fill = if hovered { "control-hover" } else { "control" };
-        canvas.fill_rounded_rect(x, y, tw, th, radius, t.fill(scheme, fill));
-        canvas.stroke_rounded_rect(x + 0.5, y + 0.5, tw - 1.0, th - 1.0, radius - 0.5, 1.0, t.stroke(scheme, "surface"));
+        canvas.fill_rounded_rect(x, y, tw, th, radius, theme.fill(fill));
+        canvas.stroke_rounded_rect(x + 0.5, y + 0.5, tw - 1.0, th - 1.0, radius - 0.5, 1.0, theme.stroke("surface"));
         let (cx, cy) = ((x + tw / 2.0).floor() + 0.5, (y + th / 2.0).floor() + 0.5);
         canvas.line(cx - 7.0, cy, cx + 7.0, cy, 1.0, theme.text);
         canvas.line(cx, cy - 7.0, cx, cy + 7.0, 1.0, theme.text);

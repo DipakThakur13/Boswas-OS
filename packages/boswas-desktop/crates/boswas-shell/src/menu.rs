@@ -200,6 +200,13 @@ impl Menu {
             if item.enabled {
                 let mut touch = f.hit(row, Action::Menu { level, index });
                 touch.focused = false;
+                // For the screen reader: the item the keys are on, and its
+                // check mark.
+                f.selected(self.selected == Some(index));
+                match item.toggle {
+                    MenuToggle::Checkmark(on) | MenuToggle::Radio(on) => f.checked(on),
+                    MenuToggle::None => {}
+                }
                 f.state_layer(row, radius, touch, self.selected == Some(index));
             }
             let mark = Rect::new(row.x + 8.0, row.y + (ROW - 16.0) / 2.0, 16.0, 16.0);

@@ -48,6 +48,9 @@ pub struct Config {
     pub accessibility: Accessibility,
     pub color_filter: ColorFilter,
     pub magnifier: Magnifier,
+    /// The screen reader (Orca): which program, whether it starts at
+    /// sign-in, and Super+Ctrl+Enter.
+    pub screen_reader: ScreenReader,
     /// The shell's taskbar, Start and notifications: read here and passed
     /// on to the shell with the appearance.
     pub taskbar: Taskbar,
@@ -260,6 +263,36 @@ pub struct Accessibility {
     /// Qt applications show full scroll bars instead of thin lines that
     /// widen under the pointer.
     pub always_show_scrollbars: bool,
+    /// A contrast theme of the token file (`contrast` section: its system
+    /// colours replace the scheme in the shell, the compositor's own
+    /// surfaces and Qt applications, and glass is off), or `none`.
+    pub contrast_theme: String,
+}
+
+/// The contrast themes; `none` is the scheme's own colours.
+pub const CONTRAST_THEMES: [&str; 5] = ["none", "lagoon", "dune", "dusk", "starlight"];
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ScreenReader {
+    /// The screen reader starts when the session starts (a user's
+    /// preference: Settings' "Start after sign-in").
+    pub enabled: bool,
+    /// Super+Ctrl+Enter starts and stops it.
+    pub shortcut: bool,
+    /// The screen reader program. It is the one program allowed to watch
+    /// the keyboard (a11y.rs): only the system files may name it.
+    pub command: Vec<String>,
+}
+
+impl Default for ScreenReader {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            shortcut: true,
+            command: vec!["/usr/bin/orca".into()],
+        }
+    }
 }
 
 /// The colour filters of the whole picture.
@@ -432,6 +465,7 @@ impl Default for Config {
             accessibility: Accessibility::default(),
             color_filter: ColorFilter::default(),
             magnifier: Magnifier::default(),
+            screen_reader: ScreenReader::default(),
             taskbar: Taskbar::default(),
             start: Start::default(),
             notifications: Notifications::default(),
@@ -460,6 +494,7 @@ impl Default for Accessibility {
         Self {
             text_scale: 100,
             always_show_scrollbars: false,
+            contrast_theme: "none".into(),
         }
     }
 }
@@ -647,7 +682,7 @@ impl Default for Policy {
 
 /// Tables whose `command` names a program the compositor starts as a
 /// trusted client. Only the system files may set them.
-const TRUSTED_PROGRAM_SECTIONS: &[&str] = &["shell", "lock", "input_method"];
+const TRUSTED_PROGRAM_SECTIONS: &[&str] = &["shell", "lock", "input_method", "screen_reader"];
 
 impl Config {
     /// Loads the three layers. Unreadable or invalid files are reported and
@@ -810,6 +845,7 @@ impl Config {
         };
         choice("appearance", "accent", &mut self.appearance.accent, &ACCENTS);
         choice("color_filter", "filter", &mut self.color_filter.filter, &COLOR_FILTERS);
+        choice("accessibility", "contrast_theme", &mut self.accessibility.contrast_theme, &CONTRAST_THEMES);
         choice("taskbar", "alignment", &mut self.taskbar.alignment, &["center", "left"]);
         choice("start", "layout", &mut self.start.layout, &["default", "more_pins", "more_recommendations"]);
         // The first is what an unknown size becomes: medium.
@@ -1236,6 +1272,46 @@ mod tests {
         assert!(warnings.iter().any(|w| w.contains("[lock] command")), "{warnings:?}");
         assert!(c.input_method.command.is_empty(), "a user file cannot install an input method");
         assert!(warnings.iter().any(|w| w.contains("[input_method] command")), "{warnings:?}");
+    }
+
+    #[test]
+    fn the_screen_reader_is_named_by_the_system_and_switched_by_the_user() {
+        let c = Config::default();
+        assert_eq!(c.screen_reader.command, ["/usr/bin/orca"]);
+        assert!(!c.screen_reader.enabled, "it starts only when asked");
+        assert!(c.screen_reader.shortcut, "Super+Ctrl+Enter works out of the box, as on Windows");
+        let shipped = Config::from_toml(include_str!("../../../config/compositor.toml")).unwrap();
+        assert_eq!(shipped.screen_reader, ScreenReader::default());
+        assert_eq!(shipped.accessibility.contrast_theme, "none");
+        let greeter = Config::from_toml(include_str!("../../../config/greeter.toml")).unwrap();
+        assert_eq!(greeter.screen_reader.command, ["/usr/bin/orca"], "the login screen can start it too");
+        assert!(greeter.screen_reader.shortcut);
+
+        let dir = tempfile::tempdir().unwrap();
+        let sys = file(dir.path(), "sys.toml", "[screen_reader]\ncommand = [\"/usr/bin/orca\"]\n");
+        let user = file(
+            dir.path(),
+            "user.toml",
+            "[screen_reader]\nenabled = true\nshortcut = false\ncommand = [\"/home/u/keylogger\"]\n[accessibility]\ncontrast_theme = \"dusk\"\n",
+        );
+        let (c, warnings) = Config::load_from(&[&sys], Some(&user));
+        assert_eq!(c.screen_reader.command, ["/usr/bin/orca"], "a user file cannot name the program that watches the keyboard");
+        assert!(warnings.iter().any(|w| w.contains("[screen_reader] command")), "{warnings:?}");
+        assert!(c.screen_reader.enabled && !c.screen_reader.shortcut, "starting at sign-in and the shortcut are the user's");
+        assert_eq!(c.accessibility.contrast_theme, "dusk");
+    }
+
+    #[test]
+    fn an_unknown_contrast_theme_is_none() {
+        let mut warnings = Vec::new();
+        let mut c: Config = toml::from_str("[accessibility]\ncontrast_theme = \"neon\"\n").unwrap();
+        c.sanitize(&mut warnings);
+        assert_eq!(c.accessibility.contrast_theme, "none");
+        assert!(warnings.iter().any(|w| w.contains("contrast_theme")), "{warnings:?}");
+        for theme in CONTRAST_THEMES {
+            let c = Config::from_toml(&format!("[accessibility]\ncontrast_theme = \"{theme}\"\n")).unwrap();
+            assert_eq!(c.accessibility.contrast_theme, theme);
+        }
     }
 
     #[test]

@@ -12,8 +12,8 @@ Settings changes the last two and then asks the running compositor to read
 them again. This module knows every documented key, its type and its range
 (SCHEMA, OUTPUT_KEYS), reads the layers the way the compositor does
 (Snapshot), writes only values the compositor accepts, and never writes
-[policy], [shell], [input_method] or [lock] command, which belong to the
-administrator.
+[policy], [shell], [input_method], [lock] or [screen_reader] command, which
+belong to the administrator.
 
 For other pages of Control Center (they need no file handling of their own):
 
@@ -98,6 +98,8 @@ TEXT_SCALE = (100, 225)                         # percent of the type ramp
 COLOR_FILTERS = ("grayscale", "inverted", "grayscale_inverted", "deuteranopia", "protanopia", "tritanopia")
 MAGNIFIER_ZOOM = (100, 1600)                    # percent
 MAGNIFIER_STEPS = (25, 50, 100, 150, 200, 400)  # percent
+# Accessibility > Contrast themes: "none" or a theme of the token file's "contrast" section.
+CONTRAST_THEMES = ("none", "lagoon", "dune", "dusk", "starlight")
 KEY_DELAY = (100, 5000)                         # slow and bounce keys, milliseconds; 0 means off
 TASKBAR_ALIGNMENTS = ("center", "left")
 START_LAYOUTS = ("default", "more_pins", "more_recommendations")
@@ -433,6 +435,14 @@ SCHEMA: dict[str, dict[str, Key]] = {
     "accessibility": {
         "text_scale": _integer(100, *TEXT_SCALE, storage=_U32, what="text size"),
         "always_show_scrollbars": _boolean(False),
+        "contrast_theme": _choice("none", CONTRAST_THEMES, "contrast theme", "none"),
+    },
+    # The screen reader (Accessibility > Narrator): starting at sign-in and Super+Ctrl+Enter are the user's;
+    # which program watches the keyboard is the administrator's.
+    "screen_reader": {
+        "enabled": _boolean(False),
+        "shortcut": _boolean(True),
+        "command": _program(("/usr/bin/orca",), user=False),
     },
     "color_filter": {
         "enabled": _boolean(False),
@@ -505,7 +515,8 @@ OUTPUT_KEYS: dict[str, Key] = {
 
 # The order tables and keys are written in.
 _TABLE_ORDER = ("keyboard", "pointer", "touchpad", "output", "outputs", "night_light", "power", "lock", "xwayland",
-                "apps", "appearance", "accessibility", "color_filter", "magnifier", "taskbar", "start", "multitasking",
+                "apps", "appearance", "accessibility", "screen_reader", "color_filter", "magnifier", "taskbar", "start",
+                "multitasking",
                 "desktop", "notifications", "clipboard")
 # Which of the user's two files holds an [appearance] key (see the module text).
 _APPEARANCE_FILE_KEYS = ("scheme", "wallpaper")
@@ -640,7 +651,7 @@ def _layer(name: str, path: str | None) -> Layer:
         # The compositor takes these out of a user's file before it looks at the rest.
         document = {table: (dict(entries) if isinstance(entries, dict) else entries)
                     for table, entries in document.items() if table != "policy"}
-        for table in ("shell", "lock", "input_method"):
+        for table in ("shell", "lock", "input_method", "screen_reader"):
             if isinstance(document.get(table), dict):
                 document[table].pop("command", None)
     elif name == "appearance":

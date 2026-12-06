@@ -27,3 +27,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 zeroize = "1"
 libc = "0.2"
 rustix = { version = "1", features = ["process", "fs"] }
+# The accessibility tree of every shell surface over AT-SPI, for screen
+# readers (Orca): one adapter per surface, on zbus like boswas-services.
+accesskit = "0.25"
+accesskit_unix = { version = "0.23", default-features = false, features = ["async-io"] }

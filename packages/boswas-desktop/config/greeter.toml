@@ -18,6 +18,14 @@ command = ["/usr/libexec/boswas/boswas-shell", "--greeter"]
 # No X server: the greeter is a Wayland program and nothing else runs here.
 enabled = false
 
+[screen_reader]
+# Super+Ctrl+Enter starts the screen reader on the login screen too. It
+# runs as the greeter's account and keeps its settings in the runtime
+# directory.
+enabled = false
+shortcut = true
+command = ["/usr/bin/orca"]
+
 [apps]
 terminal = []
 files = []

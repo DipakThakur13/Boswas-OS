@@ -348,8 +348,8 @@ impl Boswas {
                 if flyout.hover == Some(index) {
                     canvas.fill_rounded_rect(x, y, zw, zh, t.radius_control, theme.accent);
                 } else {
-                    canvas.fill_rounded_rect(x, y, zw, zh, t.radius_control, t.fill(scheme, "control-hover"));
-                    canvas.stroke_rounded_rect(x + 0.5, y + 0.5, zw - 1.0, zh - 1.0, t.radius_control - 0.5, 1.0, t.stroke(scheme, "surface"));
+                    canvas.fill_rounded_rect(x, y, zw, zh, t.radius_control, theme.fill("control-hover"));
+                    canvas.stroke_rounded_rect(x + 0.5, y + 0.5, zw - 1.0, zh - 1.0, t.radius_control - 0.5, 1.0, theme.stroke("surface"));
                 }
             }
             let (pw, ph) = canvas.pixel_size();

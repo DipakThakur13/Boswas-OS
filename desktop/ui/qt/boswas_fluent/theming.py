@@ -91,7 +91,7 @@ class ThemeManager(QObject):
         self._forced_glass: bool | None = None
         self._appearance = appearance.read_appearance()
         self._theme = Theme(self._appearance.scheme, accent=self._appearance.accent,
-                            text_scale=self._appearance.text_scale)
+                            text_scale=self._appearance.text_scale, contrast=self._appearance.contrast or None)
         self._scrollbars = self._appearance.always_show_scrollbars
         self._glass = self._wants_glass()
         self._wallpaper = self._appearance.wallpaper
@@ -187,10 +187,14 @@ class ThemeManager(QObject):
         scheme = self._forced_scheme or self._appearance.scheme
         tokens = default_tokens()
         accent, text_scale = self._appearance.accent, self._appearance.text_scale
+        contrast = self._appearance.contrast or None
         scrollbars = self._appearance.always_show_scrollbars
+        if contrast:
+            # A contrast theme decides the scheme (its icons) too.
+            scheme = str(tokens.get("contrast", {}).get(contrast, {}).get("scheme", scheme))
         if (scheme != self._theme.scheme or tokens is not self._theme.tokens or accent != self._theme.accent
-                or text_scale != self._theme.text_scale):
-            self._theme = Theme(scheme, tokens, accent=accent, text_scale=text_scale)
+                or text_scale != self._theme.text_scale or contrast != self._theme.contrast):
+            self._theme = Theme(scheme, tokens, accent=accent, text_scale=text_scale, contrast=contrast)
         elif (scrollbars == self._scrollbars and self._wants_glass() == self._glass
               and self._appearance.wallpaper == self._wallpaper):
             return
