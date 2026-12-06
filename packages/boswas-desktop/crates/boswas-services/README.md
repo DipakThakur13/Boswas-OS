@@ -23,8 +23,10 @@ Four configurations:
 where nobody is signed in and logind still decides which power action
 is allowed; ending a session is not among them. A restricted instance
 drops every other command in `Services::send`, the services refuse them
-again themselves, it registers no Bluetooth pairing agent and (having no
-notification server, tray, media or agent service) owns no bus name.
+again themselves, it registers no Bluetooth pairing agent, no secret agent
+and (having no notification server, tray, media, chooser or agent service)
+owns no bus name. Settings' instance registers neither agent either: the
+shell's agents answer for what Settings starts.
 
 ## What each service talks to
 
@@ -34,7 +36,9 @@ notification server, tray, media or agent service) owns no bus name.
 | Tray | `tray.rs` | owns `org.kde.StatusNotifierWatcher`; reads `org.kde.StatusNotifierItem` objects and their `com.canonical.dbusmenu` menus |
 | Media | `media.rs` | `org.mpris.MediaPlayer2.*` on the session bus |
 | Network | `network.rs` | `org.freedesktop.NetworkManager` on the system bus; BlueZ adapters for airplane mode |
-| Bluetooth | `bluetooth.rs` | `org.bluez` through its object manager; registers an `org.bluez.Agent1` |
+| Bluetooth | `bluetooth.rs` | `org.bluez` through its object manager; registers the session's `org.bluez.Agent1` (desktop only) |
+| Network secrets | `secrets.rs`, `vpnauth.rs` | registers with `org.freedesktop.NetworkManager.AgentManager` as the session's secret agent; runs `openconnect --authenticate` |
+| Screen chooser | `chooser.rs` | owns `org.boswas.ScreenChooser` on the session bus |
 | Audio | `audio.rs` | runs `pw-dump --monitor` (reads its JSON) and `wpctl set-volume / set-mute / set-default` |
 | Power | `power.rs` | `org.freedesktop.UPower` (display device), `org.freedesktop.UPower.PowerProfiles` (or the older `net.hadess.PowerProfiles`), `org.freedesktop.login1` |
 | Brightness | `brightness.rs` | reads `/sys/class/backlight`, sets through logind `Session.SetBrightness` |
@@ -138,15 +142,51 @@ bound:
   run by absolute path with argument lists, never through a shell. Their
   paths are fixed; only tests replace them, through `Environment`.
 
-**Bluetooth pairing.** The agent is registered with the capability
-`NoInputNoOutput`: it has no way to show or ask for a code, and it does not
-pretend to. It agrees to a request (`RequestConfirmation`,
-`RequestAuthorization`, `AuthorizeService`) only when the request comes from
-BlueZ itself and concerns a device the person asked to connect to with
-`BluetoothConnect` in the last 60 seconds. Everything else is refused with
-`org.bluez.Error.Rejected`: a device that asks to pair on its own never
-succeeds. Requests to enter or display a PIN or passkey are always refused,
-so devices that insist on a code cannot be paired from the shell.
+**Bluetooth pairing.** The desktop's instance (`Config::pairing_agent`)
+registers the agent with the capability `KeyboardDisplay` and makes it
+BlueZ's default agent; Settings' bridge registers none, so pairing it starts
+is asked here too. Every request (a PIN or passkey to type, a PIN or passkey
+to type on the device, a number to compare, a device that wants to pair, an
+untrusted device that wants a service) becomes `Event::PairingRequest` and
+is answered with `Command::PairingRespond`; only BlueZ may ask, one request
+is shown at a time (another is refused at once), a request nobody answers
+is refused after 60 seconds, and a device the person turned down is refused
+without asking for 20 seconds. A service of a device the person asked to
+connect to in the last minute is allowed without a question. A PIN is 1 to
+16 letters or digits and a passkey at most six digits; anything else typed
+is not passed on. A device the person agreed to is marked as trusted.
+
+**NetworkManager's secrets.** The desktop's instance (`Config::secret_agent`)
+registers with NetworkManager's agent manager as `org.boswas.shell` with the
+VPN-hints capability. `GetSecrets` is believed only from the owner of
+`org.freedesktop.NetworkManager`; without permission to ask the person it
+answers `NoSecrets` at once. A request becomes `Event::SecretRequest` with
+fields built from the setting (Wi-Fi passphrase, 802.1X user name and
+password or key passphrase, a VPN plugin's secrets from its settings or
+NetworkManager's hints, `x-vpn-message:` text, one-time codes); the answer
+(`Command::SecretRespond`) is turned into the secrets NetworkManager expects
+and keys that were not asked for are dropped. One request is shown at a
+time (eight wait); `CancelGetSecrets`, the person's Cancel and a three-minute
+limit end it. The agent keeps nothing: "Remember" changes the profile's flag
+(NetworkManager keeps the secret, or asks every time) once the connection is
+up, because changing a profile during its activation ends the activation.
+OpenConnect needs a session cookie, not a password: the agent runs
+`openconnect --authenticate` (path in `Environment`) with the password and an
+optional second code on its standard input, the environment emptied, the
+server's certificate checked against the system's authorities, and parses
+its output strictly. Secrets are wiped where this crate copies them.
+
+**Profiles from Settings.** `profile::parse` accepts only the settings and
+keys of its allowlist, each with its type and check (no
+`connection.permissions`, no UUID); certificate files are read as the
+person (no symbolic link, a regular file, at most 256 KiB) and must be PEM,
+DER or PKCS#12 by their structure; NetworkManager gets their bytes. A new
+profile is private to the person unless they may change system-wide
+settings; a change keeps what it does not name.
+
+**The screen chooser.** The desktop's instance owns `org.boswas.ScreenChooser`
+on the session bus; `boswas-shell --choose-output` (the portal's chooser)
+asks it. Only names of outputs it was offered are answered.
 
 **Authentication agent.** `BeginAuthentication` and `CancelAuthentication`
 are accepted only from the connection that owns `org.freedesktop.PolicyKit1`

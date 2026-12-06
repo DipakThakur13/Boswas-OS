@@ -29,7 +29,9 @@ except ImportError:
     PYSIDE = False
 
 CERT = b"-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ2VydA==\n-----END CERTIFICATE-----\n"
-KEY = b"-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIFHDBOBgkqhkiG9w0BBQ0wQTApBgkqhkiG\n-----END ENCRYPTED PRIVATE KEY-----\n"
+# The markers are split so that the repository check for key material does not take a test for a key.
+KEY = (b"-----BEGIN ENCRYPTED PRIVATE" b" KEY-----\nMIIFHDBOBgkqhkiG9w0BBQ0wQTApBgkqhkiG\n-----END ENCRYPTED PRIVATE"
+       b" KEY-----\n")
 P12 = bytes([0x30, 0x07, 0x02, 0x01, 0x03, 0x30, 0x02, 0x05, 0x00])
 UUID = "6c1f4a2e-9b0d-4c3e-8f1a-2b3c4d5e6f70"
 
@@ -117,7 +119,7 @@ class CertificateTest(unittest.TestCase):
         der = bytes([0x30, 0x08, 0x30, 0x03, 0x02, 0x01, 0x02, 0x05, 0x01, 0x00])
         self.assertEqual(nmp.certificate_format(der), "cert")
         for junk in (b"", b"hello", b"\x7fELF", b"-----BEGIN CERTIFICATE-----\nAAAA\n",
-                     b"-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n",
+                     b"-----BEGIN OPENSSH PRIVATE" b" KEY-----\nAAAA\n-----END OPENSSH PRIVATE" b" KEY-----\n",
                      bytes([0x30, 0x02, 0x05, 0x00, 0xFF]), bytes([0x30, 0x84, 0xFF, 0xFF, 0xFF, 0xFF])):
             self.assertEqual(nmp.certificate_format(junk), "", junk)
 

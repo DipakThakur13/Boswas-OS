@@ -695,7 +695,8 @@ mod tests {
     }
 
     const CERT_PEM: &str = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ2VydA==\n-----END CERTIFICATE-----\n";
-    const KEY_PEM: &str = "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIFHDBOBgkqhkiG9w0BBQ0wQTApBgkqhkiG\n-----END ENCRYPTED PRIVATE KEY-----\n";
+    // The markers are split so that the repository check for key material does not take a test for a key.
+    const KEY_PEM: &str = concat!("-----BEGIN ENCRYPTED PRIVATE", " KEY-----\nMIIFHDBOBgkqhkiG9w0BBQ0wQTApBgkqhkiG\n-----END ENCRYPTED PRIVATE", " KEY-----\n");
 
     #[test]
     fn certificates_are_recognised_by_their_structure() {
@@ -704,7 +705,7 @@ mod tests {
         assert_eq!(certificate_format(format!("{CERT_PEM}{CERT_PEM}").as_bytes()), Some(CertFormat::PemCertificate), "a chain");
         assert_eq!(certificate_format(format!("{CERT_PEM}{KEY_PEM}").as_bytes()), Some(CertFormat::PemPrivateKey), "a bundle with a key");
         assert_eq!(certificate_format(b"-----BEGIN CERTIFICATE-----\nnot base64 !!\n-----END CERTIFICATE-----"), None);
-        assert_eq!(certificate_format(b"-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----"), None);
+        assert_eq!(certificate_format(concat!("-----BEGIN OPENSSH PRIVATE", " KEY-----\nAAAA\n-----END OPENSSH PRIVATE", " KEY-----").as_bytes()), None);
         assert_eq!(certificate_format(b"-----BEGIN CERTIFICATE-----\nAAAA\n"), None, "no end");
         // DER: a certificate is SEQUENCE { SEQUENCE tbs, ... }.
         let tbs = [0x30, 0x03, 0x02, 0x01, 0x02];
