@@ -250,7 +250,16 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
   schedule that holds until the schedule's next start or end (a change in
   Settings ends it too). Where no monitor can change its colours the tile
   is greyed and says so. The battery's percentage opens Settings > Power
-  & battery (ADR-0062).
+  & battery (ADR-0062). Once there is a VPN profile, a VPN tile connects
+  or disconnects it, and its page lists every VPN (ADR-0066).
+- **Signing in to networks and pairing** (ADR-0066): when a network or a
+  VPN needs a password, a one-time code or an 802.1X user name, the shell
+  asks in a sign-in dialog, with "Remember my sign-in info"; an enterprise
+  Wi-Fi network chosen in quick settings opens a sign-in with the method
+  and the certificate check. A Bluetooth device that needs a PIN, a
+  passkey or a comparison of numbers is paired in a dialog of the shell,
+  and a toast says when it is connected. None of these dialogs appears
+  while the session is locked.
 - **Notifications** (Super+N): up to three at a time above the taskbar,
   and the notification centre with a calendar (Delete clears the
   notification that has the keyboard focus). While do not disturb is on
@@ -443,6 +452,7 @@ applications get the same frame and behave like every other window.
 | Super+Plus, Super+Minus | Start the magnifier or enlarge by its step; reduce by the step |
 | Super+Esc | End the magnifier |
 | Super+Ctrl+C | Colour filter on or off (when Settings > Accessibility > Colour filters allows the shortcut) |
+| Super+Ctrl+Enter | Screen reader (Narrator, Orca) on or off; also on the lock and login screens and while a program has taken the other shortcuts (ADR-0068) |
 | Print; Shift+Print, Super+Shift+S | Capture the screen; capture a region |
 | Volume, brightness and media keys | Handled by the shell; on the lock and login screens the volume and brightness keys work and show the level |
 | Ctrl+Alt+F1 ... F12 | Switch virtual terminal |
@@ -509,8 +519,10 @@ wants to see your screen." (ADR-0037):
 The name in the question is the name the program runs under, and a
 program can choose it. An allowed program sees everything on every
 screen until it stops. Screen sharing from browsers and meetings goes
-through `xdg-desktop-portal-wlr`, which shares the first monitor; this
-path has not been tested yet.
+through `xdg-desktop-portal-wlr`: the shell first asks "Choose a screen
+to share", with a map of the monitors and each one's name, model and
+size, and the portal shares the monitor chosen; one window cannot be
+shared (ADR-0066). This path has not been tested with a real portal yet.
 
 ## Lock, login and boot
 
@@ -526,7 +538,9 @@ path has not been tested yet.
   notifications and offers no way to restart or shut down; the volume and
   brightness keys change the level and show it (ADR-0062). It shows your
   account picture, and behind the sign-in view the wallpaper blurs into
-  glass, darkened as far as white text needs (ADR-0063).
+  glass, darkened as far as white text needs (ADR-0063). An expired
+  password of a work or school account is changed there first, the new
+  one typed twice (ADR-0065).
   - **Weather** (ADR-0051): under the clock, in the lower left corner, a
     card with the weather of the home place chosen in Weather (or the
     first place): the condition and the temperature, today's high and
@@ -551,9 +565,15 @@ path has not been tested yet.
 - **Login screen.** greetd runs the Boswas login screen on the first
   virtual terminal: the clock, then the people who can sign in (regular
   accounts with a login shell), with the pictures AccountsService keeps
-  for them, and the password. Another user name can be typed. The volume
-  and brightness keys work there. After a successful login it starts
-  `boswas-session`. The live session signs in automatically.
+  for them, and the password. **Other user** takes another name:
+  `name@domain`, `DOMAIN\name` or `.\name`; on a device joined to a work
+  or school domain the line under the fields says which domain, and the
+  domain's people who signed in before are listed after the local
+  accounts. An expired domain password is changed there, the new one
+  typed twice, before signing in (ADR-0065). The volume and brightness
+  keys and Super+Ctrl+Enter (the screen reader, ADR-0068) work there.
+  After a successful login it starts `boswas-session`. The live session
+  signs in automatically.
 - **When the desktop cannot start.** A boot always ends at a way to sign
   in (ADR-0044). If the login screen cannot be shown (no usable graphics
   device, a login screen that keeps failing), greetd's text login appears
@@ -589,13 +609,13 @@ page.
 |----------|---------------|
 | Home | The device (name, with Rename; maker and model), the account, the network, Boswas Update, dark mode and night light, Bluetooth devices, the background and theme, storage |
 | System | Display (monitors arranged by dragging; resolution, refresh rate, the fastest by default; variable refresh rate; scale, with the one recommended for the monitor marked; orientation; on or off; brightness; night light), Sound, Notifications (do not disturb and its schedule, banners per application), Power & battery (brightness, the time until the screens turn off), Storage (cleanup recommendations: temporary files, the Trash, old downloads), Multitasking, Troubleshoot (internet, sound, Bluetooth, display), Recovery (restart into the firmware settings or the boot menu), Clipboard (the clipboard history on or off, Clear clipboard data), About (rename the device); in a live session Install Boswas OS. A display change that could leave you without a picture asks "Keep these display settings?" and goes back after fifteen seconds |
-| Bluetooth & devices | Bluetooth (add, pair, connect, remove, battery), Printers (CUPS; a test page; installing printing support), Cameras, Mouse, Touchpad, Keyboard (layouts and repeat; Num Lock at sign-in, which the compositor applies at the start of the session and when it changes, ADR-0062), USB (the devices connected; a drive opens in Files or is ejected), Hardware & Drivers |
-| Network & internet | Wi-Fi (networks, passphrase, forget), Ethernet (automatic or manual IP address, DNS servers, metered connection, the adapter's properties), VPN (WireGuard and OpenVPN: import a file, connect, disconnect, remove), Airplane mode, Proxy (read-only), Advanced network settings (adapters on and off, data used, connection details) |
+| Bluetooth & devices | Bluetooth (add, pair with a PIN or passkey, connect, remove, battery), Printers & scanners (add a printer found on the network or USB, driverless or with a driver; the queue; your default printer; a test page; the scanners and Scanner), Security keys & smart cards (readers, tokens, a maker's module), Cameras, Mouse, Touchpad, Keyboard (layouts and repeat; Num Lock at sign-in, which the compositor applies at the start of the session and when it changes, ADR-0062), USB (the devices connected; a drive opens in Files or is ejected), Hardware & Drivers |
+| Network & internet | Wi-Fi (networks, passphrase, forget, enterprise 802.1X sign-in), Ethernet (automatic or manual IP address, DNS servers, metered connection, 802.1X, the adapter's properties), VPN (OpenConnect, L2TP/IPsec, Cisco IPsec and OpenVPN typed in; WireGuard and OpenVPN files; connect, disconnect, edit, remove), Airplane mode, Proxy (read-only), Advanced network settings (adapters on and off, data used, connection details) |
 | Personalization | Background, Colours (dark or light, the accent colour, transparency), Themes (the ten presets: light or dark, the wallpaper and the colours of KDE applications, `boswas-preset apply <id>` does the same; desktop icons), Start, Taskbar (widgets, Task View, alignment, hiding, badges, seconds), Fonts (install and remove fonts for your account) |
-| Apps | Installed apps (uninstall each the way it was installed), the Software Center, Default apps, Startup, Optional features (codecs, printing, fonts, Firefox in your languages, ...), Windows Compatibility, Android |
-| Accounts | Your account (picture, name, password), other users, adding and removing users (changes to other accounts ask for an administrator's password); Access work or school |
+| Apps | Installed apps (uninstall each the way it was installed), the Software Center, Web apps (websites as applications of their own, with Chromium), Default apps, Startup, Optional features (codecs, printing, fonts, Firefox in your languages, ...), Windows Compatibility, Android |
+| Accounts | Your account (picture, name, password), other users, adding and removing users (changes to other accounts ask for an administrator's password); Access work or school (join a domain: Active Directory, Samba AD, Microsoft Entra Domain Services, FreeIPA; who may sign in; disconnect) |
 | Time & language | Date and time, time zone; system language and regional format |
-| Accessibility | Text size, Visual effects (scroll bars, how long notifications stay, transparency, animations), Mouse pointer (size), Magnifier, Colour filters, Keyboard (sticky keys, filter keys) |
+| Accessibility | Text size, Visual effects (scroll bars, how long notifications stay, transparency, animations), Mouse pointer (size), Magnifier, Colour filters, Contrast themes (Lagoon, Dune, Dusk, Starlight), Narrator (the screen reader: on or off, at sign-in, the shortcut, its settings), Keyboard (sticky keys, filter keys) |
 | Privacy & security | Boswas Security Center, Lock screen (the timeout ends at the limit the organisation set, which the page shows; the weather on the lock screen), App permissions of sandboxed applications, Activity history (clears the shared list of recent files and the recent lists of Text Editor, Document Viewer, Media Player and Archive Manager), Diagnostics & feedback |
 | Boswas Update | Automatic updates, pending updates, checking and installing; Update history; Advanced options (read-only) |
 
@@ -649,11 +669,9 @@ What it cannot keep (comments, a key the compositor does not know) is not
 dropped silently: the previous file is saved as `compositor.toml.bak`
 first, and Control Center says so.
 
-Not in Settings: editing a proxy, connecting a VPN that asks for a
-password each time (the desktop has no prompt for NetworkManager's
-secrets yet), drawing tablets, an automatic suspend time, pausing
-updates, notifications on the lock screen, contrast themes. The full list
-is in [control-center.md](control-center.md#left-out).
+Not in Settings: editing a proxy, drawing tablets, an automatic suspend
+time, pausing updates, notifications on the lock screen. The full list is
+in [control-center.md](control-center.md#left-out).
 
 ## Known gaps
 
@@ -672,14 +690,21 @@ The native desktop does not have, or has not shown yet:
   scale 1 and enlarged, so they look soft on the many laptops that now
   start above 100 %. They can also observe each other, as on any X
   server; they cannot observe Wayland applications.
-- **Tested screen sharing.** The portal for it is installed and
-  configured, shares the first monitor, and has not been run.
-- **Bluetooth devices that need a PIN or passkey,** **enterprise Wi-Fi
-  (802.1X)** and **VPNs that ask for a password when they connect:** none
-  can be set up from quick settings or from Control Center.
-- **An office suite, a mail client and a print service in the image**
-  (Print saves a PDF file; Control Center can install CUPS, which has not
-  been tried).
+- **Tested screen sharing.** The portal for it is installed and asks
+  which monitor to share (ADR-0066); it has not been run, and one window
+  cannot be shared with the portal back end of Debian 13.
+- **Network sign-in, VPNs and pairing against the real services.** The
+  shell asks for Wi-Fi, 802.1X and VPN secrets and pairs Bluetooth devices
+  that need a PIN or passkey (ADR-0066), so far only against stand-ins of
+  NetworkManager and BlueZ. OpenConnect servers that want a web sign-in
+  cannot be signed in to.
+- **Microsoft 365's desktop applications, Outlook, Teams' desktop client
+  and Acrobat:** LibreOffice, Thunderbird and web apps stand in
+  (ADR-0067); printing, scanning and signing tokens have not met real
+  devices.
+- **Entra ID sign-in on the device** other than through Microsoft Entra
+  Domain Services (no MFA or Conditional Access at sign-in), and
+  zero-touch enrolment (ADR-0065).
 - **What the system applications leave out** next to the KDE applications
   they replace, for example syntax highlighting, PDF annotations and
   split terminal panes (ADR-0040 has the list).
@@ -688,7 +713,8 @@ The native desktop does not have, or has not shown yet:
   compositor supports an input method that the administrator configures;
   none has been run.
 - **More than one GPU** and HDR.
-- **A screen reader for the shell** and **contrast themes.** See
+- **The screen reader on real hardware**, speech on the login screen,
+  braille, and contrast themes in GTK programs and Firefox. See
   [Accessibility](#accessibility).
 - **Per-preset accents in the shell.** The taskbar, Start and the lock
   screen follow a preset's light or dark variant, not its accent colour;
@@ -712,7 +738,8 @@ light, and each has a manual page (`man boswas-files`, and so on).
 | **Text Editor** | Plain text with tabs: the encoding and the line endings of a file are kept, find and replace with regular expressions, go to line, word wrap, zoom, printing. It restores the last session, unsaved text included |
 | **Calculator** | Standard, scientific and programmer modes, date calculation and twelve unit converters, with memory and history. Arithmetic is exact: 0.1 + 0.2 is 0.3 |
 | **Photos** | A viewer (zoom, filmstrip, rotate, delete with undo, print, set as background), a gallery by month, a slideshow, and an editor: crop, straighten, ten adjustments, looks, pen and highlighter. "Save as copy" is the default |
-| **Document Viewer** | A PDF reader: tabs, thumbnails and outline, search, text selection and copy, continuous or page-wise view, presentation mode, printing |
+| **Document Viewer** | A PDF reader: tabs, thumbnails and outline, search, text selection and copy, continuous or page-wise view, presentation mode, printing. Word, Excel, PowerPoint and OpenDocument files it is asked to open go to LibreOffice, read-only until Edit Document (ADR-0067) |
+| **Scanner** | Like Windows Scan: the scanner (network and USB, driverless or with a SANE driver), flatbed or feeder, colour mode, resolution, a preview, several pages; saved as PNG, JPEG or a PDF of several pages (ADR-0067) |
 | **Archive Manager** | Opens an archive like a folder; extracts, adds, deletes, tests, creates. ZIP and TAR (also compressed); 7z and RAR when the `7zip` package is installed |
 | **Media Player** | Music and video: a library from the tags of your files, a play queue, playlists, a mini player, subtitle and audio tracks, and an MPRIS interface for the media keys and the shell's media controls |
 | **Camera** | Photos and videos from a camera of the computer, with a timer, to Pictures/Camera Roll and Videos/Camera Roll |
@@ -763,6 +790,17 @@ been tried yet (none has run on the desktop; the Camera has never seen a
 camera), is in ADR-0040 and in
 [what is verified](../architecture/verification.md).
 
+**Office, mail and the web** (ADR-0067), Debian's programs beside the
+Boswas applications: LibreOffice Writer, Calc, Impress and Draw, which
+save in the Word, Excel and PowerPoint formats by default and open those
+files by default; Thunderbird for mail and calendars (Microsoft 365 and
+Exchange Online through IMAP with OAuth2), which opens `mailto:` links;
+Firefox ESR, which uses smart cards and signing tokens through p11-kit;
+and Chromium, which runs the web apps of Settings > Apps > Web apps.
+Start pins Writer, Calc, Impress and Thunderbird after the browser,
+Files, the Software Center and Settings. None of these has run on the
+Boswas desktop yet.
+
 ## Terminal
 
 Boswas Terminal starts bash with `/usr/share/boswas/terminal/bashrc`.
@@ -796,15 +834,30 @@ Boswas Terminal starts bash with `/usr/share/boswas/terminal/bashrc`.
   - They show status as icon plus text.
 - **The shell:** every flyout and dialog, the lock screen and the login
   screen can be used from the keyboard, and so can the window picker,
-  Task View and the window menu of the compositor. None of them exposes
-  an accessibility tree yet, so a screen reader cannot read them; no
-  screen reader is in the image.
-- **High contrast:** Boswas Carbon is the high-contrast preset for
-  applications (WCAG AAA body text); it also turns glass off, in the
-  applications, the shell and the compositor's own surfaces (ADR-0063). The shell uses the Prism dark or light
-  theme, whose text meets WCAG AA. There are no contrast themes for the
-  shell and the window frames: they would need a set of tokens of their
-  own (ADR-0049).
+  Task View and the window menu of the compositor.
+- **Screen reader (Narrator)** (ADR-0068): Orca is in the image.
+  Super+Ctrl+Enter starts and stops it, on the desktop, the lock screen
+  and the login screen; Settings > Accessibility > Narrator starts it at
+  sign-in and opens its own settings (voice, speed, pitch, what it reads
+  while typing). The shell's surfaces (the taskbar, Start, quick settings,
+  the notification centre, menus, dialogs, the lock and login screens)
+  are an accessibility tree for it, with names, roles, states and the
+  keyboard focus, and passwords as bullets only; toasts and the volume
+  display are read as they appear, and so is what the window switcher,
+  Task View and the window menu select. Orca's own keys (Insert, or Caps
+  Lock in the laptop layout) reach it through the compositor, which gives
+  the keyboard to no other program. Braille needs `brltty` from the
+  Software Center.
+- **High contrast:** **Contrast themes** (Settings > Accessibility >
+  Contrast themes; ADR-0068), like Windows': Lagoon, Dune (light), Dusk
+  and Starlight, every text at least 7:1 against its background, outlines
+  and focus drawn in the text colour, glass off; the shell, the window
+  frames, the compositor's own surfaces and the Boswas Qt applications
+  follow them (not yet GTK programs and Firefox). Boswas Carbon remains
+  the high-contrast preset for applications (WCAG AAA body text); it also
+  turns glass off, in the applications, the shell and the compositor's
+  own surfaces (ADR-0063). Otherwise the shell uses the Prism dark or
+  light theme, whose text meets WCAG AA.
 - **Contrast:** the Prism colour schemes and every preset keep body text at
   4.5:1 or more; the tests check it. Each of the eight accent colours is
   moved, where needed, so that text on it keeps 4.5:1, in the shell and in
@@ -836,9 +889,9 @@ of the compositor's configuration:
 - **Colour filters:** greyscale, inverted, greyscale inverted, and
   corrections for deuteranopia, protanopia and tritanopia; Super+Ctrl+C
   switches the filter where Settings allows it (`[color_filter]`). They
-  need the OpenGL ES renderer: where the compositor draws with pixman,
-  Settings shows them as not available. Screenshots show the picture
-  without the filter or the magnifier.
+  work with either renderer: with pixman (no GPU) every pixel is filtered
+  on the processor (ADR-0068). Screenshots show the picture without the
+  filter or the magnifier.
 - **Sticky keys:** Shift, Ctrl, Alt and AltGr pressed and released on
   their own stay down for the next key; pressed twice, they stay down
   until pressed again. Super is not sticky, so that tapping it still
@@ -864,8 +917,12 @@ of the compositor's configuration:
 - **Colour temperature:** night light, in quick settings or
   `[night_light]`.
 
-Not there yet: a screen reader for the shell and the compositor's
-surfaces, contrast themes, underlined access keys, a pointer colour.
+Not there yet: underlined access keys, a pointer colour, braille on the
+image, contrast themes for GTK programs and Firefox, the snap-layout
+flyout and Task View's desktop strip read by the screen reader. The
+screen reader ran with Orca 48.1 on the headless compositor, not on
+hardware, and speech on the login screen may need a sound server for its
+account.
 Sticky and filter keys have run in unit tests only, and the magnifier
 and the colour filters have not run on real graphics hardware
 ([what is verified](../architecture/verification.md)).

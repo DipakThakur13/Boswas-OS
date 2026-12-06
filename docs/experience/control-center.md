@@ -95,13 +95,13 @@ the shell passes exists in the catalogue.
 |----------------|--------------|
 | Home (`home`) | – |
 | System (`system`) | `display`, `sound`, `notifications`, `power`, `storage`, `multitasking`, `troubleshoot`, `recovery`, `clipboard`, `about`, `install` (live session only) |
-| Bluetooth & devices (`devices`) | `bluetooth`, `printers`, `cameras`, `mouse`, `touchpad`, `keyboard`, `usb`, `hardware` |
+| Bluetooth & devices (`devices`) | `bluetooth`, `printers` (Printers & scanners), `security-keys`, `cameras`, `mouse`, `touchpad`, `keyboard`, `usb`, `hardware` |
 | Network & internet (`network`) | `wifi`, `ethernet`, `vpn`, `airplane`, `proxy`, `advanced-network` |
 | Personalization (`personalization`) | `background`, `colours`, `themes`, `start`, `taskbar`, `fonts` |
-| Apps (`apps`) | `installed-apps`, `applications` (the Software Center), `default-apps`, `startup`, `optional-features`, `windows`, `android` |
+| Apps (`apps`) | `installed-apps`, `applications` (the Software Center), `web-apps`, `default-apps`, `startup`, `optional-features`, `windows`, `android` |
 | Accounts (`accounts`) | `users`, `work` |
 | Time & language (`time-language`) | `date-time`, `region` |
-| Accessibility (`accessibility`) | `text-size`, `visual-effects`, `mouse-pointer`, `magnifier`, `color-filters`, `accessibility-keyboard` |
+| Accessibility (`accessibility`) | `text-size`, `visual-effects`, `mouse-pointer`, `magnifier`, `color-filters`, `contrast-themes`, `narrator`, `accessibility-keyboard` |
 | Privacy & security (`privacy-security`) | `security`, `lock-screen`, `app-permissions`, `recent-files`, `privacy` (Diagnostics & feedback) |
 | Boswas Update (`updates`) | `update-history`, `update-options` |
 
@@ -141,8 +141,9 @@ the user's layer of the compositor's settings; both are described under
 
 | Page | What it holds | Backend |
 |------|---------------|---------|
-| Bluetooth | The switch, **Add device**, paired devices (battery, Connect and Disconnect, Remove), found devices (Pair) | The bridge |
-| Printers | With CUPS: the printers, their state and the default printer, "Print a test page" (CUPS's own test page, after a question), and a link to CUPS's own settings in the browser (`http://localhost:631/`). Printers on the network that support driverless printing appear by themselves where `avahi-daemon` runs, which "Install printing support" does not bring. Without CUPS: "Install printing support", which installs `cups` without what it only recommends (`cups-daemon` recommends `cups-browsed`, which Boswas OS leaves out; ADR-0061) | `lpstat -e`, `lpstat -p -d`; `lp -d PRINTER /usr/share/cups/data/testprint`; sysops `apt-install --no-recommends cups` |
+| Bluetooth | The switch, **Add device**, paired devices (battery, Connect and Disconnect, Remove), found devices (Pair). A device that needs a PIN, a passkey or a comparison of numbers is answered in the shell's pairing dialog, which the bridge leaves to the desktop (ADR-0066) | The bridge |
+| Printers & scanners | **Printers** (ADR-0067): **Add a printer**: the printers found on the network and on USB (driverless ones at once, Search asks CUPS's backends), or one typed by its address; driverless printing first, else a driver from CUPS's list with suggestions for the make and model; a name. The printer is added enabled, accepting jobs and never shared. Each printer: its state and connection; **Open queue** (the documents, with the names of your own; cancel one); **Set as default** (your own default printer); **Print a test page** (CUPS's own, after a question); **Remove** (after a question). Printers found on the network and not added are listed with Add; they print without it too. Without CUPS (where it was removed): "Install printing support". **Scanners**: the scanners SANE finds and **Open Scanner**; barcode scanners need nothing, they type like a keyboard | `lpstat -l -e`, `lpq -P PRINTER`, `lpinfo -m`, `lpoptions -d PRINTER`, `lp -d PRINTER /usr/share/cups/data/testprint`, all as the user in the C locale; cups-pk-helper through `busctl --system ... call org.opensuse.CupsPkHelper.Mechanism` (`DevicesGet`, `PrinterAdd`, `PrinterSetEnabled`, `PrinterSetAcceptJobs`, `PrinterSetShared`, `PrinterDelete`, `JobCancelPurge`; polkit asks an administrator, nobody for your own jobs); `scanimage` (the list only); `boswas-scanner`; sysops `apt-install --no-recommends cups` |
+| Security keys & smart cards | The card readers and whether a card or token is in each, the PKCS#11 modules registered with p11-kit and the tokens each sees (label, maker, model; never serial numbers), where they are used (Firefox ESR, LibreOffice through its store, Thunderbird), and **Add a module** for a token whose maker supplies a Linux module: registered for you in `~/.config/pkcs11/modules/`, only for a library owned by root and writable by nobody else, below `/usr/lib`, `/usr/lib64`, `/usr/local/lib` or `/opt` (ADR-0067) | `opensc-tool --list-readers`, `p11-kit list-modules`; `userfiles.py` for the module file |
 | Cameras | The cameras of the device, one per device, with the bus; Open Camera | `/sys/class/video4linux`; `boswas-camera` |
 | Mouse | Pointer speed, enhance pointer precision, primary button, scroll direction, pointer size (a change also goes to the user manager and D-Bus activation as `XCURSOR_SIZE`, for programs started afterwards; open programs keep their size, and X11 and self-drawing programs get it at the next sign-in; ADR-0061) | `[pointer]`; `systemctl --user set-environment XCURSOR_SIZE=N`, `dbus-update-activation-environment XCURSOR_SIZE=N` |
 | Touchpad | Tap to click, scroll direction, speed, ignore while typing, three- and four-finger gestures. Without a touchpad the page says that the settings apply when one is connected | `[touchpad]` |
@@ -154,9 +155,9 @@ the user's layer of the compositor's settings; both are described under
 
 | Page | What it holds | Backend |
 |------|---------------|---------|
-| Wi-Fi | The switch, the connected network, the networks with Connect and Forget, Scan, a passphrase dialog | The bridge |
-| Ethernet | The wired connection, connected or not. **Wired connection**, per adapter (ADR-0061): **IP assignment**, automatic (DHCP) or manual (an IPv4 address, prefix length, gateway and DNS servers); **DNS server assignment**, automatic or up to three IPv4 and three IPv6 servers; **Metered connection**; **Properties** (link speed, IPv4 and IPv6 addresses, gateways, DNS servers, hardware address) with Copy. Every value is checked before it is written | The bridge; `nmcli -t ... connection show`; `nmcli connection modify uuid UUID` with `ipv4.method`, `ipv4.addresses`, `ipv4.gateway`, `ipv4.dns`, `ipv4.ignore-auto-dns`, `ipv6.dns`, `ipv6.ignore-auto-dns`, `connection.metered`, then `nmcli connection up uuid UUID` when the connection is active (NetworkManager asks polkit) |
-| VPN | The VPN and WireGuard connections of NetworkManager: Connect, Disconnect, Remove (after a question), and **Add**: a WireGuard or OpenVPN file the person chooses, recognised by its content and imported. A VPN that asks for a password or another secret when it connects cannot be connected from here: the desktop has no prompt for NetworkManager's secrets yet, and the page says so and suggests saving the secret with `nmtui` | `nmcli -t ... connection show`; `nmcli connection up\|down\|delete uuid UUID`, `nmcli connection import type openvpn\|wireguard file PATH` (NetworkManager asks polkit) |
+| Wi-Fi | The switch, the connected network, the networks with Connect and Forget, Scan, a passphrase dialog. An enterprise (802.1X) network opens the 802.1X dialog: PEAP or TTLS (MSCHAPv2, PAP, CHAP, MSCHAP, GTC inside) or TLS with a user certificate, the CA from the system, a file, or not checked (with a warning), a domain to match, an anonymous identity; a saved one has Edit (ADR-0066) | The bridge (`profile-save`; certificate files read by the bridge) |
+| Ethernet | The wired connection, connected or not. **Wired connection**, per adapter (ADR-0061): **IP assignment**, automatic (DHCP) or manual (an IPv4 address, prefix length, gateway and DNS servers); **DNS server assignment**, automatic or up to three IPv4 and three IPv6 servers; **Metered connection**; **Properties** (link speed, IPv4 and IPv6 addresses, gateways, DNS servers, hardware address) with Copy. Every value is checked before it is written. **802.1X authentication**: Set up or Edit, the same dialog as Wi-Fi's, saved over the adapter's profile (ADR-0066) | The bridge; `nmcli -t ... connection show`; `nmcli connection modify uuid UUID` with `ipv4.method`, `ipv4.addresses`, `ipv4.gateway`, `ipv4.dns`, `ipv4.ignore-auto-dns`, `ipv6.dns`, `ipv6.ignore-auto-dns`, `connection.metered`, then `nmcli connection up uuid UUID` when the connection is active (NetworkManager asks polkit) |
+| VPN | The VPN and WireGuard connections of NetworkManager: Connect, Disconnect, Remove (after a question), Edit, **Add VPN** typed in: OpenConnect (AnyConnect and compatible, GlobalProtect, Pulse, Fortinet, F5 and others), L2TP/IPsec with a pre-shared key, Cisco IPsec (vpnc), OpenVPN with a user name and password; and **From a file**: a WireGuard or OpenVPN file the person chooses, recognised by its content and imported. A password or one-time code is asked for by the desktop's prompt when the VPN connects, unless it was saved (ADR-0066) | `nmcli -t ... connection show`; `nmcli connection up\|down\|delete uuid UUID`, `nmcli connection import type openvpn\|wireguard file PATH` (NetworkManager asks polkit); new and edited profiles through the bridge (`profile-save`), so no secret is on a command line |
 | Airplane mode | The switch for every radio | The bridge |
 | Proxy | The proxy variables of this session, read-only | The environment |
 | Advanced network settings | **Network adapters**: every adapter with its state and connection, the data it moved since the device started, its hardware address when asked for, and Disable (after a question) or Enable. **Connection details**: addresses, gateways, name servers, hardware address, link speed, with Copy | `nmcli -t ... device`, `/sys/class/net`; `nmcli device disconnect\|connect IFNAME`; `ip -j`, `/etc/resolv.conf` |
@@ -177,6 +178,7 @@ the user's layer of the compositor's settings; both are described under
 | Page | What it holds | Backend |
 |------|---------------|---------|
 | Installed apps | Every application with where it comes from, its version and size where known; search, a filter by source and a sort order. Each is removed the way it was installed: a Debian package through the system helper, the user's Flatpak application, an AppImage (its file and menu entry), a Windows application in the Compatibility Manager. Packages of Boswas OS, Flatpak applications installed for every user and entries of unknown origin have no Uninstall, and the row says why | Desktop entries, `dpkg-query -S` and `-W`, `flatpak list`, `~/Applications`, the session agent; sysops `apt-remove`, `flatpak uninstall --user`, `userfiles.py`, `boswas-compat-manager` |
+| Web apps | Websites as applications of their own (ADR-0067): twelve suggestions (Outlook, Teams, Word, Excel, PowerPoint and OneDrive on the web, Gmail, Google Docs, Google Meet, Zoho Mail, Zoho Workplace and others) or an address of your own, installed only when you click Install; each gets its own window, entry in Start and on the taskbar, and its own Chromium profile with its own sign-in. **Uninstall** removes the entry and the profile. Only `https` addresses of a host name | `userfiles.py` writes `~/.local/share/applications/com.boswas.WebApp.ID.desktop` (`chromium --app=URL --user-data-dir=... --class=...`) and removes it with `~/.local/share/boswas/web-apps/ID` |
 | Software Center | Installed applications (start with `gio launch`); Debian packages (install, remove), Flatpak applications for the user, AppImages; install from a file, routed by its content (`.deb` → sysops `apt-install-local` with an "origin not verified" warning, Windows program → `boswas-compat-manager --install FILE`, APK → the Android page, AppImage → AppImages) | `apt-cache search/show/policy`, `flatpak remotes/list/search`; sysops `apt-install`, `apt-remove`, `flatpak-remote-enable` |
 | Default apps | The application for each of eight kinds of file and link. Without a choice the system's defaults apply, which `boswas-apps` ships (ADR-0054: pictures in Photos, PDF in Document Viewer, text in Text Editor, music and videos in Media Player, folders in Files, the web in Firefox ESR, and so on); the shell opens files by the same files | `~/.config/mimeapps.list`; read with `/etc/xdg` and `/usr/share/applications/mimeapps.list` |
 | Startup | Applications that start at sign-in: on or off, add, remove one the user added | `~/.config/autostart` |
@@ -189,7 +191,7 @@ the user's layer of the compositor's settings; both are described under
 | Page | What it holds | Backend |
 |------|---------------|---------|
 | Your info & other users | **Your account** (picture, name, user name, type; change picture, name, password), then the other users (account type, reset password, remove, optionally with the user's files) and **Add user** | AccountsService through `busctl`; `passwd` for the own password |
-| Access work or school | Whether an organisation manages this device | The device agent's status |
+| Access work or school | **Work or school account** (ADR-0065): without a domain, **Connect**: the domain, an account that may join devices, its password, optionally the organisational unit and the computer name; Join finds the domain first, offers Install for software it still needs, then joins (polkit asks for an administrator of this device). Connected: "Connected to DOMAIN" with **Check** (whether the domain answers, whether the sign-in service is online, when it last updated), **Who can sign in** (everyone in the domain, listed users and groups, nobody) and **Disconnect**, each after a question. A card says what can be joined: Active Directory (also Samba AD and Microsoft Entra Domain Services) and FreeIPA, and that Microsoft Entra ID accounts reach the device through Entra Domain Services. Below: whether an organisation manages this device | `realm list` (unprivileged) and `/var/lib/boswas/identity/domain.conf`; sysops `realm-discover`, `realm-status`, `apt-install`, `realm-join` (the password on the helper's standard input), `realm-permit`, `realm-leave`; the device agent's status |
 
 ### Time & language
 
@@ -206,7 +208,9 @@ the user's layer of the compositor's settings; both are described under
 | Visual effects | Always show scroll bars (Qt applications), "Dismiss notifications after this amount of time" (5 seconds to 5 minutes, a minimum), Transparency effects (also on Colours), Animation effects. This is the one place for the animation switch | `[accessibility] always_show_scrollbars`, `[notifications] toast_seconds`, `[appearance] transparency` and `reduced_motion` |
 | Mouse pointer | The pointer size, the same setting as on the Mouse page | `[pointer] cursor_size` |
 | Magnifier | On or off, the zoom (100 to 1600 percent), the zoom increment of Super+Plus and Super+Minus; Super+Esc ends it | `[magnifier]` |
-| Colour filters | On or off, the filter (greyscale, inverted, greyscale inverted, and corrections for deuteranopia, protanopia and tritanopia), and whether Super+Ctrl+C switches it. Where the compositor draws with pixman the controls are disabled and the page says why | `[color_filter]`; `color_filters` of the compositor's `version` answer |
+| Colour filters | On or off, the filter (greyscale, inverted, greyscale inverted, and corrections for deuteranopia, protanopia and tritanopia), and whether Super+Ctrl+C switches it. Where the compositor cannot draw them (`color_filters` false: since ADR-0068 only when no renderer runs) the controls are disabled and the page says why | `[color_filter]`; `color_filters` of the compositor's `version` answer |
+| Contrast themes | None, Lagoon, Dune, Dusk or Starlight, shown in a preview drawn in the theme's own colours (text, a link, disabled text, a selected item, a button) and applied with **Apply**. The shell, the compositor's own surfaces and every Boswas Qt application take it; glass is off with it (ADR-0068) | `[accessibility] contrast_theme` |
+| Narrator | **Narrator**: the screen reader (Orca) on or off now, as Super+Ctrl+Enter; **Start Narrator after sign-in**; **Keyboard shortcut** (Super+Ctrl+Enter); **Narrator settings**: voice, speed, pitch and what it reads while typing are Orca's own settings, opened by restarting the screen reader with its preferences window, so that it keeps the keyboard (ADR-0068) | The compositor's `screen-reader` command (`on`, `query`, `preferences`); `[screen_reader] enabled`, `shortcut` |
 | Keyboard | **Sticky keys**: Shift, Ctrl, Alt and AltGr pressed on their own stay down for the next key; pressed twice, they lock. **Filter keys**: slow keys (a key counts only after it was held) and bounce keys (a repeated press soon after its release is ignored) | `[keyboard] sticky_keys`, `sticky_keys_lock`, `filter_keys`, `slow_keys_ms`, `bounce_keys_ms` |
 
 ### Privacy & security
@@ -265,8 +269,9 @@ other defaults in `/etc/boswas/compositor.toml`
   light: the setting is what a session starts with, and quick settings,
   the notification centre or the keys switch them for the session in
   between.
-- Control Center never writes `[policy]`, `[shell]`, `[input_method]` or
-  `[lock] command`: they are the administrator's.
+- Control Center never writes `[policy]`, `[shell]`, `[input_method]`,
+  `[lock] command` or `[screen_reader] command`: they are the
+  administrator's.
 - The file is rebuilt from what it held. Every documented key is kept.
   What cannot be kept (comments, a key the compositor does not know) is
   not dropped silently: the previous file is saved as
@@ -275,6 +280,17 @@ other defaults in `/etc/boswas/compositor.toml`
 **User accounts.** The Users page asks AccountsService with `busctl` for
 everything that is not a secret; where administrator rights are needed
 the service asks polkit, and the shell shows the question.
+
+**Network profiles** (ADR-0066). 802.1X and VPN profiles go to the
+services bridge as `profile-save` with NetworkManager's settings; the
+bridge accepts only allowlisted settings and keys, sets neither who may
+use the profile nor its UUID, and reads the certificate and key files
+itself (as the user, no symbolic links, at most 256 KiB, PEM, DER or
+PKCS#12 by structure). A password the person asked to remember is part of
+the profile (NetworkManager keeps it, readable by administrators);
+otherwise it is marked "not saved" and the shell asks for it when the
+connection starts. Editing reads the settings back with `nmcli`'s terse
+output; secrets are never read.
 
 - Your own password is changed by `passwd` on a pseudo-terminal, so the
   system's password rules apply.
@@ -292,28 +308,27 @@ the service asks polkit, and the shell shows the question.
 
 Never a control that does nothing. Not offered:
 
-- **Connecting a VPN that asks for a secret each time** (see VPN above),
-  and importing other files than WireGuard and OpenVPN configurations.
+- **Importing other VPN files** than WireGuard and OpenVPN
+  configurations; OpenConnect sign-ins that need more than a password and
+  one code (ADR-0066).
 - **Manual IPv6 addresses and DNS over HTTPS** on the Ethernet page.
 - **Editing the proxy** (shown read-only), a test sound, an automatic
   suspend time (the compositor has no key for it), identifying monitors,
   a pointer theme or pointer colour (Boswas-Cursors is drawn in one
   colour when the package is built), drawing tablets, locking an
-  account, setting the default printer.
+  account.
 - **Pausing updates:** nothing would resume them on time.
 - **Resetting the device:** Recovery says to reinstall instead.
 - **Notifications on the lock screen:** the lock screen is a program of
   its own that shows no notifications (ADR-0035).
-- **Contrast themes:** they need a set of tokens of their own. The
-  high-contrast preset Boswas Carbon covers applications only; on the
-  shell and the compositor's own surfaces it only turns glass off
-  (ADR-0063).
 - **An "automatic" accent taken from the wallpaper:** the default accent
   is iris.
 - **Underlined access keys** in menus and dialogs.
 - **Functions that need an online service or a phone:** device
   activation, linking a phone, locating a lost device, online and family
-  accounts. Also face sign-in, scanners, and a gaming category.
+  accounts. Also face sign-in and a gaming category.
+- **Web apps from the Control Plane's catalog**, and Chromium with
+  signing tokens (ADR-0067).
 
 ## Safety rules
 
@@ -362,12 +377,21 @@ Never a control that does nothing. Not offered:
     set-environment XCURSOR_SIZE=N`; `dbus-update-activation-environment`
     only as `XCURSOR_SIZE=N` (N from 16 to 96);
   - `fc-list` only with its fixed format; `fc-cache -f` only on the user's
-    font folder; `lpstat` only as `-e` and `-p -d`; `lp` only for CUPS's
-    own test page on a validated printer name;
+    font folder; `lpstat` only as `-e`, `-l -e` and `-p -d`; `lp` only for
+    CUPS's own test page on a validated printer name; `lpq` only as `-P
+    PRINTER`, `lpinfo` only as `-m`, `lpoptions` only as `-d PRINTER`,
+    each on a validated name; `busctl` for cups-pk-helper only with its
+    seven methods and checked values (checked again before it runs);
+    `scanimage` only to list scanners; `opensc-tool` only as
+    `--list-readers`; `p11-kit` only as `list-modules` (ADR-0067);
+  - `realm` only as `realm list` (ADR-0065);
   - `passwd` only without arguments, for the own password;
   - the Boswas programs `boswas`, `boswas-preset`, `boswas-android` (a
-    fixed list of commands), `boswas-files`, `boswas-compat-manager` and
-    `boswas-camera`.
+    fixed list of commands), `boswas-files`, `boswas-compat-manager`,
+    `boswas-camera` and `boswas-scanner`.
+* Only one operation receives a secret on its standard input: the
+  helper's `realm-join`, with the joining account's password (in the
+  job's `secret`, kept out of its text and comparisons; ADR-0065).
 * Only `userfiles.py` writes or deletes files, and only these, all in the
   user's home: `~/Applications` and
   `~/.local/share/applications/boswas-appimage-*.desktop`;
@@ -378,7 +402,10 @@ Never a control that does nothing. Not offered:
   files, which it can empty, and the recent lists of the Boswas
   applications below `~/.local/state` (`userfiles.APP_HISTORIES`), which it
   empties keeping their other settings; items of the cache folder the
-  person picked;
+  person picked; web apps' entries
+  (`~/.local/share/applications/com.boswas.WebApp.*.desktop`) and
+  profiles (`~/.local/share/boswas/web-apps/`), and PKCS#11 module files
+  in `~/.config/pkcs11/modules/` (ADR-0067);
   the Trash (emptied, and downloads the person picked moved into it,
   following the freedesktop Trash specification); and fonts in
   `~/.local/share/fonts`. A settings file is replaced atomically (a
@@ -425,7 +452,8 @@ Assumptions where the contract leaves details open:
 
 ## Tests
 
-`packages/boswas-control-center/tests` (730 tests, 5 skipped):
+`packages/boswas-control-center/tests` (791 tests, 6 skipped, on the
+merged tree of round 8):
 
 - the categories and pages, deep links, the moved sections and search,
   and the readers of the pages added with the categories: device name,
@@ -460,14 +488,26 @@ Assumptions where the contract leaves details open:
   (`test_glass_ui.py`); System > Clipboard; the Widgets switch and Desktop
   icons; Brightness on Display; the Ethernet section and its `nmcli`
   commands; Eject's `udisksctl` steps; printing without recommendations;
-  the pointer size passed on; clearing the applications' recent lists.
+  the pointer size passed on; clearing the applications' recent lists;
+- round 8 (ADR-0065 to ADR-0068): Access work or school and its
+  validators (`test_workaccess.py`), the 802.1X and VPN profiles for every
+  method and type (`test_netprofiles.py`), printers, scanners, security
+  keys and web apps with the real CUPS of the sandbox where it runs
+  (`test_office.py`, `RealCupsTest`), Contrast themes and Narrator
+  (`test_settings_accessibility.py`), the new fixed command forms
+  (`test_safety.py`).
 
 **Not verified:** no page has run against a real system service: the
 build environment has no NetworkManager, BlueZ, sound server,
 AccountsService, PAM, polkit, CUPS, logind, systemd-hostnamed, Flatpak
 permission store or fontconfig to run them against. The output formats of
 `nmcli`, `lpstat`, `fc-list`, `dpkg-query` and `flatpak permission-list`
-were written from their documentation and tested against fakes. Some package names of Optional features could not be checked
+were written from their documentation and tested against fakes. Round 8:
+`realm list` and the realm operations ran against a Samba AD lab
+(ADR-0065); the printer pages' reading ran against a private CUPS 2.4.7,
+but no cups-pk-helper call has reached the real service; no real
+NetworkManager has saved an 802.1X or VPN profile; `opensc-tool` and
+`p11-kit` have not met a real reader or token. Some package names of Optional features could not be checked
 against the Debian archive (`gstreamer1.0-plugins-ugly`,
 `gstreamer1.0-libav`, `printer-driver-cups-pdf`, `fonts-noto-cjk`,
 `fonts-crosextra-carlito`, `fonts-crosextra-caladea`, `build-essential`,
