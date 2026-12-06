@@ -2,7 +2,7 @@ Source: boswas-os
 Section: admin
 Priority: optional
 Maintainer: Boswas OS Platform Team <os-platform@boswas.invalid>
-Build-Depends: debhelper-compat (= 13)
+Build-Depends: debhelper-compat (= 13), python3:any
 Standards-Version: 4.7.2
 Rules-Requires-Root: no
 
@@ -28,6 +28,12 @@ Description: Boswas OS release identity and core configuration
  banners, the device configuration under /etc/boswas (device.conf, read by
  the device agent), boot loader defaults, the live-session integration, and
  pulls in the other Boswas OS components.
+ .
+ The Boswas package repository is used only when /etc/boswas/update.conf
+ names it and its public signing key is installed: boswas-apt-sources then
+ writes an APT source for the device's update channel (dev, qa or stable,
+ selectable by a signed Control Plane policy) that apt verifies with that
+ key alone (Signed-By).
  .
  base-files' os-release is diverted, and Debian's default console banners
  and message of the day are replaced; all are restored on removal.

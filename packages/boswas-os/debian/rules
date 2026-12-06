@@ -10,6 +10,11 @@ PKG   := debian/boswas-os
 %:
 	dh $@
 
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	python3 -B -m unittest discover -s tests -v
+endif
+
 override_dh_auto_build:
 	mkdir -p build
 	$(SUBST) < $(REPO)/config/boswas/update.conf.in > build/update.conf
@@ -37,6 +42,17 @@ override_dh_auto_install:
 	# installer and the image must provide (checked at build time)
 	install -D -m 0755 $(REPO)/config/boswas/finish-install $(PKG)/usr/lib/boswas/installer/finish-install
 	install -D -m 0644 $(REPO)/config/boswas/debian.sources $(PKG)/usr/share/boswas/apt/debian.sources
+	# The Boswas repository (docs/security/release-signing.md): the source is
+	# written from /etc/boswas/update.conf (channel selectable by signed
+	# policy), always Signed-By the archive keyring. The public keyring is
+	# shipped once the key ceremony has produced it; without it the source
+	# stays absent (fail closed).
+	install -D -m 0755 $(REPO)/config/apt/boswas-apt-sources $(PKG)/usr/lib/boswas/apt/boswas-apt-sources
+	install -D -m 0644 $(REPO)/config/apt/boswas-apt-sources.service $(PKG)/usr/lib/systemd/system/boswas-apt-sources.service
+	if [ -f $(REPO)/config/apt/boswas-archive-keyring.pgp ]; then \
+		install -D -m 0644 $(REPO)/config/apt/boswas-archive-keyring.pgp \
+			$(PKG)/usr/share/keyrings/boswas-archive-keyring.pgp; \
+	fi
 	install -D -m 0644 $(REPO)/config/boswas/firmware-required.list $(PKG)/usr/share/boswas/firmware/required.list
 	# Live session only (live-config is not installed on installed systems)
 	install -D -m 0644 $(REPO)/config/boswas/live-config.conf $(PKG)/etc/live/config.conf.d/boswas.conf

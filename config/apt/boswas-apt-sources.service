@@ -1,0 +1,28 @@
+[Unit]
+Description=Boswas OS APT source of the Boswas repository
+# Before the daily package list refresh, so a channel change is used at once.
+Before=apt-daily.service apt-daily-upgrade.service
+ConditionPathExists=/etc/boswas/update.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/boswas/apt/boswas-apt-sources
+# Writes one file in /etc/apt/sources.list.d and nothing else.
+ProtectSystem=strict
+ReadWritePaths=/etc/apt/sources.list.d
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

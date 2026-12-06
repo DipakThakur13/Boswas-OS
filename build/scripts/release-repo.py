@@ -390,7 +390,7 @@ def check_public_keyring(data: bytes) -> None:
     packet = (tag & 0x3F) if tag & 0x40 else ((tag >> 2) & 0x0F)
     if packet != 6:                         # 6: public key; 5 would be a secret key
         raise ReleaseError("the keyring does not start with a public key")
-    if b"-----BEGIN PGP PRIVATE KEY" in data:
+    if b"PRIVATE KEY BLOCK" in data:              # an armored secret key
         raise ReleaseError("the keyring contains secret key material")
 
 
