@@ -44,6 +44,8 @@ class HeartbeatResponse:
     commands_pending: int = 0
     next_heartbeat_seconds: int = 300
     inventory_requested: bool = False
+    # The ID of a disk recovery key an administrator retrieved: the device replaces it (escrow.py).
+    recovery_key_rotation: str | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +98,14 @@ class ControlPlaneClient(ABC):
         """POST /api/v1/devices/{id}/certificate: a new certificate for a new key (mutual TLS)."""
         raise ControlPlaneRejected("this client cannot renew certificates", code="NOT_SUPPORTED")
 
+    def escrow_key(self) -> dict:
+        """GET /api/v1/devices/{id}/recovery-key-escrow: {algorithm, key_id, public_key_pem}."""
+        raise ControlPlaneRejected("this client cannot escrow recovery keys", code="NOT_SUPPORTED")
+
+    def escrow_recovery_key(self, document: dict) -> dict:
+        """POST /api/v1/devices/{id}/recovery-keys: a boswas-recovery-key-escrow/1 document."""
+        raise ControlPlaneRejected("this client cannot escrow recovery keys", code="NOT_SUPPORTED")
+
 
 class OfflineControlPlaneClient(ControlPlaneClient):
     """Client for unenrolled devices: every call fails with NotEnrolled.
@@ -108,7 +118,7 @@ class OfflineControlPlaneClient(ControlPlaneClient):
         raise NotEnrolled("this device is not enrolled; no Control Plane is configured")
 
     enroll = heartbeat = send = fetch_policy = fetch_commands = acknowledge = download_artifact = _offline
-    renew_certificate = _offline
+    renew_certificate = escrow_key = escrow_recovery_key = _offline
     # Milestone 1 name, kept for callers of the original interface.
     report_compliance = _offline
 

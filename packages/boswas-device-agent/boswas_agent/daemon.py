@@ -35,6 +35,8 @@ from .client import HttpsControlPlaneClient
 from .commands import (CommandOutcome, CommandStatus, format_time, parse_command, result_document, utc_now)
 from .config import AgentConfig
 from .credentials import FileCredentialStore
+from .diskescrow import RecoveryKeyEscrow
+from .escrow import EscrowError
 from .errors import (AgentError, CommandExpired, ConnectivityError, ControlPlaneRejected, CredentialError,
                      IdentityError, InvalidCommand, PolicyVerificationError, SessionUnavailable, UnsupportedCommand)
 from .executor import CommandExecutor, Services
@@ -112,6 +114,7 @@ class Agent:
         self.events = EventLog(paths.events)
         self.ledger = CommandLedger(paths.ledger)
         self.outbox = Outbox(paths.outbox)
+        self.escrow = RecoveryKeyEscrow(paths, run=run, clock=clock, is_root=self.is_root)
         self.sessions = sessions or SessionRegistry()
         self.inventory_source = inventory or SystemInventory(paths, run=run)
         self.backoff = backoff or Backoff()
@@ -449,6 +452,7 @@ class Agent:
                 self.fetch_commands(client)
             self.flush_outbox(client)
             self.renew_certificate_if_due(client)
+            self.escrow_recovery_key(client, response.recovery_key_rotation)
             self.heartbeat_seconds = response.next_heartbeat_seconds
             self.next_sync = now + min(response.next_heartbeat_seconds,
                                        self.interval("heartbeat_seconds", "HEARTBEAT_INTERVAL"))
@@ -469,6 +473,15 @@ class Agent:
         except (CredentialError, OSError) as exc:
             self._contact_failed(f"{type(exc).__name__}: {exc}")
             self.next_sync = now + self.backoff.failure()
+
+    def escrow_recovery_key(self, client: ControlPlaneClient, rotation: str | None) -> None:
+        """The disk's recovery key to the Control Plane, and its replacement after a retrieval (diskescrow.py).
+        Never stops the synchronisation."""
+        try:
+            self.escrow.step(client, self.device_id, self.config.control_plane_url, rotation)
+        except (ConnectivityError, ControlPlaneRejected, EscrowError, OSError, ValueError, KeyError,
+                TypeError) as exc:
+            log.warning("recovery key escrow: %s", getattr(exc, "code", type(exc).__name__))
 
     def _contact_ok(self) -> None:
         if self.consecutive_failures >= OFFLINE_AFTER_FAILURES:
@@ -668,6 +681,7 @@ class Agent:
             "certificate_fingerprint": self.credentials.certificate_fingerprint() if self.enrolled else None,
             "certificate": self.certificate_status() if self.enrolled else None,
             "policy": self.policy.summary(),
+            "recovery_key_escrow": self.escrow.summary(),
             "last_contact": self.last_contact,
             "last_attempt": self.last_attempt,
             "last_error": self.last_error,
@@ -751,6 +765,7 @@ class Agent:
             self.credentials.clear()
             self.policy.clear()
             self.catalog.clear()
+            self.escrow.forget()
             for item_id, _kind, _doc in self.outbox.items():
                 self.outbox.ack(item_id)
             self.local["enrollment"] = {"state": "unenrolled"}

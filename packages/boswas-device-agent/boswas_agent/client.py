@@ -13,6 +13,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import socket
 import ssl
 from pathlib import Path
@@ -113,11 +114,30 @@ class HttpsControlPlaneClient(ControlPlaneClient):
             value = doc.get(key)
             return value if isinstance(value, int) and not isinstance(value, bool) else default
         policy = doc.get("policy_version")
+        rotation = doc.get("recovery_key_rotation")
+        rotation = rotation.get("key_id") if isinstance(rotation, dict) else None
         return HeartbeatResponse(accepted=doc.get("accepted") is True,
                                  policy_version_available=policy if isinstance(policy, str) else None,
                                  commands_pending=number("commands_pending", 0),
                                  next_heartbeat_seconds=max(30, min(number("next_heartbeat_seconds", 300), 86400)),
-                                 inventory_requested=doc.get("inventory_requested") is True)
+                                 inventory_requested=doc.get("inventory_requested") is True,
+                                 recovery_key_rotation=rotation if isinstance(rotation, str) and
+                                 re.fullmatch(r"[0-9a-f]{32}", rotation) else None)
+
+    def escrow_key(self) -> dict:
+        _, doc = self._request("GET", self._device("recovery-key-escrow"))
+        doc = doc or {}
+        if not isinstance(doc.get("public_key_pem"), str) or not isinstance(doc.get("key_id"), str):
+            raise ConnectivityError("unexpected escrow key response")
+        return {"algorithm": str(doc.get("algorithm") or ""), "key_id": doc["key_id"],
+                "public_key_pem": doc["public_key_pem"]}
+
+    def escrow_recovery_key(self, document: dict) -> dict:
+        _, doc = self._request("POST", self._device("recovery-keys"), document)
+        doc = doc or {}
+        if doc.get("key_id") != document.get("key_id") or not isinstance(doc.get("escrowed_at"), str):
+            raise ConnectivityError("unexpected escrow response")
+        return {"key_id": doc["key_id"], "escrowed_at": doc["escrowed_at"][:40]}
 
     def send(self, kind: str, document: dict) -> None:
         if kind == "result":

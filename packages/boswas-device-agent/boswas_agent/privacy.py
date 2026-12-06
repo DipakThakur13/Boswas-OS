@@ -99,6 +99,12 @@ ALLOWLISTS: dict[str, dict] = {
     "boswas-certificate-renewal/1": {
         "schema": str, "device_id": str, "csr_pem": str,
     },
+    # The disk's recovery key, only as RSA-OAEP ciphertext to the Control Plane's escrow key (escrow.py),
+    # with the IDs that find it again. The one message that carries key material, on purpose.
+    "boswas-recovery-key-escrow/1": {
+        "schema": str, "device_id": str, "volume_uuid": str, "key_id": str, "created_at": (str, NONE),
+        "escrow_key_id": str, "algorithm": Enum(("RSA-OAEP-256",)), "ciphertext": str,
+    },
     "boswas-device-event/1": {
         "schema": str, "device_id": str, "events": ListOf({
             "type": Enum(tuple(t.value for t in DEVICE_EVENT_TYPES)), "occurred_at": str,

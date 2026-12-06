@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://boswas.invalid/schemas/recovery-key-escrow-v1.schema.json",
+  "title": "boswas-recovery-key-escrow/1",
+  "description": "A device's disk recovery key for the Control Plane: only RSA-OAEP-SHA-256 ciphertext to the Control Plane's escrow key, the OAEP label binding it to device, volume and key ID (boswas_agent/escrow.py). Sent over mutual TLS to POST /api/v1/devices/{id}/recovery-keys.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "device_id",
+    "volume_uuid",
+    "key_id",
+    "created_at",
+    "escrow_key_id",
+    "algorithm",
+    "ciphertext"
+  ],
+  "properties": {
+    "schema": {
+      "const": "boswas-recovery-key-escrow/1"
+    },
+    "device_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "volume_uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "description": "LUKS UUID of the encrypted system disk."
+    },
+    "key_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "The recovery key's ID (its LUKS2 boswas-recovery token); the first 8 digits are shown at boot."
+    },
+    "created_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$"
+    },
+    "escrow_key_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "SHA-256 of the escrow public key's DER, first 16 bytes."
+    },
+    "algorithm": {
+      "const": "RSA-OAEP-256"
+    },
+    "ciphertext": {
+      "type": "string",
+      "contentEncoding": "base64",
+      "description": "384 bytes: RSA-3072 OAEP ciphertext of the dashed recovery key."
+    }
+  }
+}

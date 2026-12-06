@@ -208,7 +208,7 @@
       "required": [
         "required_edr"
       ],
-      "description": "Optional. Security requirements checked by `boswas status`.",
+      "description": "Optional. Security requirements checked by `boswas status` and applied by boswas-sysops (device encryption).",
       "properties": {
         "required_edr": {
           "type": [
@@ -217,6 +217,28 @@
           ],
           "pattern": "^[A-Za-z0-9][A-Za-z0-9@_.-]{0,63}$",
           "description": "An EDR agent that must be installed and running: mdatp, wazuh-agent, falcon-sensor or a systemd service name; null: none required."
+        },
+        "require_secure_boot": {
+          "type": "boolean",
+          "description": "Optional. true: an installed device with Secure Boot off fails the secure-boot check (NON_COMPLIANT) and its desktop shows a persistent notice."
+        },
+        "tpm_pcrs": {
+          "type": "array",
+          "items": {
+            "enum": [
+              4,
+              7,
+              9,
+              14
+            ]
+          },
+          "uniqueItems": true,
+          "contains": {
+            "const": 7
+          },
+          "minItems": 1,
+          "maxItems": 4,
+          "description": "Optional. PCRs the disk's TPM protector is sealed to: 7 (Secure Boot state and keys) and any of 4, 9, 14; applied at the next sealing."
         }
       }
     }
