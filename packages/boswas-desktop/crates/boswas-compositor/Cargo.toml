@@ -50,6 +50,10 @@ log = { version = "0.4", optional = true }
 # (org.freedesktop.a11y.KeyboardMonitor), on the session bus; the same zbus
 # as boswas-services.
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# The X resources (Xft.dpi, the cursor) of the session's X server, written
+# on the root window as xrdb would (xscale.rs); the X protocol crate Smithay
+# speaks to Xwayland with.
+x11rb = { version = "0.13", default-features = false }
 
 [dependencies.smithay]
 version = "0.7"

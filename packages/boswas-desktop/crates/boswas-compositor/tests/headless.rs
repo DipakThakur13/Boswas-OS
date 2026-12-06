@@ -1031,6 +1031,76 @@ fn an_x11_application_gets_a_window_like_any_other() {
 }
 
 #[test]
+fn x11_applications_draw_at_the_monitors_resolution_and_are_told_the_scale() {
+    use x11rb::{
+        connection::Connection as _,
+        protocol::xproto::{AtomEnum, ConnectionExt as _},
+    };
+    if !installed("Xwayland") || !installed("xclock") {
+        eprintln!("skipped: Xwayland or xclock is not installed");
+        return;
+    }
+    // An 800x600 monitor at 200 %: the desktop is 400x300.
+    let config = "[shell]\ncommand = []\n[lock]\nidle_seconds = 0\ncommand = []\n[apps]\nfiles = [\"xclock\", \"-geometry\", \"200x200\"]\n[output]\nscale = 2.0\n[appearance]\nreduced_motion = true\n[policy]\nlock_idle_max_seconds = 0\nprivileged_protocols = \"all\"\n";
+    let compositor = Compositor::start(config, "none");
+    let mut control = compositor.control();
+    let x11 = wait_for("the X server", || {
+        let version = control.ok(json!({"cmd": "version"}));
+        version["x11"]["display"].is_u64().then(|| version["x11"].clone())
+    });
+    assert_eq!((x11["scaling"].as_str(), x11["scale"].as_f64(), x11["dpi"].as_u64()), (Some("native"), Some(2.0), Some(192)));
+    let display = x11["display"].as_u64().unwrap();
+    let (conn, screen) = x11rb::rust_connection::RustConnection::connect(Some(&format!(":{display}"))).expect("the X display");
+    let root = conn.setup().roots[screen].root;
+    let screen_size = |conn: &x11rb::rust_connection::RustConnection| {
+        conn.get_geometry(root).ok()?.reply().ok().map(|g| (g.width, g.height))
+    };
+    // The X server sees the monitor's pixels, not the desktop's 400x300.
+    wait_for("the X screen in the monitor's pixels", || (screen_size(&conn) == Some((800, 600))).then_some(()));
+    // Xlib and Xft programs read the DPI from the resources...
+    let resources = |conn: &x11rb::rust_connection::RustConnection| -> Option<String> {
+        let reply = conn.get_property(false, root, AtomEnum::RESOURCE_MANAGER, AtomEnum::STRING, 0, 4096).ok()?.reply().ok()?;
+        Some(String::from_utf8_lossy(&reply.value).into_owned())
+    };
+    wait_for("Xft.dpi 192", || resources(&conn).filter(|r| r.contains("Xft.dpi:\t192\n")).map(|_| ()));
+    // ...and GTK, Qt, Java and Chromium from the window manager's settings.
+    let selection = conn.intern_atom(false, b"_XSETTINGS_S0").unwrap().reply().unwrap().atom;
+    let settings_atom = conn.intern_atom(false, b"_XSETTINGS_SETTINGS").unwrap().reply().unwrap().atom;
+    let owner = conn.get_selection_owner(selection).unwrap().reply().unwrap().owner;
+    assert_ne!(owner, 0, "the window manager owns the XSETTINGS selection");
+    let settings = conn.get_property(false, owner, settings_atom, settings_atom, 0, 4096).unwrap().reply().unwrap().value;
+    let after = |name: &[u8]| settings.windows(name.len()).position(|w| w == name).map(|at| settings[at + name.len()..].to_vec());
+    let dpi = after(b"Xft/DPI").expect("Xft/DPI in XSETTINGS");
+    assert!(dpi.windows(4).any(|w| w == (192 * 1024i32).to_le_bytes()), "192 DPI, in 1024ths");
+    let factor = after(b"Gdk/WindowScalingFactor").expect("the GTK scale in XSETTINGS");
+    assert!(factor.windows(4).any(|w| w == 2i32.to_le_bytes()));
+
+    // A window of 200x200 X pixels covers 100x100 of the desktop, under
+    // the frame's title bar.
+    const KEY_E: u32 = 18;
+    key(&mut control, KEY_LEFTMETA, true);
+    tap(&mut control, KEY_E);
+    key(&mut control, KEY_LEFTMETA, false);
+    let window = wait_for("the X11 window", || {
+        control.ok(json!({"cmd": "windows"})).as_array().and_then(|list| list.first().cloned()).filter(|w| w["width"] == 100)
+    });
+    let height = window["height"].as_i64().unwrap();
+    assert!((100..=160).contains(&height), "100 under a title bar: {height}");
+
+    // "enlarge": the X server is told 100 % again, the window keeps its
+    // place and size on the desktop and is drawn with half the pixels.
+    compositor.user_config("[xwayland]\nscaling = \"enlarge\"\n");
+    control.ok(json!({"cmd": "reload-config"}));
+    wait_for("the X server at 100 %", || {
+        (control.ok(json!({"cmd": "version"}))["x11"]["scale"].as_f64() == Some(1.0)).then_some(())
+    });
+    wait_for("the X screen in the desktop's size", || (screen_size(&conn) == Some((400, 300))).then_some(()));
+    wait_for("Xft.dpi 96", || resources(&conn).filter(|r| r.contains("Xft.dpi:\t96\n") && !r.contains("192")).map(|_| ()));
+    let same = control.ok(json!({"cmd": "windows"}))[0].clone();
+    assert_eq!((same["x"].clone(), same["y"].clone(), same["width"].clone()), (window["x"].clone(), window["y"].clone(), window["width"].clone()));
+}
+
+#[test]
 fn a_locked_session_stays_locked_when_the_lock_screen_dies() {
     // The lock program takes the lock and exits without unlocking, every
     // time it is started.

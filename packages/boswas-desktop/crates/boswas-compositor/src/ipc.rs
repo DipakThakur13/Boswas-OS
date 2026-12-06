@@ -475,6 +475,9 @@ impl Boswas {
                     "locked": self.lock.locked,
                     // Settings says where colour filters cannot be drawn.
                     "color_filters": self.backend.filters_color(),
+                    // The scale X11 applications draw at (xscale.rs); null
+                    // without an X server.
+                    "x11": self.x11_told.as_ref().map(|told| crate::xscale::json(told, &self.config.xwayland.scaling, self.x_display)),
                 })))
             }
             "lock" => {

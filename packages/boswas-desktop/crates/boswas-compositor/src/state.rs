@@ -307,6 +307,11 @@ pub struct Boswas {
     pub xwm: Option<X11Wm>,
     /// The X display applications reach XWayland on.
     pub x_display: Option<u32>,
+    /// The XWayland server's Wayland client, whose coordinates are scaled
+    /// for sharp X11 windows (xscale.rs).
+    pub xwayland_client: Option<smithay::reexports::wayland_server::Client>,
+    /// The X11 scale, cursor and settings the X server was last told.
+    pub x11_told: Option<crate::xscale::Told>,
 
     // Seat
     pub seat: Seat<Boswas>,
@@ -547,6 +552,8 @@ impl Boswas {
             xwayland_shell_state,
             xwm: None,
             x_display: None,
+            xwayland_client: None,
+            x11_told: None,
             seat,
             pointer,
             keyboard,

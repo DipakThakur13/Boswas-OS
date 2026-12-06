@@ -24,7 +24,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use smithay::input::keyboard::{keysyms, ModifiersState};
+use smithay::input::keyboard::ModifiersState;
 use tracing::{info, warn};
 
 use crate::state::Boswas;
@@ -312,6 +312,7 @@ impl Boswas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smithay::input::keyboard::keysyms;
 
     fn mods(logo: bool, ctrl: bool, alt: bool, shift: bool) -> ModifiersState {
         ModifiersState { logo, ctrl, alt, shift, ..ModifiersState::default() }
