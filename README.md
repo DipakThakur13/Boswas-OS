@@ -216,7 +216,8 @@ every build) and booted in QEMU with Secure Boot and a software TPM, as
 described in the table above. The boot found two installer bugs (the
 recovery-key step read the passphrase as the installer's own answers, and
 its question could not end), fixed and re-verified on a second, full
-installation, and six more problems, fixed afterwards in the tree: Files
+installation; the boot and the build log showed six more problems, fixed
+afterwards in the tree (ADR-0073): Files
 crashed under the emulator (a QEMU defect in an instruction Qt uses; the
 toolkit now keeps its glass images clear of it), desktop notifications
 failed with Debian's QtDBus (the security notice after a recovery-key start
