@@ -13,24 +13,27 @@ Results are a **local self-assessment**, not remote attestation.
 | Boot chain | Debian-signed shim → GRUB → kernel. The ISO boots with Secure Boot enforced | `secure-boot` | WARN if disabled (required for production) |
 | Hardware root of trust | TPM 2.0 detected and reported. Not yet used for keys | `tpm` | WARN if absent |
 | Disk encryption | Installer policy: guided LVM inside LUKS2 (cryptsetup default), passphrase asked interactively | `disk-encryption` | **FAIL** if root is not encrypted, WARN on LUKS1 |
-| Host firewall | nftables: inbound default drop, forward drop, outbound allowed; rate-limited drop log | `firewall` | **FAIL** if inactive |
+| Host firewall | nftables: inbound default drop, forward drop, outbound allowed; rate-limited drop log. Since ADR-0067 it accepts the answers of printer and scanner discovery from the local link only: multicast DNS answers (not queries) to 224.0.0.251 and ff02::fb, unicast mDNS answers with a TTL or hop limit of 255, and WS-Discovery replies to a port that sent a probe in the last 10 seconds; other hosts' mDNS queries are dropped, so the device answers none | `firewall` | **FAIL** if inactive |
 | Mandatory access control | AppArmor (Debian kernel default LSM) with Debian's shipped profiles | `apparmor` | **FAIL** if disabled or profiles not loaded on an installed system. WARN in the live session: Debian skips profile loading on live media |
 | Audit | auditd + rules for identity, privilege and security-config changes, kernel modules, time | `audit` | **FAIL** if inactive |
-| Remote access | No SSH server installed. A fresh install of openssh-server is not enabled automatically (systemd preset). If provisioned: keys only, no root, 3 tries | `ssh-server` | WARN if running |
+| Remote access | No SSH server installed. A fresh install of openssh-server is not enabled automatically (systemd preset). If provisioned: keys only, no root, 3 tries | `ssh-server`, `ssh-hardening` | WARN if running; `ssh-hardening` **FAIL** for root or password logins (ADR-0069) |
 | Administrative access | Root locked by the installer. The installer-created user is in `sudo`; sudo with password, `use_pty`, 5-minute timestamp. No NOPASSWD, no hidden accounts | `root-account` (as root) | WARN if root has a password |
-| Passwords | pam_pwquality: min 12 chars, 2 classes, dictionary and username checks, enforced for root. For a password an administrator sets for another user in Control Center > Accounts > Your info & other users, which does not pass PAM, the dialog applies the length and class rules itself and nothing more (see [System applications and Settings](#system-applications-and-settings)) | (none) | (none) |
+| Passwords | pam_pwquality: min 12 chars, 2 classes, dictionary and username checks, enforced for root. For a password an administrator sets for another user in Control Center > Accounts > Your info & other users, which does not pass PAM, the dialog applies the length and class rules itself and nothing more (see [System applications and Settings](#system-applications-and-settings)) | `password-policy` | WARN if weaker (ADR-0069) |
 | Screen lock | Owned by the compositor (ADR-0028): locks after at most 10 minutes without input, before suspend and hibernate, and on Super+L. The maximum is a `[policy]` value that a user's configuration cannot raise. A crashed lock screen leaves the session locked and blank | `screen-lock` | WARN if the lock is off or users may turn it off |
 | Desktop isolation | The compositor offers ordinary applications the application protocols only: no window list, no clipboard control, no panels or overlays, no input injection. Privileged protocols go only to programs the compositor starts itself; sandboxed clients never get them (ADR-0026). A program gets pictures of the screen only after the user has allowed it in a dialog of the shell, and a mark on the taskbar shows while it may (ADR-0037). X11 applications share one X server and are not isolated from each other (ADR-0034) | test suite | (none) |
 | Login | greetd with the Boswas greeter, which runs as the unprivileged user `_greetd`; authentication by PAM in greetd. No automatic login on installed systems; text-login fallback (ADR-0030) | test suite | (none) |
 | Boot screen and disk passphrase prompt | `boswas-bootsplash` (ADR-0029): root-only control socket with peer check; after start-up `no_new_privs`, a Landlock domain and three capabilities; the passphrase is wiped after use and never logged. Falls back to the text console | test suite | (none) |
-| Kernel hardening | kptr/dmesg restrict, no unprivileged BPF, ptrace scope 1, no kexec, restricted SysRq, no ICMP redirects. **User namespaces stay enabled** (Flatpak and browser sandboxes) | (none) | (none) |
+| Kernel hardening | kptr/dmesg restrict, no unprivileged BPF, ptrace scope 1, no kexec, restricted SysRq, no ICMP redirects, no core dumps of set-user-ID programs. **User namespaces stay enabled** (Flatpak and browser sandboxes) | `kernel-hardening`, `core-dumps` | WARN on any difference (ADR-0069) |
+| Time | systemd-timesyncd | `time-sync` | WARN if no time service runs (ADR-0069) |
 | Updates | unattended-upgrades: daily, Debian-Security origin only, no automatic reboot | `updates` | WARN if disabled or lists >7 days old |
-| Repository trust | Only Debian archive sources signed by the Debian archive keyring. live-build's unsigned boot-medium source is removed by the installer (`preseed/late_command`) | `apt-trust` | **FAIL** for any `trusted=yes` source on an installed system; INFO for the boot medium in the live session |
+| Repository trust | Only Debian archive sources signed by the Debian archive keyring. live-build's unsigned boot-medium source is removed by the installer (`preseed/late_command`). The Boswas repository, once its key and server exist, only through `/etc/apt/sources.list.d/boswas.sources`, `Signed-By` the Boswas archive key and HTTPS, written by `boswas-apt-sources` (ADR-0069; until then no Boswas source is written) | `apt-trust` | **FAIL** for any `trusted=yes` source on an installed system; INFO for the boot medium in the live session |
 | Logging | Persistent journal, 1 GB / 90 days maximum | (none) | (none) |
 | Removable media | Policy file and reporting only (`MODE=allow`) | `usb-policy` | INFO, not enforced |
-| Windows applications | `boswas-winapp`: one prefix per application, never as root, bubblewrap sandbox (no home, D-Bus, other prefixes; network and devices only when granted), `boswas-winapp` AppArmor profile enforced or nothing runs, catalog statuses incl. `blocked`, fail-closed policy ([details](../compatibility/README.md#security-model)) | `winapp-confinement` (as root) | WARN if the profile is not enforcing on an installed system |
-| Device management | `boswas-device-agent.service` sandboxed (ProtectSystem=strict, one capability, no new privileges, system-call filter). Control Plane traffic over mutual TLS with a pinned CA. Only typed commands, no remote shell (ADR-0019). Policies Ed25519-signed and verified before use; they can never disable AppArmor (ADR-0020). Local API authorised by kernel peer credentials. Privacy allowlists on every message. Standalone without a Control Plane ([details](../device-management/README.md)) | `agent`, `enrollment` (informational) | (none) |
-| Service minimisation | Network-listening and unmanaged-install software pinned out of the image: KDE Connect, Discover/PackageKit, cups-browsed, openssh-server, fingerprint PAM. The replaced desktop is pinned out as well (Plasma shell and session, KWin, SDDM, System Settings, Plymouth). The only X server is Xwayland, started by the compositor for the session, without an abstract socket (ADR-0034) | test suite | (none) |
+| Windows applications | `boswas-winapp`: one prefix per application, never as root, bubblewrap sandbox (no home, D-Bus, other prefixes; network and devices only when granted), `boswas-winapp` AppArmor profile enforced or nothing runs, catalog statuses incl. `blocked`, fail-closed policy ([details](../compatibility/README.md#security-model)). Wine's loaders started outside the sandbox are denied by the `boswas-wine-direct` AppArmor profile unless the policy's `DIRECT_WINE` is `allow` (ADR-0069) | `winapp-confinement`, `wine-direct` (as root) | WARN if a profile is not enforcing on an installed system, or direct Wine is allowed |
+| Device management | `boswas-device-agent.service` sandboxed (ProtectSystem=strict, one capability, no new privileges, system-call filter). Control Plane traffic over mutual TLS with a pinned CA. Only typed commands, no remote shell (ADR-0019). Policies Ed25519-signed and verified before use; they can never disable AppArmor (ADR-0020). Local API authorised by kernel peer credentials. Privacy allowlists on every message. Device certificates renewed over mutual TLS with a new key after two thirds of their life; the Control Plane's audit trail has signed checkpoints (ADR-0069). Standalone without a Control Plane ([details](../device-management/README.md)) | `agent`, `enrollment` (informational) | (none) |
+| Endpoint detection and response | No EDR product is shipped; the agent the organisation requires (signed policy or `/etc/boswas/edr.conf`) must be installed and running ([edr.md](edr.md), ADR-0069) | `edr` | **FAIL** if required and missing or stopped; INFO when none is required |
+| Work and school accounts | Optional domain membership through realmd, SSSD and adcli, joined by an administrator through `boswas-sysops` (ADR-0065); see [Work and school accounts](#work-and-school-accounts) | (none) | (none) |
+| Service minimisation | Network-listening and unmanaged-install software pinned out of the image: KDE Connect, Discover/PackageKit, cups-browsed, openssh-server, fingerprint PAM; since ADR-0067 also system-config-printer (whose udev part adds USB printers as root) and notification-daemon. CUPS, avahi-daemon, ipp-usb and pcscd are on the image since ADR-0067; the firewall keeps them unreachable from the network except for the discovery answers above. The replaced desktop is pinned out as well (Plasma shell and session, KWin, SDDM, System Settings, Plymouth). The only X server is Xwayland, started by the compositor for the session, without an abstract socket (ADR-0034) | test suite | (none) |
 
 Compliance states:
 
@@ -75,8 +78,11 @@ Android window) is an ordinary client. It cannot:
   window list is offered to the shell only.
 - **receive keys or pointer events meant for another window.** A focused
   client may ask to receive the window-management shortcuts itself (a
-  remote desktop or a virtual machine); Super+L, Ctrl+Alt+Del (ADR-0062)
-  and virtual-terminal switching always stay with the compositor.
+  remote desktop or a virtual machine); Super+L, Ctrl+Alt+Del (ADR-0062),
+  Super+Ctrl+Enter (the screen reader, ADR-0068) and virtual-terminal
+  switching always stay with the compositor. The one program told about
+  keys outside Wayland is the screen reader the compositor itself started,
+  see [Screen reader](#screen-reader).
 - **see what lies behind its window** through the background blur
   protocol (`ext-background-effect-v1`, ADR-0063), which every client is
   offered, sandboxed ones included: it asks the compositor to blur what
@@ -181,16 +187,33 @@ to NetworkManager, BlueZ, UPower, logind and the sound server.
   was written to the helper. Five wrong answers fail a request. When
   several administrators may authorise an action, the dialog lets the
   person choose which of them authenticates.
-- **Wi-Fi passphrases** are wiped from the shell's memory after use. The
-  copy inside the D-Bus message to NetworkManager is not.
-- **Bluetooth.** A device that asks to pair on its own is refused: the
-  agent agrees only for a device the person asked to connect to in the
-  last 60 seconds.
+- **Network secrets** (ADR-0066). The desktop shell is NetworkManager's
+  secret agent: it answers only the current owner of
+  `org.freedesktop.NetworkManager`, shows one prompt at a time (eight
+  waiting at most, three minutes each), refuses prompts while the session
+  is locked, and keeps nothing itself; "Remember" leaves a secret in
+  NetworkManager's root-only storage, otherwise it is asked every time.
+  Passphrases and secrets are wiped from the shell's memory after use; the
+  copy inside the D-Bus message to NetworkManager is not. OpenConnect
+  passwords go to `openconnect --authenticate` on its standard input,
+  with a cleared environment, never in its arguments. Profiles that
+  Settings saves pass an allowlist of settings and keys, and certificate
+  files are read as the user, never through a link, at most 256 KiB.
+- **Bluetooth** (ADR-0066). Pairing asks the person: a PIN or passkey is
+  typed or shown, numbers are compared, a device or a service is
+  authorised. Only BlueZ may ask; one request at a time, 60 seconds each;
+  a declined device is refused without a question for 20 seconds. "Pair"
+  without a typed code is never the default and works only after the
+  dialog was visible for 0.7 seconds. (Before ADR-0066 a device that asked
+  on its own was refused.)
+- **The screen chooser** (ADR-0066). Any program of the session may make
+  the shell ask which monitor to share; the answer is only one of the
+  output names it offered, and the capture question still follows.
 - **The lock screen and the login screen** run a restricted set: they
   show the state of the network and the battery, change nothing but the
   volume and the brightness (with the keys, since ADR-0062; the desktop
   shell ignores those keys while the session is locked), own no bus name,
-  and register no agent. They show account pictures read only as regular
+  and register no agent (not the secret, pairing or polkit agent). They show account pictures read only as regular
   files of at most 8 MB, decoded within 8192 pixels on a side; the login
   screen reads only AccountsService's copies.
 - **GSettings** (ADR-0062): the desktop shell sets two keys of the user's
@@ -202,6 +225,73 @@ to NetworkManager, BlueZ, UPower, logind and the sound server.
 
 None of this has run against the real daemons; the polkit helper
 protocol in particular is tested against a stand-in only.
+
+### Work and school accounts
+
+ADR-0065. A device joins an Active Directory, Samba AD, Microsoft Entra
+Domain Services or FreeIPA domain through `boswas-sysops` (`realm-join`,
+an administrator's polkit question), never through realmd's own package
+installation.
+
+- **The joining account's password** reaches the helper on its standard
+  input and `realm join` through a pipe; it is never in arguments, the
+  environment or a log.
+- **Signing in without the network.** SSSD keeps the credentials of the
+  people who signed in (root-only, in its cache); they do not expire, and
+  after five failed offline attempts the next one waits five minutes.
+- **Logon rights.** SSSD's Group Policy check stays enforcing; the login
+  and lock screens count as interactive logons. Who may sign in is set
+  with `realm-permit` (everyone, listed users and groups, nobody).
+- **Homes** of domain accounts are created at the first sign-in with mode
+  0700, only below `/home` (`/home/user@domain`).
+- **Kerberos single sign-on in Firefox** only to sites under the domain,
+  without delegation.
+- **Expired passwords** of domain accounts are changed at the login and
+  lock screens through `/etc/pam.d/boswas-password`, which reaches SSSD
+  only, so the domain's password rules apply.
+- **The dashboard's single sign-on** (Control Plane): OpenID Connect with
+  PKCE, RS256 only, every claim checked; sessions in memory as hashes;
+  the client secret in systemd's credential store; local operator tokens
+  stay as the break-glass access.
+
+### Screen reader
+
+ADR-0068. The screen reader (Orca, `[screen_reader] command`, system
+files only) is the one program that receives keys through the compositor
+outside Wayland, through `org.freedesktop.a11y.KeyboardMonitor` on the
+session bus. A call is answered only when the caller's process ID, as the
+bus daemon recorded it for the connection from the kernel's peer
+credentials, is that of the child the compositor started as the screen
+reader and has not yet reaped; everyone else gets `AccessDenied`. Grabs
+end when it stops or leaves the bus, and Super+Ctrl+Enter is never
+grabbed.
+
+**Remaining risk:** Orca runs Python files the user can write
+(`~/.local/share/orca/`), so an unsandboxed program of the same user can
+run code inside it and read the keyboard, as on GNOME. On the login
+screen Orca runs as the greeter's account and hears the password's
+keystrokes, as GDM's Orca does.
+
+**The accessibility tree.** Once accessibility is on, the shell publishes
+what its surfaces show over AT-SPI (passwords only as bullets), and every
+Qt program publishes its tree whether or not a screen reader runs
+(`QT_LINUX_ACCESSIBILITY_ALWAYS_ON`). AT-SPI does not separate the
+programs of one user: any of them can read those trees.
+
+### Printing, scanning and security keys
+
+ADR-0067. Printers are added, removed and their jobs cancelled through
+cups-pk-helper, Debian's root D-Bus service for CUPS, which asks polkit:
+an administrator for printers and other people's jobs, nobody for one's
+own. New printers are never shared. Reading uses CUPS's clients as the
+user. What printers and scanners report about themselves is untrusted:
+shortened, stripped of control characters, never on a command line except
+as a checked value. A token maker's PKCS#11 module is registered for a
+user only when the library and its folders are owned by root and writable
+by nobody else. The firewall's discovery rule accepts forged mDNS answers
+from a host on the same link (a fake printer could collect print jobs)
+and, for 10 seconds after a probe, a spoofed WS-Discovery reply: the usual
+risks of DNS-SD on a local network.
 
 ### System applications and Settings
 
@@ -277,8 +367,10 @@ desktop yet, and none has had a security review.
 - If the lock screen exits or crashes, the session stays locked and blank
   and the lock screen is started again after three seconds.
 - The lock screen checks the password of the user who owns the session
-  with PAM service `boswas-lock` (`common-auth`, `common-account`). An
-  expired or locked account does not unlock. The typed password is kept in
+  with PAM service `boswas-lock` (`common-auth`, `common-account`). A
+  locked account does not unlock; an expired password of a domain account
+  is changed first (new password twice, ADR-0065), that of a local
+  account does not unlock. The typed password is kept in
   memory that is wiped, is shown as dots and is never logged. The
   compositor never sees it.
 - Any program of the user may lock (`boswas-compositor --send lock`); the
@@ -318,7 +410,13 @@ desktop yet, and none has had a security review.
   shortcut, no lock, and the greeter as its only trusted program.
 - The greeter sends the user name and the password to greetd over greetd's
   socket once and wipes its copy; greetd runs PAM and starts the session as
-  the user.
+  the user. "Other user" passes a typed name on as the password database
+  knows it (`DOMAIN\name` becomes `name@domain`); an expired domain
+  password is changed by the greeter itself, unprivileged, through
+  `boswas-password` (ADR-0065).
+- Since ADR-0068 every start of the login screen runs a private
+  `dbus-daemon` for it (when the greeter's account has no session bus), so
+  that Super+Ctrl+Enter can start the screen reader there.
 - The shipped `/etc/boswas/greetd.toml` signs nobody in automatically (the
   build fails otherwise). Only the live medium adds an automatic login for
   the live user, at boot.
@@ -357,7 +455,11 @@ a real boot (QEMU or hardware) or against a real system service: the DRM
 and input path, greetd login and PAM on the image, suspend and resume,
 the boot screen on an encrypted disk, polkit, NetworkManager and BlueZ,
 the portal, and the confinement of Weather's update under a real systemd
-user manager. No external security review has taken place. The full list
+user manager. Round 8 (ADR-0065 to ADR-0069) added runs against a Samba AD
+domain controller, a private CUPS, Orca 48.1, apt with signatures and the
+Control Plane over mutual TLS in the sandbox; NetworkManager, BlueZ, the
+portal, cups-pk-helper and AppArmor enforcement still have not run. No
+external security review has taken place. The full list
 is in [verification.md](../architecture/verification.md).
 
 ## Live session
@@ -381,16 +483,26 @@ installed system never inherits the live user.
   browsers use Debian's profiles.
 - **Secure Boot:** not enforced as a policy; the device only reports its state.
 - **TPM:** not yet used to protect LUKS or device keys.
-- **Release artifacts:** not yet signed.
+- **Release artifacts:** not yet signed. The tooling exists (a signed
+  repository per channel, signed release files, an SBOM; ADR-0069); the
+  key ceremony and the repository server have not taken place, so no
+  release is signed and devices have no Boswas source.
 - **systemd units:** the device agent and the Control Plane are sandboxed;
   the per-user session agent only sets NoNewPrivileges (bubblewrap, which it
   starts through boswas-winapp, needs user namespaces).
 - **Device credentials:** the device key is a root-only file, not yet
-  TPM-backed. Device certificates last 365 days; renewal means re-enrollment.
+  TPM-backed. Device certificates last 365 days and are renewed with a new
+  key after two thirds of that (ADR-0069); a stolen key and certificate
+  can keep renewing until the device is retired, and an expired
+  certificate still means re-enrollment.
 - **Windows applications:** 64-bit and 32-bit (ADR-0022). The i386
   libraries of wine32 are a second library stack that Debian security
   updates must keep current.
-- **Direct Wine use:** running `/usr/bin/wine` directly is not mediated (it runs with the user's normal rights).
+- **Direct Wine use:** Debian's Wine loaders are denied outside the
+  sandbox by the `boswas-wine-direct` AppArmor profile unless policy
+  allows it (ADR-0069); a Wine binary a user copies into the home folder
+  is not blocked, and the profile has not yet run on a kernel with
+  AppArmor enforcing.
 - **Desktop, same-user programs:** the trust model separates applications
   from the shell at the protocol level. It is not a boundary against a
   program that runs **unsandboxed as the same user**. The configuration
@@ -410,8 +522,12 @@ installed system never inherits the live user.
   path is untested (see [Screen capture](#screen-capture)).
 - **Desktop, missing controls:** D-Bus screen-saver requests are not
   handled (`loginctl lock-session` is, while the shell runs); no
-  fingerprint or smart-card unlock; no limit on password attempts at the
-  lock screen beyond PAM's delay.
+  fingerprint or smart-card unlock (smart cards are used for signing
+  only); no limit on password attempts at the lock screen beyond PAM's
+  delay (offline domain sign-ins are slowed by SSSD).
+- **Desktop, screen reader and AT-SPI:** see [Screen reader](#screen-reader).
+- **External review:** no external security review or penetration test
+  has taken place.
 - **Desktop, verification:** the native desktop and the boot screen have
   not run on a real boot yet, and the shell's services and its polkit
   agent have not run against the real daemons (see above). Their Rust

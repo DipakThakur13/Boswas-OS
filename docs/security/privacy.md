@@ -25,6 +25,16 @@ only outbound connections the OS itself makes are:
   session, only once the user has added a place in Weather and only while
   the lock screen shows the weather (see
   [The desktop](#the-desktop-what-stays-in-the-users-home))
+- printer and scanner discovery on the local network (ADR-0067):
+  avahi-daemon's multicast DNS queries and its announcement of the
+  device's name when it starts, WS-Discovery probes when scanners are
+  looked for, and IPP and eSCL to the printers and scanners used. The
+  device answers no other host's mDNS query
+- on a device joined to a work or school domain (ADR-0065): DNS, LDAP and
+  Kerberos to the domain's controllers, for signing in, the cached
+  credentials and Group Policy logon rights
+- the Boswas repository, once an administrator has configured it with
+  its key (ADR-0069; none exists yet), like Debian's archive
 
 An **enrolled** device additionally talks to its Control Plane over mutual
 TLS, exactly as listed in "Device agent messages" below.
@@ -34,7 +44,7 @@ TLS, exactly as listed in "Device agent messages" below.
 | Category | Examples | Collected locally | Sent centrally | Who may see it |
 |----------|----------|-------------------|----------------|----------------|
 | Device management | OS build, device ID, enrollment state, hardware model, agent version, device state | `boswas-device status`, `boswas device status` | Enrolled devices: heartbeat, inventory (see below) | Control Plane operators (viewer and above), audited |
-| Security posture | Secure Boot, TPM, encryption, firewall, AppArmor and audit state | `boswas status` (on demand; the agent assesses it with each inventory) | Enrolled devices with `TELEMETRY_POLICY=security`: check results only | Control Plane operators |
+| Security posture | Secure Boot, TPM, encryption, firewall, AppArmor and audit state; since ADR-0069 also kernel hardening, the password policy, SSH hardening, core dumps, time synchronisation, direct Wine and whether the required EDR agent runs (the result, never what the EDR product records) | `boswas status` (on demand; the agent assesses it with each inventory) | Enrolled devices with `TELEMETRY_POLICY=security`: check results only | Control Plane operators |
 | Security events | Changes to identity files, sudoers, security config, kernel modules, clock | auditd log (root-only), max retention set by the journal policy | **Not forwarded** in 1.0~alpha3 (only the agent's own management and security events) | Local administrators |
 | Application inventory | Boswas packages and Windows apps | dpkg database; per-user WinCompat records (`~/.local/share/boswas/wine/<id>/app.json`) | Enrolled devices: application IDs, versions, statuses, states and installation **counts**, never user names | Control Plane operators |
 | User content | Documents, browser history, e-mail, files in /home | Never by Boswas OS | **Never** | Only the user (and company-approved backup, once defined) |
@@ -127,9 +137,40 @@ it when it starts.
   capture (`docs/security/baseline.md`). Pictures the user takes are
   saved to the user's Pictures folder. Neither Boswas OS nor the device
   agent captures the screen, and there is no remote command for it.
-- **Wi-Fi passphrases** typed in quick settings or in Control Center go
-  to NetworkManager, which stores the connection as it does for every
-  other tool.
+- **Wi-Fi passphrases and other network secrets** typed in quick
+  settings, in the shell's sign-in prompts or in Control Center go to
+  NetworkManager (ADR-0066). The shell keeps none of them: with "Remember"
+  NetworkManager stores the secret in its own storage, which only
+  administrators can read; without it the secret is asked for again next
+  time. Certificate files chosen in Settings are read once and their
+  content handed to NetworkManager.
+- **Work and school accounts** (ADR-0065): on a joined device SSSD keeps,
+  readable by root only, what lets the people who signed in before sign in
+  without the network (their cached credentials, names and groups). The
+  login screen lists those people, by name, to anyone at the device (at
+  most six, from the home folders `/home/name@domain`). Joining, leaving
+  and who may sign in are recorded in `/var/log/boswas/sysops.log`
+  (never the password). The domain's controllers see each sign-in, as
+  they do for any computer of the domain.
+- **The screen reader and the accessibility tree** (ADR-0068): while
+  accessibility is on, the shell publishes what its surfaces show
+  (notifications, Start's search, the clipboard and emoji panels while
+  they are open, dialogs; passwords only as bullets) on the session's
+  AT-SPI bus, and every Qt program publishes its tree there always. Any
+  program of the same user can read that bus; nothing is sent off the
+  device. The screen reader receives every keystroke while it runs, by
+  its purpose; on the login screen it runs as the greeter's account and
+  keeps its settings in memory only (the runtime directory). Boswas OS
+  does not record any of it.
+- **Printing and scanning** (ADR-0067): Control Center shows the queue
+  with the names of the user's own documents (other people's as
+  "unknown") and sends nothing anywhere; the default printer is the
+  user's own choice (`~/.cups/lpoptions`). Scanner saves where the user
+  saves. Security keys and smart cards are listed without serial numbers.
+- **Web apps** (ADR-0067): each installed web app has its own Chromium
+  profile (`~/.local/share/boswas/web-apps/ID`), with its own cookies
+  and sign-in, removed with the app. The managed Chromium policy turns
+  browser sign-in, sync and usage statistics off.
 - **The Boswas applications** keep their settings and state in the
   user's home, under `~/.config/<application id>/` and
   `~/.local/state/<application id>/` (for example
@@ -211,7 +252,8 @@ anything outside the list.
 | Enrollment (once) | Device ID, certificate request, OS versions, hardware model facts (vendor, model, firmware version, CPU model, memory, TPM version, boot mode; **no serial numbers**), profile, optional device name, the one-time token | Administrator action |
 | Heartbeat | Device ID, agent version, device state, applied policy version, inventory revision, number of pending results, time | `HEARTBEAT_INTERVAL` |
 | Inventory | OS versions, Boswas package versions, Windows applications aggregated over users (ID, version, status, architecture, state, number of installations, number running; **no user names**), Windows runtime health; with `standard` also CPU, memory, model, firmware version and disk size | `INVENTORY_POLICY` (off, minimal, standard) |
-| Status and compliance | Posture check IDs and results (`firewall: PASS`, …), compliance counts, OS versions, uptime, update channel | `TELEMETRY_POLICY` (none, security) |
+| Status and compliance | Posture check IDs and results (`firewall: PASS`, …; since ADR-0069 also `kernel-hardening`, `password-policy`, `ssh-hardening`, `core-dumps`, `time-sync`, `wine-direct`, `edr`), compliance counts, OS versions, uptime, update channel (the policy's, else `update.conf`'s) | `TELEMETRY_POLICY` (none, security) |
+| Certificate renewal (ADR-0069) | Device ID and a certificate request for a new key made on the device (`boswas-certificate-renewal/1`); once two thirds of the certificate's life have passed (with 365-day certificates about every eight months) | Always, while enrolled |
 | Events | Management actions and security events: remote installs, removals, launches and repairs, policy changes, policy refusals of remote commands | Always (only for management actions) |
 | Command results | Command ID, status, short typed facts (application ID, version, state, booleans), error code and message; **never program output or logs** | Always |
 
@@ -224,7 +266,15 @@ application: inventory is aggregated per device, and local launches are
 never reported.
 
 **Who sees what an administrator did:** every operator action is recorded
-with its actor in the Control Plane's hash-chained audit trail. On the
+with its actor in the Control Plane's hash-chained audit trail, which has
+signed checkpoints since ADR-0069. An operator who signs in through the
+organisation's OpenID Connect provider (ADR-0065) appears as
+`oidc:NAME`, the name taken from the ID token (`preferred_username`,
+`email`, `upn`, `name` or the subject); the sign-in and each refused
+sign-in (with its reason's code only) are recorded. Dashboard sessions are
+kept in the Control Plane's memory as hashes, for 8 hours by default, and
+end when the person signs out or the service restarts; no ID token is
+stored. On the
 device, `boswas-device commands` and the Compatibility Manager's activity
 list show the remote commands that were run.
 
@@ -232,7 +282,9 @@ list show the remote commands that were run.
 
 Boswas OS does **not** and will not implement:
 
-- keystroke logging
+- keystroke logging (the screen reader a person turns on receives the
+  keystrokes to read them aloud, ADR-0068; it is the person's own tool and
+  nothing is recorded or sent)
 - screen capture or screen recording by the system, by administrators or
   by the Control Plane (the user's own screenshots, and capture by a
   program the user allows each time, are functions of the desktop: see
