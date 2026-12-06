@@ -301,7 +301,8 @@ check "desktop: the Settings bridge is shipped, the shell is the polkit agent, a
 		'$extract/usr/libexec/boswas/boswas-services-bridge' --version | grep -q '^boswas-services-bridge ' &&
 		! grep -q polkit '$extract/usr/lib/systemd/user/boswas-session.target' &&
 		grep -qx 'org.freedesktop.impl.portal.ScreenCast=wlr' '$extract/usr/share/xdg-desktop-portal/boswas-portals.conf' &&
-		grep -qx 'chooser_type=none' '$extract/etc/xdg/xdg-desktop-portal-wlr/Boswas'" _ "$desktop_listing"
+		grep -qx 'chooser_type=dmenu' '$extract/etc/xdg/xdg-desktop-portal-wlr/Boswas' &&
+		grep -qx 'chooser_cmd=/usr/libexec/boswas/boswas-shell --choose-output' '$extract/etc/xdg/xdg-desktop-portal-wlr/Boswas'" _ "$desktop_listing"
 check "desktop: what the login screen cannot start without is a dependency, not a recommendation (polkit for the seat, a font and the font configuration, the logind PAM module)" \
 	bash -c "d=\$(dpkg-deb -f '$desktop_deb' Depends);
 		for p in polkitd fontconfig-config fonts-inter libpam-systemd greetd; do grep -qE \"(^|[ ,])\$p([ ,(]|\$)\" <<<\"\$d\" || exit 1; done"

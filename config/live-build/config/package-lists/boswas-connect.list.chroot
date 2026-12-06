@@ -1,0 +1,19 @@
+# Boswas OS - connections that work in an office
+#
+# Enterprise (802.1X) Wi-Fi and wired networks and VPNs, signed in to from
+# the shell's prompt (NetworkManager's secret agent) and set up in Control
+# Center. Each name was checked against Debian 13 (trixie) main.
+
+# 802.1X: NetworkManager talks to wpa_supplicant for WPA2/WPA3-Enterprise
+# Wi-Fi and for 802.1X on Ethernet (network-manager only recommends it).
+wpasupplicant
+
+# VPN plugins of NetworkManager (WireGuard is built into NetworkManager).
+# The GNOME parts (network-manager-*-gnome) are not installed: they bring
+# GTK and, for OpenConnect, WebKit; the shell asks for the secrets itself
+# and signs in to OpenConnect servers with openconnect --authenticate.
+network-manager-openvpn
+network-manager-openconnect
+openconnect
+network-manager-vpnc
+network-manager-l2tp
