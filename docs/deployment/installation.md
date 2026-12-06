@@ -135,7 +135,10 @@ another computer, or a firmware setting that changes PCR 7.
 2. **Type the 48 digits.** The dashes are added for you; only digits are
    taken. A key that is too short shakes the field; a wrong key says
    "That recovery key did not work. Check its ID and try again." The
-   right key opens the disk and the start goes on.
+   right key opens the disk and the start goes on. (Where the installer's
+   passphrase was kept, `INSTALLER_PASSPHRASE="keep"`, the prompt names
+   the volume and the key's ID and takes either the passphrase or the
+   recovery key.)
 3. **After signing in:** if you changed the firmware or Secure Boot on
    purpose, open Settings > Privacy & security > Device encryption and
    choose **Seal again** (or run `pkexec /usr/libexec/boswas/sysops

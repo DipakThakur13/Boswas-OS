@@ -8081,11 +8081,11 @@ and what the boots showed). Round 8, after its second batch, 2026-12-06
 **Context.** Among the buyer's gaps: Boswas OS had "never run on real
 hardware or from its own image on Debian 13". That was so. No ISO had
 been built since the native desktop replaced Plasma; the last image that
-booted was the KDE Plasma image of 2026-11-12. The packages of the native desktop had been
-booted only on another distribution's base system (ADR-0044). The
-package lists of the native desktop and of round 8 had never been
-resolved by APT, and the
-QEMU boot test had been rewritten for the new desktop and never run.
+booted was the KDE Plasma image of 2026-11-12. The packages of the
+native desktop had been booted only on another distribution's base
+system (ADR-0044). The package lists of the native desktop and of round
+8 had never been resolved by APT, and the QEMU boot test had been
+rewritten for the new desktop and never run.
 Device encryption (ADR-0070) had run only in a lab without
 device-mapper, a boot or a firmware. And there was no way to tell
 whether a given laptop model works, short of trying everything by hand.
@@ -8202,8 +8202,9 @@ whether a given laptop model works, short of trying everything by hand.
     (EDID name, size, preferred mode and refresh range, and inside a
     session the mode, refresh rate, scale and adaptive sync the
     compositor uses); NVMe, SATA, USB, eMMC and virtio storage; Wi-Fi,
-    Ethernet and Bluetooth adapters with driver, firmware version
-    (`ethtool -i`) and radio switches; the firmware files a driver could
+    Ethernet and Bluetooth adapters with their drivers, the network
+    adapters' firmware versions (`ethtool -i`) and the radio switches;
+    the firmware files a driver could
     not load in this boot, with the Debian package that ships each (from
     the image's firmware index); sound (SOF or HDA), cameras (UVC, and
     MIPI cameras on an Intel IPU), fingerprint readers; batteries with
@@ -8369,9 +8370,10 @@ it. The image check refuses `notification-daemon` only. Not assigned yet.
   `--fail-on error,warning` clean on all 15 packages, both on the
   packages of 7a9e49f (`boswas-cli` and `boswas-sysops` were rebuilt
   afterwards for bd76c20 and 409d813 and not put through the stage
-  again); the static stage 94 at the worker and 93 on the merged tree
-  (a267ba1), where live-build is not installed, so the check that runs
-  `lb config` with HTTPS mirrors does not run; the image check and the
+  again); the static stage 94 on the build host, where live-build was
+  installed, and 93 on the merged tree (a267ba1), where it is not, so
+  the check that runs `lb config` with HTTPS mirrors does not run; the
+  image check and the
   firmware check in both builds; the boots above.
 - **Not verified:** physical hardware of any kind; `./test.sh`'s image
   stages and its scripted boot test, the `tpm` scenario among them; the
