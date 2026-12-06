@@ -290,19 +290,34 @@ def _renderer_from_log() -> dict:
     return {"renderer": renderers.pop() if len(renderers) == 1 else "mixed", "devices": found, "source": "journal"}
 
 
-def _compositor_outputs() -> list[dict] | None:
+def _compositor(command: str):
+    """The data of the running compositor's answer to ``command`` (its control socket answers
+    {"id": 1, "ok": true, "data": ...}); None outside a session or on any other answer."""
     if not os.environ.get("XDG_RUNTIME_DIR") or not os.environ.get("WAYLAND_DISPLAY"):
         return None
-    code, out = system.run(["boswas-compositor", "--send", "outputs"], timeout=10)
+    code, out = system.run(["boswas-compositor", "--send", command], timeout=10)
     if code != 0 or not out:
         return None
     try:
         doc = json.loads(out)
     except ValueError:
         return None
-    # The control socket answers {"id": 1, "ok": true, "data": [outputs]}.
-    doc = doc.get("data") if isinstance(doc, dict) and doc.get("ok") is True else None
+    return doc.get("data") if isinstance(doc, dict) and doc.get("ok") is True else None
+
+
+def _compositor_outputs() -> list[dict] | None:
+    doc = _compositor("outputs")
     return [o for o in doc if isinstance(o, dict)] if isinstance(doc, list) else None
+
+
+def _renderer() -> dict:
+    """What the desktop draws with: the running compositor says it ("renderer" in its version answer);
+    outside a session, or from a compositor that does not say, its messages of this boot."""
+    version = _compositor("version")
+    renderer = version.get("renderer") if isinstance(version, dict) else None
+    if renderer in ("gles", "pixman"):
+        return {"renderer": renderer, "devices": {}, "source": "compositor"}
+    return _renderer_from_log()
 
 
 def graphics_section(names: PciNames) -> dict:
@@ -319,7 +334,7 @@ def graphics_section(names: PciNames) -> dict:
             "boot_vga": _read(f"{dev}/boot_vga") == "1",
             "firmware_framebuffer_only": driver in ("simpledrm", "simple-framebuffer", "efifb", "vesafb"),
         })
-    renderer = _renderer_from_log()
+    renderer = _renderer()
     return {"gpus": gpus, "render_nodes": len([n for n in _listdir("/sys/class/drm") if n.startswith("renderD")]),
             "compositor": renderer}
 

@@ -59,13 +59,14 @@ Version of the boswas tool.
 The hardware certification report of this computer, read from /sys, /proc
 and the kernel messages without a network: model and firmware, CPU and
 memory, UEFI, Secure Boot and TPM, graphics devices with their drivers and
-whether the desktop draws with OpenGL ES or pixman (from the compositor's
-messages in the journal), displays with their refresh rates, NVMe, SATA and
-USB storage, Wi\-Fi, Ethernet and Bluetooth adapters with their drivers and
-firmware, firmware files a driver could not load (and the Debian package that
-ships each), sound (SOF or HDA), cameras, fingerprint readers, batteries,
-sleep states, the lid, the keyboard backlight, the posture checks, and a list
-of findings to look at before a model is certified. Without
+whether the desktop draws with OpenGL ES or pixman (as the running
+compositor says; outside a session, from its messages in the journal),
+displays with their refresh rates, NVMe, SATA and USB storage, Wi\-Fi,
+Ethernet and Bluetooth adapters with their drivers and firmware, firmware
+files a driver could not load (and the Debian package that ships each),
+sound (SOF or HDA), cameras, fingerprint readers, batteries, sleep states,
+the lid, the keyboard backlight, the posture checks, and a list of findings
+to look at before a model is certified. Without
 .B \-o
 the report is printed as Markdown (or JSON with
 .BR \-\-json );
