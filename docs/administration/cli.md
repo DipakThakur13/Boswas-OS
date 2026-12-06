@@ -71,8 +71,9 @@ $ boswas-status
 ```
 
 On an installed device booted with UEFI and Secure Boot on TPM 2.0
-hardware, Secure Boot, TPM, AppArmor, disk encryption and repository trust
-are all expected to report PASS.
+hardware, whose disk the TPM unlocks (ADR-0070), Secure Boot, TPM,
+AppArmor, disk encryption and repository trust are all expected to report
+PASS.
 
 Some checks need root. For example, `root-account` reads `/etc/shadow`:
 run `sudo boswas status` for the complete picture. Without root, those
@@ -136,6 +137,22 @@ compositor also locks before suspend and hibernate, and keeps the session
 locked if the lock screen crashes; `boswas-compositor --send lock` locks a
 running session from a script.
 
+### `secure-boot`, `tpm`, `disk-encryption` (ADR-0070)
+
+They read world-readable files root writes, each used only when root owns
+it and nobody else may write it: `/var/lib/boswas/disk/state.json`
+(`boswas-sysops`), `/var/lib/boswas/agent/recovery-key-escrow.json` (the
+device agent) and `/var/lib/boswas/agent/managed-security.conf` (the
+signed policy).
+
+| Check | Result |
+|-------|--------|
+| `secure-boot` | PASS when enabled. WARN when off, in legacy BIOS mode, or (UNKNOWN) when the variable cannot be read; **FAIL** for all three on an installed system whose signed policy sets `REQUIRE_SECURE_BOOT="yes"` (the device is `NON_COMPLIANT`). Unmanaged devices and the live session stay at WARN |
+| `tpm` | PASS when a TPM 2.0 unlocks the system disk (detail: the PCRs and bank). WARN without a TPM 2.0, with a TPM that is not used for the disk ("set up to unlock the disk at the next start" right after the installation), and when the last start needed the recovery key ("seal the protector again"). INFO in the live session |
+| `disk-encryption` | PASS on LUKS2; the detail names the protectors ("TPM (PCR 7), recovery key 1A2B3C4D (escrowed 2026-12-06), 1 passphrase"). WARN on LUKS1, without a recovery key, and on an enrolled device whose key is not escrowed yet. FAIL when `/` is not encrypted. INFO in the live session |
+
+Only the status of each check reaches the Control Plane, not its detail.
+
 ### `winapp-confinement`
 
 `winapp-confinement` reports whether the `boswas-winapp` AppArmor profile is
@@ -162,7 +179,7 @@ configuration and kernel state only.
 | `ssh-hardening` | No SSH server, or one with no root login, no passwords, no keyboard-interactive login, no X11 forwarding and at most 4 tries (the first value of each keyword counts, as for sshd) | FAIL for root, password or empty-password logins; WARN for the rest |
 | `core-dumps` | `fs.suid_dumpable = 0` | WARN |
 | `time-sync` | systemd-timesyncd, chrony, ntpsec, ntp or openntpd is active | WARN |
-| `wine-direct` | The `boswas-wine-direct` AppArmor profile is enforcing (as root) | WARN when `DIRECT_WINE="allow"` or the profile is not loaded or not enforcing; INFO without Wine or in the live session; UNKNOWN without root |
+| `wine-direct` | The `boswas-wine-direct` AppArmor profile is enforcing (as root). Its text says what that guards: Wine's loaders started directly (wine, a script, the runner outside its sandbox) stop at once; this stops casual use, not a determined user, since Wine started through the dynamic loader, in a user namespace or from a copy is not blocked | WARN when `DIRECT_WINE="allow"`, the profile is not loaded or not enforcing, or `/run/boswas-winapp` exists outside the sandbox; INFO without Wine or in the live session; UNKNOWN without root |
 
 ### `edr`
 

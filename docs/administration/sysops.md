@@ -2,8 +2,8 @@
 
 `boswas-sysops` is the only Boswas component that changes the system as root
 on behalf of a desktop user. Boswas Control Center (software, updates,
-storage, hardware, Android and Access work or school pages) and
-`boswas-android` start it as
+storage, hardware, Android, Access work or school and Device encryption
+pages), the compositor (Switch user) and `boswas-android` start it as
 
     pkexec /usr/libexec/boswas/sysops <operation> [arguments...]
 
@@ -17,10 +17,10 @@ section 1. This page covers administration and the security design.
 | Property | How |
 |----------|-----|
 | No standing privilege | Not setuid, no daemon, no D-Bus service. It runs only for the duration of one pkexec call and refuses to run unless it is root **and** `PKEXEC_UID` is set. |
-| Per-operation authorisation | One polkit action per operation (`com.boswas.sysops.<operation>`), selected by pkexec through the `exec.path` + `exec.argv1` annotations (supported by Debian 13's polkit 126). Read-only operations (`firmware-report`, `android-service`, `realm-discover`, `realm-status`): active local session. Everything else: administrator password (`auth_admin_keep`). Remote and inactive sessions: never. |
-| No arbitrary commands | The operation table in `boswas_sysops/cli.py` is the whole feature set. Child processes come only from `boswas_sysops/runner.py`, from twelve fixed absolute paths (`realm` and `sssctl` since ADR-0065), never through a shell, with stdin from `/dev/null` (the one exception: `realm join` gets the joining account's password through a pipe), a fixed environment and a timeout. Tests enforce all of this (`tests/test_policy_safety.py`). |
+| Per-operation authorisation | One polkit action per operation (`com.boswas.sysops.<operation>`), selected by pkexec through the `exec.path` + `exec.argv1` annotations (supported by Debian 13's polkit 126). Read-only operations (`firmware-report`, `android-service`, `realm-discover`, `realm-status`, `tpm-status`) and `switch-user` (it changes nothing of the system and acts only in front of the caller's own locked session): active local session. `recovery-key-show`: an administrator's password every time (`auth_admin`). Everything else: administrator password (`auth_admin_keep`). Remote and inactive sessions: never. |
+| No arbitrary commands | The operation table in `boswas_sysops/cli.py` is the whole feature set. Child processes come only from `boswas_sysops/runner.py`, from fifteen fixed absolute paths (`realm` and `sssctl` since ADR-0065; `cryptsetup`, `clevis` and `loginctl` since ADR-0070 and ADR-0071), never through a shell, with stdin from `/dev/null` (the exceptions: `realm join` gets the joining account's password through a pipe, and the keyed disk commands, `cryptsetup open --test-passphrase`, `luksAddKey`, `luksKillSlot`, `token import` and `clevis luks bind`, get their key on stdin or a pipe descriptor), a fixed environment and a timeout. Tests enforce all of this (`tests/test_policy_safety.py`). |
 | Validated arguments | Package names `^[a-z0-9][a-z0-9+.-]{0,99}(:(amd64\|i386\|all))?$`, at most 50; Flatpak remote names; absolute normalised paths; domain names, account and group names, organisational units and computer names (ADR-0065). |
-| Secrets | Only `realm-join` takes one: the joining account's password, the first line of standard input (at most 1024 bytes). It is never in arguments, the environment, messages, results or the log, and is masked in tool output that is passed on. |
+| Secrets | `realm-join` takes the joining account's password, and `tpm-enroll`, `tpm-reseal` and `recovery-key-rotate` with `--key-on-stdin` take the disk's passphrase or recovery key, as the first line of standard input (at most 1024 bytes). A secret is never in arguments, the environment, messages, results or the log, and is masked in tool output that is passed on; an unexpected error of the disk operations is reported without its text. Only `recovery-key-show` returns a secret, in its result. |
 | Signature verification kept | `APT::Get::AllowUnauthenticated=false`; no `--allow-*` option, no dpkg `--force-*` except conffile handling (`--force-confdef`, `--force-confold`). Flatpak remotes carry their signing key; the Waydroid keyring must match a pinned fingerprint. |
 | Policy | Every change is simulated first (`apt-get -s`). Refused: installing packages Boswas excludes (the image build's exclusion list), removing protected packages directly or as a side effect (Boswas components, Essential/required packages, kernel, GRUB, shim, cryptsetup, desktop core, security baseline, APT, dpkg). |
 | Local packages | `apt-install-local` opens the file without following symlinks, requires a regular file owned by the requesting user (or root), at most 2 GB, starting with the `.deb` magic, copies it into a fresh root-only directory under `/var/cache/boswas/sysops` (0700) and inspects and installs only that copy. The result states that its origin was not verified. Policy `LOCAL_DEB` can turn it off. |
@@ -48,8 +48,8 @@ installs itself. A join writes, besides realmd's own configuration:
 
 | File | Mode | What |
 |------|------|------|
-| `/etc/sssd/conf.d/50-boswas-DOMAIN.conf` | 0600 | Cached credentials (offline sign-in; 5 failures, then 5 minutes), Group Policy logon rights for the login and lock screens (Active Directory), InfoPipe for `realm-status` |
-| `/etc/firefox-esr/boswas-sso.js` | 0644 | Kerberos sign-in in Firefox ESR to sites under `.DOMAIN` (where Firefox ESR is installed) |
+| `/etc/sssd/conf.d/50-boswas-DOMAIN.conf` | 0600 | Cached credentials (offline sign-in for `OFFLINE_SIGN_IN_DAYS` days; 5 failures, then 5 minutes), homes always `/home/user@domain` (`override_homedir`), Group Policy logon rights for the login and lock screens (Active Directory), InfoPipe for `realm-status` |
+| `/etc/firefox-esr/boswas-sso.js` | 0644 | Kerberos sign-in in Firefox ESR to the domain's https sites only (`https://DOMAIN`; where Firefox ESR is installed) |
 | `/var/lib/boswas/identity/domain.conf` | 0644 | The domain's name for the login screen and Control Center |
 
 `realm-leave` removes these three only where they carry the helper's
@@ -57,6 +57,67 @@ mark; the computer account stays in the directory until an administrator
 deletes it there. A failed join says why in `data.reason` (credentials,
 permission, clock, unreachable, packages, already-joined, unsupported,
 other). The contract is in `platform-contracts.md`, section 1.
+
+Since the internal security review of round 8: what the domain controller
+reports (the domain's and the realm's names, the server software) is
+validated, and a join goes ahead only when the discovered domain is the
+one typed (a controller's host name typed instead of the domain is
+refused, with a message naming the domain to type). **How long people can
+sign in without the network** is `OFFLINE_SIGN_IN_DAYS` in
+`/etc/boswas/identity.conf` (a conffile of `boswas-identity`; 30 by
+default, counted from the last sign-in or unlock while the domain could
+be reached; 0 means no limit, as Windows' cached sign-ins; an invalid
+value means 30, with a warning). It is written into the SSSD drop-in when
+the device joins: to change it on a joined device, leave and join again.
+
+## Device encryption (ADR-0070)
+
+| Operation | Who | What |
+|-----------|-----|------|
+| `tpm-status [--check-tpm]` | active session | The encryption of the system disk (`/var/lib/boswas/disk/state.json`); `--check-tpm` asks the TPM to unseal now |
+| `tpm-enroll [--remove-passphrase] [--key-on-stdin]` | administrator | TPM unlock on: a recovery key when there is none, then a TPM protector sealed to the policy's PCRs; with `--remove-passphrase` the passphrases go |
+| `tpm-reseal [--key-on-stdin]` | administrator | Seal the TPM protector again to the current Secure Boot state (after a firmware or Secure Boot change made a boot ask for the recovery key) |
+| `recovery-key-rotate [--key-on-stdin]` | administrator | A new recovery key replaces the old one; the device agent escrows it |
+| `recovery-key-show` | administrator, every time | The recovery key, to write down, print or save to a removable drive |
+
+The device keeps a root-only copy of its recovery key on the encrypted disk
+(`/var/lib/boswas/disk/private/recovery-key.json`), so the operations need
+no typed key; without it they answer `NOT_ALLOWED` (`reason`
+`key-required`) and take the disk's passphrase or recovery key on standard
+input (`--key-on-stdin`). Every change adds and verifies the new protector
+before an old one goes; one change at a time (`LOCKED`).
+
+The policy is `/etc/boswas/disk-encryption.conf` (a conffile):
+`TPM_PROTECTOR` (`auto`, the default, seals at the first boot after the
+installation; `off` keeps the installer's passphrase), `TPM_PCRS` (`"7"`;
+add 4, 9 or 14 for a stricter binding, at the price of the recovery key
+after boot loader or kernel updates until the protector is sealed again)
+and `INSTALLER_PASSPHRASE` (`remove` or `keep`). A signed Control Plane
+policy's `security.tpm_pcrs` wins over the local `TPM_PCRS`. A change
+applies at the next sealing (`tpm-reseal`).
+
+Two root units, started without a person: `boswas-disk-encryption.service`
+(every boot: finishes the installation's set-up, seals the TPM protector
+and removes the installer's passphrase, writes the state) and
+`boswas-recovery-key-rotate.service` (started by the device agent after an
+administrator retrieved the escrowed key). The installer's late step is
+`/usr/lib/boswas/installer/disk-protect`.
+
+**After the recovery key was needed at boot** (the boot screen asked for
+it; the desktop says so after sign-in): if the firmware or Secure Boot was
+changed on purpose, run Control Center's "Seal again" or `pkexec
+/usr/libexec/boswas/sysops tpm-reseal`; if not, find out why before
+sealing again, because the TPM refuses exactly when the start-up changed.
+
+## Switch user (ADR-0071)
+
+`switch-user` (no arguments) is started by the compositor after it locked
+the session for Switch user (`[switch_user] command`). It refuses
+(`NOT_ALLOWED`) unless logind's session in front of seat0 is the caller's
+own local, active, graphical session and locked (LockedHint), and then
+starts `boswas-switch-greeter@N.service` (N 1 to 4; `LOCKED` when four
+login screens run): a second greetd on the next free virtual terminal. A
+slot whose login screen failed is reset first.
 
 ## Flatpak remotes
 
@@ -116,7 +177,8 @@ before the entries were hidden).
 | `LOCKED` | another package manager (often `unattended-upgrades`) is running; wait |
 | `NETWORK` | a download failed; `apt-refresh` lists the sources that failed in `data.errors` |
 | `UNTRUSTED` | a repository signature or a pinned key did not verify; nothing was installed |
-| `NOT_ALLOWED` | Boswas policy (excluded/protected package, `apps.conf`); `realm-join` while the device already belongs to a domain |
-| `UNSUPPORTED` | e.g. `realm-join` for a server that is neither Active Directory nor FreeIPA, or with software missing (`data.missing_packages`) |
+| `NOT_ALLOWED` | Boswas policy (excluded/protected package, `apps.conf`); `realm-join` while the device already belongs to a domain, or when the domain found is not the one typed; a disk operation without a key (`key-required`) or with a wrong one (`key-wrong`); `switch-user` when the session in front is not the caller's own locked one |
+| `UNSUPPORTED` | e.g. `realm-join` for a server that is neither Active Directory nor FreeIPA, or with software missing (`data.missing_packages`); `tpm-enroll` without a TPM 2.0 or on a disk that is not LUKS2 |
+| `LOCKED` (disk, switch user) | another device-encryption change is running; four Switch user login screens are open already |
 
 Every invocation is in `/var/log/boswas/sysops.log`.

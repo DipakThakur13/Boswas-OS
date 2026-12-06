@@ -24,6 +24,7 @@ checkpoints, certificate renewal, and a web dashboard with single sign-on.
    │                                                                        │
    │ service.py: device registry · heartbeat · inventory · typed commands    │
    │             · application catalog · artifacts · policies · events       │
+   │ escrow.py:  escrowed disk recovery keys (ciphertext only)               │
    │ pki.py:     server CA · device CA · TLS certificate · Ed25519 keys      │
    │ store.py:   SQLite (WAL), hash-chained events                           │
    │ audit.py:   signed checkpoints of the event chain                       │
@@ -59,6 +60,20 @@ sudo systemctl enable --now boswas-control-plane.service
     (`keys/audit-signing.{key,pub}`; an older installation gets it at the
     first checkpoint);
   - the database and the signed `default` policy.
+- **The escrow key of disk recovery keys** (ADR-0070) is made separately,
+  as root, once: `sudo boswas-cp escrow init [--private-key FILE]`. The
+  private key (RSA-3072) goes to `ESCROW_PRIVATE_KEY_FILE`, by default
+  `/etc/credstore/boswas-cp.recovery-escrow-key` (0600, directory 0700,
+  outside the data directory), which the service receives through
+  systemd's `ImportCredential=boswas-cp.recovery-escrow-key`; the public
+  key to `keys/recovery-escrow.pub` in the data directory. Restart the
+  service; devices escrow their keys at their next heartbeat. The key is
+  never replaced (a second `escrow init` only prints its ID), so that
+  every escrowed key stays readable: **back the private key up offline**.
+  Without it nobody can read an escrowed key; with it and a copy of the
+  database, anybody can. Without the private key on the server devices
+  still escrow (they need the public key only), and keys are retrieved
+  with `boswas-cp recovery-key show` on a host that has it.
 - **Devices pin the server CA:** `boswas-cp ca-certificate` prints it;
   distribute it to devices as `CONTROL_PLANE_CA`.
 - **The service** runs as `boswas-cp`, with no capabilities and systemd
@@ -88,6 +103,7 @@ sudo systemctl enable --now boswas-control-plane.service
 | `MAX_UPLOAD_MB` | `4096` | Installer upload limit |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URL`, `OIDC_SCOPES`, `OIDC_ROLE_CLAIM`, `OIDC_ADMIN_VALUES`, `OIDC_OPERATOR_VALUES`, `OIDC_VIEWER_VALUES`, `OIDC_PROVIDER_NAME`, `OIDC_CA_FILE`, `OIDC_SESSION_HOURS`, `OIDC_CLIENT_SECRET_FILE` | empty issuer: none | Single sign-on for the dashboard; see [Single sign-on](#single-sign-on-for-the-dashboard) |
 | `CHECKPOINT_EVERY_EVENTS`, `CHECKPOINT_INTERVAL_SECONDS` | `100`, `3600` | A signed audit checkpoint after this many new events, and at least this often while there are new events |
+| `ESCROW_PRIVATE_KEY_FILE` | `/etc/credstore/boswas-cp.recovery-escrow-key` | The escrow private key of disk recovery keys, read only without the systemd credential `boswas-cp.recovery-escrow-key` (ADR-0070) |
 
 ### Administration (`boswas-cp`, on the server)
 
@@ -101,7 +117,14 @@ boswas-cp policy publish policy.json
 boswas-cp device list | retire DEVICE_ID
 boswas-cp events list | verify
 boswas-cp audit verify [--checkpoints FILE] [--public-key FILE] | checkpoint | export [--output FILE] | public-key
+boswas-cp escrow init [--private-key FILE]                    # as root, once (ADR-0070)
+boswas-cp recovery-key list [--device DEVICE_ID] [--key-id ID]   # ID: the 8 digits shown at boot, or all 32
+boswas-cp recovery-key show DEVICE_ID KEY_ID --reason TEXT        # audited; the device replaces the key
 ```
+
+`recovery-key show` needs the whole 32-digit key ID (from `list`) and a
+reason of 10 to 500 characters, and is recorded with the actor
+`local-admin:<SUDO_USER, or root>`.
 
 Reference: `boswas-cp(1)`.
 
@@ -127,7 +150,7 @@ Reference: `boswas-cp(1)`.
   |------|-----|
   | viewer | Read everything |
   | operator | Also create and cancel commands |
-  | admin | Also manage the catalog, policies, enrollment tokens, operators and devices |
+  | admin | Also manage the catalog, policies, enrollment tokens, operators and devices, and retrieve escrowed disk recovery keys (ADR-0070) |
 
 - **Single sign-on** (ADR-0065): operators may sign in to the dashboard
   with the organisation's OpenID Connect provider instead; see below.
@@ -145,7 +168,13 @@ authorization code flow.
 - **Flow:** authorization code with PKCE (S256); the state is single-use,
   ten minutes, bound to the browser by a cookie; the ID token's signature
   (the provider's published keys), issuer, audience and `azp`, times and
-  nonce are checked. Multi-tenant Entra issuers are not supported: name
+  nonce are checked. Sign-ins in progress are limited to 10 per client
+  (an IPv4 address or an IPv6 /64) and 10,000 in all; a new one pushes out
+  the oldest instead of being refused, so nobody can lock others out of
+  single sign-on by starting sign-ins without credentials (since the
+  internal security review of round 8; someone with very many addresses
+  starting more than 10,000 within another person's sign-in can still
+  make that person start again). Multi-tenant Entra issuers are not supported: name
   one tenant (`https://login.microsoftonline.com/<tenant ID>/v2.0`).
 - **Roles:** the claim `OIDC_ROLE_CLAIM` (`groups`, or `roles` for
   application roles, which Entra ID recommends for users in many groups)
@@ -162,10 +191,14 @@ authorization code flow.
   secret works without one (a public client).
 - **Break-glass:** the local operator tokens keep working when the
   provider cannot be reached.
-- **Audit:** each sign-in (`OPERATOR_CHANGED`, `signed-in`, actor
-  `oidc:NAME`) and each refusal (`SECURITY_EVENT`, `sign-in-refused`,
-  with the reason's code); refusals count towards the per-address
-  throttle.
+- **Audit:** each sign-in (`OPERATOR_CHANGED`, `signed-in`, with the
+  provider's issuer and subject) and each refusal (`SECURITY_EVENT`,
+  `sign-in-refused`, with the reason's code); refusals count towards the
+  per-address throttle. The actor is `oidc:NAME#REF`: NAME the display
+  claim (`preferred_username`, `email`, `upn`, `name` or the subject),
+  REF the first 16 hex digits of the SHA-256 of `issuer#subject`, so two
+  people with the same display name, or a person who changed theirs, are
+  told apart (since the security review).
 
 The routes are in `docs/architecture/platform-contracts.md`, section 5.
 
@@ -178,8 +211,10 @@ Requests and responses are JSON; errors are `{"error": {"code", "message"}}`.
 | Method and path | Purpose |
 |-----------------|---------|
 | `POST /enroll` | One-time token and CSR in; device certificate and pinned policy key out (no client certificate needed) |
-| `POST /devices/{id}/heartbeat` | Liveness. Returns the current policy version, pending commands, next interval, inventory request |
-| `POST /devices/{id}/certificate` | Certificate renewal (ADR-0069): a CSR for a new key in, a new certificate out, over the current, unexpired certificate. Refused for the current key (`KEY_REUSED`), an expired certificate (`CERTIFICATE_EXPIRED`: enroll again) and a retired device. The replaced certificate works until the device first uses the new one |
+| `POST /devices/{id}/heartbeat` | Liveness. Returns the current policy version, pending commands, next interval, inventory request, and `recovery_key_rotation` while a retrieved recovery key is still the device's (ADR-0070) |
+| `POST /devices/{id}/certificate` | Certificate renewal (ADR-0069): a CSR for a new key in, a new certificate out, over the current, unexpired certificate. Refused for the current key (`KEY_REUSED`, keys compared in a canonical encoding), an expired certificate (`CERTIFICATE_EXPIRED`: enroll again) and a retired device. The replaced certificate works until the device first uses the new one. Since the security review a renewal is accepted only while the presented certificate is still the device's current or hand-over one, checked in the same transaction as the update: a re-enrolment or retirement during a renewal wins (`CERTIFICATE_REVOKED`), so a stolen certificate cannot outlive a re-enrolment |
+| `GET /devices/{id}/recovery-key-escrow` | The escrow public key, its ID and algorithm (ADR-0070); 404 `ESCROW_NOT_CONFIGURED` without one |
+| `POST /devices/{id}/recovery-keys` | A disk recovery key, as RSA-OAEP ciphertext (`boswas-recovery-key-escrow/1`); stored as ciphertext only, checked by decryption where the server holds the private key; a newer key of the same volume supersedes the older ones |
 | `PUT /devices/{id}/inventory` | Allowlisted inventory |
 | `POST /devices/{id}/status`, `POST /devices/{id}/compliance` | Posture (TELEMETRY_POLICY=security) |
 | `POST /devices/{id}/events` | Device events |
@@ -203,6 +238,8 @@ Requests and responses are JSON; errors are `{"error": {"code", "message"}}`.
 | `GET /commands`, `GET /events`, `GET /applications`, `GET /artifacts`, `GET /policies[/{name}]` | viewer |
 | `POST /applications`, `DELETE /applications/{id}`, `POST /artifacts`, `POST /policies` | admin |
 | `GET /events/verify`, `GET/POST /enrollment-tokens`, `POST /enrollment-tokens/{id}/revoke`, `GET/POST /operators`, `POST /operators/{name}/disable` | admin |
+| `GET /recovery-keys` (`device_id`, `key_id`: 8 or 32 hex digits, `state`), `GET /devices/{id}/recovery-keys` | viewer: IDs, dates, who retrieved a key and when; never a key (ADR-0070) |
+| `POST /devices/{id}/recovery-keys/{key_id}/retrieve` | admin, with `{"reason": "..."}` (10 to 500 characters): the key, `Cache-Control: no-store`; audited before it is answered, and the device is asked to replace it |
 
 ## Typed commands
 
@@ -285,9 +322,14 @@ written straight into the database.
     default, or `allow`: Wine outside the sandbox), `updates.channel`
     (`dev`, `qa`, `stable`: the device's APT channel) and
     `security.required_edr` (the EDR agent `boswas status` requires:
-    `mdatp`, `wazuh-agent`, `falcon-sensor` or a systemd service name).
-    They are left out unless set, so older agents keep accepting policies
-    without them; an older agent refuses a policy that uses them.
+    `mdatp`, `wazuh-agent`, `falcon-sensor` or a systemd service name);
+    since ADR-0070 `security.require_secure_boot` (`true`: an installed
+    device with Secure Boot off fails its `secure-boot` check, is
+    `NON_COMPLIANT` and its desktop says so) and `security.tpm_pcrs` (the
+    PCRs a device seals its disk's TPM protector to: 7, plus any of 4, 9
+    and 14; applied at the next sealing). They are left out unless set, so
+    older agents keep accepting policies without them; an older agent
+    refuses a policy that uses them.
 - **Validation:** `require_apparmor` must be true; invalid policies are
   refused when published.
 
@@ -301,8 +343,12 @@ written straight into the database.
     `COMMAND_COMPLETED`, `COMMAND_FAILED`, `COMMAND_CANCELLED` (an
     operator cancelled a queued command);
   - security: `SECURITY_EVENT` (refused enrollments, rejected policies and
-    commands, retirements, maintenance changes, refused single sign-ons);
-    `CERTIFICATE_RENEWED` (ADR-0069);
+    commands, retirements, maintenance changes, refused single sign-ons,
+    renewals refused because the certificate was replaced, failed
+    recovery-key retrievals); `CERTIFICATE_RENEWED` (ADR-0069);
+    `RECOVERY_KEY_ESCROWED`, `RECOVERY_KEY_RETRIEVED` (who, the key's short
+    ID, the volume, the reason) and `RECOVERY_KEY_ROTATED` (ADR-0070; never
+    a key or a ciphertext);
   - administration: `CATALOG_UPDATED`, `ARTIFACT_UPLOADED`,
     `ENROLLMENT_TOKEN_CREATED`, `OPERATOR_CHANGED`, `DEVICE_UPDATED`,
     `DEVICE_RETIRED`.
@@ -346,7 +392,11 @@ written straight into the database.
     its Compliance panel with "Endpoint detection and response" and the
     new posture checks, the policy editor's "Device security and
     updates" (update channel, required EDR agent, direct Wine), the audit
-    page with the checkpoint verification, and "Sign in with PROVIDER".
+    page with the checkpoint verification, and "Sign in with PROVIDER";
+    since ADR-0070 the Recovery keys page (find a key by the 8 digits the
+    device's boot screen shows), the device's recovery-key panel, the
+    retrieve dialog with its reason field (administrators only), and
+    "Require Secure Boot" and the TPM's PCRs in the policy editor.
 - **Remote actions** on a device's applications create audited typed
   commands; there is no terminal or free-text command anywhere.
 - **Hardening:**
@@ -361,9 +411,10 @@ written straight into the database.
 | Suite | What it proves |
 |-------|----------------|
 | `control-plane/tests/test_cp_service.py` (27) | Enrollment (single-use, expiring, revocable and device-bound tokens; forced subject; client-auth only; refusals audited; secrets hashed); registry, re-enrollment and retirement; heartbeat and offline sweep; privacy of device documents; typed commands, lifecycle, expiry, cancellation, idempotency, policy limits; 32-bit catalog entries; policies; policy status and security events in the summary; retired devices read-only; hash chain; operators and roles |
-| `control-plane/tests/test_cp_oidc.py` (25) | Single sign-on against a stand-in provider over HTTPS with openssl-signed tokens: the flow, PKCE, state binding, every refusal (signature, algorithm, key, issuer, audience, nonce, expiry, reused state, no role, too many groups), the hand-off cookie, sessions and sign-out (ADR-0065) |
+| `control-plane/tests/test_cp_oidc.py` (30) | Single sign-on against a stand-in provider over HTTPS with openssl-signed tokens: the flow, PKCE, state binding, every refusal (signature, algorithm, key, issuer, audience, nonce, expiry, reused state, no role, too many groups), the hand-off cookie, sessions and sign-out (ADR-0065); since the security review, 1,000 starts without credentials not keeping anyone else out, the per-client limit by address and IPv6 /64, and the actor of two accounts with one display name |
 | `control-plane/tests/test_cp_audit.py` (13) | Checkpoints and `audit verify`: edited, removed and reordered events, a recomputed chain, deleted and forged checkpoints, a rewrite re-signed on the server caught by an external copy (ADR-0069) |
-| `control-plane/tests/test_cp_renewal.py` (6), `test_cp_policy_settings.py` (2), `test_cp_fuzz.py` (3) | Renewal's refusals and hand-over; the optional policy settings; random and mutated documents against the API (ADR-0069) |
-| `control-plane/tests/test_cp_integration.py` (11) | The real device agent against the real Control Plane over mutual TLS: enrollment, heartbeat, inventory, policy, commands, a remote install with the installer downloaded over mutual TLS, a rogue command rejected by the device, outage and recovery, retirement, authentication and authorisation, device and operator ports serving disjoint APIs, HTTP hygiene; certificate renewal over real mutual TLS (the old certificate refused once the new one was used; expiry leading to re-enrolment) |
+| `control-plane/tests/test_cp_renewal.py` (10), `test_cp_policy_settings.py` (2), `test_cp_fuzz.py` (3) | Renewal's refusals and hand-over, and since the security review a re-enrolment and a retirement during a renewal, a renewal racing the first use of the new certificate, the same EC key in compressed form; the optional policy settings; random and mutated documents against the API (ADR-0069) |
+| `control-plane/tests/test_cp_recovery_keys.py` (8) | Escrow (ADR-0070): only ciphertext stored, bad documents refused, a server without an escrow key, retrieval by an administrator with a reason, audited, then the device's rotation; nothing released without the private key; unknown keys; the routes and their roles; a schema 2 database migrated to 3 |
+| `control-plane/tests/test_cp_integration.py` (13) | The real device agent against the real Control Plane over mutual TLS: enrollment, heartbeat, inventory, policy, commands, a remote install with the installer downloaded over mutual TLS, a rogue command rejected by the device, outage and recovery, retirement, authentication and authorisation, device and operator ports serving disjoint APIs, HTTP hygiene; certificate renewal over real mutual TLS (the old certificate refused once the new one was used; expiry leading to re-enrolment); the real agent escrowing its recovery key, its retrieval and the rotation that follows, and a policy requiring Secure Boot making the device `NON_COMPLIANT` (ADR-0070) |
 | `control-plane/tests/test_dashboard.py` (15) | Dashboard: CSP-compatible files, no inline code, token in session storage, every API path exists |
 | `tests/device/test_device_runtime.sh` | In the image with real Wine, and in the QEMU VM under AppArmor: the full device round trip |

@@ -189,15 +189,22 @@ sent only when `INVENTORY_POLICY` is not `off`, and only when it changes
 
 - `ProtectSystem=strict`, `ProtectHome=read-only`;
 - the single capability `CAP_DAC_READ_SEARCH`, to read users' WinCompat
-  records for the inventory;
+  records for the inventory and, since ADR-0070, the root-only copy of the
+  disk's recovery key (`/var/lib/boswas/disk/private/recovery-key.json`)
+  for escrow;
 - `NoNewPrivileges`, `MemoryDenyWriteExecute`, `SystemCallFilter=@system-service`;
 - writable state only in `/var/lib/boswas/agent` and `/var/lib/boswas/compat`.
   Since ADR-0069 a verified policy may also leave `managed-update.conf`
   (`CHANNEL`, for `boswas-apt-sources`) and `managed-security.conf`
-  (`REQUIRED_EDR`, for `boswas status`) there; after applying a policy,
+  (`REQUIRED_EDR`, for `boswas status`; since ADR-0070 also
+  `REQUIRE_SECURE_BOOT` and `TPM_PCRS`) there; after applying a policy,
   and after unenrolling, the agent asks systemd to start
   `boswas-apt-sources.service` and `boswas-wine-policy.service`, which
-  apply the channel and direct Wine as root.
+  apply the channel and direct Wine as root. Since ADR-0070 it also keeps
+  `recovery-key-escrow.json` (which recovery key the Control Plane holds;
+  no key) and, when the Control Plane asks for a retrieved key to be
+  replaced, `recovery-key-rotation.json`, and starts
+  `boswas-recovery-key-rotate.service`.
 
 Main loop:
 
@@ -243,6 +250,8 @@ delays heartbeats.
 | Device events | `POST /api/v1/devices/{id}/events` | `device-event-v1` | When they happen |
 | Policy | `GET /api/v1/devices/{id}/policy` | `signed-policy-v1` | When the heartbeat announces a new version |
 | Certificate renewal | `POST /api/v1/devices/{id}/certificate` | `certificate-renewal-v1` | Once two thirds of the certificate's validity have passed; hourly retries (ADR-0069) |
+| Escrow key | `GET /api/v1/devices/{id}/recovery-key-escrow` | | Before an escrow upload (ADR-0070) |
+| Recovery key escrow | `POST /api/v1/devices/{id}/recovery-keys` | `recovery-key-escrow-v1` | After a heartbeat, when the disk's current recovery key is not escrowed with this Control Plane: only RSA-OAEP ciphertext to its escrow key, bound to device, volume and key ID; retried after an hour, six hours while the Control Plane has no escrow key (ADR-0070) |
 | Commands | `GET /api/v1/devices/{id}/commands/pending` | `device-command-v2` | After each heartbeat |
 | Acknowledgement | `POST …/commands/{cid}/ack` | | `ACKNOWLEDGED`, then `RUNNING` |
 | Result | `POST …/commands/{cid}/result` | `command-result-v1` | Outcome |
@@ -386,7 +395,7 @@ OIDC client is the standard library). **Device identity ≠ user identity.**
 
 | Suite | What it proves |
 |-------|----------------|
-| `packages/boswas-device-agent/tests` (118 tests) | Identity persistence, races and reset; configuration validation; state machine; command validation, expiry, serialisation and idempotency; outbox, back-off; signed policies (a newly applied version is reported at once); privacy allowlists vs schemas; inventory (no serials, MAC addresses or user names; an unhealthy runtime is reported as such); daemon with an in-memory Control Plane (offline, revoked, maintenance, interrupted commands, token never stored); local API over real sockets including refusals for other users; session agent; boswas-winapp wrapper; CLI; certificate renewal and crash recovery, the optional policy settings and their managed files, random and mutated input to the parsers (ADR-0069) |
+| `packages/boswas-device-agent/tests` (127 tests) | Identity persistence, races and reset; configuration validation; state machine; command validation, expiry, serialisation and idempotency; outbox, back-off; signed policies (a newly applied version is reported at once); privacy allowlists vs schemas; inventory (no serials, MAC addresses or user names; an unhealthy runtime is reported as such); daemon with an in-memory Control Plane (offline, revoked, maintenance, interrupted commands, token never stored); local API over real sockets including refusals for other users; session agent; boswas-winapp wrapper; CLI; certificate renewal and crash recovery, the optional policy settings and their managed files, random and mutated input to the parsers (ADR-0069); the escrow of the disk's recovery key (only ciphertext leaves, the label binding it, retries, rotation requests, forgetting on unenrolment) and the Secure Boot and PCR settings (ADR-0070) |
 | `control-plane/tests` | Control Plane domain rules, and the real agent against the real Control Plane over mutual TLS (see control-plane.md) |
 | `tests/device/test_device_image.sh` | Image: packages, enabled units, no identity baked in, configuration validates, 64-bit and 32-bit Windows runtime (wine32:i386, i386 the only foreign architecture) |
 | `tests/device/test_device_runtime.sh` | Image, end to end with real Wine: local install/launch/stop/logs/repair/remove through the session agent, 32-bit and blocked refusals, enrollment, policy, remote install/launch/remove, 32-bit catalog refusal, policy blocks, offline operation, audit, clean shutdown |
