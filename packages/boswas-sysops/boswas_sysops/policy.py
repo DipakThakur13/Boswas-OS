@@ -32,6 +32,9 @@ EXCLUDED = frozenset({
     # root udev hook, and a second notification server.
     "system-config-printer", "system-config-printer-udev", "system-config-printer-common",
     "notification-daemon",
+    # Everything in trixie that provides notification-daemon (plasma-workspace is listed below).
+    "xfce4-notifyd", "dunst", "mako-notifier", "lxqt-notificationd", "mate-notification-daemon", "notify-osd",
+    "awesome", "cinnamon", "gnome-flashback", "gnome-shell", "lomiri", "phosh", "python3-jarabe",
     # Replaced by the native Boswas desktop (boswas-desktop) and the Boswas
     # boot screen (boswas-bootsplash); never installed beside them.
     "plasma-workspace", "plasma-desktop", "kde-plasma-desktop", "kwin-wayland", "kwin-x11", "sddm",

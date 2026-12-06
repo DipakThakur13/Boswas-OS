@@ -65,6 +65,15 @@ Package: notification-daemon
 Pin: release *
 Pin-Priority: -1
 
+# notification-daemon is also a virtual package. With the real one pinned out,
+# APT satisfied chromium-common's Recommends with xfce4-notifyd (a D-Bus
+# service for org.freedesktop.Notifications). Every package of trixie that
+# provides it stays out too (plasma-workspace is pinned above).
+Explanation: Boswas: packages that provide a second notification server
+Package: xfce4-notifyd dunst mako-notifier lxqt-notificationd mate-notification-daemon notify-osd awesome cinnamon gnome-flashback gnome-shell lomiri phosh python3-jarabe
+Pin: release *
+Pin-Priority: -1
+
 # KDE Plasma is replaced by the native Boswas desktop (boswas-desktop:
 # compositor, shell, lock and login screens; ADR-0026). The Plasma shell and
 # session, KWin, SDDM and their settings application must not come back
