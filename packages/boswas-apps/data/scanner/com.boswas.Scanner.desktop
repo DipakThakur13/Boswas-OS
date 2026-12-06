@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Scanner
+GenericName=Document Scanner
+Comment=Scan documents and pictures to PDF, PNG or JPEG
+Exec=boswas-scanner
+Icon=boswas-scanner
+Terminal=false
+StartupNotify=true
+StartupWMClass=com.boswas.Scanner
+Categories=Graphics;Scanning;Qt;
+Keywords=scan;scanner;document;feeder;flatbed;pdf;sane;escl;airscan;

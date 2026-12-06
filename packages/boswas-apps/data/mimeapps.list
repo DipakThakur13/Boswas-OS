@@ -5,7 +5,9 @@
 # administrator in /etc/xdg come first. The Windows programs and installers
 # are in boswas-mimeapps.list of boswas-compat-manager, which is read before
 # this file. Every type below is one its application declares in its desktop
-# entry (Firefox ESR: Debian's firefox-esr.desktop).
+# entry (Firefox ESR: Debian's firefox-esr.desktop; LibreOffice: Debian's
+# libreoffice-writer, -calc, -impress and -draw.desktop; Thunderbird:
+# Debian's thunderbird.desktop). CSV files stay with Text Editor.
 [Default Applications]
 # Pictures: Photos
 image/png=com.boswas.Photos.desktop
@@ -25,6 +27,34 @@ image/x-xbitmap=com.boswas.Photos.desktop
 image/x-xpixmap=com.boswas.Photos.desktop
 # Documents: Document Viewer
 application/pdf=com.boswas.DocumentViewer.desktop
+# Office documents: LibreOffice (Microsoft Office and OpenDocument formats)
+application/msword=libreoffice-writer.desktop
+application/vnd.ms-word=libreoffice-writer.desktop
+application/vnd.openxmlformats-officedocument.wordprocessingml.document=libreoffice-writer.desktop
+application/vnd.openxmlformats-officedocument.wordprocessingml.template=libreoffice-writer.desktop
+application/vnd.ms-word.document.macroEnabled.12=libreoffice-writer.desktop
+application/vnd.ms-word.template.macroEnabled.12=libreoffice-writer.desktop
+application/rtf=libreoffice-writer.desktop
+text/rtf=libreoffice-writer.desktop
+application/vnd.oasis.opendocument.text=libreoffice-writer.desktop
+application/vnd.oasis.opendocument.text-template=libreoffice-writer.desktop
+application/vnd.ms-excel=libreoffice-calc.desktop
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=libreoffice-calc.desktop
+application/vnd.openxmlformats-officedocument.spreadsheetml.template=libreoffice-calc.desktop
+application/vnd.ms-excel.sheet.macroEnabled.12=libreoffice-calc.desktop
+application/vnd.ms-excel.sheet.binary.macroEnabled.12=libreoffice-calc.desktop
+application/vnd.oasis.opendocument.spreadsheet=libreoffice-calc.desktop
+application/vnd.oasis.opendocument.spreadsheet-template=libreoffice-calc.desktop
+application/vnd.ms-powerpoint=libreoffice-impress.desktop
+application/vnd.openxmlformats-officedocument.presentationml.presentation=libreoffice-impress.desktop
+application/vnd.openxmlformats-officedocument.presentationml.slideshow=libreoffice-impress.desktop
+application/vnd.openxmlformats-officedocument.presentationml.template=libreoffice-impress.desktop
+application/vnd.ms-powerpoint.presentation.macroEnabled.12=libreoffice-impress.desktop
+application/vnd.oasis.opendocument.presentation=libreoffice-impress.desktop
+application/vnd.oasis.opendocument.presentation-template=libreoffice-impress.desktop
+application/vnd.oasis.opendocument.graphics=libreoffice-draw.desktop
+application/vnd.visio=libreoffice-draw.desktop
+application/vnd.ms-visio.drawing.main+xml=libreoffice-draw.desktop
 # Text: Text Editor
 text/plain=com.boswas.TextEditor.desktop
 text/x-log=com.boswas.TextEditor.desktop
@@ -85,6 +115,10 @@ application/x-zstd-compressed-tar=com.boswas.ArchiveManager.desktop
 inode/directory=com.boswas.Files.desktop
 # Calendars: Calendar
 text/calendar=com.boswas.Calendar.desktop
+# Mail: Thunderbird (e-mail links and saved messages; calendars stay with Calendar)
+x-scheme-handler/mailto=thunderbird.desktop
+message/rfc822=thunderbird.desktop
+x-scheme-handler/mid=thunderbird.desktop
 # The web: Firefox ESR
 x-scheme-handler/http=firefox-esr.desktop
 x-scheme-handler/https=firefox-esr.desktop

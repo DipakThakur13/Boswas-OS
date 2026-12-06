@@ -27,10 +27,15 @@ Recommends: 7zip,
             boswas-desktop,
             fonts-hack,
             fonts-noto-color-emoji,
+            sane-airscan,
+            sane-utils,
             udisks2,
             xdg-user-dirs
 Suggests: 7zip-rar,
           kimageformat6-plugins,
+          libreoffice-calc,
+          libreoffice-impress,
+          libreoffice-writer,
           python3-zstandard,
           sound-theme-freedesktop
 Provides: x-terminal-emulator
@@ -50,7 +55,7 @@ Description: Boswas OS system applications
   * Photos: picture viewer, editor, gallery and slideshow
   * Media Player: music and video with a library, playlists and MPRIS
   * Camera: photos and video from a webcam
-  * Document Viewer: a PDF reader
+  * Document Viewer: a PDF reader (office documents open in LibreOffice)
   * Archive Manager: ZIP and TAR archives (7z and RAR with 7zip)
   * Clock: alarms, timers, stopwatch and world clock
   * Calendar: a local calendar with reminders and iCalendar files
@@ -58,6 +63,8 @@ Description: Boswas OS system applications
     with a pen, highlighter, arrows, rectangles, text, eraser and crop
   * Weather: current conditions, hourly and 10-day forecasts for the
     places the user chooses (from Open-Meteo)
+  * Scanner: documents and pictures from network and USB scanners to PDF
+    (several pages), PNG or JPEG, through SANE
  .
  Each application is one program and runs as the desktop user. None of
  them starts a shell or keeps running in the background, except the small
