@@ -1,0 +1,99 @@
+# Boswas OS - office: printing, scanning, smart cards and signing tokens,
+# the office suite, mail and the browser for web applications
+#
+# Every name was checked against Debian 13 (trixie, main). What each package
+# is for and why it was chosen is recorded in the architecture decisions;
+# what Boswas configures around them is in boswas-control-center (printers,
+# scanners, security keys, web apps), boswas-apps (Scanner, the default
+# applications) and boswas-branding (browser and office suite defaults).
+
+# Printing (CUPS). Driverless printing first: printers that speak IPP
+# Everywhere or AirPrint, on the network (found through DNS-SD by
+# avahi-daemon, which the firewall answers on the local link only) or on USB
+# (IPP over USB through ipp-usb), need no driver. CUPS creates their queues
+# itself; cups-browsed is not needed and stays out of the image.
+# cups-bsd: lpq, the queue with the documents' names for Control Center.
+# libnss-mdns: printer and scanner addresses ending in .local.
+cups
+cups-client
+cups-bsd
+ipp-usb
+avahi-daemon
+libnss-mdns
+
+# Drivers for printers that are not driverless: office lasers and inkjets
+# (HP hpcups and PostScript descriptions, Brother, Samsung/Xerox SPL,
+# ZjStream lasers of HP, Minolta and Samsung, Epson ESC/P-R, Gutenprint),
+# the manufacturers' PostScript descriptions of office multifunction printers
+# (Kyocera, Ricoh, Sharp, Lexmark, Xerox and others) and label printers:
+# Brother P-touch and QL, DYMO LabelWriter. Zebra (ZPL, EPL2, CPCL) needs no
+# package of its own: CUPS's rastertolabel filter (package cups) with the
+# Zebra descriptions in sample.drv (package cups-common).
+printer-driver-hpcups
+printer-driver-postscript-hp
+printer-driver-brlaser
+printer-driver-splix
+printer-driver-foo2zjs
+printer-driver-escpr
+printer-driver-gutenprint
+openprinting-ppds
+foomatic-db-compressed-ppds
+printer-driver-ptouch
+printer-driver-dymo
+
+# Scanning (SANE). sane-airscan scans driverless (eSCL and WSD) over the
+# network and, with ipp-usb, over USB; libsane1 carries SANE's own backends
+# (Canon, Epson, Brother, Fujitsu, Panasonic, Plustek and many more).
+# Boswas Scanner drives them through scanimage (sane-utils).
+sane-utils
+sane-airscan
+libsane1
+
+# Smart cards and USB signing tokens (PKCS#11): the PC/SC daemon and the
+# driver for USB CCID card readers and tokens, OpenSC (smart cards, PIV,
+# Feitian ePass2003 and other PKCS#15 tokens) and p11-kit, whose proxy module
+# makes every registered PKCS#11 module, OpenSC's and a vendor's, visible to
+# Firefox ESR, LibreOffice and Thunderbird. pcsc-tools: pcsc_scan for
+# diagnosis; libnss3-tools: modutil and certutil for the browser's
+# certificate store.
+pcscd
+libccid
+opensc
+opensc-pkcs11
+p11-kit
+p11-kit-modules
+pcsc-tools
+libnss3-tools
+
+# The office suite: LibreOffice Writer, Calc, Impress and Draw with the GTK 3
+# integration (GTK 3 is already on the image for the portal; the desktop
+# passes dark mode and the accent colour to GTK programs; native Wayland),
+# Microsoft Office file formats as the default formats (boswas-branding).
+# Carlito and Caladea are metrically compatible with Calibri and Cambria, the
+# default fonts of Office documents, so that pages break where they did.
+libreoffice-writer
+libreoffice-calc
+libreoffice-impress
+libreoffice-draw
+libreoffice-gtk3
+libreoffice-style-colibre
+fonts-crosextra-carlito
+fonts-crosextra-caladea
+
+# Mail and calendars: Thunderbird (IMAP, SMTP, CalDAV and CardDAV; Microsoft
+# 365 and Exchange Online through IMAP with OAuth2).
+thunderbird
+
+# Spelling, hyphenation and thesaurus for English and Hindi (LibreOffice,
+# Thunderbird, Firefox ESR, Chromium).
+hunspell-en-us
+hunspell-en-gb
+hunspell-hi
+hyphen-en-us
+hyphen-hi
+mythes-en-us
+
+# Web applications (Microsoft 365, Teams, Outlook on the web, Google
+# Workspace, Zoho): Chromium, which Debian's security team updates, runs a
+# site installed from Control Center as an application of its own.
+chromium
