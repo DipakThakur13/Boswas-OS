@@ -19,12 +19,20 @@ hardware, not a public Linux distribution.
 >   X11 applications run through Xwayland
 > - **the Boswas system applications** (`boswas-apps`, unreleased): Files,
 >   Terminal, Text Editor, Calculator, Photos, Document Viewer, Archive
->   Manager, Media Player, Camera, Clock, Calendar, Snipping Tool, Weather
->   and Task Manager, in
->   place of KDE's applications
+>   Manager, Media Player, Camera, Clock, Calendar, Snipping Tool, Weather,
+>   Scanner and Task Manager, in
+>   place of KDE's applications; beside them LibreOffice, Thunderbird and
+>   Chromium for web apps
+> - **printing and scanning** (CUPS, driverless and with drivers, SANE),
+>   smart cards and USB signing tokens, a **screen reader** (Orca) for the
+>   whole desktop and contrast themes, **work and school accounts**
+>   (Active Directory, Samba AD, Microsoft Entra Domain Services, FreeIPA)
+>   and network sign-in (802.1X, VPN passwords and one-time codes,
+>   Bluetooth PIN pairing)
 > - **native settings** in Boswas Control Center, in place of Plasma's
 >   settings modules, laid out like the Settings of Windows 11 (eleven
->   categories, search, Home): network and VPN, Bluetooth, printers,
+>   categories, search, Home): network and VPN, Bluetooth, printers and
+>   scanners, security keys, web apps, work or school accounts,
 >   sound, power, display, input, personalization (accent colour,
 >   taskbar, Start, fonts), notifications, multitasking, storage cleanup,
 >   troubleshooters, installed apps and optional features, date and time,
@@ -56,11 +64,16 @@ hardware, not a public Linux distribution.
 >   management API; standalone unless a Control Plane is configured
 > - **Boswas Control Plane** (a separate server package): device registry,
 >   typed remote management (no remote shell), signed policies, the
->   application catalog, the audit trail and a web dashboard
+>   application catalog, the audit trail with signed checkpoints,
+>   certificate renewal, and a web dashboard with single sign-on (OpenID
+>   Connect)
 > - reproducible, script-driven builds
 >
-> The Store, update infrastructure, hardware certification and signed
-> releases follow in later milestones; Boswas ID is deferred (see
+> The tooling for signed releases exists (a signed repository per update
+> channel, signed release files, an SBOM); the key ceremony and the
+> repository server have not taken place, so **no release is signed yet**.
+> The Store, update infrastructure and hardware certification follow in
+> later milestones; Boswas ID is deferred (see
 > `docs/architecture/roadmap.md`).
 
 Debian remains upstream. This repository contains Boswas-specific
@@ -95,7 +108,15 @@ What it does today:
   screen capture, whose notice opens the picture with the default
   application (ADR-0054); the password dialog for administrator actions;
   a lock screen with the weather of the home place chosen in Weather,
-  which it reads from a file, never from the network (ADR-0051).
+  which it reads from a file, never from the network (ADR-0051); sign-in
+  dialogs for Wi-Fi, 802.1X and VPN secrets, Bluetooth pairing with a PIN,
+  passkey or number comparison, and a choice of the monitor to share
+  (ADR-0066).
+- **Work and school accounts:** a device joins an Active Directory,
+  Samba AD, Microsoft Entra Domain Services or FreeIPA domain from
+  Settings; domain users sign in at the login screen ("Other user"), also
+  without the network, change an expired password there and get Kerberos
+  single sign-on (ADR-0065).
 - **Boot screen:** the mark assembles itself on a softly lit background,
   with a progress ring under it, a passphrase prompt that glides in, and
   shutdown and restart screens, all drawn from vector outlines at the
@@ -105,25 +126,31 @@ What it does today:
   resolution as the default, as on Windows (ADR-0055); night light, touch
   screens, touchpad gestures, drawing tablets, support for an input
   method.
-- **Accessibility:** text size up to 225 %, a magnifier, colour filters
-  (greyscale, inverted, corrections for colour blindness), sticky keys and
-  filter keys, always visible scroll bars; animations can be turned off.
+- **Accessibility:** a screen reader for the whole desktop (Orca,
+  Super+Ctrl+Enter, also on the lock and login screens), four contrast
+  themes, text size up to 225 %, a magnifier, colour filters (greyscale,
+  inverted, corrections for colour blindness) with or without a GPU,
+  sticky keys and filter keys, always visible scroll bars; animations can
+  be turned off (ADR-0068).
 - **System applications** (`boswas-apps`): Files, Terminal, Text Editor,
   Calculator, Photos, Document Viewer, Archive Manager, Media Player,
   Camera, Clock and Calendar with reminders, Snipping Tool, Weather,
-  Task Manager. They run as
+  Scanner, Task Manager; Document Viewer hands office documents to
+  LibreOffice (ADR-0067). They run as
   the user, start nothing through a shell and treat files as hostile
   input.
 - **Settings** in Control Center, laid out like Windows 11's Settings
-  (ADR-0049): Wi-Fi, VPN, network adapters, Bluetooth, printers,
-  cameras, sound, power, monitors (arrangement, resolution, refresh rate,
+  (ADR-0049): Wi-Fi (also 802.1X), VPN (OpenConnect, L2TP/IPsec, Cisco
+  IPsec, OpenVPN, WireGuard), network adapters, Bluetooth, printers and
+  scanners, security keys and smart cards, web apps, work or school
+  accounts, cameras, sound, power, monitors (arrangement, resolution, refresh rate,
   scale, rotation), night light, mouse, touchpad, keyboard layouts,
   colour mode, accent colour and background, the taskbar, Start, snapping
   and notifications, fonts, storage cleanup, troubleshooters, restarting
   into the firmware settings, renaming the device, installed apps and
   optional features, app permissions, update history, lock and screen
   timeouts, date and time, region, default and start-up applications,
-  user accounts, accessibility.
+  user accounts, accessibility (contrast themes, Narrator).
 - **Other applications:** any Wayland application, and X11 applications
   through Xwayland. A program gets pictures of the screen only after the
   user has allowed it.
@@ -138,22 +165,60 @@ What it does today:
 | | The system applications and Control Center on the running desktop, and with real devices (a camera, removable drives, sound) |
 | | Screen sharing through the portal; Wine and Waydroid on the new desktop |
 | | Whether Debian trixie resolves the new image manifest's dependencies and has every package under the name used |
+| Round 8: a domain join and domain sign-in against a Samba AD lab; printing to files with a private CUPS; Scanner with SANE's test backend; Orca 48.1 reading the shell on the headless compositor; apt accepting and refusing the signed repository; certificate renewal over real mutual TLS; audit tampering detected | NetworkManager's secret agent, 802.1X and VPNs, Bluetooth pairing and the screen chooser against the real daemons and portal; cups-pk-helper; real printers, scanners and tokens; Debian 13's `sqv`; AppArmor enforcing the direct-Wine denial; the package build, lintian and the package stage of round 8 |
 
 The full account, with test counts, is in
 [docs/architecture/verification.md](docs/architecture/verification.md).
 
-Known gaps: no live blur behind translucent surfaces, X11 windows are not
-sharp on scaled monitors and X11 applications are not isolated from each
-other, Bluetooth devices that need a PIN and enterprise Wi-Fi cannot be
-set up from the desktop, no input method is in the image, one GPU only, no
-HDR, no screen reader for the shell and no contrast themes. The full
-list is in [docs/experience/README.md](docs/experience/README.md#known-gaps).
+**Round 8 (2026-12-06; ADR-0065 to ADR-0069)** answered a buyer's
+comparison with Windows 11. It closed, in code and tests: work and school
+accounts and single sign-on for the dashboard; 802.1X Wi-Fi and Ethernet,
+VPN passwords and one-time codes, Bluetooth PIN pairing and a choice of
+the monitor to share; printing (CUPS, driverless, label printers),
+scanning, smart cards and signing tokens, LibreOffice, Thunderbird and web
+apps; a screen reader for the whole desktop, contrast themes and colour
+filters without a GPU; the tooling for signed releases and an SBOM,
+device certificates renewed without enrolling again, signed audit
+checkpoints, Wine denied outside its sandbox, an EDR requirement checked
+by `boswas status`, a hardening benchmark mapped to the CIS sections,
+`SECURITY.md` and a support lifecycle. Much of it has run against
+stand-ins only ([verification.md](docs/architecture/verification.md)).
+
+**What still stands:**
+
+- **Never run on real hardware, or from its own image on Debian 13:** the
+  image with round 8's packages has not been built, and round 8's package
+  build, lintian and package stage have not run.
+- **No external security review or penetration test**, no service
+  agreement (the support terms are placeholders), no CIS certification.
+- **Releases are not signed yet:** the key ceremony and the repository
+  server are the owner's steps.
+- **Windows:** Microsoft 365's desktop applications, Outlook, Teams'
+  desktop client and Acrobat are Windows programs (LibreOffice,
+  Thunderbird and web apps stand in; the compatibility report kit shows
+  what Wine makes of the rest); Windows kernel drivers cannot work under
+  Wine; no Google Play (ADR-0025).
+- **Identity:** Entra ID sign-in on the device only through Microsoft
+  Entra Domain Services (no MFA or Conditional Access at sign-in); no
+  zero-touch enrolment yet.
+- **Not yet verified against the real services:** NetworkManager, BlueZ
+  and the portal for the new prompts; cups-pk-helper; real printers,
+  scanners and tokens; speech of the screen reader on the login screen.
+- **In progress (round 8, second batch):** TPM unlock of the disk and
+  recovery keys; sharp X11 windows on scaled monitors; outputs on a
+  second GPU; Switch user; a shortcut editor; the image build and its
+  first boots.
+- Also: no live blur where the compositor draws without a GPU, X11
+  applications are not isolated from each other, no input method in the
+  image, no HDR, one window cannot be shared (only a whole monitor).
+
+The full list is in
+[docs/experience/README.md](docs/experience/README.md#known-gaps) and
+[verification.md](docs/architecture/verification.md#known-not-to-work-or-left-out).
 
 What the system applications and the settings leave out is listed in
-ADR-0040, ADR-0041 and ADR-0049: among other things there is no office
-suite and no print service in the image (printing means a PDF file;
-Control Center can install CUPS, untried), and the Document Viewer reads
-PDF only.
+ADR-0040, ADR-0041 and ADR-0049; the Document Viewer reads PDF and hands
+office documents to LibreOffice.
 
 ## Build
 
@@ -223,7 +288,8 @@ boswas --json device status # machine-readable output
 boswas-winapp install ~/Downloads/setup.exe   # Windows application, own sandbox
 boswas-winapp list
 boswas-compat-manager       # the same, graphically ("Compatibility Manager")
-boswas-device status        # device agent: state, identity, Control Plane connection
+boswas-device status        # device agent: state, identity, Control Plane connection, certificate
+boswas-compat-report --out ~/report setup.exe   # test a Windows installer, write a report
 ```
 
 ## What is in v3 alpha
@@ -232,15 +298,16 @@ boswas-device status        # device agent: state, identity, Control Plane conne
 |------|----------------|
 | Base | Debian 13.x trixie, amd64, Linux 6.12, systemd |
 | Desktop | The native Boswas desktop (`boswas-desktop`): `boswas-compositor`, a Wayland compositor in Rust on Smithay (Fluent window frames, animations, snap layouts, Task View with several desktops, per-monitor settings, night light, Xwayland for X11 applications, compositor-owned session lock, privileged protocols only for its own shell, screen capture only with the user's consent), and `boswas-shell` (taskbar, Start, quick settings, notifications, tray, the polkit dialog, lock screen with the weather of the home place, login screen behind greetd). Ten presets ([docs/experience](docs/experience/README.md)) |
-| Applications | The Boswas system applications (`boswas-apps`, PySide6 on the Boswas Qt toolkit): Files, Terminal, Text Editor, Calculator, Photos, Document Viewer, Archive Manager, Media Player, Camera, Clock, Calendar, Snipping Tool, Weather, Task Manager; Firefox ESR as the browser. Boswas Control Center with native settings, laid out like Windows 11's Settings, and the Security, Software and Update Centers ([docs/experience/control-center.md](docs/experience/control-center.md)) |
+| Applications | The Boswas system applications (`boswas-apps`, PySide6 on the Boswas Qt toolkit): Files, Terminal, Text Editor, Calculator, Photos, Document Viewer, Archive Manager, Media Player, Camera, Clock, Calendar, Snipping Tool, Weather, Scanner, Task Manager; Firefox ESR as the browser; LibreOffice (Office formats by default), Thunderbird, Chromium for web apps; CUPS, SANE, OpenSC and p11-kit; Orca with speech. Boswas Control Center with native settings, laid out like Windows 11's Settings, and the Security, Software and Update Centers ([docs/experience/control-center.md](docs/experience/control-center.md)) |
 | Design system | Boswas UI v3: the Fluent design language with Boswas's own colours (the Prism palette), icons and typeface, as design tokens in one file ([desktop/ui](desktop/ui/README.md)). The shell, the window frames, the boot screen, the Qt toolkit of the Boswas applications ([desktop/ui/qt](desktop/ui/qt/README.md)), the KDE colour schemes, the Boswas Prism icon pack ([desktop/icons](desktop/icons/README.md)) and the Boswas-Cursors pointer theme ([desktop/cursors](desktop/cursors/README.md)) all read it |
 | Branding | Built from the official Boswas Group logo and lettering ([desktop/branding](desktop/branding/README.md)) |
 | Boot | GRUB for BIOS and UEFI; Debian-signed shim/GRUB/kernel for Secure Boot; Boswas boot menu; the Boswas boot screen (`boswas-bootsplash`, Rust: boot, shutdown, restart and the disk-unlock prompt, drawn from vector outlines at the display's size, with motion, [packages/boswas-bootsplash](packages/boswas-bootsplash/README.md)) |
 | Installer | Debian Installer (live mode), Boswas banner, policy: full-disk encryption, root locked, host `boswas-device`; firmware pool on the medium, no network needed, signed APT sources and an installation report written at the end |
-| Security | nftables (inbound deny), AppArmor, auditd rules, sudo/pwquality policy, kernel hardening, no SSH server, security-only automatic updates, enforced screen lock |
+| Security | nftables (inbound deny; printer and scanner discovery answers from the local link only), AppArmor (also denying Wine outside its sandbox), auditd rules, sudo/pwquality policy, kernel hardening, no SSH server, security-only automatic updates, enforced screen lock; a required EDR agent checked by `boswas status`; a hardening benchmark mapped to the CIS sections ([docs/security](docs/security/benchmark.md)); release-signing tooling and an SBOM (no release signed yet) |
+| Identity | Work and school accounts through realmd, SSSD and adcli (`boswas-identity`, `boswas-sysops`), domain sign-in and expired passwords at the login and lock screens, Kerberos single sign-on in Firefox ESR |
 | Tools | `boswas`, `boswas-info`, `boswas-status` (read-only, `--json`) |
 | Compatibility | Wine 10, **64-bit and 32-bit Windows applications** (`wine32:i386`). `boswas-winapp`: one prefix per application, bubblewrap sandbox, `boswas-winapp` AppArmor profile, PE header detection, compatibility manifests and catalog, policy, "Run with Boswas". Compatibility Manager (PySide6). Linux applications: APT (signed Debian repositories), Flatpak (approved remotes only), AppImage. Android: `boswas-android` + Waydroid (opt-in) |
-| Device management | `boswas-device-agent` (sandboxed service, per-user session agent, `boswas-device`), mutual TLS to the Boswas Control Plane (`control-plane/`, server package): enrollment, heartbeat, inventory, typed commands, signed policies, catalog, audit, dashboard |
+| Device management | `boswas-device-agent` (sandboxed service, per-user session agent, `boswas-device`), mutual TLS to the Boswas Control Plane (`control-plane/`, server package): enrollment, certificate renewal, heartbeat, inventory, typed commands, signed policies (also the update channel, the required EDR agent and direct Wine), catalog, audit with signed checkpoints, dashboard with single sign-on |
 
 ## Documentation
 
@@ -256,6 +323,7 @@ boswas-device status        # device agent: state, identity, Control Plane conne
 | Repository layout | [docs/development/repository-layout.md](docs/development/repository-layout.md) |
 | Security baseline | [docs/security/baseline.md](docs/security/baseline.md) |
 | Privacy | [docs/security/privacy.md](docs/security/privacy.md) |
+| Hardening benchmark, EDR, release signing, support lifecycle | [benchmark.md](docs/security/benchmark.md), [edr.md](docs/security/edr.md), [release-signing.md](docs/security/release-signing.md), [support-lifecycle.md](docs/security/support-lifecycle.md) |
 | Installation | [docs/deployment/installation.md](docs/deployment/installation.md) |
 | Hardware Compatibility List | [docs/deployment/hardware-compatibility.md](docs/deployment/hardware-compatibility.md) |
 | CLI reference | [docs/administration/cli.md](docs/administration/cli.md) |
