@@ -48,6 +48,7 @@ impl SessionLockHandler for Boswas {
         self.schedule_redraw();
         self.ipc_event("lock", serde_json::json!({ "locked": false }));
         self.report_locked(false);
+        self.logind.failure = None;
     }
 
     fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {

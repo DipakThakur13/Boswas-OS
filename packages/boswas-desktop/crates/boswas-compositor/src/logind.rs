@@ -58,6 +58,9 @@ pub struct Switched {
 #[derive(Default)]
 pub struct Logind {
     requests: Option<Sender<Request>>,
+    /// Why the last Switch user failed, until the session is unlocked: the
+    /// lock screen may start after the answer came.
+    pub failure: Option<String>,
 }
 
 impl Logind {
@@ -255,6 +258,7 @@ impl Boswas {
 
     /// The switch command finished.
     fn switch_user_done(&mut self, switched: Switched) {
+        self.logind.failure = (!switched.ok).then(|| switched.message.clone());
         if switched.ok {
             info!("switching user: the sign-in screen was started");
         } else {

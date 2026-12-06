@@ -349,6 +349,13 @@ pub fn parse_message(message: &Value) -> Vec<ControlEvent> {
                 events.extend(parse_night_light(&data["night_light"]));
                 events.extend(parse_layout(&data["layout"]));
                 events.extend(parse_capturing(&data["capturing"]));
+                // A Switch user that failed before this lock screen started.
+                if let Some(failed) = data.get("switch_user").filter(|v| v.is_object()) {
+                    events.push(ControlEvent::SwitchUser {
+                        ok: false,
+                        message: failed.get("message").and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_control()).take(300).collect(),
+                    });
+                }
                 if let Some(locked) = data.get("locked").and_then(Value::as_bool) {
                     events.push(ControlEvent::Lock(locked));
                 }
@@ -401,6 +408,16 @@ mod tests {
         assert_eq!(parse_message(&json!({"event": "config", "data": {"wallpaper": 3}})), []);
         assert_eq!(parse_message(&json!({"event": "launcher", "data": {}})), [ControlEvent::Launcher]);
         assert_eq!(parse_message(&json!({"event": "lock", "data": {"locked": true}})), [ControlEvent::Lock(true)]);
+        // Switch user's answer, as an event and in the state a late lock screen subscribes to.
+        assert_eq!(
+            parse_message(&json!({"event": "switch-user", "data": {"ok": false, "message": "Lock\u{1b} first"}})),
+            [ControlEvent::SwitchUser { ok: false, message: "Lock first".into() }]
+        );
+        assert_eq!(parse_message(&json!({"event": "switch-user", "data": {"ok": true, "message": ""}})), [ControlEvent::SwitchUser { ok: true, message: String::new() }]);
+        let late = parse_message(&json!({"data": {"windows": [], "switch_user": {"ok": false, "message": "No session"}}}));
+        assert!(late.contains(&ControlEvent::SwitchUser { ok: false, message: "No session".into() }), "{late:?}");
+        let fine = parse_message(&json!({"data": {"windows": [], "switch_user": null}}));
+        assert!(!fine.iter().any(|e| matches!(e, ControlEvent::SwitchUser { .. })));
     }
 
     #[test]

@@ -566,6 +566,9 @@ impl Boswas {
                     "overview": self.overview_active(),
                     "show_desktop": self.show_desktop.is_some(),
                     "capturing": self.screencopy_json(),
+                    // A failed Switch user, for a lock screen that started
+                    // after the answer came (logind.rs).
+                    "switch_user": self.logind.failure.as_ref().map(|message| json!({ "ok": false, "message": message })),
                 }))
             }
             // The user's answer to a "capture-request" event ("request" is
