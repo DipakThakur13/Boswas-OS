@@ -237,6 +237,7 @@ class WorkPageTest(PageCase):
         self.assertIn("DNS name", dialog.problem.message())
         self.assertEqual(self.cmd.streamed, [])
         self.fill(dialog, computer="lap1", ou="OU=Laptops,DC=boswas,DC=test")
+        self.assertTrue(dialog.problem.isHidden(), "a corrected field takes the old complaint away")
         self.shot(w, "connect-dialog")
         self.script(("realm-discover", "boswas.test"), message="Found the Active Directory domain boswas.test.",
                     data={"supported": True, "missing_packages": [], "server_software": "active-directory"})

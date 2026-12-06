@@ -70,6 +70,8 @@ class ConnectDialog(FormDialog):
         self.computer.setPlaceholderText("Up to 15 letters, digits and hyphens")
         self.computer.setMaxLength(15)
         self.missing: list[str] = []
+        for field in (self.domain, self.user, self.password, self.ou, self.computer):
+            field.textChanged.connect(self._edited)
         self.finish_layout()
         self.install_button = self.problem.set_action("Install")
         if self.install_button is not None:
@@ -91,6 +93,11 @@ class ConnectDialog(FormDialog):
         self._show_install(False)
         self.set_busy(True, f"Looking for {domain}…")
         self.submitted.emit(domain, user, password, ou, computer)
+
+    def _edited(self, _text: str = "") -> None:
+        """A field was changed: what was wrong with the last attempt no longer stands (Install stays for the domain)."""
+        if not self.busy_now and not self.missing:
+            self.problem.hide()
 
     def offer_install(self, packages: list[str], text: str) -> None:
         """The domain needs software this device does not have: say so, with Install."""
