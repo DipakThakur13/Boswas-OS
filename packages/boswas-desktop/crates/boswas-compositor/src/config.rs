@@ -41,6 +41,8 @@ pub struct Config {
     pub shell: Shell,
     pub input_method: InputMethod,
     pub xwayland: Xwayland,
+    /// Which graphics device draws (backend/gpus.rs).
+    pub graphics: Graphics,
     pub apps: Apps,
     pub appearance: Appearance,
     /// Text size and scroll bars of every program (the shell, title bars,
@@ -235,6 +237,15 @@ impl Default for Xwayland {
     fn default() -> Self {
         Self { enabled: true, scaling: "native".into() }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Graphics {
+    /// The device that draws every frame: `card1`, `/dev/dri/card1` or a
+    /// PCI slot (`0000:01:00.0`). Empty: the one the firmware booted with.
+    /// The others show copies of its frames on their monitors.
+    pub primary: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -476,6 +487,7 @@ impl Default for Config {
             shell: Shell::default(),
             input_method: InputMethod::default(),
             xwayland: Xwayland::default(),
+            graphics: Graphics::default(),
             apps: Apps::default(),
             appearance: Appearance::default(),
             accessibility: Accessibility::default(),
@@ -890,6 +902,11 @@ impl Config {
         choice("multitasking", "taskbar_windows", &mut self.multitasking.taskbar_windows, &["desktop", "all"]);
         choice("multitasking", "alt_tab_windows", &mut self.multitasking.alt_tab_windows, &["desktop", "all"]);
         choice("xwayland", "scaling", &mut self.xwayland.scaling, &["native", "enlarge"]);
+        let device = &self.graphics.primary;
+        if device.len() > 128 || !device.chars().all(|c| c.is_ascii_alphanumeric() || "/:._-".contains(c)) {
+            warnings.push("graphics.primary does not name a graphics device; using the one the firmware booted with".into());
+            self.graphics.primary.clear();
+        }
         self.accessibility.text_scale = self.accessibility.text_scale.clamp(100, 225);
         self.magnifier.zoom = self.magnifier.zoom.clamp(100, 1600);
         if !MAGNIFIER_STEPS.contains(&self.magnifier.step) {
@@ -1122,6 +1139,18 @@ mod tests {
         assert_eq!(c.policy.lock_idle_max_seconds, 600);
         assert_eq!(c.policy.privileged_protocols, "shell");
         assert!(!c.trust_all_clients());
+    }
+
+    #[test]
+    fn the_graphics_device_setting_names_a_device_or_nothing() {
+        for ok in ["", "card1", "/dev/dri/card1", "0000:01:00.0", "pci-0000_01_00_0"] {
+            let c = Config::from_toml(&format!("[graphics]\nprimary = {ok:?}\n")).unwrap();
+            assert_eq!(c.graphics.primary, ok);
+        }
+        for bad in ["card1; rm", "card 1", "ç", &"x".repeat(129)] {
+            let c = Config::from_toml(&format!("[graphics]\nprimary = {bad:?}\n")).unwrap();
+            assert_eq!(c.graphics.primary, "", "{bad}");
+        }
     }
 
     #[test]

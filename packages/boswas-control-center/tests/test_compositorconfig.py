@@ -381,7 +381,7 @@ class WriterTest(unittest.TestCase):
         parsed = tomllib.loads(text)
         self.assertTrue(text.startswith(cc.HEADER))
         self.assertEqual(sorted(parsed), ["accessibility", "appearance", "apps", "clipboard", "color_filter",
-                                          "desktop", "keyboard", "lock", "magnifier", "multitasking", "night_light",
+                                          "desktop", "graphics", "keyboard", "lock", "magnifier", "multitasking", "night_light",
                                           "notifications", "output", "outputs", "pointer", "power", "screen_reader",
                                           "shortcuts", "start", "taskbar", "touchpad", "xwayland"])
         self.assertEqual(parsed["lock"], {"idle_seconds": 600, "show_weather": True})   # never the command

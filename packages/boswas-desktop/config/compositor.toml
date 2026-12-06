@@ -60,6 +60,12 @@ command = ["/usr/libexec/boswas/boswas-shell"]
 enabled = true
 scaling = "native"
 
+[graphics]
+# The graphics device that draws every frame: "card1", "/dev/dri/card1" or
+# a PCI slot ("0000:01:00.0"); empty: the one the firmware booted with.
+# Monitors on the other devices show copies of its frames.
+primary = ""
+
 [apps]
 terminal = ["boswas-terminal"]
 files = ["boswas-files"]

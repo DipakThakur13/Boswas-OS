@@ -124,6 +124,7 @@ _XKB_LIST = re.compile(r"^[A-Za-z0-9_./()+-]*(,[A-Za-z0-9_./()+-]*)*$")
 _XKB_OPTIONS = re.compile(r"^[A-Za-z0-9_:+()-]*(,[A-Za-z0-9_:+()-]*)*$")
 _XKB_NAME = re.compile(r"^[A-Za-z0-9_./()+-]*$")
 _THEME_NAME = re.compile(r"^[A-Za-z0-9 ._+-]{0,128}$")
+_DEVICE_NAME = re.compile(r"^[A-Za-z0-9/:._-]{0,128}$")
 _WRITE_LOCK = threading.Lock()                  # one read-change-write of the user's files at a time
 
 
@@ -434,6 +435,8 @@ SCHEMA: dict[str, dict[str, Key]] = {
     # enlarged by the compositor).
     "xwayland": {"enabled": _boolean(True),
                  "scaling": _choice("native", XWAYLAND_SCALING, "way X11 apps are scaled", "native")},
+    # The graphics device that draws every frame (card1, /dev/dri/card1 or a PCI slot); empty: the boot device.
+    "graphics": {"primary": _text("", _DEVICE_NAME, "graphics device name", 128)},
     "apps": {
         "terminal": _program(("boswas-terminal",)),
         "files": _program(("boswas-files",)),
@@ -532,8 +535,8 @@ OUTPUT_KEYS: dict[str, Key] = {
 
 # The order tables and keys are written in.
 _TABLE_ORDER = ("keyboard", "pointer", "touchpad", "output", "outputs", "night_light", "power", "lock", "xwayland",
-                "apps", "appearance", "accessibility", "screen_reader", "color_filter", "magnifier", "taskbar", "start",
-                "multitasking",
+                "graphics", "apps", "appearance", "accessibility", "screen_reader", "color_filter", "magnifier",
+                "taskbar", "start", "multitasking",
                 "desktop", "notifications", "clipboard", "shortcuts")
 # Which of the user's two files holds an [appearance] key (see the module text).
 _APPEARANCE_FILE_KEYS = ("scheme", "wallpaper")

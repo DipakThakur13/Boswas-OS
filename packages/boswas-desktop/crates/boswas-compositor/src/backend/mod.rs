@@ -6,6 +6,12 @@
 
 #[cfg(any(feature = "udev", test))]
 pub mod edid;
+// Monitors on more than one graphics device: which device draws, and the
+// copy of its frames that the others show.
+#[cfg(any(feature = "udev", test))]
+pub mod gpucopy;
+#[cfg(any(feature = "udev", test))]
+pub mod gpus;
 pub mod headless;
 #[cfg(feature = "udev")]
 mod seatlog;

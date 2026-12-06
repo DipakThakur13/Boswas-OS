@@ -13,13 +13,23 @@
 //!   chooses: `auto`, `gles` or `pixman`)
 //! * input through libinput
 //!
-//! Outputs of one GPU are driven: the one the firmware booted with, else
-//! the first that works; connectors on a second GPU are left alone
-//! (multi-GPU output is a later milestone). Devices come and go while the
-//! compositor runs: during boot the driver may bind a moment after the
-//! compositor started, and a native driver replaces the firmware's
-//! framebuffer device. When the device in use goes away, or none is in use,
-//! the next one that appears is taken and the session's windows stay.
+//! Monitors on every graphics device with a display light up (gpus.rs):
+//! the primary device (`[graphics] primary`, else the one the firmware
+//! booted with, else the first that works) draws every frame and drives
+//! its own monitors; every other device with connectors (the discrete
+//! GPU's ports on a hybrid laptop, a USB display adapter, a second card)
+//! shows a copy of the frames the primary drew for its monitors
+//! (gpucopy.rs). Devices come and go while the compositor runs: during
+//! boot the driver may bind a moment after the compositor started, a
+//! native driver replaces the firmware's framebuffer device, a dock is
+//! plugged in. When the primary goes away, every device is let go and the
+//! next primary is chosen; the session's windows stay.
+//!
+//! NVIDIA's own driver (550 in Debian 13, non-free) is driven like any
+//! other: through GBM (its `libnvidia-egl-gbm1` backend) and EGL, never
+//! EGLStreams, which needs `nvidia-drm.modeset=1` (session/
+//! boswas-nvidia-drm.conf sets it). Where its OpenGL ES cannot start, the
+//! device is drawn with pixman like any other.
 //!
 //! Start-up fails with [`Failure::Startup`] and a message that names the
 //! likely causes when the seat is not handed over, when no graphics device
@@ -81,7 +91,11 @@ use smithay::{
 };
 use tracing::{debug, error, info, warn};
 
-use super::{output_refresh_interval, seatlog, AdaptiveSync, Backend};
+use super::{
+    gpucopy::CopyTarget,
+    gpus::{self, Candidate},
+    output_refresh_interval, seatlog, AdaptiveSync, Backend,
+};
 use crate::{exit::Failure, render::DisplayRenderElement, state::Boswas};
 
 /// Scan-out formats tried in order.
@@ -131,8 +145,8 @@ impl Allocator for Dumb {
     }
 }
 
-/// How a device's frames are drawn. (There is one device, so the size of
-/// the variants does not matter.)
+/// How a device's frames are drawn. (There are a few devices at most, so
+/// the size of the variants does not matter.)
 #[allow(clippy::large_enum_variant)]
 enum Gpu {
     /// OpenGL ES on GBM buffers: a hardware renderer, rounded corners,
@@ -179,12 +193,22 @@ struct Surface {
     idle_callback_armed: bool,
     /// When the last frame was taken as shown (see `frame_finished`).
     last_shown: Option<Instant>,
+    /// On a device other than the primary: the frame the primary drew for
+    /// this monitor, which this device shows (gpucopy.rs).
+    copy: Option<CopyTarget>,
 }
 
-/// The GPU that drives the displays.
+/// A graphics device that drives monitors.
 struct Device {
     node: DrmNode,
     path: PathBuf,
+    /// `card1`: outputs of a second device are named after it when their
+    /// connector's name is taken (gpus.rs).
+    name: String,
+    /// It draws the frames; the others show copies.
+    primary: bool,
+    /// Its monitors the configuration turns off.
+    disabled: Vec<String>,
     /// The DRM driver's name (`i915`, `amdgpu`, `virtio_gpu`): a virtual
     /// machine's display gets no recommended scale above 100 %.
     driver: String,
@@ -227,7 +251,7 @@ impl Udev {
     /// Whether the device draws with OpenGL ES (and so can apply colour
     /// filters).
     pub fn draws_with_gles(&self) -> bool {
-        self.device.as_ref().is_some_and(|device| matches!(device.gpu, Gpu::Gles(_)))
+        self.primary().is_some_and(|device| matches!(device.gpu, Gpu::Gles(_)))
     }
 }
 
@@ -235,7 +259,8 @@ pub struct Udev {
     session: LibSeatSession,
     /// The seat's name (`seat0`).
     seat: String,
-    device: Option<Device>,
+    /// The devices in use; the primary first.
+    devices: Vec<Device>,
     /// Why the last graphics device that was tried could not be used.
     device_error: Option<String>,
     /// Why there is no output, when there is none.
@@ -271,7 +296,7 @@ pub fn init(
     state.backend = Backend::Udev(Box::new(Udev {
         session: session.clone(),
         seat: seat.clone(),
-        device: None,
+        devices: Vec::new(),
         device_error: None,
         output_error: None,
         clock: Clock::new(),
@@ -316,12 +341,12 @@ pub fn init(
     })?;
     with_udev(state, |udev, state| {
         udev.find_device(state);
-        if udev.device.is_none() {
+        if udev.devices.is_empty() {
             info!("no usable graphics device yet; waiting up to {} s for one", DEVICE_WAIT.as_secs());
         }
         Ok(())
     })?;
-    if !wait_for(event_loop, state, DEVICE_WAIT, |udev| udev.device.is_some())? {
+    if !wait_for(event_loop, state, DEVICE_WAIT, |udev| !udev.devices.is_empty())? {
         let tried = with_udev(state, |udev, _| Ok(udev.device_error.take()))?;
         return Err(Failure::Startup(no_device_message(DEVICE_WAIT, tried.as_deref())).into());
     }
@@ -360,7 +385,7 @@ pub fn init(
     // with its lid closed, a monitor that is switched on later). The login
     // screen has no reason to exist without one: the text login is shown
     // instead, on whatever the kernel's console reaches.
-    let has_outputs = |udev: &Udev| udev.device.as_ref().is_some_and(|device| !device.surfaces.is_empty());
+    let has_outputs = |udev: &Udev| udev.devices.iter().any(|device| !device.surfaces.is_empty());
     if state.config.is_login_screen() {
         if !wait_for(event_loop, state, OUTPUT_WAIT, has_outputs)? {
             let problem = with_udev(state, |udev, _| Ok(udev.output_error.take()))?;
@@ -467,9 +492,8 @@ pub fn tick(state: &mut Boswas) {
             udev.apply_output_settings(state);
         }
         state.redraw = false;
-        let crtcs: Vec<crtc::Handle> = udev.device.iter().flat_map(|d| d.surfaces.keys().copied()).collect();
-        for crtc in crtcs {
-            udev.render(state, crtc);
+        for (device, crtc) in udev.all_surfaces() {
+            udev.render(state, device, crtc);
         }
         udev.take_screenshots(state);
         Ok(())
@@ -542,7 +566,7 @@ impl Udev {
         if let Some(libinput) = &self.libinput {
             libinput.suspend();
         }
-        if let Some(device) = &mut self.device {
+        for device in &mut self.devices {
             with_stack!(&mut device.gpu, stack => stack.manager.pause());
             for surface in device.surfaces.values_mut() {
                 surface.pending = false;
@@ -559,88 +583,156 @@ impl Udev {
                 warn!("libinput did not resume");
             }
         }
-        match &mut self.device {
-            Some(device) => {
-                with_stack!(&mut device.gpu, stack => {
-                    if let Err(err) = stack.manager.activate(false) {
-                        error!("could not reactivate the display device: {err}");
-                    }
-                    for output in stack.outputs.values_mut() {
-                        output.reset_buffers();
-                    }
-                });
-                for surface in device.surfaces.values_mut() {
-                    surface.pending = false;
+        for device in &mut self.devices {
+            with_stack!(&mut device.gpu, stack => {
+                if let Err(err) = stack.manager.activate(false) {
+                    error!("could not reactivate the display device {}: {err}", device.path.display());
                 }
-                // The device's state was read back from the hardware: the
-                // variable refresh rate a program on another virtual terminal
-                // left there is set to the configuration again.
-                self.outputs_changed = true;
+                for output in stack.outputs.values_mut() {
+                    output.reset_buffers();
+                }
+            });
+            for surface in device.surfaces.values_mut() {
+                surface.pending = false;
             }
-            // A device that appeared while the seat was away.
-            None => self.find_device(state),
+            // The device's state was read back from the hardware: the
+            // variable refresh rate a program on another virtual terminal
+            // left there is set to the configuration again.
+            self.outputs_changed = true;
         }
+        // Devices that appeared while the seat was away.
+        self.find_device(state);
         state.schedule_redraw();
     }
 
-    /// Takes a graphics device into use when none is: the one the firmware
-    /// booted with first, else any other of the seat that works.
+    /// The device that draws.
+    fn primary(&self) -> Option<&Device> {
+        self.devices.first().filter(|device| device.primary)
+    }
+
+    /// Every output of every device, as (device, CRTC).
+    fn all_surfaces(&self) -> Vec<(DeviceId, crtc::Handle)> {
+        self.devices
+            .iter()
+            .flat_map(|device| device.surfaces.keys().map(move |crtc| (device.node.dev_id(), *crtc)))
+            .collect()
+    }
+
+    fn index_of(&self, id: DeviceId) -> Option<usize> {
+        self.devices.iter().position(|device| device.node.dev_id() == id)
+    }
+
+    /// The graphics devices of the seat, with what decides the primary.
+    fn candidates(&self) -> Vec<Candidate> {
+        let boot = primary_gpu(&self.seat).ok().flatten();
+        all_gpus(&self.seat)
+            .unwrap_or_default()
+            .into_iter()
+            .chain(boot.clone())
+            .map(|path| Candidate { boot: Some(&path) == boot.as_ref(), pci: gpus::pci_slot(&path), path })
+            .collect()
+    }
+
+    /// Takes the primary device into use when none is (the configured one,
+    /// the one the firmware booted with, else any other of the seat that
+    /// works), then every other device that drives monitors.
     fn find_device(&mut self, state: &mut Boswas) {
-        if self.device.is_some() || !self.active {
+        if !self.active {
             return;
         }
-        let mut candidates: Vec<PathBuf> = primary_gpu(&self.seat).ok().flatten().into_iter().collect();
-        for gpu in all_gpus(&self.seat).unwrap_or_default() {
-            if !candidates.contains(&gpu) {
-                candidates.push(gpu);
+        let candidates = self.candidates();
+        if self.devices.is_empty() {
+            for path in gpus::primary_order(&candidates, &state.config.graphics.primary) {
+                match self.add_device(state, &path, true) {
+                    Ok(()) => {
+                        info!("using graphics device {} to draw", path.display());
+                        self.device_error = None;
+                        let id = self.devices[0].node.dev_id();
+                        self.scan_connectors(state, id);
+                        break;
+                    }
+                    Err(err) => {
+                        warn!("graphics device {} cannot be used: {err}", path.display());
+                        self.device_error = Some(format!("{}: {err}", path.display()));
+                    }
+                }
             }
         }
-        for path in candidates {
-            match self.add_device(state, &path) {
-                Ok(()) => {
-                    info!("using graphics device {}", path.display());
-                    self.device_error = None;
-                    self.scan_connectors(state);
-                    return;
-                }
-                Err(err) => {
-                    warn!("graphics device {} cannot be used: {err}", path.display());
-                    self.device_error = Some(format!("{}: {err}", path.display()));
-                }
-            }
+        if self.devices.is_empty() {
+            return;
+        }
+        for candidate in candidates {
+            self.add_secondary(state, &candidate.path);
         }
     }
 
-    /// A graphics device appeared. It is taken when none is in use: the
-    /// first device of a late driver, or the native driver's device that
-    /// replaces the firmware framebuffer's.
-    fn device_added(&mut self, state: &mut Boswas, path: &Path) {
-        if self.device.is_some() {
-            return debug!("graphics device {} appeared; outputs stay on the device in use", path.display());
+    /// Takes a device other than the primary into use when it has monitors
+    /// to drive; one without connectors (a GPU only for rendering) is given
+    /// back.
+    fn add_secondary(&mut self, state: &mut Boswas, path: &Path) {
+        let Ok(node) = DrmNode::from_path(path) else {
+            return;
+        };
+        if self.devices.is_empty() || self.index_of(node.dev_id()).is_some() {
+            return;
         }
+        match self.add_device(state, path, false) {
+            Ok(()) => {
+                let has_connectors = self
+                    .devices
+                    .last()
+                    .is_some_and(|device| device.gpu.drm().resource_handles().is_ok_and(|r| !r.connectors().is_empty()));
+                if has_connectors {
+                    info!("graphics device {} shows copies of the primary's frames on its monitors", path.display());
+                    self.scan_connectors(state, node.dev_id());
+                } else {
+                    debug!("graphics device {} has no display connectors", path.display());
+                    self.remove_device(state, node.dev_id());
+                }
+            }
+            Err(err) => warn!("graphics device {} cannot show monitors: {err}", path.display()),
+        }
+    }
+
+    /// A graphics device appeared: the first device of a late driver, the
+    /// native driver's device that replaces the firmware framebuffer's, or
+    /// a dock's display adapter.
+    fn device_added(&mut self, state: &mut Boswas, path: &Path) {
         info!("graphics device {} appeared", path.display());
-        self.find_device(state);
+        if self.devices.is_empty() {
+            self.find_device(state);
+        } else {
+            self.add_secondary(state, path);
+        }
     }
 
     /// A graphics device changed: a monitor was connected or disconnected.
     fn device_changed(&mut self, state: &mut Boswas, device_id: DeviceId) {
-        match &self.device {
-            Some(device) if device.node.dev_id() == device_id => self.scan_connectors(state),
-            Some(_) => {}
-            None => self.find_device(state),
+        if self.index_of(device_id).is_some() {
+            self.scan_connectors(state, device_id);
+        } else {
+            self.find_device(state);
         }
     }
 
-    /// A graphics device went away. When it was the one in use, its outputs
-    /// go with it; the windows stay and move to the outputs of the next
-    /// device.
+    /// A graphics device went away. Its outputs go with it; the windows
+    /// stay and move to the outputs that are left. Without the primary
+    /// nothing can be drawn: every device is let go and taken again with
+    /// the next primary.
     fn device_removed(&mut self, state: &mut Boswas, device_id: DeviceId) {
-        if !self.device.as_ref().is_some_and(|device| device.node.dev_id() == device_id) {
+        let Some(index) = self.index_of(device_id) else {
             return;
+        };
+        if self.devices[index].primary {
+            let ids: Vec<DeviceId> = self.devices.iter().rev().map(|device| device.node.dev_id()).collect();
+            for id in ids {
+                self.remove_device(state, id);
+            }
+            self.find_device(state);
+        } else {
+            self.remove_device(state, device_id);
         }
-        self.remove_device(state);
-        self.find_device(state);
-        if self.device.is_none() {
+        if self.devices.is_empty() {
             warn!("no graphics device is left; the session goes on and is shown again when one appears");
         }
     }
@@ -652,7 +744,7 @@ impl Udev {
     }
 
     pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
-        self.device.as_mut().is_some_and(|device| {
+        self.devices.first_mut().filter(|device| device.primary).is_some_and(|device| {
             with_stack!(&mut device.gpu, stack => stack.renderer.import_dmabuf(dmabuf, None).is_ok())
         })
     }
@@ -670,7 +762,7 @@ impl Udev {
         state: &Boswas,
         window: &crate::shell::element::WindowElement,
     ) -> Option<(MemoryRenderBuffer, smithay::utils::Rectangle<f64, smithay::utils::Logical>)> {
-        let device = self.device.as_mut()?;
+        let device = self.devices.first_mut().filter(|device| device.primary)?;
         match &mut device.gpu {
             Gpu::Gles(stack) => super::snapshot::<_, GlesTexture>(&mut stack.renderer, Fourcc::Abgr8888, state, window),
             Gpu::Pixman(stack) => {
@@ -694,7 +786,7 @@ impl Udev {
         if on {
             return;
         }
-        if let Some(device) = &mut self.device {
+        for device in &mut self.devices {
             for (crtc, surface) in device.surfaces.iter_mut() {
                 surface.pending = false;
                 let cleared = with_stack!(&mut device.gpu, stack => stack
@@ -712,25 +804,23 @@ impl Udev {
     /// output (`None`: the neutral ramp).
     pub fn set_color_temperature(&mut self, temperature: Option<u32>) {
         self.temperature = temperature;
-        let Some(device) = &self.device else {
-            return;
-        };
-        for crtc in device.surfaces.keys() {
-            load_gamma(device.gpu.drm(), *crtc, temperature);
+        for device in &self.devices {
+            for crtc in device.surfaces.keys() {
+                load_gamma(device.gpu.drm(), *crtc, temperature);
+            }
         }
     }
 
     /// Whether some output's CRTC has a gamma ramp night light can load
     /// (without outputs yet: assumed, so the tile is not greyed at start).
     pub fn night_light_available(&self) -> bool {
-        let Some(device) = &self.device else {
-            return true;
-        };
-        if device.surfaces.is_empty() {
+        if self.devices.iter().all(|device| device.surfaces.is_empty()) {
             return true;
         }
-        let drm = device.gpu.drm();
-        device.surfaces.keys().any(|crtc| drm.get_crtc(*crtc).is_ok_and(|info| info.gamma_length() >= 2))
+        self.devices.iter().any(|device| {
+            let drm = device.gpu.drm();
+            device.surfaces.keys().any(|crtc| drm.get_crtc(*crtc).is_ok_and(|info| info.gamma_length() >= 2))
+        })
     }
 
     /// Answers pending screenshot requests with the first output.
@@ -739,10 +829,11 @@ impl Udev {
             return;
         }
         let requests = std::mem::take(&mut state.ipc.screenshots);
-        let Some(device) = &mut self.device else {
+        let mut outputs: Vec<Output> =
+            self.devices.iter().flat_map(|device| device.surfaces.values().map(|s| s.output.clone())).collect();
+        let Some(device) = self.devices.first_mut().filter(|device| device.primary) else {
             return;
         };
-        let mut outputs: Vec<Output> = device.surfaces.values().map(|s| s.output.clone()).collect();
         outputs.sort_by_key(Output::name);
         match &mut device.gpu {
             Gpu::Gles(stack) => {
@@ -770,17 +861,27 @@ impl Udev {
     }
 
     /// Opens a graphics device through the seat and prepares rendering on
-    /// it. Its outputs are set up by [`Udev::scan_connectors`].
-    fn add_device(&mut self, state: &mut Boswas, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    /// it (the primary) or showing copies with it (any other). Its outputs
+    /// are set up by [`Udev::scan_connectors`].
+    fn add_device(&mut self, state: &mut Boswas, path: &Path, primary: bool) -> Result<(), Box<dyn std::error::Error>> {
         let node = DrmNode::from_path(path)?;
         let fd = self.session.open(
             path,
             OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
         )?;
         let fd = DeviceFd::from(fd);
-        match Self::prepare_device(state, node, path, DrmDeviceFd::new(fd.clone())) {
+        let prepared = if primary {
+            Self::prepare_device(state, node, path, DrmDeviceFd::new(fd.clone()))
+        } else {
+            Self::prepare_secondary(state, node, path, DrmDeviceFd::new(fd.clone()))
+        };
+        match prepared {
             Ok(device) => {
-                self.device = Some(device);
+                if primary {
+                    self.devices.insert(0, device);
+                } else {
+                    self.devices.push(device);
+                }
                 Ok(())
             }
             Err(err) => {
@@ -836,19 +937,14 @@ impl Udev {
         state.rounds_corners = matches!(gpu, Gpu::Gles(_));
 
         // The last step that can fail: from here on the device is in use.
-        let token = state.loop_handle.insert_source(notifier, move |event, metadata, state| match event {
-            DrmEvent::VBlank(crtc) => {
-                let _ = with_udev(state, |udev, state| {
-                    udev.frame_finished(state, crtc, metadata);
-                    Ok(())
-                });
-            }
-            DrmEvent::Error(err) => error!("display device error: {err}"),
-        })?;
+        let token = watch_vblanks(state, node, notifier)?;
         info!("{}: driver {}", path.display(), if driver.is_empty() { "unknown" } else { driver.as_str() });
         Ok(Device {
             node,
             path: path.to_owned(),
+            name: device_name(path),
+            primary: true,
+            disabled: Vec::new(),
             driver,
             token,
             gpu,
@@ -856,13 +952,42 @@ impl Udev {
         })
     }
 
-    /// Takes the device in use out of use: its outputs disappear (windows
-    /// stay where they are) and the seat gets the device back.
-    fn remove_device(&mut self, state: &mut Boswas) {
-        let Some(device) = self.device.take() else {
+    /// Prepares a device other than the primary: pixman on its dumb
+    /// buffers puts the copies of the primary's frames on its monitors. It
+    /// draws nothing itself and offers nothing to clients.
+    fn prepare_secondary(
+        state: &mut Boswas,
+        node: DrmNode,
+        path: &Path,
+        fd: DrmDeviceFd,
+    ) -> Result<Device, Box<dyn std::error::Error>> {
+        let driver = drm::Device::get_driver(&fd).map(|d| d.name().to_string_lossy().into_owned()).unwrap_or_default();
+        let (drm, notifier) = DrmDevice::new(fd.clone(), true)?;
+        let gpu = copy_stack(drm, &fd)?;
+        let token = watch_vblanks(state, node, notifier)?;
+        info!("{}: driver {}, showing copies", path.display(), if driver.is_empty() { "unknown" } else { driver.as_str() });
+        Ok(Device {
+            node,
+            path: path.to_owned(),
+            name: device_name(path),
+            primary: false,
+            disabled: Vec::new(),
+            driver,
+            token,
+            gpu,
+            surfaces: HashMap::new(),
+        })
+    }
+
+    /// Takes a device out of use: its outputs disappear (windows stay where
+    /// they are) and the seat gets the device back.
+    fn remove_device(&mut self, state: &mut Boswas, id: DeviceId) {
+        let Some(index) = self.index_of(id) else {
             return;
         };
-        info!("graphics device {} went away", device.path.display());
+        let device = self.devices.remove(index);
+        info!("graphics device {} is no longer used", device.path.display());
+        let primary = device.primary;
         let Device { path, token, gpu, surfaces, .. } = device;
         let fd = gpu.drm().device_fd().device_fd();
         for (_, surface) in surfaces {
@@ -870,8 +995,10 @@ impl Udev {
             state.display_handle.remove_global::<Boswas>(surface.global);
         }
         state.loop_handle.remove(token);
-        if let Some(global) = state.dmabuf_global.take() {
-            state.dmabuf_state.destroy_global::<Boswas>(&state.display_handle, global);
+        if primary {
+            if let Some(global) = state.dmabuf_global.take() {
+                state.dmabuf_state.destroy_global::<Boswas>(&state.display_handle, global);
+            }
         }
         // The outputs and the renderer go before the device they draw on.
         with_stack!(gpu, stack => {
@@ -882,15 +1009,41 @@ impl Udev {
         });
         self.release(fd, &path);
         self.output_error = None;
+        state.disabled_outputs = self.devices.iter().flat_map(|device| device.disabled.clone()).collect();
+        self.arrange(state);
         let outputs = state.outputs_json();
         state.ipc_event("outputs", outputs);
         state.schedule_redraw();
     }
 
-    /// Brings outputs in line with the connected monitors.
-    fn scan_connectors(&mut self, state: &mut Boswas) {
-        let Some(device) = &mut self.device else {
+    /// Places the outputs of every device (`arrange_outputs`).
+    fn arrange(&self, state: &mut Boswas) {
+        let outputs: Vec<Output> =
+            self.devices.iter().flat_map(|device| device.surfaces.values().map(|s| s.output.clone())).collect();
+        arrange_outputs(&outputs, state);
+    }
+
+    /// Brings a device's outputs in line with its connected monitors.
+    fn scan_connectors(&mut self, state: &mut Boswas, id: DeviceId) {
+        let Some(index) = self.index_of(id) else {
             return;
+        };
+        // The names other devices' outputs have (two devices may both have
+        // an HDMI-A-1).
+        let others: Vec<String> = self
+            .devices
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != index)
+            .flat_map(|(_, device)| device.surfaces.values().map(|s| s.output.name()))
+            .collect();
+        let device = &mut self.devices[index];
+        let name_of = |info: &connector::Info, device: &Device| {
+            if device.primary {
+                connector_name(info)
+            } else {
+                gpus::output_name(&connector_name(info), &device.name, &others)
+            }
         };
         let drm = device.gpu.drm();
         let Ok(resources) = drm.resource_handles() else {
@@ -927,23 +1080,24 @@ impl Udev {
         }
 
         // Monitors the configuration turns off are known but not driven.
-        state.disabled_outputs.clear();
         let mut off: Vec<connector::Handle> = Vec::new();
+        let mut disabled: Vec<String> = Vec::new();
         for info in &connected {
-            let name = connector_name(info);
+            let name = name_of(info, device);
             if state.config.outputs.get(&name).and_then(|settings| settings.enabled) == Some(false) {
-                state.disabled_outputs.push(name);
+                disabled.push(name);
                 off.push(info.handle());
             }
         }
         // Never turn the last monitor off: there would be no way back.
-        if off.len() == connected.len() {
+        if off.len() == connected.len() && others.is_empty() {
             if let Some(first) = off.first().copied() {
                 off.retain(|handle| *handle != first);
-                state.disabled_outputs.remove(0);
+                disabled.remove(0);
                 warn!("every monitor is turned off in the configuration; keeping one on");
             }
         }
+        device.disabled = disabled;
         let turned_off: Vec<crtc::Handle> = device
             .surfaces
             .iter()
@@ -991,13 +1145,19 @@ impl Udev {
             device.remove_surface(crtc);
         }
         for (info, crtc) in assignments {
-            if let Err(err) = connect(device, state, &info, crtc) {
+            let name = name_of(&info, device);
+            if let Err(err) = connect(device, state, &info, crtc, name) {
                 warn!("could not set up {}: {err}", connector_name(&info));
                 problem = Some(format!("{} could not be set up on {}: {err}", connector_name(&info), device.path.display()));
             }
         }
-        arrange_outputs(device, state);
-        self.output_error = if device.surfaces.is_empty() { problem } else { None };
+        let empty = device.surfaces.is_empty();
+        state.disabled_outputs = self.devices.iter().flat_map(|device| device.disabled.clone()).collect();
+        self.arrange(state);
+        let any = self.devices.iter().any(|device| !device.surfaces.is_empty());
+        if index == 0 || !any {
+            self.output_error = if empty && !any { problem } else { None };
+        }
         let outputs = state.outputs_json();
         state.ipc_event("outputs", outputs);
         state.schedule_redraw();
@@ -1007,7 +1167,7 @@ impl Udev {
     /// monitors on and off, and sets mode, variable refresh rate, scale,
     /// rotation and position of the ones that stay.
     fn apply_output_settings(&mut self, state: &mut Boswas) {
-        if let Some(device) = &mut self.device {
+        for device in &mut self.devices {
             let crtcs: Vec<crtc::Handle> = device.surfaces.keys().copied().collect();
             for crtc in crtcs {
                 let Some(surface) = device.surfaces.get_mut(&crtc) else {
@@ -1044,6 +1204,9 @@ impl Udev {
                             Ok(()) => {
                                 surface.pending = false;
                                 surface.output.change_current_state(Some(OutputMode::from(mode)), None, None, None);
+                                if let Some(copy) = &mut surface.copy {
+                                    copy.set_mode(OutputMode::from(mode));
+                                }
                                 info!("output {name}: mode {}", describe(&mode));
                             }
                             Err(err) => warn!("output {name}: could not set the mode {}: {err}", describe(&mode)),
@@ -1065,13 +1228,20 @@ impl Udev {
             }
         }
         // Monitors turned on or off, and everything placed again.
-        self.scan_connectors(state);
+        let ids: Vec<DeviceId> = self.devices.iter().map(|device| device.node.dev_id()).collect();
+        for id in ids {
+            self.scan_connectors(state, id);
+        }
     }
 
-    fn render(&mut self, state: &mut Boswas, crtc: crtc::Handle) {
-        let Some(device) = &mut self.device else {
+    fn render(&mut self, state: &mut Boswas, id: DeviceId, crtc: crtc::Handle) {
+        let Some(index) = self.index_of(id) else {
             return;
         };
+        if index > 0 {
+            return self.render_copy(state, index, crtc);
+        }
+        let device = &mut self.devices[0];
         let Some(surface) = device.surfaces.get_mut(&crtc) else {
             return;
         };
@@ -1137,43 +1307,91 @@ impl Udev {
             }
         });
 
-        let time = state.start_time.elapsed();
-        match drawn {
-            Drawn::Failed(err) => warn!("rendering {} failed: {err}", output.name()),
-            Drawn::Queued(states, queued) => {
-                match queued {
-                    Ok(()) => surface.pending = true,
-                    Err(err) => warn!("could not queue a frame for {}: {err}", output.name()),
-                }
-                state.post_repaint(&output, &states, time);
-            }
-            Drawn::Empty if !surface.idle_callback_armed => {
-                // Nothing changed on screen. Clients waiting for a frame
-                // callback still get one, at the display's pace, so a client
-                // that commits without damage cannot spin the compositor.
-                surface.idle_callback_armed = true;
-                let timer = Timer::from_duration(output_refresh_interval(&output));
-                let inserted = state.loop_handle.insert_source(timer, move |_, _, state| {
-                    if let Backend::Udev(udev) = &mut state.backend {
-                        if let Some(surface) = udev.device.as_mut().and_then(|d| d.surfaces.get_mut(&crtc)) {
-                            surface.idle_callback_armed = false;
-                        }
-                    }
-                    let empty = smithay::backend::renderer::element::RenderElementStates::default();
-                    let time = state.start_time.elapsed();
-                    state.post_repaint(&output, &empty, time);
-                    TimeoutAction::Drop
-                });
-                if inserted.is_err() {
-                    surface.idle_callback_armed = false;
-                }
-            }
-            Drawn::Empty => {}
-        }
+        finish_frame(state, id, crtc, surface, &output, drawn);
     }
 
-    fn frame_finished(&mut self, state: &mut Boswas, crtc: crtc::Handle, metadata: &mut Option<DrmEventMetadata>) {
-        let Some(device) = self.device.as_mut() else {
+    /// Draws a frame for a monitor of a device other than the primary: the
+    /// primary draws it and this device shows the copy (gpucopy.rs).
+    fn render_copy(&mut self, state: &mut Boswas, index: usize, crtc: crtc::Handle) {
+        let (head, tail) = self.devices.split_at_mut(index);
+        let (primary, device) = (&mut head[0], &mut tail[0]);
+        let id = device.node.dev_id();
+        let Some(surface) = device.surfaces.get_mut(&crtc) else {
+            return;
+        };
+        if surface.pending {
+            state.redraw = true;
+            return;
+        }
+        let output = surface.output.clone();
+        let Some(copy) = surface.copy.as_mut() else {
+            return;
+        };
+        let started = Instant::now();
+        state.prepare_frame();
+        let scale = output.current_scale().fractional_scale();
+        let transform = output.current_transform();
+        // The primary draws the frame as for a monitor of its own.
+        let drawn: Result<smithay::backend::renderer::element::RenderElementStates, String> = match &mut primary.gpu {
+            Gpu::Gles(stack) => {
+                let (elements, clear) = state.display_elements(&mut stack.renderer, &output);
+                copy.draw::<_, GlesTexture, _>(&mut stack.renderer, Fourcc::Abgr8888, scale, transform, &elements, clear)
+            }
+            Gpu::Pixman(stack) => {
+                let (elements, clear) = state.display_elements(&mut stack.renderer, &output);
+                copy.draw::<_, Image<'static, 'static>, _>(&mut stack.renderer, Fourcc::Argb8888, scale, transform, &elements, clear)
+            }
+        };
+        let drawn = match drawn {
+            Err(err) => Drawn::Failed(format!("the primary device could not draw the frame ({err})")),
+            Ok(states) => {
+                // This device shows the copy, pixel for pixel.
+                let Gpu::Pixman(stack) = &mut device.gpu else {
+                    return;
+                };
+                let shown = copy.element(&mut stack.renderer).and_then(|element| match stack.outputs.get_mut(&crtc) {
+                    None => Err("the output is not set up".into()),
+                    Some(drm_output) => drm_output
+                        .render_frame(&mut stack.renderer, &[element], [0.0, 0.0, 0.0, 1.0], FrameFlags::DEFAULT)
+                        .map_err(|err| err.to_string())
+                        .and_then(|frame| {
+                            let unfinished = match &frame.primary_element {
+                                PrimaryPlaneElement::Swapchain(element) if frame.needs_sync() => Some(element.sync.clone()),
+                                _ => None,
+                            };
+                            if frame.is_empty {
+                                return Ok(false);
+                            }
+                            if let Some(sync) = unfinished {
+                                let _ = sync.wait();
+                            }
+                            Ok(true)
+                        })
+                        .and_then(|rendered| {
+                            if !rendered {
+                                return Ok(None);
+                            }
+                            let feedback = state.take_presentation_feedback(&output, &states);
+                            drm_output.queue_frame(Some(feedback)).map(|()| Some(())).map_err(|err| err.to_string())
+                        }),
+                });
+                match shown {
+                    Ok(Some(())) => {
+                        if let Some(mode) = output.current_mode() {
+                            state.frame_stats.frame(&output.name(), mode.size, started.elapsed(), None);
+                        }
+                        Drawn::Queued(states, Ok(()))
+                    }
+                    Ok(None) => Drawn::Empty,
+                    Err(err) => Drawn::Queued(states, Err(err)),
+                }
+            }
+        };
+        finish_frame(state, id, crtc, surface, &output, drawn);
+    }
+
+    fn frame_finished(&mut self, state: &mut Boswas, id: DeviceId, crtc: crtc::Handle, metadata: &mut Option<DrmEventMetadata>) {
+        let Some(device) = self.index_of(id).map(|index| &mut self.devices[index]) else {
             return;
         };
         let Some(surface) = device.surfaces.get_mut(&crtc) else {
@@ -1194,7 +1412,7 @@ impl Udev {
             let timer = Timer::from_duration(due.saturating_duration_since(now));
             let inserted = state.loop_handle.insert_source(timer, move |_, _, state| {
                 let _ = with_udev(state, |udev, state| {
-                    udev.frame_finished(state, crtc, &mut None);
+                    udev.frame_finished(state, id, crtc, &mut None);
                     Ok(())
                 });
                 TimeoutAction::Drop
@@ -1239,12 +1457,105 @@ impl Udev {
         // Whatever changed while the frame was on its way is drawn now.
         if state.redraw || state.needs_continuous_frames() {
             state.redraw = false;
-            let crtcs: Vec<crtc::Handle> = self.device.iter().flat_map(|d| d.surfaces.keys().copied()).collect();
-            for crtc in crtcs {
-                self.render(state, crtc);
+            for (device, crtc) in self.all_surfaces() {
+                self.render(state, device, crtc);
             }
         }
     }
+}
+
+/// What happens after a frame was drawn (or nothing changed): the output
+/// waits for its vertical blank, clients get their frame callbacks.
+fn finish_frame(state: &mut Boswas, id: DeviceId, crtc: crtc::Handle, surface: &mut Surface, output: &Output, drawn: Drawn) {
+    let time = state.start_time.elapsed();
+    match drawn {
+        Drawn::Failed(err) => warn!("rendering {} failed: {err}", output.name()),
+        Drawn::Queued(states, queued) => {
+            match queued {
+                Ok(()) => surface.pending = true,
+                Err(err) => warn!("could not queue a frame for {}: {err}", output.name()),
+            }
+            state.post_repaint(output, &states, time);
+        }
+        Drawn::Empty if !surface.idle_callback_armed => {
+            // Nothing changed on screen. Clients waiting for a frame
+            // callback still get one, at the display's pace, so a client
+            // that commits without damage cannot spin the compositor.
+            surface.idle_callback_armed = true;
+            let timer = Timer::from_duration(output_refresh_interval(output));
+            let output = output.clone();
+            let inserted = state.loop_handle.insert_source(timer, move |_, _, state| {
+                if let Backend::Udev(udev) = &mut state.backend {
+                    let index = udev.index_of(id);
+                    if let Some(surface) = index.and_then(|index| udev.devices[index].surfaces.get_mut(&crtc)) {
+                        surface.idle_callback_armed = false;
+                    }
+                }
+                let empty = smithay::backend::renderer::element::RenderElementStates::default();
+                let time = state.start_time.elapsed();
+                state.post_repaint(&output, &empty, time);
+                TimeoutAction::Drop
+            });
+            if inserted.is_err() {
+                surface.idle_callback_armed = false;
+            }
+        }
+        Drawn::Empty => {}
+    }
+}
+
+/// `card1` of `/dev/dri/card1`.
+fn device_name(path: &Path) -> String {
+    path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Watches a device's vertical blanks: each finishes a frame of one of
+/// its outputs.
+fn watch_vblanks(
+    state: &mut Boswas,
+    node: DrmNode,
+    notifier: smithay::backend::drm::DrmDeviceNotifier,
+) -> Result<RegistrationToken, Box<dyn std::error::Error>> {
+    let id = node.dev_id();
+    Ok(state.loop_handle.insert_source(notifier, move |event, metadata, state| match event {
+        DrmEvent::VBlank(crtc) => {
+            let _ = with_udev(state, |udev, state| {
+                udev.frame_finished(state, id, crtc, metadata);
+                Ok(())
+            });
+        }
+        DrmEvent::Error(err) => error!("display device error: {err}"),
+    })?)
+}
+
+/// Pixman on a second device's dumb buffers, only to show copies: the
+/// renderer never imports a client's buffer.
+fn copy_stack(drm: DrmDevice, fd: &DrmDeviceFd) -> Result<Gpu, Box<dyn std::error::Error>> {
+    let mut renderer = PixmanRenderer::new()?;
+    let mut allocator = Dumb(fd.clone());
+    {
+        let buffer = allocator
+            .create_buffer(64, 64, Fourcc::Xrgb8888, &[Modifier::Linear])
+            .map_err(|err| format!("no dumb buffer: {err}"))?;
+        let mut dmabuf = buffer.export().map_err(|err| format!("dumb buffers cannot be exported: {err}"))?;
+        renderer
+            .bind(&mut dmabuf)
+            .map_err(|err| format!("dumb buffers cannot be mapped: {err}"))?;
+    }
+    let render_formats = Bind::<Dmabuf>::supported_formats(&renderer).unwrap_or_default();
+    let manager = DrmOutputManager::new(
+        drm,
+        allocator,
+        fd.clone(),
+        None::<GbmDevice<DrmDeviceFd>>,
+        COLOR_FORMATS.iter().copied(),
+        render_formats,
+    );
+    Ok(Gpu::Pixman(Stack {
+        manager,
+        renderer,
+        outputs: HashMap::new(),
+    }))
 }
 
 /// Loads the gamma ramp of a colour temperature on one CRTC.
@@ -1393,8 +1704,8 @@ fn connect(
     state: &mut Boswas,
     info: &connector::Info,
     crtc: crtc::Handle,
+    name: String,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let name = connector_name(info);
     let settings = state.config.outputs.get(&name).cloned().unwrap_or_default();
     let modes: Vec<drm::control::Mode> = info.modes().to_vec();
     let chosen = configured_mode(&modes, &settings).ok_or("the monitor reports no mode")?;
@@ -1430,6 +1741,7 @@ fn connect(
     let planes = device.gpu.drm().planes(&crtc).ok();
     let mut refused: Option<(drm::control::Mode, String)> = None;
     let mut mode = None;
+    let mut copy = None;
     for candidate in candidates {
         if let Some((previous, why)) = &refused {
             warn!("output {name}: {} could not be set ({why}); using the mode the monitor prefers", describe(previous));
@@ -1459,6 +1771,28 @@ fn connect(
                     stack.outputs.insert(crtc, drm_output);
                 })
                 .map_err(|err| format!("{err}")),
+            // A device that shows copies draws through an output of its
+            // own: the copy is already scaled and turned.
+            Gpu::Pixman(stack) if !device.primary => {
+                let target = CopyTarget::new(&name, OutputMode::from(candidate), Fourcc::Abgr8888);
+                let initialized = stack
+                    .manager
+                    .initialize_output::<PixmanRenderer, DisplayRenderElement<PixmanRenderer>>(
+                        crtc,
+                        candidate,
+                        &[info.handle()],
+                        target.scanout(),
+                        planes.clone(),
+                        &mut stack.renderer,
+                        &DrmOutputRenderElements::default(),
+                    )
+                    .map(|drm_output| {
+                        stack.outputs.insert(crtc, drm_output);
+                    })
+                    .map_err(|err| format!("{err}"));
+                copy = Some(target);
+                initialized
+            }
             Gpu::Pixman(stack) => stack
                 .manager
                 .initialize_output::<PixmanRenderer, DisplayRenderElement<PixmanRenderer>>(
@@ -1514,6 +1848,7 @@ fn connect(
             pending: false,
             idle_callback_armed: false,
             last_shown: None,
+            copy,
         },
     );
     Ok(())
@@ -1674,16 +2009,17 @@ fn read_edid(drm: &DrmDevice, info: &connector::Info) -> Option<Vec<u8>> {
     None
 }
 
-/// Places the outputs: at their configured position, and those without one
-/// side by side, left to right, in connector order, after the others.
-fn arrange_outputs(device: &Device, state: &mut Boswas) {
-    let mut surfaces: Vec<&Surface> = device.surfaces.values().collect();
-    surfaces.sort_by_key(|surface| surface.output.name());
-    let configured = |surface: &Surface| {
+/// Places the outputs of every device: at their configured position, and
+/// those without one side by side, left to right, in name order, after the
+/// others.
+fn arrange_outputs(outputs: &[Output], state: &mut Boswas) {
+    let mut surfaces: Vec<&Output> = outputs.iter().collect();
+    surfaces.sort_by_key(|output| output.name());
+    let configured = |output: &Output| {
         state
             .config
             .outputs
-            .get(&surface.output.name())
+            .get(&output.name())
             .and_then(|settings| settings.position)
             .map(|[x, y]| (x, y))
     };
@@ -1691,9 +2027,9 @@ fn arrange_outputs(device: &Device, state: &mut Boswas) {
     // everything placed so far.
     let mut placed: Vec<(Output, (i32, i32))> = Vec::new();
     let mut right_edge = 0;
-    for surface in surfaces.iter().filter(|surface| configured(surface).is_some()) {
-        let position = configured(surface).unwrap_or_default();
-        placed.push((surface.output.clone(), position));
+    for output in surfaces.iter().filter(|output| configured(output).is_some()) {
+        let position = configured(output).unwrap_or_default();
+        placed.push(((*output).clone(), position));
     }
     for (output, position) in &placed {
         output.change_current_state(None, None, None, Some((*position).into()));
@@ -1702,12 +2038,12 @@ fn arrange_outputs(device: &Device, state: &mut Boswas) {
         right_edge = right_edge.max(position.0 + width);
     }
     let mut changed: Vec<Output> = placed.into_iter().map(|(output, _)| output).collect();
-    for surface in surfaces.iter().filter(|surface| configured(surface).is_none()) {
+    for output in surfaces.iter().filter(|output| configured(output).is_none()) {
         let position = (right_edge, 0);
-        surface.output.change_current_state(None, None, None, Some(position.into()));
-        state.space.map_output(&surface.output, position);
-        right_edge += state.space.output_geometry(&surface.output).map_or(0, |geo| geo.size.w);
-        changed.push(surface.output.clone());
+        output.change_current_state(None, None, None, Some(position.into()));
+        state.space.map_output(*output, position);
+        right_edge += state.space.output_geometry(output).map_or(0, |geo| geo.size.w);
+        changed.push((*output).clone());
     }
     for output in changed {
         smithay::desktop::layer_map_for_output(&output).arrange();
