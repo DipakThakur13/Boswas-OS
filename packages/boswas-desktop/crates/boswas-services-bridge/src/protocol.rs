@@ -16,7 +16,7 @@
 
 use boswas_services::{
     AccessPoint, AudioDevice, AudioState, Battery, BluetoothDevice, BluetoothState, Command, Connectivity, Event,
-    NetworkState, PowerProfile, PowerState, Secret, Service,
+    NetworkState, PowerProfile, PowerState, Secret, Service, VpnConnection,
 };
 use serde_json::{json, Map, Value};
 
@@ -53,6 +53,17 @@ fn access_point(ap: &AccessPoint) -> Value {
         "known": ap.known,
         "connected": ap.connected,
         "connecting": ap.connecting,
+        "enterprise": ap.enterprise,
+    })
+}
+
+fn vpn(vpn: &VpnConnection) -> Value {
+    json!({
+        "uuid": vpn.uuid,
+        "name": vpn.name,
+        "kind": vpn.kind,
+        "active": vpn.active,
+        "connecting": vpn.connecting,
     })
 }
 
@@ -68,6 +79,7 @@ fn network(state: &NetworkState) -> Value {
         "wifi_scanning": state.wifi_scanning,
         "access_points": state.access_points.iter().map(access_point).collect::<Vec<_>>(),
         "vpn": state.vpn,
+        "vpns": state.vpns.iter().map(vpn).collect::<Vec<_>>(),
         "airplane": state.airplane,
         "error": state.error,
     })
@@ -146,6 +158,10 @@ pub fn event(event: &Event) -> Option<Value> {
         Event::Audio(state) => audio(state),
         Event::Power(state) => power(state),
         Event::Brightness(level) => json!({ "event": "brightness", "level": level.map(|b| b.level) }),
+        Event::ProfileSaved { request, result } => match result {
+            Ok(uuid) => json!({ "event": "profile-saved", "request": request, "ok": true, "uuid": uuid }),
+            Err(message) => json!({ "event": "profile-saved", "request": request, "ok": false, "message": message }),
+        },
         _ => return None,
     })
 }
@@ -220,6 +236,8 @@ fn address(object: &mut Map<String, Value>) -> Result<String, String> {
 /// | `set-default-output`, `set-default-input` | `id` |
 /// | `set-brightness` | `level` 0 to 1 |
 /// | `set-power-profile` | `profile`: `power-saver`, `balanced` or `performance` |
+/// | `vpn-connect`, `vpn-disconnect` | `uuid` |
+/// | `profile-save` | `request` (a number the `profile-saved` event echoes), optional `uuid` (a change of that profile), `profile` (settings as `boswas_services::profile::parse` takes them; certificate files by path) |
 ///
 /// Anything else is an error: the bridge offers Settings' commands only,
 /// not the shell's (no power actions, notifications or authentication).
@@ -278,8 +296,30 @@ pub fn command(line: &str) -> Result<Command, String> {
             "performance" => PowerProfile::Performance,
             _ => return Err("unknown \"profile\"".into()),
         }),
+        "vpn-connect" => Command::VpnConnect { uuid: uuid(&mut object)? },
+        "vpn-disconnect" => Command::VpnDisconnect { uuid: uuid(&mut object)? },
+        "profile-save" => {
+            let request = object
+                .get("request")
+                .and_then(Value::as_u64)
+                .and_then(|request| u32::try_from(request).ok())
+                .ok_or_else(|| "\"request\" must be a number".to_string())?;
+            let uuid = if object.contains_key("uuid") { Some(uuid(&mut object)?) } else { None };
+            let profile = object.remove("profile").ok_or_else(|| "missing \"profile\"".to_string())?;
+            let profile = boswas_services::profile::parse(&profile)?;
+            Command::ProfileSave { request, uuid, profile: Box::new(profile) }
+        }
         _ => return Err("unknown \"cmd\"".into()),
     })
+}
+
+/// A profile's UUID.
+fn uuid(object: &mut Map<String, Value>) -> Result<String, String> {
+    let uuid = text(object, "uuid")?;
+    if !boswas_services::profile::plausible_uuid(&uuid) {
+        return Err("\"uuid\" must be a connection UUID".into());
+    }
+    Ok(uuid)
 }
 
 #[cfg(test)]
@@ -387,6 +427,36 @@ mod tests {
         assert!(command(&secret).is_err());
     }
 
+    const UUID: &str = "6c1f4a2e-9b0d-4c3e-8f1a-2b3c4d5e6f70";
+
+    #[test]
+    fn vpns_and_profiles_from_settings() {
+        assert_eq!(command(&format!(r#"{{"cmd":"vpn-connect","uuid":"{UUID}"}}"#)), Ok(Command::VpnConnect { uuid: UUID.into() }));
+        assert_eq!(command(&format!(r#"{{"cmd":"vpn-disconnect","uuid":"{UUID}"}}"#)), Ok(Command::VpnDisconnect { uuid: UUID.into() }));
+        let line = format!(
+            r#"{{"cmd":"profile-save","request":3,"uuid":"{UUID}","profile":{{"connection":{{"id":"Work","type":"vpn"}},"vpn":{{"service-type":"org.freedesktop.NetworkManager.openconnect","data":{{"gateway":"vpn.example.com","protocol":"anyconnect"}}}}}}}}"#
+        );
+        let Ok(Command::ProfileSave { request, uuid, profile }) = command(&line) else { panic!("{line}") };
+        assert_eq!((request, uuid.as_deref()), (3, Some(UUID)));
+        assert_eq!(profile.settings.len(), 2);
+        let new = r#"{"cmd":"profile-save","request":4,"profile":{"connection":{"id":"Office","type":"802-3-ethernet"},"802-3-ethernet":{},"802-1x":{"eap":["peap"],"identity":"asha","password":"pw-secret","phase2-auth":"mschapv2"}}}"#;
+        let parsed = command(new).unwrap();
+        assert!(matches!(&parsed, Command::ProfileSave { uuid: None, .. }));
+        assert!(!format!("{parsed:?}").contains("pw-secret"), "the password is not printed");
+        for bad in [
+            r#"{"cmd":"vpn-connect","uuid":"../../x"}"#.to_owned(),
+            r#"{"cmd":"vpn-connect"}"#.to_owned(),
+            r#"{"cmd":"profile-save","profile":{"connection":{"id":"x","type":"vpn"},"vpn":{"service-type":"org.freedesktop.NetworkManager.openvpn"}}}"#.to_owned(),
+            r#"{"cmd":"profile-save","request":1}"#.to_owned(),
+            r#"{"cmd":"profile-save","request":1,"profile":{"connection":{"id":"x","type":"vpn","permissions":["user:root:"]},"vpn":{"service-type":"org.freedesktop.NetworkManager.openvpn"}}}"#.to_owned(),
+            r#"{"cmd":"profile-save","request":1,"profile":{"connection":{"id":"x","type":"bond"}}}"#.to_owned(),
+            r#"{"cmd":"profile-save","request":1,"uuid":"nope","profile":{"connection":{"id":"x","type":"vpn"},"vpn":{"service-type":"org.freedesktop.NetworkManager.openvpn"}}}"#.to_owned(),
+            r#"{"cmd":"profile-save","request":1,"profile":{"connection":{"id":"x","type":"802-3-ethernet"},"802-1x":{"ca-cert":"/nonexistent/ca.pem"}}}"#.to_owned(),
+        ] {
+            assert!(command(&bad).is_err(), "{bad}");
+        }
+    }
+
     #[test]
     fn a_passphrase_is_never_printed() {
         let parsed = command(r#"{"cmd":"wifi-connect","ssid":"Home","passphrase":"hunter2hunter2"}"#).unwrap();
@@ -408,7 +478,9 @@ mod tests {
                 known: true,
                 connected: true,
                 connecting: false,
+                enterprise: true,
             }],
+            vpns: vec![VpnConnection { uuid: UUID.into(), name: "Work".into(), kind: "OpenConnect".into(), active: false, connecting: true }],
             ..NetworkState::default()
         };
         let value = event(&Event::Network(state)).unwrap();
@@ -416,6 +488,14 @@ mod tests {
         assert_eq!(value["connectivity"], "full");
         assert_eq!(value["wifi_connected"], "Home");
         assert_eq!(value["access_points"][0]["strength"], 80);
+        assert_eq!(value["access_points"][0]["enterprise"], true);
+        assert_eq!(value["vpns"][0]["uuid"], UUID);
+        assert_eq!(value["vpns"][0]["kind"], "OpenConnect");
+        assert_eq!(value["vpns"][0]["connecting"], true);
+        let saved = event(&Event::ProfileSaved { request: 7, result: Ok(UUID.into()) }).unwrap();
+        assert_eq!((saved["event"].as_str(), saved["request"].as_u64(), saved["ok"].as_bool(), saved["uuid"].as_str()), (Some("profile-saved"), Some(7), Some(true), Some(UUID)));
+        let refused = event(&Event::ProfileSaved { request: 8, result: Err("No.".into()) }).unwrap();
+        assert_eq!((refused["ok"].as_bool(), refused["message"].as_str()), (Some(false), Some("No.")));
         assert_eq!(value["error"], Value::Null);
         // One line: no newline can come out of the serializer.
         assert!(!value.to_string().contains('\n'));
