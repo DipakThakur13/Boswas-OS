@@ -54,9 +54,9 @@ for _name, _aliases in NAMED_KEYS:
     for _spelling in (_name, *_aliases):
         _NAMES[_spelling.lower()] = _name
 # How a key is shown to people where its written name is not what the keycap says.
-KEY_LABELS = {"Period": ".", "Comma": ",", "Semicolon": ";", "Slash": "/", "Backslash": "\\", "Minus": "-",
-              "Equal": "=", "Plus": "+", "BracketLeft": "[", "BracketRight": "]", "Apostrophe": "'", "Grave": "`",
-              "KeypadPlus": "Num +", "KeypadMinus": "Num -", "KeypadEnter": "Num Enter",
+KEY_LABELS = {"Period": ".", "Comma": ",", "Semicolon": ";", "Slash": "/", "Backslash": "\\",
+              "Equal": "=", "BracketLeft": "[", "BracketRight": "]", "Apostrophe": "'", "Grave": "`",
+              "KeypadPlus": "Num Plus", "KeypadMinus": "Num Minus", "KeypadEnter": "Num Enter",
               "KeypadDelete": "Num Del", "KeypadHome": "Num Home", "PageUp": "Page Up", "PageDown": "Page Down",
               "ScrollLock": "Scroll Lock"}
 _STAND_ALONE = {f"F{n}" for n in range(1, 25)} | {"Print", "Pause", "ScrollLock"}
@@ -111,7 +111,7 @@ def parse(text: object) -> Combo:
 def unusable(combo: Combo) -> str | None:
     """Why ``combo`` can never be a shortcut of its own (a sentence), or None."""
     if not combo.mods & (SUPER | CTRL | ALT) and combo.key not in _STAND_ALONE:
-        return "A shortcut needs the Windows logo key, Ctrl or Alt (only function keys, Print, Pause and Scroll " \
+        return "A shortcut needs Super, Ctrl or Alt (only function keys, Print, Pause and Scroll " \
                "Lock work alone)."
     if combo.key in tuple("123456789") and combo.mods in (SUPER, SUPER | SHIFT):
         return "Super+1 to Super+9 open the apps on the taskbar."

@@ -339,6 +339,12 @@ PAGES = (
           ("input-keyboard", "input-keyboard-symbolic"),
           ("sticky keys", "filter keys", "slow keys", "bounce keys", "modifier keys", "keyboard accessibility"),
           description="Press shortcuts one key at a time, and ignore brief or repeated keystrokes."),
+    # Every shortcut of the desktop, editable ([shortcuts] of the compositor; ui/settings/shortcuts.py).
+    _page("accessibility", "keyboard-shortcuts", "Keyboard shortcuts", "Change the keys of the desktop's shortcuts",
+          ("input-keyboard", "input-keyboard-symbolic"),
+          ("keyboard shortcuts", "shortcuts", "hotkeys", "key combinations", "super key", "logo key"),
+          description="The keys that open Start's menus, manage windows and start apps: change them or go back "
+                      "to the defaults."),
 
     # --- Privacy & security ---
     _category("privacy-security", "Privacy & security",
@@ -472,6 +478,8 @@ SETTINGS = (
     Setting("Clipboard history", "clipboard", "clipboard", ("copy and paste", "super+v")),
     Setting("Clear clipboard data", "clipboard", "clipboard", ("clear clipboard", "forget copied")),
     Setting("Sticky keys", "accessibility-keyboard", "keyboard", ("modifier keys", "one key at a time")),
+    Setting("Change a keyboard shortcut", "keyboard-shortcuts", "keyboard-shortcuts",
+            ("shortcut keys", "hotkey", "reset shortcuts")),
     Setting("Screen reader", "narrator", "narrator", ("narrator", "orca", "read aloud", "super+ctrl+enter")),
     Setting("High contrast", "contrast-themes", "contrast-themes", ("contrast themes", "contrast")),
     Setting("Always show scroll bars", "visual-effects", "visual-effects", ("scrollbars",)),
