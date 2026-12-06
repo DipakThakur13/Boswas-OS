@@ -913,3 +913,128 @@ fn mode_names() {
     assert_eq!(Mode::parse("reboot"), Some(Mode::Reboot));
     assert_eq!(Mode::parse("updates"), None);
 }
+
+fn recovery_view<'a>(digits: Option<&'a [u8]>, incomplete: bool) -> RecoveryView<'a> {
+    RecoveryView {
+        detail: "Recovery key ID: 1A2B3C4D",
+        reason: "The TPM did not unlock the disk: the start-up changed since it was set up.",
+        hint: "Type the 48 digits; the dashes are added for you",
+        digits,
+        incomplete,
+    }
+}
+
+#[test]
+fn digits_are_grouped_in_sixes() {
+    let mut out = [0u8; RECOVERY_TEXT];
+    let len = group_digits(b"1234567", &mut out);
+    assert_eq!(&out[..len], b"123456-7");
+    let all: Vec<u8> = (0..60).map(|i| b'0' + (i % 10) as u8).collect();
+    let len = group_digits(&all, &mut out);
+    assert_eq!(len, RECOVERY_TEXT);
+    assert_eq!(out.iter().filter(|&&b| b == b'-').count(), 7);
+    assert_eq!(group_digits(b"", &mut out), 0);
+    let len = group_digits(b"12-3x4", &mut out);
+    assert_eq!(&out[..len], b"1234");
+}
+
+#[test]
+fn the_recovery_prompt_names_the_key_and_shows_the_digits() {
+    let l = Layout::new(1366, 768);
+    let typed = b"123456789";
+    let view = View::new(Mode::Boot).with_prompt(PromptView {
+        recovery: Some(recovery_view(Some(typed), false)),
+        ..PromptView::new("Please unlock disk sda3_crypt")
+    });
+    let lines = labels(&l, &view);
+    let text = |slot| lines.iter().find(|(s, ..)| *s == slot).map(|(_, _, t, _, c)| (*t, *c));
+    assert_eq!(text(SLOT_TITLE).unwrap().0, "Enter the recovery key");
+    assert_eq!(text(SLOT_DETAIL).unwrap().0, "Recovery key ID: 1A2B3C4D");
+    assert_eq!(text(SLOT_MESSAGE).unwrap(), (recovery_view(None, false).reason, assets::TEXT_SECONDARY));
+    assert_eq!(text(SLOT_HINT).unwrap().0, "Type the 48 digits; the dashes are added for you");
+    let items = compose(&l, &view);
+    let field = items[SLOT_FIELD].unwrap();
+    assert_eq!(field.rect, l.recovery_field);
+    match field.kind {
+        Kind::Digits { typed: shown, .. } => assert_eq!(shown.digits(), typed),
+        other => panic!("not the recovery box: {other:?}"),
+    }
+    assert!(!format!("{field:?}").contains("123456"), "debug output never shows the digits");
+    // The caret follows the digits, inside the box; the box fits 48 digits.
+    let caret = items[SLOT_CARET].unwrap().rect;
+    assert!(caret.x > l.recovery_box.x + l.box_padding + 50 && caret.right() < l.recovery_box.right());
+    let mut all = [0u8; RECOVERY_TEXT];
+    let len = group_digits(&[b'8'; RECOVERY_DIGITS], &mut all);
+    let px = l.text_px(DIGITS_STYLE);
+    let width = Font::fitted_width(std::str::from_utf8(&all[..len]).unwrap(), DIGITS_STYLE.weight, px, 10_000.0);
+    assert!(width + (l.box_padding * 2) as f32 <= l.recovery_box.w as f32, "48 digits fit: {width}");
+    assert!(l.recovery_box.w > l.text_box.w && l.recovery_box.y == l.text_box.y);
+
+    // Enter too early: a warning instead of the hint. A rejected key: its own sentence.
+    let early = View::new(Mode::Boot).with_prompt(PromptView {
+        recovery: Some(recovery_view(Some(typed), true)),
+        ..PromptView::new("Please unlock disk sda3_crypt")
+    });
+    let hint = labels(&l, &early).into_iter().find(|(s, ..)| *s == SLOT_HINT).unwrap();
+    assert_eq!((hint.2, hint.4), ("The recovery key has 48 digits.", assets::WARNING));
+    let rejected = View {
+        message: Some(("cryptsetup: ERROR: sda3_crypt: cryptsetup failed, bad password or options?", Tone::Error)),
+        ..view
+    };
+    let message = labels(&l, &rejected).into_iter().find(|(s, ..)| *s == SLOT_MESSAGE).unwrap();
+    assert_eq!((message.2, message.4), (RECOVERY_REJECTED, assets::DANGER));
+}
+
+#[test]
+fn a_disk_with_a_passphrase_too_shows_dots_and_the_key_id() {
+    let l = Layout::new(1920, 1080);
+    let view = View::new(Mode::Boot).with_prompt(PromptView {
+        dots: 5,
+        recovery: Some(RecoveryView { detail: "sda3_crypt, recovery key ID 1A2B3C4D", ..recovery_view(None, false) }),
+        ..PromptView::new("Please unlock disk sda3_crypt")
+    });
+    let lines = labels(&l, &view);
+    assert!(lines.iter().any(|(s, _, t, ..)| *s == SLOT_TITLE && *t == "Unlock your disk"));
+    assert!(lines.iter().any(|(s, _, t, ..)| *s == SLOT_DETAIL && t.contains("1A2B3C4D")));
+    let items = compose(&l, &view);
+    assert!(matches!(items[SLOT_FIELD].unwrap().kind, Kind::Field { dots: 5, .. }));
+    assert_eq!(items[SLOT_FIELD].unwrap().rect, l.field);
+}
+
+#[test]
+fn recovery_digits_render_inside_their_box_and_leave_nothing_behind() {
+    let mut scene = Scene::new(1366, 768);
+    let l = scene.layout().clone();
+    let typed = b"123456123456";
+    let view = View::new(Mode::Boot).with_prompt(PromptView {
+        recovery: Some(recovery_view(Some(typed), false)),
+        ..PromptView::new("Please unlock disk sda3_crypt")
+    });
+    scene.render(&view);
+    let bright = |scene: &Scene| {
+        let b = l.recovery_box;
+        (b.y..b.bottom())
+            .flat_map(|y| (b.x..b.right()).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let p = scene.canvas().pixel(x as u32, y as u32);
+                p.r.min(p.g).min(p.b) >= 0x90
+            })
+            .count()
+    };
+    let with_digits = bright(&scene);
+    let none = View::new(Mode::Boot).with_prompt(PromptView {
+        recovery: Some(recovery_view(Some(b""), false)),
+        ..PromptView::new("Please unlock disk sda3_crypt")
+    });
+    scene.render(&none);
+    let without = bright(&scene);
+    assert!(with_digits > without + 100, "the digits are drawn: {with_digits} {without}");
+    assert!(scene.damage().iter().all(|d| l.recovery_field.contains(d) || l.field.contains(d)));
+    // The prompt goes away: what was on screen of the digits is wiped.
+    scene.render(&View::new(Mode::Boot));
+    for shown in scene.shown.iter().flatten() {
+        if let Kind::Digits { typed, .. } = shown.kind {
+            assert!(typed.digits.iter().all(|&b| b == 0));
+        }
+    }
+}

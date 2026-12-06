@@ -51,6 +51,7 @@ class FakeRunner:
     def __init__(self, cancel: CancelRequest | None = None):
         self.calls: list[tuple[str, list[str]]] = []
         self.secrets: list[tuple[list[str], bytes]] = []     # (argv, secret) of every run() given one
+        self.keys: list[tuple[list[str], tuple]] = []        # (argv, keys) of every run() given key pipes
         self.handlers: list[tuple[object, object]] = []
         self.scripts: list[dict] = []
         self.cancel = cancel
@@ -71,13 +72,20 @@ class FakeRunner:
     def available(self, path: str) -> bool:
         return path in runner_module.ALLOWED_PATHS
 
-    def run(self, command, timeout: float = 60.0, *, secret: bytes | None = None) -> Completed:
+    def run(self, command, timeout: float = 60.0, *, secret: bytes | None = None, keys: tuple = ()) -> Completed:
         runner_module._check(command)
-        runner_module._stdin(command, secret)          # the real runner's rule: a secret only for realm join
+        runner_module._stdin(command, secret)          # the real runner's rules: which commands get a secret
+        tokens = sum(a == runner_module.KEY_FD_TOKEN for a in command)
+        if keys or tokens:                             # and which get key pipes (checked without opening any)
+            assert command[:2] == [runner_module.EXECUTABLES["cryptsetup"], "luksAddKey"] and tokens == len(keys)
+            for key in keys:
+                runner_module._key_material(key)
         assert timeout and timeout > 0
         self.calls.append(("run", list(command)))
         if secret is not None:
             self.secrets.append((list(command), secret))
+        if keys:
+            self.keys.append((list(command), tuple(keys)))
         for predicate, response in self.handlers:
             if self._matches(predicate, command):
                 return response(command) if callable(response) else response

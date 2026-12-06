@@ -30,6 +30,10 @@ override_dh_auto_install:
 	install -D -m 0644 $(SEC)/audit/journald.conf.d/50-boswas.conf $(PKG)/usr/lib/systemd/journald.conf.d/50-boswas.conf
 	# USB / removable media policy framework
 	install -D -m 0644 $(SEC)/usb-policy/policy.conf $(PKG)/etc/boswas/usb-policy/policy.conf
+	# Device encryption: the TPM unlocks the system disk in the initramfs before cryptroot asks
+	# (dh_installinitramfs adds the update-initramfs trigger)
+	install -D -m 0755 $(SEC)/disk-encryption/initramfs/local-top \
+		$(PKG)/usr/share/initramfs-tools/scripts/local-top/boswas-tpm-unlock
 
 override_dh_fixperms:
 	dh_fixperms -X etc/sudoers.d/boswas -X etc/audit/rules.d/50-boswas.rules

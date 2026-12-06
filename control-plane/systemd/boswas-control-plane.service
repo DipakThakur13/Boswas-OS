@@ -14,6 +14,9 @@ ExecStart=/usr/bin/boswas-cp serve
 # The client secret of the dashboard's single sign-on, from systemd's credential store (root only);
 # nothing happens when it is not there.
 ImportCredential=boswas-cp.oidc-client-secret
+# The private key of escrowed disk recovery keys (boswas-cp escrow init; root only). Without it devices
+# still escrow their keys, but none can be retrieved on this server.
+ImportCredential=boswas-cp.recovery-escrow-key
 Restart=on-failure
 RestartSec=5s
 StateDirectory=boswas-control-plane

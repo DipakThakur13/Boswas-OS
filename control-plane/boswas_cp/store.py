@@ -14,6 +14,11 @@ chain (audit.py) are kept in audit_checkpoints.
 Schema 2: devices keep the fingerprint of the certificate a renewal replaced
 until the device uses the new one (previous_certificate_fingerprint), and
 the audit checkpoints.
+
+Schema 3: escrowed disk recovery keys (escrow.py): only the RSA-OAEP
+ciphertext a device sent, its IDs, its state (active or superseded by a
+newer key of the same disk), and who retrieved it when; a retrieval sets
+rotation_requested_at until the device has escrowed its replacement.
 """
 
 from __future__ import annotations
@@ -25,7 +30,7 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 GENESIS = "0" * 64
 
 MIGRATIONS = {
@@ -174,6 +179,28 @@ CREATE TABLE audit_checkpoints (
     head_hash TEXT NOT NULL,
     envelope TEXT NOT NULL
 );
+""",
+    3: """
+CREATE TABLE recovery_keys (
+    id INTEGER PRIMARY KEY,
+    device_id TEXT NOT NULL REFERENCES devices (device_id),
+    key_id TEXT NOT NULL CHECK (length(key_id) = 32),
+    volume_uuid TEXT NOT NULL,
+    escrow_key_id TEXT NOT NULL,
+    algorithm TEXT NOT NULL,
+    ciphertext TEXT NOT NULL,
+    created_at TEXT,
+    escrowed_at TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('active', 'superseded')),
+    superseded_at TEXT,
+    retrieved_count INTEGER NOT NULL DEFAULT 0,
+    last_retrieved_at TEXT,
+    last_retrieved_by TEXT,
+    rotation_requested_at TEXT,
+    UNIQUE (device_id, key_id)
+);
+CREATE INDEX recovery_keys_key ON recovery_keys (key_id);
+CREATE INDEX recovery_keys_device ON recovery_keys (device_id, state);
 """,
 }
 

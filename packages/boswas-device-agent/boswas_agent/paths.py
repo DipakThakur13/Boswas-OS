@@ -11,8 +11,13 @@
     credentials/                     device key and certificate, pinned keys (0700)
     policy/                          applied signed policy (0700)
     managed-update.conf              update channel chosen by the policy (0644; boswas-apt-sources)
-    managed-security.conf            security requirements of the policy (0644; boswas status)
+    managed-security.conf            security requirements of the policy (0644; boswas status, boswas-sysops)
+    recovery-key-escrow.json         which disk recovery key the Control Plane holds (0644; no key)
+    recovery-key-rotation.json       the Control Plane's request to replace a retrieved key (0644;
+                                     boswas-recovery-key-rotate.service)
     artifacts/                       verified installers for remote installs (0755)
+  /var/lib/boswas/disk/              boswas-sysops: state.json (read), private/recovery-key.json (read, root
+                                     only, for escrow: CAP_DAC_READ_SEARCH)
   /var/lib/boswas/compat/            managed WinCompat layer (policy.conf, manifests/)
   /run/boswas-agent/agent.sock       local management API
 
@@ -87,6 +92,22 @@ class AgentPaths:
     @property
     def managed_security(self) -> Path:
         return self.state_dir / "managed-security.conf"
+
+    @property
+    def escrow_state(self) -> Path:
+        return self.state_dir / "recovery-key-escrow.json"
+
+    @property
+    def rotation_request(self) -> Path:
+        return self.state_dir / "recovery-key-rotation.json"
+
+    @property
+    def disk_state(self) -> Path:
+        return self._p("/var/lib/boswas/disk/state.json")
+
+    @property
+    def recovery_key_record(self) -> Path:
+        return self._p("/var/lib/boswas/disk/private/recovery-key.json")
 
     @property
     def artifacts(self) -> Path:

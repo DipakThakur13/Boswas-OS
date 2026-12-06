@@ -32,6 +32,7 @@ both sides.
 | Intro | Once, when the boot screen starts (1.6 seconds): the mark fades in and grows from 94 % to its size; its stem rises from a disc at its foot, its bowl sweeps round from the upper cut over the top to the lower cut with a soft leading edge, and its dot pops in with a small overshoot and a warm glow that settles. Then the ring fades in under it. Only the mark's rectangle (and at the end the ring's) is redrawn |
 | Disk unlock | The mark glides up and shrinks to three quarters while the ring fades out, and the prompt fades in and rises the last 12 pixels into place (0.32 seconds; the mark moves first, the prompt comes in once the mark is nearly there). The mark then heads a column centred a little above the middle: "Unlock your disk" (subtitle), the name of the disk (body, `text-secondary`), and a text box: 320 by 36, corners rounded by 4, the translucent white fill and one-pixel outline of a control (`fill.dark.control` and `stroke.dark.control` over the background), and the two-pixel accent line (`iris.400`) of a focused one along its bottom edge. One dot per character typed, from the left with 12 pixels of padding (24 at most, so a long passphrase does not show its length), then a caret that blinks. Under the box a hint (caption, `text-muted`): "Press Enter to unlock", or "Caps Lock is on" in `warning`. When the prompt is answered or withdrawn, the reverse: it fades out with its dots, and the mark glides back down to the ring |
 | Rejected passphrase | The prompt returns with "That passphrase did not work. Try again." in `danger` under the box (the hint moves down a line), and the box shakes sideways for 0.4 seconds |
+| Recovery key | When the TPM did not unlock the disk (the initramfs reports it with `RECOVERY`, see [Device encryption](#device-encryption-tpm-and-recovery-key)): "Enter the recovery key", under it "Recovery key ID: 1A2B3C4D" (the first 8 hex digits of the key's ID, like BitLocker's, so the helpdesk finds the key), and a wider box (500 by 36) that takes digits only and shows them as they are typed, in groups of six with a dash between groups (`482019-376512-90…`), like BitLocker's recovery screen. Under the box why the TPM did not unlock the disk ("The TPM did not unlock the disk: the start-up changed since it was set up.") and "Type the 48 digits; the dashes are added for you". Enter before the 48th digit sends nothing: "The recovery key has 48 digits." in `warning`, and the box shakes. A rejected key: "That recovery key did not work. Check its ID and try again." The key is sent with its dashes, as its keyslot holds it. A disk that also has a passphrase keeps the ordinary box with dots, names the key ID next to the disk, and takes either; 48 digits typed with or without separators are sent as the recovery key |
 | Shutdown, restart | The mark and the ring where they are at boot, and under the ring one line (body-large): "Shutting down" or "Restarting"; a message, when sent, under that. No intro: everything fades in together in a quarter of a second |
 | The end | `quit`: everything fades to the background in a fifth of a second, then the text console returns. `quit --retain` (the hand-over to the login screen): only the ring and the text fade; the mark stays, its glow calm (and complete, should the intro still be running), and that is the frame left for the next program |
 
@@ -321,6 +322,7 @@ frame is a 16-bit big-endian length and at most 4096 bytes:
 | `PROGRESS 0..100`, `MODE boot\|shutdown\|reboot`, `HIDE`, `SHOW` | `OK` |
 | `QUIT`, `QUIT RETAIN seconds` | `OK`, once the screen has faded (a fifth of a second; at once without animation or while hidden) |
 | `ROOT /path` | `OK` or `ERR reason` |
+| `RECOVERY disk KEYID passphrase\|no-passphrase tpm-refused\|no-tpm\|tpm-error` | `OK`: the prompt for `disk` (a device-mapper name) asks for its recovery key (`KEYID`: 8 upper-case hex digits) |
 | `SNAPSHOT name` | `OK` (headless output only) |
 
 Anything else gets `ERR reason`; a frame with an impossible length closes
@@ -374,6 +376,28 @@ What happens when something goes wrong:
 | The initramfs gives up (panic) | `scripts/panic/boswas-bootsplash` quits the boot screen so the emergency shell is visible |
 | The system enters emergency or rescue mode | A drop-in for `emergency.service` and `rescue.service` quits the boot screen before the shell starts |
 | The console is hung up under the daemon (the kernel does it when a program that had the console as its controlling terminal ends, which every command of `emergency.service` does) | The daemon's descriptor of the console is dead from then on. The daemon and its supervisor open the console again, through the directory of its device node, before they read keys or change its mode; without that the console stayed in graphics mode and the emergency shell was invisible |
+
+## Device encryption: TPM and recovery key
+
+The encrypted system disk is unlocked by the TPM where one was set up
+(`boswas-sysops`, `boswas-security`'s initramfs script, ADR of device
+encryption). That script runs before `cryptroot` and opens the disk itself
+when the TPM releases the key: no prompt appears at all. When the TPM refuses
+(Secure Boot keys or settings, the firmware or the boot loader changed, or the
+disk is in another computer), the script tells the boot screen before
+`cryptroot` asks:
+
+```sh
+boswas-bootsplash recovery sda3_crypt --key-id 1A2B3C4D --reason tpm-refused [--passphrase]
+```
+
+and the prompt that follows for that disk is the recovery key screen above.
+The request carries no secret: the key ID is not one. The digits typed are
+held in the same wiped buffer as a passphrase; what is on screen of them is a
+fixed array that is wiped when the prompt goes away, and they never appear in
+debug output. Without the boot screen (no `splash`) the script prints the
+same on the console, and askpass asks there: the key is then typed with its
+dashes.
 
 ## Start-up and shut-down
 

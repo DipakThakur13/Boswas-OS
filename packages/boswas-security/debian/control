@@ -9,7 +9,7 @@ Rules-Requires-Root: no
 Package: boswas-security
 Architecture: all
 Depends: apparmor, auditd, libpam-pwquality, nftables, sudo, ${misc:Depends}
-Recommends: apparmor-utils, unattended-upgrades
+Recommends: apparmor-utils, unattended-upgrades, clevis-initramfs, clevis-tpm2
 Description: Boswas OS security baseline
  Configuration package implementing the Boswas OS v1 security baseline
  with standard Debian mechanisms:
@@ -24,3 +24,6 @@ Description: Boswas OS security baseline
   * restrictive sshd policy for when SSH is explicitly provisioned
   * unattended-upgrades restricted to the Debian security archive
   * USB/removable-media policy framework (not enforced in v3 alpha)
+  * device encryption in the initramfs: the TPM 2.0 unlocks the encrypted
+    system disk (clevis) before a passphrase is asked for; when it refuses,
+    the boot screen asks for the disk's recovery key and shows its ID

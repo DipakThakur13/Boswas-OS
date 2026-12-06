@@ -100,6 +100,11 @@ class EventType(str, Enum):
     COMMAND_CANCELLED = "COMMAND_CANCELLED"
     # A device renewed its certificate over mutual TLS (recorded by the Control Plane).
     CERTIFICATE_RENEWED = "CERTIFICATE_RENEWED"
+    # Disk recovery keys (recorded by the Control Plane; never with key material): a device escrowed one,
+    # an administrator retrieved one (with the reason), a device replaced a retrieved or older one.
+    RECOVERY_KEY_ESCROWED = "RECOVERY_KEY_ESCROWED"
+    RECOVERY_KEY_RETRIEVED = "RECOVERY_KEY_RETRIEVED"
+    RECOVERY_KEY_ROTATED = "RECOVERY_KEY_ROTATED"
 
 
 # Events a device may report; the others are recorded by the Control Plane itself.

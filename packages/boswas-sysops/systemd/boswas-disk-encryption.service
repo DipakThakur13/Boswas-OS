@@ -1,0 +1,32 @@
+[Unit]
+Description=Boswas device encryption: finish the set-up and record the state
+Documentation=man:boswas-sysops(8)
+# Runs on every boot. After an installation it seals the TPM protector to this boot's Secure Boot state
+# with the stored recovery key and removes the installer's passphrase (policy); every time it writes
+# /var/lib/boswas/disk/state.json (no secrets) with what the initramfs recorded about the unlock.
+After=local-fs.target
+Wants=local-fs.target
+ConditionPathExists=/usr/libexec/boswas/disk-encryption
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/boswas/disk-encryption boot
+# It works on the block device of the root volume and on the TPM: no PrivateDevices. It writes only its
+# state, the sysops log and the lock files of cryptsetup and of its own.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/boswas /var/log/boswas /run
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

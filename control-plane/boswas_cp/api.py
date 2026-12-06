@@ -378,6 +378,15 @@ class Api:
             envelope = cp.policy_envelope(device)
             return json_response(200, {"envelope": envelope}) if envelope else Response(204)
 
+        # Disk recovery keys (escrow.py) ---------------------------------------------------------------
+        @r("GET", f"{D}/recovery-key-escrow", "device")
+        def escrow_key(req, device, device_id):
+            return json_response(200, cp.recovery.escrow_key_for_device(device))
+
+        @r("POST", f"{D}/recovery-keys", "device")
+        def escrow_recovery_key(req, device, device_id):
+            return json_response(201, cp.recovery.escrow(device, self.body(req)))
+
         @r("GET", "/api/v1/artifacts/(?P<sha256>[0-9a-f]{64})", "artifact")
         def artifact(req, sha256):
             # Device authentication is checked here because the path names no device.
@@ -452,6 +461,26 @@ class Api:
         def device_events(req, principal, device_id):
             cp.get_device_row(device_id)
             return json_response(200, {"events": cp.events(device_id=device_id, limit=self.limit(req))})
+
+        @r("GET", "/api/v1/recovery-keys", "viewer")
+        def recovery_keys(req, principal):
+            # Metadata only (IDs, dates, who retrieved): finding a key by the ID the boot screen shows.
+            return json_response(200, {"recovery_keys": cp.recovery.list(
+                device_id=self.q(req, "device_id", UUID), key_id=self.q(req, "key_id", r"[0-9a-fA-F]{8}|[0-9a-f]{32}"),
+                state=self.q(req, "state", "active|superseded"), limit=self.limit(req)),
+                "retrieval": cp.recovery.can_decrypt()})
+
+        @r("GET", f"{D}/recovery-keys", "viewer")
+        def device_recovery_keys(req, principal, device_id):
+            cp.get_device_row(device_id)
+            return json_response(200, {"recovery_keys": cp.recovery.list(device_id=device_id),
+                                       "retrieval": cp.recovery.can_decrypt()})
+
+        @r("POST", f"{D}/recovery-keys/(?P<key_id>[0-9a-f]{{32}})/retrieve", "admin")
+        def retrieve_recovery_key(req, principal, device_id, key_id):
+            # Audited before it is answered; never cached; the device is asked to replace the key.
+            return json_response(200, cp.recovery.reveal(principal, device_id, key_id, self.body(req)),
+                                 **{"Cache-Control": "no-store", "Pragma": "no-cache"})
 
         @r("GET", "/api/v1/commands", "viewer")
         def commands_list(req, principal):

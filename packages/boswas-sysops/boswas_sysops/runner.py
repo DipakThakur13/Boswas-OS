@@ -12,6 +12,15 @@ no shell, stdin from /dev/null, and a timeout:
                              Kerberos ticket); every other command gets
                              /dev/null, and asking for a secret with any
                              other command is refused
+  run(command, timeout, secret=..., keys=...)
+                             disk encryption (disk.py): key material for
+                             the cryptsetup and clevis commands of KEYED
+                             only, never in an argument or the environment:
+                             ``secret`` is the child's standard input, exactly
+                             as given (no line break added), and each of
+                             ``keys`` is a pipe the child inherits, named in
+                             the argument list where KEY_FD_TOKEN stands
+                             (/dev/fd/N); every other command is refused
   stream(command, ...)       long commands (APT, Waydroid): output lines and
                              APT Status-Fd lines are handed to callbacks as
                              they arrive; ``poll`` is asked a few times a
@@ -46,9 +55,22 @@ EXECUTABLES = {
     "modprobe": "/usr/sbin/modprobe",
     "realm": "/usr/sbin/realm",
     "sssctl": "/usr/sbin/sssctl",
+    "cryptsetup": "/usr/sbin/cryptsetup",
+    "clevis": "/usr/bin/clevis",
 }
 ALLOWED_PATHS = frozenset(EXECUTABLES.values())
 STATUS_FD_TOKEN = "@STATUS_FD@"
+KEY_FD_TOKEN = "@KEY_FD@"
+# Commands that may receive key material (disk.py), as program and the arguments they start with; only
+# `cryptsetup luksAddKey` also takes a second key through a pipe (the new key).
+KEYED = (
+    ("cryptsetup", ("open", "--test-passphrase")),
+    ("cryptsetup", ("luksAddKey",)),
+    ("cryptsetup", ("luksKillSlot",)),
+    ("cryptsetup", ("token", "import")),
+    ("clevis", ("luks", "bind")),
+)
+MAX_KEY = 4096
 
 # The only environment children see (pkexec has already cleared the caller's).
 SAFE_ENV = {
@@ -101,15 +123,64 @@ def _check(command: list[str]) -> None:
         raise ValueError(f"{command[0]!r} is not an allowed program")
 
 
+def _keyed(command: list[str]) -> bool:
+    """Whether a command is one of the disk encryption commands of KEYED."""
+    for name, prefix in KEYED:
+        if command[:1] == [EXECUTABLES[name]] and tuple(command[1:1 + len(prefix)]) == prefix:
+            return True
+    return False
+
+
+def _key_material(value: object) -> bytes:
+    if not isinstance(value, bytes) or not value or len(value) > MAX_KEY or b"\n" in value or b"\0" in value:
+        raise ValueError("key material is one non-empty line of at most 4096 bytes")
+    return value
+
+
 def _stdin(command: list[str], secret: bytes | None) -> dict:
-    """The child's standard input: /dev/null, or the secret through a pipe for `realm join` only."""
+    """The child's standard input: /dev/null; the secret through a pipe for `realm join`; key material for KEYED."""
     if secret is None:
         return {"stdin": subprocess.DEVNULL}
+    if _keyed(command):
+        return {"input": _key_material(secret)}
     if command[:2] != [EXECUTABLES["realm"], "join"]:
         raise ValueError("only realm join receives a secret on its standard input")
     if not isinstance(secret, bytes) or not secret or b"\n" in secret or b"\0" in secret:
         raise ValueError("a secret is one non-empty line")
     return {"input": secret + b"\n"}
+
+
+def _key_pipes(command: list[str], keys: tuple) -> tuple[list[str], list[int], list[int]]:
+    """(command with KEY_FD_TOKEN replaced by /dev/fd/N, read ends to pass, all descriptors to close).
+
+    Only `cryptsetup luksAddKey` takes keys this way, one per KEY_FD_TOKEN argument. Each key is written
+    into its own pipe before the child starts (a key is far smaller than a pipe's buffer) and the write
+    end is closed, so the child reads the key and then the end of the input.
+    """
+    tokens = sum(arg == KEY_FD_TOKEN for arg in command)
+    if not keys:
+        if tokens:
+            raise ValueError("a key descriptor placeholder without a key")
+        return command, [], []
+    if command[:2] != [EXECUTABLES["cryptsetup"], "luksAddKey"] or tokens != len(keys):
+        raise ValueError("only cryptsetup luksAddKey receives keys through descriptors, one per placeholder")
+    material = [_key_material(k) for k in keys]
+    readers: list[int] = []
+    out = list(command)
+    try:
+        for value in material:
+            read_end, write_end = os.pipe()
+            readers.append(read_end)
+            try:
+                os.write(write_end, value)
+            finally:
+                os.close(write_end)
+            out[out.index(KEY_FD_TOKEN)] = f"/dev/fd/{read_end}"
+    except BaseException:
+        for fd in readers:
+            os.close(fd)
+        raise
+    return out, readers, readers
 
 
 def _split_lines(buffer: bytes) -> tuple[list[str], bytes]:
@@ -128,18 +199,23 @@ class Runner:
     def available(self, path: str) -> bool:
         return path in ALLOWED_PATHS and os.access(path, os.X_OK)
 
-    def run(self, command: list[str], timeout: float = 60.0, *, secret: bytes | None = None) -> Completed:
+    def run(self, command: list[str], timeout: float = 60.0, *, secret: bytes | None = None,
+            keys: tuple = ()) -> Completed:
         _check(command)
         if not timeout or timeout <= 0:
             raise ValueError("every command needs a timeout")
         stdin = _stdin(command, secret)
+        command, pass_fds, opened = _key_pipes(command, tuple(keys))
         try:
             proc = subprocess.run(command, capture_output=True, timeout=timeout,
-                                  env=dict(SAFE_ENV), check=False, close_fds=True, **stdin)
+                                  env=dict(SAFE_ENV), check=False, close_fds=True, pass_fds=tuple(pass_fds), **stdin)
         except subprocess.TimeoutExpired:
             return Completed(124, "", f"{os.path.basename(command[0])} did not finish within {int(timeout)} seconds")
         except OSError as exc:
             return Completed(127, "", f"{os.path.basename(command[0])} could not be started ({exc.strerror or exc})")
+        finally:
+            for fd in opened:
+                os.close(fd)
         return Completed(proc.returncode, proc.stdout[:MAX_OUTPUT].decode("utf-8", errors="replace"),
                          proc.stderr[:MAX_OUTPUT].decode("utf-8", errors="replace"))
 

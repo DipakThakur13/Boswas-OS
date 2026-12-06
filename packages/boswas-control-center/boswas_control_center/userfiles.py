@@ -19,6 +19,9 @@
   <data>/applications/com.boswas.WebApp.<id>.desktop     web apps the user installed (webapps.py)
   <data>/boswas/web-apps/<id>/                           their Chromium profiles (created empty; removed with them)
   ~/.config/pkcs11/modules/<name>.module                 token makers' PKCS#11 modules registered for this user
+  <removable drive>/Boswas recovery key <ID>.txt         the disk's recovery key, saved on a USB drive mounted
+                                                         for this user that the person picked (deviceencryption.py):
+                                                         created only, never replaced, mode 0600
 
 <config> is $XDG_CONFIG_HOME when that is an absolute path, else ~/.config;
 <data> is $XDG_DATA_HOME when that is an absolute path, else ~/.local/share;
@@ -1104,3 +1107,19 @@ def unregister_pkcs11_module(environ, name: str) -> None:
         raise UserFileError(f"The module could not be removed ({_reason(exc)}).") from None
     finally:
         os.close(dir_fd)
+
+
+def save_recovery_key(directory: str, file_name: str, text: str) -> str:
+    """Create file_name (one plain component) in a removable drive's folder; never replace or follow anything."""
+    if not file_name or "/" in file_name or file_name in (".", "..") or not file_name.endswith(".txt"):
+        raise ValueError("a plain .txt file name is needed")
+    if not os.path.isdir(directory) or os.path.islink(directory):
+        raise OSError("the drive is not mounted")
+    path = os.path.join(directory, file_name)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        os.write(fd, text.encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return path

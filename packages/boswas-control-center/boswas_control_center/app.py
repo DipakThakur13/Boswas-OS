@@ -56,6 +56,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--section", type=section_name, metavar="SECTION",
                         help="with --page: scroll to this settings section of the page, named by its title in "
                              "lower case with dashes (wi-fi, night-light, date-time)")
+    parser.add_argument("--security-notices", action="store_true",
+                        help="show the desktop's device encryption and Secure Boot notices, then end (sign-in)")
     parser.add_argument("--version", action="version", version=f"boswas-control-center {__version__}")
     return parser
 
@@ -94,10 +96,13 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv if argv is None else argv)
     # --help and --version must work without a display, and a wrong page must be reported by the start
     # that named it, so parse before Qt starts; Qt's own options (-platform, -style, ...) are left to Qt.
-    _parser().parse_known_args(argv[1:])
+    options, _rest = _parser().parse_known_args(argv[1:])
     if running_as_root():
         sys.stderr.write("boswas-control-center: runs as the desktop user, never as root\n")
         return EXIT_ROOT
+    if options.security_notices:
+        from .ui import securitynotices
+        return securitynotices.main()
 
     import boswas_fluent as fluent
 

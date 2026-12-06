@@ -320,6 +320,106 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(st["status_report"]["document"]["security"]["edr"], "FAIL")
         self.assertEqual(st["status_report"]["document"]["update"]["channel"], "stable")
 
+    def disk(self, key_id, key):
+        """The device's disk as boswas-sysops leaves it: the public state and the root-only key record."""
+        state = {"schema": "boswas-disk-encryption-state/1", "volume": {"uuid": "7fb393ae-a5f2-4477-ae6e-51cfc5940bd2"},
+                 "protectors": {"recovery_key": {"key_id": key_id, "created_at": "2026-12-06T15:10:34Z"}}}
+        self.paths.disk_state.parent.mkdir(parents=True, exist_ok=True)
+        self.paths.disk_state.write_text(json.dumps(state))
+        os.chmod(self.paths.disk_state, 0o644)
+        self.paths.recovery_key_record.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.paths.recovery_key_record.write_text(json.dumps({
+            "schema": "boswas-recovery-key/1", "volume_uuid": "7fb393ae-a5f2-4477-ae6e-51cfc5940bd2",
+            "key_id": key_id, "created_at": "2026-12-06T15:10:34Z", "recovery_key": key}))
+        os.chmod(self.paths.recovery_key_record, 0o600)
+
+    def test_recovery_key_escrow_retrieval_and_rotation(self):
+        """Device -> Control Plane (only ciphertext) -> audited admin retrieval -> the device rotates."""
+        from boswas_agent import escrow as fmt
+        sys.path.insert(0, str(HERE.parents[2] / "packages/boswas-sysops"))
+        from boswas_sysops import diskservice
+        from boswas_sysops.rootfs import Root
+        key_1 = "123456-234567-345678-456789-567890-678901-789012-890123"
+        key_2 = "999999-888888-777777-666666-555555-444444-333333-222222"
+        id_1, id_2 = "8a947c795012831ba81fd50a4ca82d66", "4d52acf3d00d1e5ab2c3d4e5f6a7b8c9"
+        private = self.tmp / "credstore/boswas-cp.recovery-escrow-key"
+        private.parent.mkdir(mode=0o700)
+        self.pki.escrow_pub.write_text(fmt.generate_key(private))
+        self.cp.recovery.private_path = private
+        self.disk(id_1, key_1)
+        self.enroll()
+        self.sync()
+        device = self.agent.device_id
+        state = json.loads(self.paths.escrow_state.read_text())
+        self.assertEqual((state["state"], state["key_id"]), ("escrowed", id_1))
+        self.assertEqual(self.agent.status()["recovery_key_escrow"]["state"], "escrowed")
+        stored = self.store.one("SELECT * FROM recovery_keys WHERE device_id = ?", (device,))
+        self.assertNotIn(key_1, json.dumps(stored))
+        # The helpdesk finds the key by the 8 digits the boot screen shows; only an administrator gets it.
+        status, found, _ = self.http("GET", "/api/v1/recovery-keys?key_id=8A947C79", token=self.viewer)
+        self.assertEqual((status, [k["device_id"] for k in found["recovery_keys"]]), (200, [device]))
+        path = f"/api/v1/devices/{device}/recovery-keys/{id_1}/retrieve"
+        reason = {"reason": "INC-2041: TPM refused after a BIOS update, user on the phone"}
+        self.assertEqual(self.http("POST", path, reason, token=self.operator)[0], 403)
+        status, body, headers = self.http("POST", path, reason, token=self.admin)
+        self.assertEqual((status, body["recovery_key"], headers.get("Cache-Control")), (200, key_1, "no-store"))
+        # The next check-in asks the device to replace it; boswas-sysops' unit reads the request the agent wrote.
+        self.agent.next_sync = 0
+        self.agent.sync()
+        request = json.loads(self.paths.rotation_request.read_text())
+        self.assertEqual(request["key_id"], id_1)
+        root = Root(str(self.paths.root))
+        self.assertEqual(diskservice._rotation_request(root)["key_id"], id_1, "the root unit accepts the request")
+        self.disk(id_2, key_2)                      # what boswas-recovery-key-rotate.service leaves behind
+        self.agent.next_sync = 0
+        self.agent.sync()
+        self.assertFalse(self.paths.rotation_request.exists())
+        self.assertEqual(json.loads(self.paths.escrow_state.read_text())["key_id"], id_2)
+        status, keys, _ = self.http("GET", f"/api/v1/devices/{device}/recovery-keys", token=self.viewer)
+        self.assertEqual({k["key_id"]: k["state"] for k in keys["recovery_keys"]}, {id_1: "superseded", id_2: "active"})
+        status, events, _ = self.http("GET", f"/api/v1/events?device_id={device}&limit=200", token=self.viewer)
+        types = [e["type"] for e in events["events"]]
+        for wanted in ("RECOVERY_KEY_ESCROWED", "RECOVERY_KEY_RETRIEVED", "RECOVERY_KEY_ROTATED"):
+            self.assertIn(wanted, types)
+        retrieved = next(e for e in events["events"] if e["type"] == "RECOVERY_KEY_RETRIEVED")
+        self.assertEqual((retrieved["actor"], retrieved["detail"]["why"]), ("operator:admin", reason["reason"]))
+        self.assertNotIn(key_1, json.dumps(events))
+        self.assertNotIn(key_2, json.dumps(events))
+        self.assertTrue(self.http("GET", "/api/v1/events/verify", token=self.admin)[1]["valid"])
+
+    def test_a_policy_that_requires_secure_boot_makes_the_device_non_compliant(self):
+        self.enroll()
+        doc = policydoc.default_policy()
+        b = {k: doc[k] for k in ("name", "description", "compat", "agent", "updates")}
+        b["security"] = {"required_edr": None, "require_secure_boot": True, "tpm_pcrs": [7, 14]}
+        self.assertEqual(self.http("POST", "/api/v1/policies", b, token=self.admin)[0], 201)
+        self.sync()
+        text = self.paths.managed_security.read_text()
+        self.assertIn('REQUIRE_SECURE_BOOT="yes"', text)
+        self.assertIn('TPM_PCRS="7 14"', text)
+        # `boswas status` (boswas-cli's encryption.py) reads that file; with Secure Boot off it fails:
+        sys.path.insert(0, str(HERE.parents[2] / "packages/boswas-cli"))
+        from boswas_cli import checks
+        efi = self.paths.root / "sys/firmware/efi/efivars"
+        efi.mkdir(parents=True)
+        (efi / "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c").write_bytes(b"\x06\x00\x00\x00\x00")
+        result = checks.secure_boot()
+        self.assertEqual(result.status, checks.FAIL)
+        posture = json.dumps({"compliance": checks.compliance([result]), "checks": [result.to_dict()]})
+        run = self.agent._run
+
+        def run_with_posture(argv, **kw):
+            if list(argv[:3]) == ["/usr/bin/boswas", "--json", "status"]:
+                import subprocess
+                return subprocess.CompletedProcess(argv, 1, stdout=posture, stderr="")
+            return run(argv, **kw)
+        self.agent._run = run_with_posture
+        self.agent.refresh_inventory(force=True)
+        self.agent.sync()
+        status, st, _ = self.http("GET", f"/api/v1/devices/{self.agent.device_id}/status", token=self.viewer)
+        self.assertEqual(st["compliance"]["document"]["summary"]["state"], "NON_COMPLIANT")
+        self.assertEqual(st["status_report"]["document"]["security"]["secure-boot"], "FAIL")
+
     def test_retired_devices_are_cut_off(self):
         self.enroll()
         self.sync()

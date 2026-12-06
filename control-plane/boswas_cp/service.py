@@ -39,6 +39,7 @@ from boswas_compat import manifest as compat_manifest
 from boswas_compat.errors import WinAppError
 
 from .audit import AuditLog
+from .escrow import RecoveryKeys
 from .auth import Principal, new_token, split_token, verify_secret
 from .pki import Pki, PkiError, fingerprint_der
 from .store import Store
@@ -106,7 +107,7 @@ def redact(value, depth: int = 0):
 class ControlPlane:
     def __init__(self, store: Store, pki: Pki, *, public_url: str, artifacts_dir: Path, clock=time.time,
                  device_cert_days: int = 365, offline_floor: int = 180, max_artifact_bytes: int = 4096 * 1024 ** 2,
-                 checkpoint_every: int = 100, checkpoint_interval: int = 3600):
+                 checkpoint_every: int = 100, checkpoint_interval: int = 3600, escrow_private_key: Path | None = None):
         self.store, self.pki = store, pki
         self.audit = AuditLog(store, pki.audit_key, pki.audit_pub, export_path=pki.dir / "audit/checkpoints.jsonl",
                               every_events=checkpoint_every, interval_seconds=checkpoint_interval, clock=clock)
@@ -116,6 +117,8 @@ class ControlPlane:
         self.device_cert_days = device_cert_days
         self.offline_floor = offline_floor
         self.max_artifact_bytes = max_artifact_bytes
+        # Escrowed disk recovery keys (escrow.py): the private key only where retrieval happens.
+        self.recovery = RecoveryKeys(self, pki.escrow_pub, escrow_private_key)
 
     # --- time ---------------------------------------------------------------------------
     def now(self) -> datetime:
@@ -450,10 +453,14 @@ class ControlPlane:
                                 (device["device_id"],))
         pending = self.store.one("SELECT COUNT(*) AS n FROM commands WHERE device_id = ? AND status IN "
                                  "('QUEUED', 'SENT') AND expires_at > ?", (device["device_id"], now))["n"]
-        return {"accepted": True, "policy_version": policy["version"] if policy else None, "commands_pending": pending,
-                "next_heartbeat_seconds": self._heartbeat_seconds(policy),
-                "inventory_requested": stored is None or stored["revision"] != doc["inventory_revision"],
-                "server_time": now}
+        answer = {"accepted": True, "policy_version": policy["version"] if policy else None,
+                  "commands_pending": pending, "next_heartbeat_seconds": self._heartbeat_seconds(policy),
+                  "inventory_requested": stored is None or stored["revision"] != doc["inventory_revision"],
+                  "server_time": now}
+        rotation = self.recovery.rotation_request(device["device_id"])
+        if rotation:                        # an administrator retrieved the disk's recovery key: replace it
+            answer["recovery_key_rotation"] = rotation
+        return answer
 
     def store_report(self, device: dict, kind: str, doc: object) -> dict:
         schema = {"inventory": "boswas-inventory/1", "status": "boswas-status-report/1",
@@ -975,7 +982,9 @@ class ControlPlane:
                                 "allowed_statuses": doc["compat"]["allowed_statuses"],
                                 "direct_wine": doc["compat"].get("direct_wine", "deny"),
                                 "update_channel": policydoc.update_channel(doc),
-                                "required_edr": policydoc.required_edr(doc)})
+                                "required_edr": policydoc.required_edr(doc),
+                                "require_secure_boot": policydoc.require_secure_boot(doc),
+                                "tpm_pcrs": policydoc.tpm_pcrs(doc)})
         return self.get_policy(name)
 
     def _policy_view(self, row: dict) -> dict:

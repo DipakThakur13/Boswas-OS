@@ -14,7 +14,7 @@ import time
 import tomllib
 from dataclasses import asdict, dataclass
 
-from . import system
+from . import encryption, system
 
 PASS, WARN, FAIL, INFO, UNKNOWN = "PASS", "WARN", "FAIL", "INFO", "UNKNOWN"
 
@@ -42,25 +42,17 @@ class Check:
 
 
 def secure_boot() -> Check:
-    title = "Secure Boot"
-    if system.boot_mode() != "UEFI":
-        return Check("secure-boot", "security", title, WARN, "legacy BIOS boot; Boswas OS is UEFI-first")
-    data = system.read_bytes(SECURE_BOOT_VAR)
-    # efivarfs: 4 bytes of attributes followed by the 1-byte value.
-    if not data or len(data) < 5:
-        return Check("secure-boot", "security", title, UNKNOWN, "SecureBoot EFI variable not readable")
-    if data[4] == 1:
-        return Check("secure-boot", "security", title, PASS, "enabled")
-    return Check("secure-boot", "security", title, WARN, "disabled in firmware (required for production)")
+    # efivarfs: 4 bytes of attributes followed by the 1-byte value. A signed policy may require it
+    # (encryption.secure_boot_check: FAIL instead of WARN on an installed system).
+    uefi = system.boot_mode() == "UEFI"
+    data = system.read_bytes(SECURE_BOOT_VAR) if uefi else None
+    return encryption.secure_boot_check(Check, PASS, WARN, FAIL, UNKNOWN, data, uefi)
 
 
 def tpm() -> Check:
-    major = system.read_text("/sys/class/tpm/tpm0/tpm_version_major")
-    if major == "2":
-        return Check("tpm", "security", "TPM", PASS, "TPM 2.0 present")
-    if major:
-        return Check("tpm", "security", "TPM", WARN, f"TPM {major}.x present; TPM 2.0 required")
-    return Check("tpm", "security", "TPM", WARN, "no TPM detected")
+    # PASS only when the TPM 2.0 unlocks the system disk (encryption.tpm_check).
+    devdir = _root_device_dir()
+    return encryption.tpm_check(Check, PASS, WARN, INFO, _crypt_dm_uuid(devdir) if devdir else None)
 
 
 def _root_device_dir() -> str | None:
@@ -73,26 +65,34 @@ def _root_device_dir() -> str | None:
     return None
 
 
-def _find_crypt(devdir: str, depth: int = 0) -> str | None:
-    """Walk device-mapper stacking (e.g. LVM on LUKS) looking for a crypt target."""
+def _crypt_dm_uuid(devdir: str, depth: int = 0) -> str | None:
+    """The device-mapper UUID of the crypt target under devdir (LVM on LUKS and the like)."""
     if depth > 8:
         return None
     uuid = system.read_text(f"{devdir}/dm/uuid") or ""
-    if uuid.startswith("CRYPT-LUKS2"):
-        return "LUKS2"
-    if uuid.startswith("CRYPT-LUKS1"):
-        return "LUKS1"
     if uuid.startswith("CRYPT-"):
-        return "dm-crypt (non-LUKS)"
+        return uuid
     slaves = system.sysroot_path(f"{devdir}/slaves")
     try:
         names = sorted(os.listdir(slaves))
     except OSError:
         return None
     for name in names:
-        found = _find_crypt(f"{devdir}/slaves/{name}", depth + 1)
+        found = _crypt_dm_uuid(f"{devdir}/slaves/{name}", depth + 1)
         if found:
             return found
+    return None
+
+
+def _find_crypt(devdir: str) -> str | None:
+    """Walk device-mapper stacking (e.g. LVM on LUKS) looking for a crypt target."""
+    uuid = _crypt_dm_uuid(devdir) or ""
+    if uuid.startswith("CRYPT-LUKS2"):
+        return "LUKS2"
+    if uuid.startswith("CRYPT-LUKS1"):
+        return "LUKS1"
+    if uuid.startswith("CRYPT-"):
+        return "dm-crypt (non-LUKS)"
     return None
 
 
@@ -106,7 +106,8 @@ def disk_encryption() -> Check:
         return Check("disk-encryption", "security", title, UNKNOWN, "cannot determine root device")
     kind = _find_crypt(devdir)
     if kind == "LUKS2":
-        return Check("disk-encryption", "security", title, PASS, "root filesystem on LUKS2")
+        # The protectors and whether the recovery key is escrowed (encryption.luks2_result).
+        return encryption.luks2_result(Check, PASS, WARN, _crypt_dm_uuid(devdir))
     if kind:
         return Check("disk-encryption", "security", title, WARN, f"root filesystem on {kind}; LUKS2 required")
     return Check("disk-encryption", "security", title, FAIL, "root filesystem is not encrypted")

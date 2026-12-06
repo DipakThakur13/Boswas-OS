@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Boswas security notices
+Comment=Tells at sign-in when Secure Boot is off though required, or the device started with its recovery key
+Exec=boswas-control-center --security-notices
+Icon=security-high-symbolic
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-Phase=Applications

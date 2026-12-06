@@ -41,7 +41,10 @@ Android. Accounts: Your info & other users, Access work or school. Time &
 language: Date & time, Language & region. Accessibility: Text size, Visual
 effects, Mouse pointer, Magnifier, Colour filters, Contrast themes,
 Narrator, Keyboard. Privacy &
-security: Boswas Security Center, Lock screen, App
+security: Boswas Security Center, Device encryption (device\-encryption: whether the TPM
+unlocks the encrypted disk, the recovery key's ID and where it is escrowed;
+turn on TPM unlock, seal it again after a firmware or Secure Boot change,
+back up the recovery key to a USB drive, replace it), Lock screen, App
 permissions, Activity history, Diagnostics & feedback. Boswas Update: the
 update status and pending updates, Update history, Advanced options. A page
 that has nothing to show on a system has no card.
@@ -319,6 +322,14 @@ title in lower case with dashes, for example
 or
 .BR date\-time .
 A name the page does not have is ignored.
+.TP
+.B \-\-security\-notices
+Show the desktop's device encryption notices and end: Secure Boot that is
+off although the organization's policy requires it (a notice that stays
+until it is dismissed, again at every sign-in), and a start that needed
+the recovery key because the TPM did not unlock the disk. A click opens
+Device encryption. Started at sign-in by
+.IR /etc/xdg/autostart/com.boswas.SecurityNotices.desktop .
 .TP
 .B \-\-version
 Print the version and exit.

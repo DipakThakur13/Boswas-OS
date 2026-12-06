@@ -12,6 +12,11 @@
   boswas-cp events list [--limit N] | verify
   boswas-cp audit verify [--checkpoints FILE] [--public-key FILE] | checkpoint | export [--output FILE]
                   | public-key
+  boswas-cp escrow init [--private-key FILE]
+                                    the key devices escrow disk recovery keys to (run as root)
+  boswas-cp recovery-key list [--device DEVICE_ID] [--key-id ID]
+  boswas-cp recovery-key show DEVICE_ID KEY_ID --reason TEXT
+                                    retrieve a key (audited; the device replaces it)
   boswas-cp ca-certificate          the CA devices pin (CONTROL_PLANE_CA)
   boswas-cp sweep
 
@@ -38,7 +43,7 @@ from pathlib import Path
 
 from . import __version__
 from .api import DEVICE, OPERATOR, Api
-from . import oidc
+from . import escrow, oidc
 from .audit import AuditError, read_checkpoint_file
 from .auth import CompositeAuthenticator, LocalTokenAuthenticator, Principal
 from .pki import Pki
@@ -57,7 +62,9 @@ DEFAULTS = {"LISTEN_ADDRESS": "0.0.0.0", "LISTEN_PORT": "8443", "PUBLIC_URL": ""
             "OIDC_ROLE_CLAIM": "groups", "OIDC_ADMIN_VALUES": "", "OIDC_OPERATOR_VALUES": "", "OIDC_VIEWER_VALUES": "",
             "OIDC_PROVIDER_NAME": "", "OIDC_CA_FILE": "", "OIDC_SESSION_HOURS": "8",
             "OIDC_CLIENT_SECRET_FILE": "/etc/boswas-control-plane/oidc-client-secret",
-            "CHECKPOINT_EVERY_EVENTS": "100", "CHECKPOINT_INTERVAL_SECONDS": "3600"}
+            "CHECKPOINT_EVERY_EVENTS": "100", "CHECKPOINT_INTERVAL_SECONDS": "3600",
+            # The private escrow key of disk recovery keys, when the service has no systemd credential.
+            "ESCROW_PRIVATE_KEY_FILE": "/etc/credstore/boswas-cp.recovery-escrow-key"}
 LOCAL_ADMIN = Principal("local-admin:boswas-cp", "admin")
 
 
@@ -94,6 +101,21 @@ class Settings:
         return int(value)
 
 
+def escrow_private_key(settings: Settings) -> Path | None:
+    """systemd's credential (ImportCredential=) first, else ESCROW_PRIVATE_KEY_FILE; None when neither is there."""
+    credentials = os.environ.get("CREDENTIALS_DIRECTORY")
+    candidates = [Path(credentials) / escrow.CREDENTIAL] if credentials else []
+    if settings["ESCROW_PRIVATE_KEY_FILE"]:
+        candidates.append(Path(settings["ESCROW_PRIVATE_KEY_FILE"]))
+    for path in candidates:
+        try:
+            if path.is_file() and os.access(path, os.R_OK):
+                return path
+        except OSError:
+            continue
+    return None
+
+
 def open_control_plane(settings: Settings) -> ControlPlane:
     data = Path(settings["DATA_DIR"])
     if not (data / "control-plane.db").exists():
@@ -103,7 +125,8 @@ def open_control_plane(settings: Settings) -> ControlPlane:
                         offline_floor=settings.number("OFFLINE_AFTER_SECONDS"),
                         max_artifact_bytes=settings.number("MAX_UPLOAD_MB") * 1024 * 1024,
                         checkpoint_every=max(1, settings.number("CHECKPOINT_EVERY_EVENTS")),
-                        checkpoint_interval=max(60, settings.number("CHECKPOINT_INTERVAL_SECONDS")))
+                        checkpoint_interval=max(60, settings.number("CHECKPOINT_INTERVAL_SECONDS")),
+                        escrow_private_key=escrow_private_key(settings))
 
 
 def emit(args, payload, text: str) -> None:
@@ -306,6 +329,51 @@ def cmd_audit(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_escrow(args, settings: Settings) -> int:
+    """Create the escrow key: the private key root-only outside the data directory, the public key in it."""
+    from boswas_agent import escrow as fmt
+    cp = open_control_plane(settings)
+    private = Path(args.private_key or settings["ESCROW_PRIVATE_KEY_FILE"])
+    if cp.pki.escrow_pub.exists():
+        emit(args, {"key_id": fmt.key_id(cp.pki.escrow_pub.read_text()), "created": False},
+             f"the escrow key exists ({cp.pki.escrow_pub}); it is never replaced, so escrowed keys stay readable")
+        return 0
+    if private.exists():
+        raise SystemExit(f"boswas-cp: {private} exists but {cp.pki.escrow_pub} does not; restore the public key "
+                         "(openssl pkey -in KEY -pubout) instead of making a new key")
+    private.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    public = fmt.generate_key(private)
+    cp.pki.escrow_pub.write_text(public)
+    os.chmod(cp.pki.escrow_pub, 0o644)
+    data_owner = os.stat(cp.pki.dir)
+    if os.geteuid() == 0:
+        os.chown(cp.pki.escrow_pub, data_owner.st_uid, data_owner.st_gid)
+    emit(args, {"key_id": fmt.key_id(public), "created": True, "private_key": str(private)},
+         f"escrow key {fmt.key_id(public)} created.\n"
+         f"  private key (root only; back it up offline, devices' keys cannot be read without it): {private}\n"
+         f"  public key: {cp.pki.escrow_pub}\n"
+         "Restart the Control Plane; devices escrow their recovery keys at their next heartbeat.")
+    return 0
+
+
+def cmd_recovery_key(args, settings: Settings) -> int:
+    cp = open_control_plane(settings)
+    if args.action == "list":
+        keys = cp.recovery.list(device_id=args.device, key_id=args.key_id)
+        emit(args, {"recovery_keys": keys}, "\n".join(
+            f"{k['short_id']}  {k['device_id']}  {k['state']:10} escrowed {k['escrowed_at']}  "
+            f"retrieved {k['retrieved_count']}x" for k in keys) or "no recovery keys")
+        return 0
+    if not args.device_id or not args.key_id_arg:
+        raise SystemExit("boswas-cp: recovery-key show needs DEVICE_ID and KEY_ID (32 hex digits)")
+    result = cp.recovery.reveal(Principal(f"local-admin:{os.environ.get('SUDO_USER') or 'root'}", "admin"),
+                                args.device_id, args.key_id_arg, {"reason": args.reason or ""})
+    emit(args, result, f"recovery key {result['short_id']} of device {result['device_id']}:\n"
+                       f"  {result['recovery_key']}\n"
+                       "The retrieval is in the audit trail; the device replaces this key at its next heartbeat.")
+    return 0
+
+
 def cmd_ca(args, settings: Settings) -> int:
     pki = Pki(Path(settings["DATA_DIR"]))
     sys.stdout.write(pki.server_ca_crt.read_text())
@@ -373,6 +441,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--checkpoints", help="checkpoints kept elsewhere (export file or journal lines)")
     s.add_argument("--public-key", help="the audit public key (as published, not read from this server)")
     s.add_argument("--output", help="export: write the checkpoints to this file")
+    s = add("escrow", cmd_escrow, "the key devices escrow their disk recovery keys to")
+    s.add_argument("action", choices=("init",))
+    s.add_argument("--private-key", help="where the private key goes (default ESCROW_PRIVATE_KEY_FILE)")
+    s = add("recovery-key", cmd_recovery_key, "escrowed disk recovery keys")
+    s.add_argument("action", choices=("list", "show"))
+    s.add_argument("device_id", nargs="?")
+    s.add_argument("key_id_arg", nargs="?", metavar="key_id")
+    s.add_argument("--device", help="list: only this device")
+    s.add_argument("--key-id", help="list: the 8 digits shown at boot, or the whole ID")
+    s.add_argument("--reason", help="show: why the key is needed (10 to 500 characters; audited)")
     add("ca-certificate", cmd_ca, "print the CA certificate devices pin")
     add("sweep", cmd_sweep, "mark silent devices offline, expire commands")
     return p

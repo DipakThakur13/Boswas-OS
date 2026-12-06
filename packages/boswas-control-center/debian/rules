@@ -25,4 +25,7 @@ override_dh_auto_install:
 	install -m 0644 boswas_control_center/ui/*.py $(PYDIR)/ui/
 	install -m 0644 boswas_control_center/ui/settings/*.py $(PYDIR)/ui/settings/
 	install -m 0644 data/com.boswas.ControlCenter.desktop data/com.boswas.SecurityCenter.desktop \
-		data/com.boswas.SoftwareCenter.desktop data/com.boswas.UpdateCenter.desktop $(APPS)/
+		data/com.boswas.SoftwareCenter.desktop data/com.boswas.UpdateCenter.desktop \
+		data/com.boswas.DeviceEncryption.desktop $(APPS)/
+	# The desktop's device encryption notices (Secure Boot required, a start with the recovery key)
+	install -D -m 0644 autostart/com.boswas.SecurityNotices.desktop $(PKG)/etc/xdg/autostart/com.boswas.SecurityNotices.desktop

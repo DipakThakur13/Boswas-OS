@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Device encryption
+GenericName=Disk Encryption
+Comment=See how the disk is protected, and back up its recovery key
+Exec=boswas-control-center --page device-encryption
+Icon=drive-harddisk
+Terminal=false
+StartupNotify=true
+Categories=Settings;Security;Qt;
+Keywords=encryption;device encryption;TPM;recovery key;LUKS;disk;Secure Boot;

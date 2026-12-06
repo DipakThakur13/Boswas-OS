@@ -87,6 +87,22 @@ root file system at
 .IR DIRECTORY ,
 so that it changes its root directory to it.
 .TP
+.BI recovery " DISK " \-\-key\-id " ID " "\fR[\fP\-\-passphrase\fR] [\fP\-\-reason " REASON "\fR]\fP"
+The TPM did not unlock
+.I DISK
+(a device-mapper name, as the unlock prompt names it): the next prompt for it
+asks for its recovery key, shows the key's
+.I ID
+(8 hexadecimal digits, the start of the key ID) and takes only the 48 digits
+of the key, which it shows in groups of six as they are typed and sends with
+the dashes. With
+.B \-\-passphrase
+the disk also has a passphrase and the prompt takes either.
+.I REASON
+is
+.BR tpm\-refused " (the default), " no\-tpm " or " tpm\-error .
+Run by the initramfs script of device encryption; it carries no secret.
+.TP
 .B agent
 Answer systemd's password requests
 .RI ( /run/systemd/ask-password )

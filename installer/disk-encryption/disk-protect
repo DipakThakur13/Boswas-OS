@@ -1,0 +1,102 @@
+#!/bin/sh
+# Boswas OS installer: protect the encrypted system disk like BitLocker (a TPM protector and a
+# recovery key). Shipped by boswas-sysops as /usr/lib/boswas/installer/disk-protect and run by the
+# Debian Installer from preseed/late_command, in the installer's own environment (not in-target):
+#
+#   sh /target/usr/lib/boswas/installer/disk-protect
+#
+#  1. Finds the passphrase partman-crypto used for the disk. partman-crypto keeps it in a key file in
+#     the installer's RAM disk (the file /var/lib/partman/devices/<disk>/<partition>/keyfile names it);
+#     the file goes away with the installer. Its content is never copied, printed or put in an argument.
+#  2. Hands it on standard input to
+#       in-target /usr/libexec/boswas/disk-encryption installer-setup
+#     which adds a 48-digit recovery key in its own keyslot, keeps a root-only copy of it in the installed
+#     system and leaves a note for the first boot to seal the TPM protector there (this installer boot
+#     measures other values into the TPM than the installed system's boots). in-target's output goes to
+#     the installer's log, so that side prints the key's ID only.
+#  3. Shows the recovery key once (a debconf note), asks whether it was written down, and clears it from
+#     debconf's database again. With DEBCONF_DEBUG set debconf would log the dialog: then the key is not
+#     shown and Control Center offers to back it up at the first sign-in.
+#
+# Nothing here fails the installation: when a step does not work the disk stays encrypted with the
+# installer's passphrase, as before, and the reason is in the installer's log.
+set -u
+
+TARGET=/target
+TEMPLATES="$TARGET/usr/share/boswas/installer/disk-encryption.templates"
+KEYFILE_RECORD="$TARGET/var/lib/boswas/disk/private/recovery-key.json"
+SETUP=/usr/libexec/boswas/disk-encryption
+
+log() {
+	logger -t boswas-disk-protect -- "$*" 2>/dev/null || true
+}
+
+if [ ! -x "$TARGET$SETUP" ]; then
+	log "boswas-sysops is not installed in the target; device encryption keeps the installer passphrase"
+	exit 0
+fi
+
+# 1+2: try each passphrase partman-crypto set up; installer-setup checks it against the system disk.
+done_setup=""
+for record in /var/lib/partman/devices/*/*/keyfile; do
+	[ -f "$record" ] || continue
+	dir=${record%/keyfile}
+	[ "$(cat "$dir/keytype" 2>/dev/null)" = passphrase ] || continue
+	keyfile=$(cat "$record")
+	case "$keyfile" in
+		/var/lib/partman/devices/*) ;;
+		*) continue ;;
+	esac
+	[ -f "$keyfile" ] || continue
+	if in-target "$SETUP" installer-setup < "$keyfile"; then
+		done_setup=yes
+		break
+	fi
+done
+if [ -z "$done_setup" ]; then
+	log "no recovery key was added (no passphrase from partitioning opened the system disk)"
+	exit 0
+fi
+
+# 3: show the key once.
+if [ -n "${DEBCONF_DEBUG:-}" ]; then
+	log "DEBCONF_DEBUG is set: the recovery key is not shown here (back it up in Control Center)"
+	exit 0
+fi
+key=$(sed -n 's/.*"recovery_key": "\([0-9-]*\)".*/\1/p' "$KEYFILE_RECORD" 2>/dev/null)
+key_id=$(sed -n 's/.*"key_id": "\([0-9a-f]\{8\}\)[0-9a-f]*".*/\1/p' "$KEYFILE_RECORD" 2>/dev/null |
+	tr 'abcdef' 'ABCDEF')
+if ! printf '%s\n' "$key" | grep -qE '^[0-9]{6}(-[0-9]{6}){7}$' || [ -z "$key_id" ]; then
+	log "the recovery key could not be read back; back it up in Control Center"
+	exit 0
+fi
+
+. /usr/share/debconf/confmodule
+debconf-loadtemplate boswas-disk "$TEMPLATES" || { log "templates not loaded"; exit 0; }
+if [ -r /sys/class/tpm/tpm0/tpm_version_major ] && [ "$(cat /sys/class/tpm/tpm0/tpm_version_major)" = 2 ] &&
+	! grep -qx 'TPM_PROTECTOR="off"' "$TARGET/etc/boswas/disk-encryption.conf" 2>/dev/null; then
+	db_metaget boswas-disk/text-tpm description
+else
+	db_metaget boswas-disk/text-no-tpm description
+fi
+db_subst boswas-disk/recovery-key INTRO "$RET"
+db_subst boswas-disk/recovery-key KEYID "$key_id"
+saved=false
+while [ "$saved" != true ]; do
+	db_subst boswas-disk/recovery-key KEY "$key"
+	db_fset boswas-disk/recovery-key seen false
+	db_input critical boswas-disk/recovery-key || true
+	db_go || true
+	db_fset boswas-disk/recovery-key-saved seen false
+	db_set boswas-disk/recovery-key-saved false
+	db_input critical boswas-disk/recovery-key-saved || true
+	db_go || true
+	db_get boswas-disk/recovery-key-saved
+	saved=$RET
+done
+# Forget it: the substitution is the only place debconf kept the key.
+db_subst boswas-disk/recovery-key KEY "-"
+db_reset boswas-disk/recovery-key || true
+key=""
+log "recovery key $key_id shown to the person installing"
+exit 0

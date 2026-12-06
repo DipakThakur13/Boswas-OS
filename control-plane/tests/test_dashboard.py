@@ -49,7 +49,8 @@ OPERATOR_ACCESS = ("viewer", "operator", "admin")
 
 # Values that satisfy the path-parameter patterns of boswas_cp.api
 # (device/command UUIDs, token IDs, application IDs, policy and operator names).
-PATH_SAMPLES = ("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "0123456789ab", "com.example.app", "default", "alice")
+PATH_SAMPLES = ("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "0123456789ab", "com.example.app", "default", "alice",
+                "8a947c795012831ba81fd50a4ca82d66")
 
 HANDLER_NAMES = re.compile(
     r"(?i)^on(abort|animation\w+|auxclick|before\w+|blur|cancel|change|click|close|contextmenu|copy|cut|dblclick|"
@@ -400,6 +401,8 @@ class AppScriptSecurityTests(unittest.TestCase):
             ("POST", "/api/v1/enrollment-tokens"), ("POST", "/api/v1/enrollment-tokens/0123456789ab/revoke"),
             ("GET", "/api/v1/operators"), ("POST", "/api/v1/operators"), ("POST", "/api/v1/operators/alice/disable"),
             ("GET", "/api/v1/auth/methods"), ("POST", "/api/v1/auth/oidc/session"), ("POST", "/api/v1/auth/logout"),
+            ("GET", "/api/v1/recovery-keys"), ("GET", f"{device}/recovery-keys"),
+            ("POST", f"{device}/recovery-keys/{PATH_SAMPLES[5]}/retrieve"),
         ]
         for method, path in required:
             self.assertTrue(any(r.method == method and r.pattern.match(path) for r in used),

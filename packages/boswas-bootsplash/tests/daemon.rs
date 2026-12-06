@@ -236,6 +236,103 @@ fn passphrase_through_the_plymouth_compatible_client() {
     assert_eq!((code, stdout.len()), (Some(1), 0));
 }
 
+/// What the initramfs reports when the TPM did not unlock a disk.
+fn recovery(disk: &str, passphrase: bool) -> Request {
+    Request::Recovery(proto::Recovery {
+        disk: disk.into(),
+        key_id: "1A2B3C4D".into(),
+        passphrase,
+        reason: proto::RecoveryReason::TpmRefused,
+    })
+}
+
+const RECOVERY_KEY: &str = "123456-234567-345678-456789-567890-678901-789012-890123";
+
+#[test]
+fn the_recovery_key_is_asked_for_when_the_tpm_did_not_unlock_the_disk() {
+    let mut splash = Splash::start("recovery", "1366x768", &["--static"]);
+    // The initramfs script, after the TPM refused: through the client, as it runs it.
+    let reported = splash
+        .client()
+        .args(["recovery", "sda3_crypt", "--key-id", "1a2b3c4d", "--reason", "tpm-refused"])
+        .status()
+        .unwrap();
+    assert!(reported.success());
+    // A disk the TPM did unlock (or that has no TPM protector) is asked for as before.
+    let other = splash
+        .plymouth()
+        .args(["ask-for-password", "--prompt", "Please unlock disk sdb1_crypt"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    splash.wait_for("the ordinary prompt", prompt_shown);
+    splash.pty.type_keys(b"data disk\r");
+    let (code, stdout) = wait_child(other, Duration::from_secs(5));
+    assert_eq!((code, stdout.as_slice()), (Some(0), &b"data disk"[..]));
+    splash.wait_for("the ring again", ring_alone);
+
+    let ask = splash
+        .plymouth()
+        .args(["ask-for-password", "--prompt", "Please unlock disk sda3_crypt"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let l = splash.snapshot().layout();
+    let frame = splash.wait_for("the recovery prompt", |f| f.count(&l.recovery_box, assets::ACCENT) > 400);
+    assert!(frame.ink(&l.title) > 300 && frame.ink(&l.detail) > 100, "title and key ID");
+    assert!(frame.ink(&l.prompt_line) > 100 && frame.ink(&l.prompt_second_line) > 100, "why, and what to type");
+    // Pixels of the digits: bright, where the box's fill is dim.
+    let white = |f: &Frame| {
+        let b = l.recovery_box;
+        (b.y..b.bottom())
+            .flat_map(|y| (b.x..b.right()).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let p = f.pixel(x, y);
+                p.r.min(p.g).min(p.b) >= 0x90
+            })
+            .count()
+    };
+    let empty = white(&frame);
+    // Only digits are taken (letters, dashes and spaces are not); they are shown.
+    splash.pty.type_keys(b"12a3-45 6");
+    let six = white(&splash.wait_for("six digits", |f| white(f) > empty + 60));
+    // Enter before the last digit sends nothing and says how many it takes.
+    splash.pty.type_keys(b"\r");
+    let warned = splash.wait_for("the warning", |f| f.tinted(&l.prompt_second_line, assets::WARNING) > 50);
+    assert!(warned.count(&l.recovery_box, assets::ACCENT) > 400, "the prompt stays");
+    splash.pty.type_keys(b"\x7f");
+    splash.wait_for("five digits", |f| white(f) < six);
+    splash.pty.type_keys(b"6");
+    let rest: String = RECOVERY_KEY.chars().filter(char::is_ascii_digit).skip(6).collect();
+    splash.pty.type_keys(rest.as_bytes());
+    let full = splash.wait_for("all digits", |f| white(f) > six * 6);
+    assert_eq!(full.tinted(&l.prompt_second_line, assets::WARNING), 0, "typing took the warning away");
+    splash.pty.type_keys(b"\r");
+    let (code, stdout) = wait_child(ask, Duration::from_secs(5));
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, RECOVERY_KEY.as_bytes(), "the key as its keyslot holds it, with the dashes");
+
+    // A disk with a passphrase as well: the box shows dots, and either is taken.
+    splash.ok(recovery("sdc1_crypt", true));
+    for (typed, sent) in [
+        (RECOVERY_KEY.replace('-', " "), RECOVERY_KEY.to_string()),
+        ("correct horse 1".to_string(), "correct horse 1".to_string()),
+    ] {
+        let ask = splash
+            .plymouth()
+            .args(["ask-for-password", "--prompt", "Please unlock disk sdc1_crypt"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        splash.wait_for("the prompt with dots", prompt_shown);
+        splash.pty.type_keys(typed.as_bytes());
+        splash.pty.type_keys(b"\r");
+        let (code, stdout) = wait_child(ask, Duration::from_secs(5));
+        assert_eq!((code, stdout), (Some(0), sent.into_bytes()));
+        splash.wait_for("the ring again", ring_alone);
+    }
+}
+
 #[test]
 fn a_rejected_passphrase_is_reported_and_the_picture_never_shows_what_was_typed() {
     // Without animation every frame is the same for the same state, so

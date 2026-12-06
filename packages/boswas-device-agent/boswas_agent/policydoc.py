@@ -19,6 +19,12 @@ without them stays valid for agents that predate them):
   updates.channel        "dev" | "qa" | "stable"   the device's update channel
   security.required_edr  an EDR agent that must run: "mdatp", "wazuh-agent",
                          "falcon-sensor" or a systemd service name; null: none
+  security.require_secure_boot
+                         true: an installed device with Secure Boot off fails
+                         its posture check (NON_COMPLIANT) and its desktop says so
+  security.tpm_pcrs      the PCRs the disk's TPM protector is sealed to: 7 and
+                         any of 4, 9, 14 (boswas-sysops; applies at the next
+                         sealing: tpm-enroll, tpm-reseal, the first boot)
 
 Signing and verification use the ``openssl`` command (Debian package
 openssl), so the agent and the Control Plane stay Python standard library
@@ -60,6 +66,8 @@ UPDATE_CHANNELS = ("dev", "qa", "stable")
 DIRECT_WINE = ("deny", "allow")
 # A known EDR agent name or a systemd service name (without or with ".service").
 EDR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@_.-]{0,63}$")
+# PCRs a TPM protector may be sealed to: 7 (Secure Boot state and keys) always, 4, 9 and 14 on request.
+TPM_PCRS = (4, 7, 9, 14)
 
 
 # --- validation ----------------------------------------------------------------------
@@ -157,10 +165,18 @@ def validate_policy(doc: object) -> list[str]:
     if updates and "channel" in updates and updates["channel"] not in UPDATE_CHANNELS:
         problems.append("policy.updates.channel: dev, qa or stable")
     if "security" in top:
-        security = _closed(top.get("security"), {"required_edr"}, "policy.security", problems)
+        security = _closed(top.get("security"), {"required_edr"}, "policy.security", problems,
+                           optional=frozenset({"require_secure_boot", "tpm_pcrs"}))
         edr = security.get("required_edr") if security else None
         if security and edr is not None and not (isinstance(edr, str) and EDR_RE.fullmatch(edr)):
             problems.append("policy.security.required_edr: an EDR agent or systemd service name, or null")
+        if security and "require_secure_boot" in security and not isinstance(security["require_secure_boot"], bool):
+            problems.append("policy.security.require_secure_boot: true or false")
+        if security and "tpm_pcrs" in security:
+            pcrs = security["tpm_pcrs"]
+            if not (isinstance(pcrs, list) and all(isinstance(p, int) and not isinstance(p, bool) for p in pcrs)
+                    and len(set(pcrs)) == len(pcrs) and 7 in pcrs and set(pcrs) <= set(TPM_PCRS)):
+                problems.append("policy.security.tpm_pcrs: PCR 7 and any of 4, 9, 14, each once")
     return problems
 
 
@@ -309,6 +325,15 @@ def required_edr(doc: dict) -> str | None:
     return (doc.get("security") or {}).get("required_edr")
 
 
+def require_secure_boot(doc: dict) -> bool:
+    return (doc.get("security") or {}).get("require_secure_boot") is True
+
+
+def tpm_pcrs(doc: dict) -> list[int] | None:
+    pcrs = (doc.get("security") or {}).get("tpm_pcrs")
+    return sorted(pcrs) if isinstance(pcrs, list) else None
+
+
 def render_update_conf(doc: dict) -> str | None:
     """/var/lib/boswas/agent/managed-update.conf (read by boswas-apt-sources), or None."""
     channel = update_channel(doc)
@@ -323,9 +348,14 @@ def render_security_conf(doc: dict) -> str | None:
     """/var/lib/boswas/agent/managed-security.conf (read by `boswas status`), or None."""
     if "security" not in doc:
         return None
-    return ("# Boswas security requirements - MANAGED by the Boswas device agent.\n"
+    text = ("# Boswas security requirements - MANAGED by the Boswas device agent.\n"
             f"# Source: signed Control Plane policy {doc['version']} (issued {doc['issued_at']}).\n"
-            f'REQUIRED_EDR="{required_edr(doc) or ""}"\n')
+            f'REQUIRED_EDR="{required_edr(doc) or ""}"\n'
+            f'REQUIRE_SECURE_BOOT="{"yes" if require_secure_boot(doc) else "no"}"\n')
+    pcrs = tpm_pcrs(doc)
+    if pcrs is not None:
+        text += f'TPM_PCRS="{" ".join(str(p) for p in pcrs)}"\n'
+    return text
 
 
 # --- rendering for boswas-compat ----------------------------------------------------------

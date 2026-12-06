@@ -13,6 +13,7 @@ Depends: apt,
          polkitd,
          python3 (>= 3.11),
          ${misc:Depends}
+Recommends: cryptsetup-bin, clevis-luks, clevis-tpm2
 Suggests: flatpak, realmd
 Description: Boswas OS privileged helper for software, updates and runtimes
  The one privileged component behind Boswas Control Center's software,
@@ -30,6 +31,10 @@ Description: Boswas OS privileged helper for software, updates and runtimes
   * work and school accounts: join a domain (Active Directory, Samba AD,
     Microsoft Entra Domain Services, FreeIPA) through realmd, leave it, and
     choose who of it may sign in
+  * device encryption: TPM 2.0 unlock of the encrypted system disk (clevis),
+    a 48-digit recovery key in its own keyslot, sealing the TPM protector
+    again after a firmware or Secure Boot change, replacing and showing the
+    recovery key; the first-boot step that finishes the installer's set-up
  .
  It is never setuid, never a daemon, never runs a shell or an arbitrary
  command, refuses changes that would install software excluded by Boswas

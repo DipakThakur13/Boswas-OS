@@ -34,6 +34,10 @@ device identity and a compliance summary.
 Run all local posture checks (Secure Boot, TPM, disk encryption, firewall,
 AppArmor, audit, SSH server, root account, repository trust, screen lock,
 USB policy, updates, agent, enrollment).
+The TPM check passes only when the TPM 2.0 unlocks the encrypted system disk;
+the disk encryption check names the disk's protectors and whether its
+recovery key is escrowed to the Control Plane; Secure Boot that is off fails
+(instead of warning) on an installed system whose signed policy requires it.
 .TP
 .B security status
 Security checks only.
@@ -89,3 +93,10 @@ Metadata of the image this device was installed from.
 .TP
 .I /etc/boswas/device.conf
 Device identity and enrollment state.
+.TP
+.I /var/lib/boswas/disk/state.json
+Protectors of the encrypted system disk and the last start's TPM result
+(written by boswas-sysops; no secrets).
+.TP
+.I /var/lib/boswas/agent/recovery-key-escrow.json
+Which recovery key the Control Plane holds (written by the device agent).

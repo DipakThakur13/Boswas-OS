@@ -20,7 +20,7 @@
 
 use std::path::PathBuf;
 
-use crate::proto::Request;
+use crate::proto::{self, Recovery, RecoveryReason, Request};
 use crate::scene::Mode;
 
 /// One thing the client was asked to do.
@@ -65,6 +65,11 @@ Commands:
   quit [--retain[=SECONDS]]  leave; --retain keeps the last frame until the
                              next program takes the display
   new-root DIR               follow the switch to the real root file system
+  recovery DISK --key-id ID [--passphrase] [--reason R]
+                             the TPM did not unlock DISK: its prompt asks for
+                             the recovery key with ID (8 hex digits); with
+                             --passphrase it also takes the disk's passphrase.
+                             R: tpm-refused (default), no-tpm, tpm-error
   agent                      answer systemd password requests on the boot screen
   --help, --version
 ";
@@ -172,9 +177,39 @@ fn parse_native(args: &[String]) -> Result<Invocation, String> {
             [name] => Command::Send(Request::Snapshot { name: name.clone() }),
             _ => return Err("snapshot takes one file name".into()),
         },
+        "recovery" => Command::Send(Request::Recovery(parse_recovery(rest)?)),
         other => return Err(format!("unknown command {other}")),
     };
     Ok(Invocation { socket, commands: vec![command] })
+}
+
+/// `recovery DISK --key-id ID [--passphrase] [--reason R]`
+fn parse_recovery(rest: &[String]) -> Result<Recovery, String> {
+    let usage = || "recovery takes DISK --key-id ID [--passphrase] [--reason R]".to_string();
+    let (disk, options) = rest.split_first().ok_or_else(usage)?;
+    if !proto::valid_disk_name(disk) {
+        return Err("recovery: invalid disk name".into());
+    }
+    let (mut key_id, mut passphrase, mut reason) = (None, false, RecoveryReason::TpmRefused);
+    let mut j = 0;
+    while j < options.len() {
+        if let Some(value) = option_value(options, &mut j, "--key-id") {
+            let value = value.to_ascii_uppercase();
+            if !proto::valid_key_id(&value) || key_id.is_some() {
+                return Err("recovery: --key-id takes 8 hex digits, once".into());
+            }
+            key_id = Some(value);
+        } else if let Some(value) = option_value(options, &mut j, "--reason") {
+            reason = RecoveryReason::parse(&value).ok_or("recovery: --reason is tpm-refused, no-tpm or tpm-error")?;
+        } else if options[j] == "--passphrase" {
+            passphrase = true;
+        } else {
+            return Err(usage());
+        }
+        j += 1;
+    }
+    let key_id = key_id.ok_or_else(usage)?;
+    Ok(Recovery { disk: disk.clone(), key_id, passphrase, reason })
 }
 
 fn parse_plymouth(args: &[String]) -> Result<Invocation, String> {
@@ -442,6 +477,24 @@ mod tests {
         assert_eq!(native(&["quit", "--retain=2"]), Ok(vec![Command::Send(Request::Quit { retain: Some(2) })]));
         assert_eq!(native(&["new-root", "/root"]), Ok(vec![Command::Send(Request::NewRoot { path: "/root".into() })]));
         assert_eq!(native(&["agent"]), Ok(vec![Command::Agent]));
+        assert_eq!(
+            native(&["recovery", "sda3_crypt", "--key-id", "1a2b3c4d"]),
+            Ok(vec![Command::Send(Request::Recovery(Recovery {
+                disk: "sda3_crypt".into(),
+                key_id: "1A2B3C4D".into(),
+                passphrase: false,
+                reason: RecoveryReason::TpmRefused,
+            }))])
+        );
+        assert_eq!(
+            native(&["recovery", "luks-1", "--passphrase", "--key-id=00ABCDEF", "--reason", "no-tpm"]),
+            Ok(vec![Command::Send(Request::Recovery(Recovery {
+                disk: "luks-1".into(),
+                key_id: "00ABCDEF".into(),
+                passphrase: true,
+                reason: RecoveryReason::NoTpm,
+            }))])
+        );
         assert_eq!(native(&["--help"]), Ok(vec![Command::Help]));
         assert_eq!(native(&["--version"]), Ok(vec![Command::Version]));
     }
@@ -460,6 +513,13 @@ mod tests {
             &["quit", "--now"],
             &["new-root", "relative"],
             &["ask-password", "--command", "x"],
+            &["recovery"],
+            &["recovery", "sda3_crypt"],
+            &["recovery", "sda3_crypt", "--key-id", "1A2B"],
+            &["recovery", "sda3 crypt", "--key-id", "1A2B3C4D"],
+            &["recovery", "sda3_crypt", "--key-id", "1A2B3C4D", "--key-id", "1A2B3C4D"],
+            &["recovery", "sda3_crypt", "--key-id", "1A2B3C4D", "--reason", "later"],
+            &["recovery", "sda3_crypt", "--key-id", "1A2B3C4D", "extra"],
             &["--socket"],
             &["plymouth"],
             &["--ping"],
