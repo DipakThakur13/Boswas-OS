@@ -1,5 +1,10 @@
 """The service and a notification service talking over a real (private) session bus.
 
+The notification service is the toolkit's stand-in (desktop/ui/qt/tests/notification_service.py): it
+speaks the wire protocol itself, publishes the plain freedesktop introspection data (no QtDBus type
+annotations, as the desktop's zbus service) and refuses a Notify whose signature is not exactly
+``susssasa{sv}i``. A QtDBus stand-in would hide the bug that broke notifications with Debian's Qt 6.8.
+
 Skipped where there is no ``dbus-daemon``. Nothing of the user's session is
 touched: the bus is started for the test and ended with it.
 """
@@ -21,6 +26,8 @@ from boswas_apps.reminders import jsonfile, messages
 
 HERE = Path(__file__).resolve().parent
 PACKAGE_ROOT = str(HERE.parents[1])
+TOOLKIT = HERE.parents[3] / "desktop" / "ui" / "qt"
+STAND_IN = TOOLKIT / "tests" / "notification_service.py"
 DAEMON = shutil.which("dbus-daemon")
 
 
@@ -35,7 +42,7 @@ class DBusTest(unittest.TestCase):
             (self.tmp / name).mkdir()
             self.env[f"XDG_{name.upper()}_HOME"] = str(self.tmp / name)
         (self.tmp / "run").mkdir(mode=0o700)
-        self.env.update(XDG_RUNTIME_DIR=str(self.tmp / "run"), PYTHONPATH=PACKAGE_ROOT)
+        self.env.update(XDG_RUNTIME_DIR=str(self.tmp / "run"), PYTHONPATH=os.pathsep.join((PACKAGE_ROOT, str(TOOLKIT))))
         daemon = subprocess.Popen([DAEMON, "--session", "--nofork", "--print-address=1",
                                    f"--address=unix:path={self.tmp}/bus"], stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, env=self.env)
@@ -44,7 +51,7 @@ class DBusTest(unittest.TestCase):
         self.assertTrue(address.startswith("unix:"), address)
         self.env["DBUS_SESSION_BUS_ADDRESS"] = address
         self.log = self.tmp / "peer.log"
-        self.peer = subprocess.Popen([sys.executable, "-B", str(HERE / "dbus_peer.py"), str(self.log)],
+        self.peer = subprocess.Popen([sys.executable, "-I", "-B", str(STAND_IN), str(self.log)],
                                      stdin=subprocess.PIPE, text=True, env=self.env, stderr=subprocess.DEVNULL)
         self.processes.append(self.peer)
         self.assertTrue(self.wait_for(lambda: self.calls("ready")), "the stand-in service did not start")
@@ -108,13 +115,14 @@ class DBusTest(unittest.TestCase):
         self.assertTrue(self.wait_for(lambda: len(self.calls()) >= 2), self.calls())
         by_summary = {call["summary"]: call for call in self.calls()}
         tea = by_summary["Tea & <milk>"]
-        self.assertEqual((tea["app"], tea["icon"], tea["replaces"], tea["timeout"]),
-                         ("Clock", "preferences-system-time", 0, 0))
+        self.assertEqual((tea["signature"], tea["app"], tea["icon"], tea["replaces"], tea["timeout"]),
+                         ("susssasa{sv}i", "Clock", "preferences-system-time", 0, 0))
         self.assertEqual(tea["actions"], ["dismiss", "Dismiss", "restart", "Restart"])
-        self.assertEqual(tea["hints"]["urgency"], messages.NORMAL)
-        self.assertEqual(tea["hints"]["desktop-entry"], "com.boswas.Clock")
+        self.assertEqual(tea["hints"]["urgency"], ["y", messages.NORMAL])
+        self.assertEqual(tea["hints"]["desktop-entry"], ["s", "com.boswas.Clock"])
         review = by_summary["Review"]
-        self.assertEqual((review["app"], review["hints"]["desktop-entry"]), ("Calendar", "com.boswas.Calendar"))
+        self.assertEqual((review["app"], review["hints"]["desktop-entry"]), ("Calendar", ["s", "com.boswas.Calendar"]))
+        self.assertEqual(self.calls("refused"), [])
         self.assertEqual(review["actions"][::2], ["open", "snooze", "dismiss"])
         self.assertIn(" – ", review["body"])
         # The button of the notification: the timer runs again and fires again.
@@ -158,9 +166,9 @@ class DBusTest(unittest.TestCase):
             identifier = notifier.notify(message)
             self.assertGreater(identifier, 0, notifier.last_error)
             call = self.calls()[-1]
-            self.assertEqual((call["summary"], call["body"], call["hints"]["urgency"], call["timeout"]),
-                             ("Wake up", "07:00 &lt;b&gt;&amp;", 2, 0))
-            self.assertIs(call["hints"]["suppress-sound"], True)
+            self.assertEqual((call["signature"], call["summary"], call["body"], call["hints"]["urgency"],
+                              call["timeout"]), ("susssasa{sv}i", "Wake up", "07:00 &lt;b&gt;&amp;", ["y", 2], 0))
+            self.assertEqual(call["hints"]["suppress-sound"], ["b", True])
             again = notifier.notify(message, replaces_id=identifier)
             self.assertEqual((again, self.calls()[-1]["replaces"]), (identifier, identifier))
             self.tell(f"action {identifier} snooze")

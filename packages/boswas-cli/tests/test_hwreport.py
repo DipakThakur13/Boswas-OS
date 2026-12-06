@@ -289,6 +289,28 @@ class LaptopReportTest(HwReportCase):
         self.assertIn("in use 2560x1440 at 144.0 Hz",
                       hwreport.to_markdown({**self.report, "displays": list(displays.values())}))
 
+    def test_the_running_compositor_says_what_it_draws_with(self):
+        """Inside a session the compositor's version answer names the renderer: the journal is not read.
+        Outside one (or from a compositor that does not say) the journal still is."""
+        journal = ("journalctl", "-b", "0", "-t", "boswas-session", "-o", "cat", "--no-pager", "-q", "-g",
+                   "drawing with")
+        session = {"XDG_RUNTIME_DIR": "/run/user/1000", "WAYLAND_DISPLAY": "wayland-1"}
+        for answer, expected in (({"name": "boswas-compositor", "renderer": "pixman"}, ("pixman", "compositor")),
+                                 ({"name": "boswas-compositor", "renderer": "gles"}, ("gles", "compositor")),
+                                 ({"name": "boswas-compositor"}, ("gles", "journal")),
+                                 ({"name": "boswas-compositor", "renderer": "vulkan; rm"}, ("gles", "journal"))):
+            calls = []
+            self.run_table({("boswas-compositor", "--send", "version"): (0, json.dumps({"id": 1, "ok": True,
+                                                                                         "data": answer}))})
+            run = system.run.side_effect
+            with mock.patch.object(system, "run", side_effect=lambda cmd, timeout=10.0: calls.append(tuple(cmd))
+                                   or run(cmd, timeout)), mock.patch.dict(os.environ, session):
+                compositor = hwreport.collect()["graphics"]["compositor"]
+            self.assertEqual((compositor["renderer"], compositor["source"]), expected, answer)
+            self.assertEqual(journal in calls, expected[1] == "journal", answer)
+        with mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": ""}):
+            self.assertEqual(hwreport.collect()["graphics"]["compositor"]["source"], "journal")
+
     def test_storage_network_and_radios(self):
         disks = {d["name"]: d for d in self.report["storage"]}
         self.assertEqual(sorted(disks), ["nvme0n1", "sda"])

@@ -82,7 +82,15 @@ _HIGHLIGHT_DEPTH = 10.0      # how far down the sides the top highlight runs bef
 # theme into a pixmap and copied from then on (a copy costs a tenth of drawing them, a hundredth when only a part
 # is repainted); this many bytes of them are kept.
 GLASS_CACHE_BYTES = 24 << 20
-_glass_cache: OrderedDict[tuple, QPixmap] = OrderedDict()
+# Bytes of transparent rows kept above and below the surface in each cached pixmap, which is drawn from the rows
+# in between. Qt's AVX2 SourceOver blend (qdrawhelper_avx2.cpp, BLEND_SOURCE_OVER_ARGB32_AVX2) reads up to seven
+# pixels before the first and after the last pixel of every row with masked loads. A processor never faults on
+# the masked-out part, but QEMU's emulation without KVM (TCG, 7.2 to at least 10.0) loads all 32 bytes of a
+# VPMASKMOVD and faults when they reach an unmapped page; malloc puts a large pixmap at the start of a mapping
+# of its own, so drawing it from its first row ended Files with SIGSEGV on the installation image under QEMU.
+# With these rows every read stays inside the pixmap's buffer.
+GLASS_PAD_BYTES = 32
+_glass_cache: OrderedDict[tuple, tuple[QPixmap, int]] = OrderedDict()
 _glass_cache_bytes = 0
 glass_renders = 0            # surfaces drawn into the cache (tests)
 
@@ -116,13 +124,17 @@ def glass(painter: QPainter, rect: QRect | QRectF, kind: str = "card", *, state:
     ratio = round(device.devicePixelRatioF(), 3) if device is not None else 1.0
     key = (on, kind, state, width, height, round(radius, 2), outline, fill, ratio, theme.scheme, theme.accent,
            id(theme.tokens))
-    pixmap = _glass_cache.get(key)
-    if pixmap is None:
-        pixmap = _glass_pixmap(key, QRectF(0, 0, width, height), draw, kind, state, radius, outline, fill, theme,
+    cached = _glass_cache.get(key)
+    if cached is None:
+        cached = _glass_pixmap(key, QRectF(0, 0, width, height), draw, kind, state, radius, outline, fill, theme,
                                ratio)
     else:
         _glass_cache.move_to_end(key)
-    painter.drawPixmap(QPointF(box.left(), box.top()), pixmap)
+    pixmap, pad = cached
+    rows = pixmap.height() - 2 * pad
+    scale = pixmap.devicePixelRatio()
+    painter.drawPixmap(QRectF(box.left(), box.top(), pixmap.width() / scale, rows / scale), pixmap,
+                       QRectF(0, pad, pixmap.width(), rows))
 
 
 def _solid_direct(painter: QPainter, box: QRectF, kind: str, state: str, radius: float, outline: bool, fill: bool,
@@ -136,23 +148,31 @@ def _solid_direct(painter: QPainter, box: QRectF, kind: str, state: str, radius:
         rounded_rect(painter, box, radius, layer)
 
 
+def glass_pad_rows(device_width: int) -> int:
+    """The transparent rows above and below a cached surface ``device_width`` pixels wide (GLASS_PAD_BYTES)."""
+    return max(1, math.ceil(GLASS_PAD_BYTES / (4 * max(1, device_width))))
+
+
 def _glass_pixmap(key: tuple, box: QRectF, draw, kind: str, state: str, radius: float, outline: bool, fill: bool,
-                  theme, ratio: float) -> QPixmap:
+                  theme, ratio: float) -> tuple[QPixmap, int]:
     global _glass_cache_bytes, glass_renders
-    pixmap = QPixmap(max(1, round(box.width() * ratio)), max(1, round(box.height() * ratio)))
+    device_width, device_height = max(1, round(box.width() * ratio)), max(1, round(box.height() * ratio))
+    pad = glass_pad_rows(device_width)
+    pixmap = QPixmap(device_width, device_height + 2 * pad)
     pixmap.setDevicePixelRatio(ratio)
     pixmap.fill(Qt.GlobalColor.transparent)
     canvas = QPainter(pixmap)
+    canvas.translate(0, pad / ratio)
     draw(canvas, box, kind, state, radius, outline, fill, theme)
     canvas.end()
     glass_renders += 1
     size = pixmap.width() * pixmap.height() * 4
-    _glass_cache[key] = pixmap
+    _glass_cache[key] = (pixmap, pad)
     _glass_cache_bytes += size
     while _glass_cache_bytes > GLASS_CACHE_BYTES and len(_glass_cache) > 1:
-        _old, dropped = _glass_cache.popitem(last=False)
+        _old, (dropped, _pad) = _glass_cache.popitem(last=False)
         _glass_cache_bytes -= dropped.width() * dropped.height() * 4
-    return pixmap
+    return pixmap, pad
 
 
 def clear_glass_cache() -> None:

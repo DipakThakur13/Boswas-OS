@@ -380,6 +380,8 @@ impl Shell {
                 if self.st.clips.add(item.into_content(), now) && self.st.flyout == Some(Flyout::Clipboard) {
                     self.mark(Role::Flyout);
                 }
+                // (The end-to-end tests wait for this line; it says nothing of the content.)
+                debug!("clipboard: an item was kept");
             }
             Done::Snapshot { insert, data } => {
                 let Some(watch) = self.clip.as_mut() else {

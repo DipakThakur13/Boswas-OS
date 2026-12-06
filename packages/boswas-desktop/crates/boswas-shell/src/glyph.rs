@@ -31,6 +31,8 @@ pub enum Glyph {
     Bolt,
     /// A shield with a keyhole: a VPN.
     Shield,
+    /// A monitor on its stand: a screen to share or to capture.
+    Monitor,
 }
 
 /// Draws `glyph` centred in `rect` (a square is expected).
@@ -111,6 +113,12 @@ pub fn draw(canvas: &mut Canvas, glyph: Glyph, rect: Rect, color: Rgba) {
             line(canvas, &[(8.0, 1.5), (13.5, 3.5), (13.0, 8.5), (11.0, 12.0), (8.0, 14.5), (5.0, 12.0), (3.0, 8.5), (2.5, 3.5), (8.0, 1.5)]);
             fill(canvas, &[(7.0, 5.0), (9.0, 5.0), (9.5, 6.5), (8.8, 7.6), (9.2, 10.5), (6.8, 10.5), (7.2, 7.6), (6.5, 6.5)]);
         }
+        Glyph::Monitor => {
+            let (x, y) = p(1.5, 2.5);
+            canvas.stroke_rounded_rect(x, y, 13.0 * s / 16.0, 9.0 * s / 16.0, 1.5 * s / 16.0, width, color);
+            line(canvas, &[(8.0, 11.5), (8.0, 13.5)]);
+            line(canvas, &[(5.0, 13.5), (11.0, 13.5)]);
+        }
     }
 }
 
@@ -123,7 +131,7 @@ mod tests {
         let all = [
             Glyph::ChevronRight, Glyph::ChevronUp, Glyph::ChevronDown, Glyph::ArrowLeft,
             Glyph::ArrowRight, Glyph::Close, Glyph::Check, Glyph::Dot, Glyph::Play, Glyph::Pause, Glyph::Next,
-            Glyph::Previous, Glyph::TaskView, Glyph::Leaf, Glyph::Gauge, Glyph::Bolt, Glyph::Shield,
+            Glyph::Previous, Glyph::TaskView, Glyph::Leaf, Glyph::Gauge, Glyph::Bolt, Glyph::Shield, Glyph::Monitor,
         ];
         for glyph in all {
             for scale in [1.0, 2.0] {

@@ -15,6 +15,7 @@ use std::io::{BufRead, Write};
 use crate::{
     action::Action,
     dialogs::{self, Act},
+    glyph::Glyph,
     ui::{ramp, Frame, Rect},
 };
 
@@ -115,7 +116,8 @@ pub fn draw(f: &mut Frame, dialog: &ChooserDialog, panel: Rect) {
     let radius = boswas_ui::tokens::tokens().radius_control;
     let x = panel.x + 24.0;
     let w = panel.w - 48.0;
-    f.icon_or_placeholder(&["video-display-symbolic", "video-display", "preferences-desktop-display"], x, panel.y + 26.0, 20.0);
+    // Drawn by the shell itself: no icon theme can leave a placeholder here.
+    f.glyph(Glyph::Monitor, Rect::new(x, panel.y + 26.0, 20.0, 20.0), theme.text);
     f.text_left("Choose a screen to share", Rect::new(x + 30.0, panel.y + 20.0, w - 30.0, 32.0), &ramp("subtitle", theme.text));
     f.text_wrapped(
         "A program asked to share a screen. After you choose, you are asked whether it may see it.",
@@ -205,6 +207,23 @@ mod tests {
         assert!(rects[1].w > rects[0].w, "the larger one is larger");
         assert!(rects.iter().all(|r| r.x >= 0.0 && r.right() <= 400.0 && r.bottom() <= 132.0));
         assert!(map(&[], Rect::new(0.0, 0.0, 10.0, 10.0)).is_empty());
+    }
+
+    #[test]
+    fn the_title_glyph_needs_no_icon_theme() {
+        // Where no icon theme has a monitor icon (the shell's pictures were made with one that had none),
+        // the dialog showed the grey placeholder square; the glyph is drawn by the shell itself.
+        let missing = std::env::temp_dir().join(format!("boswas-chooser-no-icons-{}", std::process::id()));
+        let mut res = crate::ui::Resources::new(boswas_ui::Theme::of(boswas_ui::Scheme::Dark));
+        res.icons = boswas_ui::icons::IconLoader::with_base_dirs("Boswas-Prism", &[missing]);
+        let dialog = ChooserDialog::new(1, vec![monitor("eDP-1", (0, 0, 1280, 800))]);
+        let (canvas, _) = crate::ui::testing::render_with(res, WIDTH, 400.0, 1.0, None, None, |f| draw(f, &dialog, Rect::new(0.0, 0.0, WIDTH, 400.0)));
+        let (w, _) = canvas.pixel_size();
+        let alpha = |x: u32, y: u32| canvas.data()[((y * w + x) * 4 + 3) as usize];
+        // The square of the icon: 20 x 20 at (24, 26). An outline with an empty middle, not a filled square.
+        assert_eq!(alpha(24 + 10, 26 + 8), 0, "the middle of the screen is empty");
+        let inked = (26..46).flat_map(|y| (24..44).map(move |x| (x, y))).filter(|&(x, y)| alpha(x, y) > 0).count();
+        assert!((40..300).contains(&inked), "{inked} pixels of the glyph");
     }
 
     #[test]

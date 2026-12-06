@@ -411,6 +411,91 @@ class SurfacesTest(Base):
         painter.end()
         self.assertEqual(paint.glass_renders, before + 2, "one per size and state")
 
+    def test_cached_surfaces_are_drawn_from_inside_their_buffer(self):
+        """Files ended with SIGSEGV on the installation image (QEMU without KVM) in its first paint: Qt's AVX2
+        SourceOver blend reads up to 7 pixels before and after each row with masked loads, QEMU's emulation of
+        those loads faults on the masked-out part when it reaches an unmapped page, and the content frame's
+        2 MB glass pixmap (943 x 558 at (245, 140) in a 1180-pixel window: prologue offset 5) was drawn from
+        the first byte of its own mapping. A cached surface is now drawn from rows inside its buffer: at least
+        GLASS_PAD_BYTES (more than the 28 bytes of the masked loads) lie before its first and after its last
+        drawn pixel, whatever the size and scale."""
+        testing.set_glass(True)
+
+        class Recorder:
+            def __init__(self, painter):
+                self.painter, self.calls = painter, []
+
+            def device(self):
+                return self.painter.device()
+
+            def drawPixmap(self, *arguments):          # noqa: N802 (the Qt name)
+                self.calls.append(arguments)
+                self.painter.drawPixmap(*arguments)
+
+        for on in (True, False):
+            testing.set_glass(on)
+            for ratio in (1.0, 1.25, 2.0):
+                for kind, rect in (("card", QRectF(245, 140, 943, 558)), ("pane", QRectF(0, 0, 280, 720)),
+                                   ("card", QRectF(4, 4, 300, 68)), ("flyout", QRectF(2, 3, 7, 40)),
+                                   ("card", QRectF(1, 1, 1, 3))):
+                    paint.clear_glass_cache()
+                    image = QImage(round(1300 * ratio), round(800 * ratio), QImage.Format.Format_ARGB32_Premultiplied)
+                    image.setDevicePixelRatio(ratio)
+                    image.fill(Qt.GlobalColor.transparent)
+                    painter = QPainter(image)
+                    recorder = Recorder(painter)
+                    paint.glass(recorder, rect, kind)
+                    painter.end()
+                    if not recorder.calls:
+                        continue                          # nothing to draw (the pane without glass)
+                    _target, pixmap, source = recorder.calls[0]
+                    stride = pixmap.width() * 4
+                    before = int(source.top()) * stride + int(source.left()) * 4
+                    after = (pixmap.height() - int(source.top() + source.height())) * stride
+                    label = f"{kind} {rect.width()}x{rect.height()} at {ratio}, glass {on}"
+                    self.assertGreaterEqual(before, paint.GLASS_PAD_BYTES, label)
+                    self.assertGreaterEqual(after, paint.GLASS_PAD_BYTES, label)
+                    self.assertEqual((source.width(), source.height()),
+                                     (round(rect.width() * ratio), round(rect.height() * ratio)), label)
+                    self.assertGreater(paint.GLASS_PAD_BYTES, 7 * 4)
+
+    def test_cached_surfaces_look_as_when_drawn_from_an_unpadded_pixmap(self):
+        """The padding is invisible: the same pixels as the surface drawn into a pixmap of its own size."""
+        for on in (True, False):
+            testing.set_glass(on)
+            for ratio in (1.0, 1.25, 2.0):
+                for kind, rect, state in (("card", QRectF(245, 140, 943, 558), "rest"),
+                                          ("card", QRectF(10, 7, 300, 68), "hover"),
+                                          ("flyout", QRectF(3, 5, 6, 40), "rest")):
+                    images = []
+                    for padded in (True, False):
+                        paint.clear_glass_cache()
+                        image = QImage(round(1300 * ratio), round(800 * ratio),
+                                       QImage.Format.Format_ARGB32_Premultiplied)
+                        image.setDevicePixelRatio(ratio)
+                        image.fill(Qt.GlobalColor.darkCyan)
+                        painter = QPainter(image)
+                        painter.setClipRect(rect.adjusted(0, 0, -2, -2))
+                        if padded:
+                            paint.glass(painter, rect, kind, state=state)
+                        else:
+                            from PySide6.QtCore import QPointF
+                            from PySide6.QtGui import QPixmap
+                            pixmap = QPixmap(round(rect.width() * ratio), round(rect.height() * ratio))
+                            pixmap.setDevicePixelRatio(ratio)
+                            pixmap.fill(Qt.GlobalColor.transparent)
+                            canvas = QPainter(pixmap)
+                            draw = paint._glass_direct if on else paint._solid_direct
+                            radius = 0.0 if kind == "pane" else float(fluent.theme().radius(
+                                "flyout" if kind == "flyout" else "card"))
+                            draw(canvas, QRectF(0, 0, rect.width(), rect.height()), kind, state, radius, True, True,
+                                 fluent.theme())
+                            canvas.end()
+                            painter.drawPixmap(QPointF(rect.left(), rect.top()), pixmap)
+                        painter.end()
+                        images.append(image)
+                    self.assertTrue(images[0] == images[1], f"{kind} {state} at {ratio}, glass {on}")
+
     def test_popups_are_acrylic_glass(self):
         testing.set_glass(True)
         window = fluent.FluentWindow(size=(400, 300), remember_geometry=False)

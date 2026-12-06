@@ -253,6 +253,15 @@ impl Udev {
     pub fn draws_with_gles(&self) -> bool {
         self.primary().is_some_and(|device| matches!(device.gpu, Gpu::Gles(_)))
     }
+
+    /// What draws the frames (the primary device; the others show copies):
+    /// "gles" or "pixman", None without a device.
+    pub fn renderer(&self) -> Option<&'static str> {
+        self.primary().map(|device| match device.gpu {
+            Gpu::Gles(_) => "gles",
+            Gpu::Pixman(_) => "pixman",
+        })
+    }
 }
 
 pub struct Udev {

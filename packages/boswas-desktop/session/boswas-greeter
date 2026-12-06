@@ -18,6 +18,42 @@ export XDG_CURRENT_DESKTOP=Boswas
 export XDG_SESSION_TYPE=wayland
 export XCURSOR_THEME="${XCURSOR_THEME:-Boswas-Cursors}"
 
+# The system's language (/etc/default/locale: set by the installer, and by
+# Settings > Time & language). greetd starts the login screen with an
+# environment of its own that has none, and the screen reader of the login
+# screen (speech-dispatcher and Orca, Super+Ctrl+Enter) speaks in the
+# language of its locale: in C it read symbols and punctuation without its
+# dictionaries. Only LANG, LANGUAGE and LC_* are taken, only plain locale
+# names, and nothing already set is changed; the file is read, never run.
+# BEGIN system_locale
+system_locale()
+{
+	[ -r "$1" ] || return 0
+	while IFS= read -r line || [ -n "$line" ]; do
+		case "$line" in
+			LANG=*|LANGUAGE=*|LC_[A-Z]*=*) ;;
+			*) continue ;;
+		esac
+		name=${line%%=*}
+		value=${line#*=}
+		case "$value" in
+			\"*\") value=${value#\"}; value=${value%\"} ;;
+			\'*\') value=${value#\'}; value=${value%\'} ;;
+		esac
+		case "$name" in
+			*[!A-Z_]*) continue ;;
+		esac
+		case "$value" in
+			""|*[!A-Za-z0-9_.@:-]*) continue ;;
+		esac
+		printenv "$name" >/dev/null && continue
+		export "$name=$value"
+	done < "$1"
+	return 0
+}
+# END system_locale
+system_locale /etc/default/locale
+
 # --switch: the sign-in screen for switching user (greetd-switch.toml), in
 # front of a session that stays signed in and locked. It ends once it has
 # handed over to a person who is signed in already.

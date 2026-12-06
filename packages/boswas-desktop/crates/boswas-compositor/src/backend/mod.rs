@@ -180,6 +180,20 @@ impl Backend {
         !matches!(self, Backend::None)
     }
 
+    /// What draws the frames: "gles" (OpenGL ES) or "pixman" (software, on
+    /// the processor); None before a backend runs. The headless backend
+    /// draws with pixman, the nested one with OpenGL ES.
+    pub fn renderer(&self) -> Option<&'static str> {
+        match self {
+            Backend::None => None,
+            Backend::Headless(_) => Some("pixman"),
+            #[cfg(feature = "winit")]
+            Backend::Winit(_) => Some("gles"),
+            #[cfg(feature = "udev")]
+            Backend::Udev(udev) => udev.renderer(),
+        }
+    }
+
     /// Switches to another virtual terminal (real hardware only).
     pub fn switch_vt(&mut self, vt: i32) {
         match self {

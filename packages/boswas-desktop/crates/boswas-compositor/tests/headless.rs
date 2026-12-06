@@ -380,6 +380,8 @@ fn the_public_control_socket_is_limited() {
     assert_eq!(version["name"], "boswas-compositor");
     assert_eq!(version["trusted"], false);
     assert_eq!(version["locked"], false);
+    // What draws the desktop, for boswas hwreport: the headless backend draws with pixman.
+    assert_eq!(version["renderer"], "pixman");
     for cmd in [
         "windows", "subscribe", "workspaces", "quit", "screenshot", "thumbnail", "activate", "close", "tile",
         "overview", "show-desktop", "night-light", "next-layout", "new-workspace", "close-workspace",

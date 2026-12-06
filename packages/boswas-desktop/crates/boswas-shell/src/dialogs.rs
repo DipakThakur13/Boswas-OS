@@ -442,7 +442,7 @@ pub fn draw(f: &mut Frame, st: &State, dialog: &Dialog, panel: Rect) {
             buttons(f, panel, leave.verb(), true);
         }
         Dialog::Screen { program, .. } => {
-            f.icon_or_placeholder(&["camera-video-symbolic", "video-display-symbolic"], x, panel.y + 26.0, 20.0);
+            f.glyph(crate::glyph::Glyph::Monitor, Rect::new(x, panel.y + 26.0, 20.0, 20.0), theme.text);
             f.text_left("Allow screen capture?", Rect::new(x + 30.0, panel.y + 20.0, w - 30.0, 32.0), &ramp("subtitle", theme.text));
             let mut y = panel.y + 62.0;
             y += f.text_wrapped(&format!("{program} wants to see your screen."), x, y, w, 2, &ramp("body", theme.text));
