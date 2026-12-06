@@ -928,8 +928,8 @@ class ControlPlane:
         return int(json.loads(policy["document"])["agent"]["heartbeat_seconds"])
 
     def publish_policy(self, principal: Principal, body: object) -> dict:
-        if not isinstance(body, dict) or set(body) - {"name", "description", "compat", "agent", "updates"}:
-            raise bad("INVALID_REQUEST", "a policy has name, description, compat, agent and updates")
+        if not isinstance(body, dict) or set(body) - {"name", "description", "compat", "agent", "updates", "security"}:
+            raise bad("INVALID_REQUEST", "a policy has name, description, compat, agent, updates and security")
         name = body.get("name")
         if not isinstance(name, str) or not policydoc.NAME_RE.fullmatch(name):
             raise bad("INVALID_POLICY_NAME", "policy names are lower-case identifiers (max 32)")
@@ -938,6 +938,8 @@ class ControlPlane:
             doc = {"schema": policydoc.POLICY_SCHEMA, "name": name, "sequence": last + 1, "version": f"{name}-{last + 1}",
                    "issued_at": self.stamp(), "description": body.get("description", ""),
                    "compat": body.get("compat"), "agent": body.get("agent"), "updates": body.get("updates")}
+            if body.get("security") is not None:            # optional: absent keeps older agents compatible
+                doc["security"] = body["security"]
             problems = policydoc.validate_policy(doc)
             if problems:
                 raise unprocessable("INVALID_POLICY", problems[0], problems)
@@ -951,7 +953,10 @@ class ControlPlane:
                                                     doc["issued_at"], principal.actor))
             self.record(EventType.POLICY_UPDATED, actor=principal.actor,
                         detail={"version": doc["version"], "unlisted_apps": doc["compat"]["unlisted_apps"],
-                                "allowed_statuses": doc["compat"]["allowed_statuses"]})
+                                "allowed_statuses": doc["compat"]["allowed_statuses"],
+                                "direct_wine": doc["compat"].get("direct_wine", "deny"),
+                                "update_channel": policydoc.update_channel(doc),
+                                "required_edr": policydoc.required_edr(doc)})
         return self.get_policy(name)
 
     def _policy_view(self, row: dict) -> dict:

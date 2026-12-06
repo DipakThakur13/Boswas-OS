@@ -60,6 +60,9 @@ OFFLINE_AFTER_FAILURES = 3
 RUNTIME_CHECK_SECONDS = 600
 MAX_WAIT = 60
 BOSWAS = "/usr/bin/boswas"
+# Root units that apply parts of a policy outside the agent's sandbox: the APT
+# source for the update channel (boswas-os) and direct Wine (boswas-compat).
+POLICY_UNITS = ("boswas-apt-sources.service", "boswas-wine-policy.service")
 REPORTED_CHECKS = SECURITY_CHECK_IDS + ("updates", "agent", "enrollment")
 # The device certificate is renewed over mutual TLS once two thirds of its
 # lifetime have passed (a 365-day certificate: after about 243 days), so a
@@ -346,9 +349,9 @@ class Agent:
                 uptime = int(float(raw.split()[0]))
             except (ValueError, IndexError):
                 uptime = 0
-        channel = "unknown"
+        channel = self.policy.update_channel() or "unknown"
         update_conf = read_bytes(self.paths.root / "etc/boswas/update.conf", 65536)
-        if update_conf:
+        if update_conf and channel == "unknown":
             from .config import parse
             channel = parse(update_conf.decode("utf-8", errors="replace")).get("CHANNEL") or "unknown"
         security = {r.id: r.status for r in results if r.id in SECURITY_CHECK_IDS}
@@ -492,6 +495,21 @@ class Agent:
             return
         if changed:
             self.report_event(EventType.POLICY_UPDATED, f"policy {doc['version']} applied")
+            self.apply_system_policy()
+
+    def apply_system_policy(self) -> None:
+        """Ask systemd to run the units that apply the update channel and direct Wine (best effort:
+        each unit reads the managed files and the local configuration itself and fails closed)."""
+        if not self.is_root:
+            return
+        for unit in POLICY_UNITS:
+            try:
+                proc = self._run(["systemctl", "start", "--no-block", unit], capture_output=True, text=True,
+                                 timeout=60, check=False)
+                if proc.returncode != 0:
+                    log.warning("%s could not be started: %s", unit, (proc.stderr or "").strip()[:200])
+            except (OSError, subprocess.SubprocessError) as exc:
+                log.warning("%s could not be started: %s", unit, exc)
 
     def fetch_commands(self, client: ControlPlaneClient) -> None:
         received = False
@@ -742,6 +760,7 @@ class Agent:
             self.consecutive_failures = 0
         self.events.append(EventType.SECURITY_EVENT.value, "device unenrolled by a local administrator; the local "
                                                            "WinCompat policy applies again")
+        self.apply_system_policy()
         self.wake.set()
         return {"enrolled": False}
 

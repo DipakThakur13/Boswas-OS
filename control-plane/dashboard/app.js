@@ -61,6 +61,8 @@
   const POLICY_DEVICES = ["display", "audio", "gpu"];
   const POLICY_FOLDERS = ["documents", "downloads", "desktop", "pictures", "music", "videos"];
   const DEVICE_LABELS = { display: "Display", audio: "Audio", gpu: "GPU acceleration" };
+  const UPDATE_CHANNELS = ["dev", "qa", "stable"];
+  const EDR_RE = /^[A-Za-z0-9][A-Za-z0-9@_.-]{0,63}$/;
 
   // Mirrors boswas_agent.policydoc.default_policy(); used when no policy exists yet.
   const DEFAULT_POLICY_DOC = {
@@ -359,7 +361,7 @@
   function buildPolicyBody(v) {
     const pick = (allowed, chosen) => allowed.filter((item) => (chosen || []).includes(item));
     const allowList = parseIdList(v.allowedApplications);
-    return {
+    const body = {
       name: String(v.name || "").trim(),
       description: String(v.description || "").trim(),
       compat: {
@@ -380,6 +382,12 @@
       },
       updates: { agent_updates: v.agentUpdates === "managed" ? "managed" : "manual" },
     };
+    // Optional settings are sent only when set, so policies without them stay valid for older agents.
+    if (v.directWine === "allow") body.compat.direct_wine = "allow";
+    if (UPDATE_CHANNELS.includes(v.updateChannel)) body.updates.channel = v.updateChannel;
+    const edr = String(v.requiredEdr || "").trim();
+    if (edr) body.security = { required_edr: edr };
+    return body;
   }
 
   function validatePolicyBody(body) {
@@ -398,6 +406,9 @@
     }
     for (const id of body.compat.allowed_applications || []) {
       if (!isAppId(id)) problems.push(`Allowed applications: “${id}” is not an application ID (e.g. com.example.app).`);
+    }
+    if (body.security && !EDR_RE.test(body.security.required_edr)) {
+      problems.push("Required EDR agent: mdatp, wazuh-agent, falcon-sensor or a systemd service name.");
     }
     return problems;
   }
@@ -1546,6 +1557,7 @@
     if (!comp || !comp.document) return panel("Compliance", null, empty("No compliance report received yet."));
     const doc = comp.document;
     const sum = doc.summary || {};
+    const edr = (doc.checks || []).find((c) => c.id === "edr");
     return panel("Compliance", null,
       h("div", { class: "compliance-head" }, badge(sum.state),
         h("div", { class: "chips" }, chip("pass", sum.pass, "ok"), chip("warn", sum.warn, "warn"),
@@ -1554,6 +1566,8 @@
         ["Assessed", timeEl(doc.assessed_at)],
         ["Received", timeEl(comp.received_at)],
         ["Policy version", doc.policy_version],
+        ["Endpoint detection and response", edr ? badge(edr.status)
+          : "Not reported (agent too old, or posture reporting is off)"],
         ["Basis", doc.basis],
       ]),
       dataTable("Compliance checks", [
@@ -2118,6 +2132,14 @@
       { value: "manual", label: "Manual (Update agent is refused)" },
       { value: "managed", label: "Managed (Update agent is accepted)" },
     ], updates.agent_updates);
+    const directWine = selectEl([
+      { value: "deny", label: "Deny: Windows programs run only in their sandbox" },
+      { value: "allow", label: "Allow Wine outside the sandbox (administrators only)" },
+    ], compat.direct_wine === "allow" ? "allow" : "deny");
+    const updateChannel = selectEl([{ value: "", label: "Device default (update.conf)" }]
+      .concat(UPDATE_CHANNELS.map((c) => ({ value: c, label: humanize(c) }))), updates.channel || "");
+    const requiredEdr = h("input", { type: "text", maxlength: "64", autocomplete: "off", spellcheck: "false",
+      autocapitalize: "off", value: (doc.security || {}).required_edr || "" });
     const errors = h("div", { class: "form-errors" });
     const publish = button("Publish", null, { kind: "primary", type: "submit" });
     const cancel = button("Cancel", () => render({ quiet: true }));
@@ -2143,6 +2165,11 @@
         field("Inventory interval (seconds)", inventory, "300 to 604800."),
         field("Agent updates", agentUpdates, "Managed also needs UPDATE_POLICY=managed on the device.")),
       commands.node,
+      h("h3", null, "Device security and updates"),
+      h("div", { class: "form-grid" },
+        field("Direct Wine", directWine, "Deny keeps every Windows program in boswas-winapp's sandbox."),
+        field("Update channel", updateChannel, "The Boswas repository suite the device follows; the address and key stay the device's own."),
+        field("Required EDR agent", requiredEdr, "mdatp, wazuh-agent, falcon-sensor or a systemd service name; empty: none. Devices without it running are non-compliant.")),
       errors,
       h("div", { class: "form-actions" }, cancel, publish));
     listen(form, "submit", async (event) => {
@@ -2163,6 +2190,9 @@
         inventorySeconds: inventory.value,
         allowedCommands: commands.values(),
         agentUpdates: agentUpdates.value,
+        directWine: directWine.value,
+        updateChannel: updateChannel.value,
+        requiredEdr: requiredEdr.value,
       });
       const problems = validatePolicyBody(body);
       if (problems.length) {

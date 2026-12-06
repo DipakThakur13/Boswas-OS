@@ -111,7 +111,8 @@ CHECK_STATUSES = ("PASS", "WARN", "FAIL", "INFO", "UNKNOWN")
 # Posture checks a status report may summarise (IDs from `boswas status`).
 SECURITY_CHECK_IDS = ("secure-boot", "tpm", "disk-encryption", "firewall", "apparmor", "audit",
                       "ssh-server", "root-account", "apt-trust", "screen-lock", "usb-policy",
-                      "winapp-confinement")
+                      "winapp-confinement", "kernel-hardening", "password-policy", "ssh-hardening",
+                      "core-dumps", "time-sync", "wine-direct", "edr")
 
 
 @dataclass(frozen=True)

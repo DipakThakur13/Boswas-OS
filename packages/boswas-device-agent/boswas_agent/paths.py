@@ -10,6 +10,8 @@
     outbox/                          messages waiting for the Control Plane (0700)
     credentials/                     device key and certificate, pinned keys (0700)
     policy/                          applied signed policy (0700)
+    managed-update.conf              update channel chosen by the policy (0644; boswas-apt-sources)
+    managed-security.conf            security requirements of the policy (0644; boswas status)
     artifacts/                       verified installers for remote installs (0755)
   /var/lib/boswas/compat/            managed WinCompat layer (policy.conf, manifests/)
   /run/boswas-agent/agent.sock       local management API
@@ -77,6 +79,14 @@ class AgentPaths:
     @property
     def policy_dir(self) -> Path:
         return self.state_dir / "policy"
+
+    @property
+    def managed_update(self) -> Path:
+        return self.state_dir / "managed-update.conf"
+
+    @property
+    def managed_security(self) -> Path:
+        return self.state_dir / "managed-security.conf"
 
     @property
     def artifacts(self) -> Path:

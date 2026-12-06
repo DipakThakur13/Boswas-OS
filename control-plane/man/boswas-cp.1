@@ -66,7 +66,18 @@ manifest must pin its installer's SHA-256). Also
 .TP
 .BI "policy publish " POLICY.json
 Publish a new, signed version of a device policy
-.RB ( name ", " description ", " compat ", " agent ", " updates ).
+.RB ( name ", " description ", " compat ", " agent ", " updates ,
+and optionally
+.BR security ).
+Optional settings:
+.B compat.direct_wine
+.RB ( deny " or " allow ),
+.B updates.channel
+.RB ( dev ", " qa " or " stable ),
+.B security.required_edr
+(an EDR agent that
+.B boswas status
+requires: mdatp, wazuh\-agent, falcon\-sensor or a systemd service name).
 Also
 .BR "policy list" .
 .TP

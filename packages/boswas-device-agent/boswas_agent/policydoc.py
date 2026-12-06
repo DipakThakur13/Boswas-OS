@@ -13,6 +13,13 @@ enrollment and verify, in this order, before anything is applied:
 A policy can never switch off AppArmor confinement (``require_apparmor``
 must be true) and can only name the typed commands that exist.
 
+Optional parts (absent unless an administrator sets them, so a policy
+without them stays valid for agents that predate them):
+  compat.direct_wine     "deny" | "allow"   Wine outside boswas-winapp
+  updates.channel        "dev" | "qa" | "stable"   the device's update channel
+  security.required_edr  an EDR agent that must run: "mdatp", "wazuh-agent",
+                         "falcon-sensor" or a systemd service name; null: none
+
 Signing and verification use the ``openssl`` command (Debian package
 openssl), so the agent and the Control Plane stay Python standard library
 only. Keys and documents are passed through private temporary files, never
@@ -49,15 +56,19 @@ _PEM_RE = re.compile(r"-----BEGIN PUBLIC KEY-----\s+([A-Za-z0-9+/=\s]+?)\s+-----
 COMPAT_STATUSES = tuple(s for s in compat_manifest.STATUSES if s != "blocked")
 DEVICES = ("display", "audio", "gpu")
 AGENT_UPDATES = ("manual", "managed")
+UPDATE_CHANNELS = ("dev", "qa", "stable")
+DIRECT_WINE = ("deny", "allow")
+# A known EDR agent name or a systemd service name (without or with ".service").
+EDR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@_.-]{0,63}$")
 
 
 # --- validation ----------------------------------------------------------------------
 
-def _closed(obj: object, keys: set[str], where: str, problems: list[str]) -> dict:
+def _closed(obj: object, keys: set[str], where: str, problems: list[str], optional: frozenset = frozenset()) -> dict:
     if not isinstance(obj, dict):
         problems.append(f"{where}: must be an object")
         return {}
-    for key in sorted(set(obj) - keys):
+    for key in sorted(set(obj) - keys - optional):
         problems.append(f"{where}: unknown key {key!r}")
     for key in sorted(keys - set(obj)):
         problems.append(f"{where}: missing key {key!r}")
@@ -91,7 +102,7 @@ def validate_policy(doc: object) -> list[str]:
     """All problems with a policy document (empty list: valid)."""
     problems: list[str] = []
     top = _closed(doc, {"schema", "name", "sequence", "version", "issued_at", "description", "compat", "agent",
-                        "updates"}, "policy", problems)
+                        "updates"}, "policy", problems, optional=frozenset({"security"}))
     if not top:
         return problems or ["policy: empty"]
     if top.get("schema") != POLICY_SCHEMA:
@@ -113,7 +124,7 @@ def validate_policy(doc: object) -> list[str]:
     compat = _closed(top.get("compat"), {"allowed_statuses", "unlisted_apps", "unlisted_network",
                                           "unlisted_devices", "unlisted_folders", "require_apparmor",
                                           "max_installer_mb", "blocked_applications", "allowed_applications"},
-                     "policy.compat", problems)
+                     "policy.compat", problems, optional=frozenset({"direct_wine"}))
     if compat:
         _word_list(compat.get("allowed_statuses"), COMPAT_STATUSES, "policy.compat.allowed_statuses", problems)
         if compat.get("unlisted_apps") not in ("allow", "deny"):
@@ -129,6 +140,8 @@ def validate_policy(doc: object) -> list[str]:
         _ids(compat.get("blocked_applications"), "policy.compat.blocked_applications", problems)
         if compat.get("allowed_applications") is not None:
             _ids(compat.get("allowed_applications"), "policy.compat.allowed_applications", problems)
+        if "direct_wine" in compat and compat["direct_wine"] not in DIRECT_WINE:
+            problems.append("policy.compat.direct_wine: deny or allow")
 
     agent = _closed(top.get("agent"), {"heartbeat_seconds", "inventory_seconds", "allowed_commands"},
                     "policy.agent", problems)
@@ -137,9 +150,17 @@ def validate_policy(doc: object) -> list[str]:
         _int(agent.get("inventory_seconds"), 300, 604800, "policy.agent.inventory_seconds", problems)
         _word_list(agent.get("allowed_commands"), [c.value for c in CommandType], "policy.agent.allowed_commands",
                    problems)
-    updates = _closed(top.get("updates"), {"agent_updates"}, "policy.updates", problems)
+    updates = _closed(top.get("updates"), {"agent_updates"}, "policy.updates", problems,
+                      optional=frozenset({"channel"}))
     if updates and updates.get("agent_updates") not in AGENT_UPDATES:
         problems.append("policy.updates.agent_updates: manual or managed")
+    if updates and "channel" in updates and updates["channel"] not in UPDATE_CHANNELS:
+        problems.append("policy.updates.channel: dev, qa or stable")
+    if "security" in top:
+        security = _closed(top.get("security"), {"required_edr"}, "policy.security", problems)
+        edr = security.get("required_edr") if security else None
+        if security and edr is not None and not (isinstance(edr, str) and EDR_RE.fullmatch(edr)):
+            problems.append("policy.security.required_edr: an EDR agent or systemd service name, or null")
     return problems
 
 
@@ -278,6 +299,35 @@ def open_envelope(envelope: object, trusted_public_pem: str) -> dict:
     return doc
 
 
+# --- rendering for the managed files of the device ------------------------------------------
+
+def update_channel(doc: dict) -> str | None:
+    return (doc.get("updates") or {}).get("channel")
+
+
+def required_edr(doc: dict) -> str | None:
+    return (doc.get("security") or {}).get("required_edr")
+
+
+def render_update_conf(doc: dict) -> str | None:
+    """/var/lib/boswas/agent/managed-update.conf (read by boswas-apt-sources), or None."""
+    channel = update_channel(doc)
+    if channel is None:
+        return None
+    return ("# Boswas update channel - MANAGED by the Boswas device agent.\n"
+            f"# Source: signed Control Plane policy {doc['version']} (issued {doc['issued_at']}).\n"
+            f'CHANNEL="{channel}"\n')
+
+
+def render_security_conf(doc: dict) -> str | None:
+    """/var/lib/boswas/agent/managed-security.conf (read by `boswas status`), or None."""
+    if "security" not in doc:
+        return None
+    return ("# Boswas security requirements - MANAGED by the Boswas device agent.\n"
+            f"# Source: signed Control Plane policy {doc['version']} (issued {doc['issued_at']}).\n"
+            f'REQUIRED_EDR="{required_edr(doc) or ""}"\n')
+
+
 # --- rendering for boswas-compat ----------------------------------------------------------
 
 def render_compat_policy(doc: dict) -> str:
@@ -304,5 +354,6 @@ def render_compat_policy(doc: dict) -> str:
         f'BLOCKED_APPLICATIONS="{words(c["blocked_applications"])}"',
         # null: no allow list; []: nothing is allowed ("none").
         f'ALLOWED_APPLICATIONS="{"" if allowed is None else (words(allowed) or "none")}"',
+        f'DIRECT_WINE="{c.get("direct_wine", "deny")}"',
     ]
     return "\n".join(lines) + "\n"

@@ -366,8 +366,16 @@ def enrollment() -> Check:
     return Check("enrollment", "management", "Enrollment", INFO, state, scored=False)
 
 
+def _hardening_checks():
+    # The benchmark's checks (docs/security/benchmark.md) and EDR live in their own modules.
+    from . import edr, hardening
+    return (hardening.kernel_hardening, hardening.password_policy, hardening.ssh_hardening, hardening.core_dumps,
+            hardening.time_sync, hardening.wine_direct, edr.check)
+
+
 SECURITY_CHECKS = (secure_boot, tpm, disk_encryption, firewall, apparmor, audit,
-                   ssh_server, root_account, apt_trust, screen_lock, usb_policy, winapp_confinement)
+                   ssh_server, root_account, apt_trust, screen_lock, usb_policy, winapp_confinement) + \
+    _hardening_checks()
 ALL_CHECKS = SECURITY_CHECKS + (updates, agent, enrollment)
 
 

@@ -31,7 +31,7 @@ sys.path.append(str(HERE.parents[2] / "packages/boswas-device-agent/tests"))
 from cp_testlib import ADMIN, manifest, pe_bytes  # noqa: E402
 from agent_testlib import POSTURE, RUNTIME_OK, FakeInventory, FakeSessions, fake_run  # noqa: E402
 
-from boswas_agent import daemon  # noqa: E402
+from boswas_agent import daemon, policydoc  # noqa: E402
 from boswas_agent.commands import parse_time  # noqa: E402
 from boswas_agent.models import ConnectionState  # noqa: E402
 from boswas_agent.paths import AgentPaths  # noqa: E402
@@ -287,6 +287,38 @@ class EndToEndTests(unittest.TestCase):
         self.agent.enroll(token["token"])
         self.agent.sync()
         self.assertEqual(self.agent.connection_state(), ConnectionState.CONNECTED)
+
+    def test_policy_settings_reach_the_device_and_edr_reaches_the_dashboard(self):
+        self.enroll()
+        doc = policydoc.default_policy()
+        b = {k: doc[k] for k in ("name", "description", "compat", "agent", "updates")}
+        b["security"] = {"required_edr": "mdatp"}
+        b["updates"] = {**b["updates"], "channel": "stable"}
+        status, _, _ = self.http("POST", "/api/v1/policies", b, token=self.admin)
+        self.assertEqual(status, 201)
+        posture = json.dumps({"compliance": {"state": "NON_COMPLIANT", "pass": 1, "warn": 0, "fail": 1, "unknown": 0},
+                              "checks": [{"id": "firewall", "status": "PASS", "scored": True},
+                                         {"id": "edr", "status": "FAIL", "scored": True}]})
+        run = self.agent._run
+
+        def run_with_posture(argv, **kw):
+            if list(argv[:3]) == ["/usr/bin/boswas", "--json", "status"]:
+                import subprocess
+                return subprocess.CompletedProcess(argv, 1, stdout=posture, stderr="")
+            return run(argv, **kw)
+        self.agent._run = run_with_posture
+        self.sync()
+        self.assertEqual(self.agent.policy.version(), "default-2")
+        self.assertIn('REQUIRED_EDR="mdatp"', self.paths.managed_security.read_text())
+        self.assertIn('CHANNEL="stable"', self.paths.managed_update.read_text())
+        self.agent.refresh_inventory(force=True)
+        self.agent.sync()
+        status, st, _ = self.http("GET", f"/api/v1/devices/{self.agent.device_id}/status", token=self.viewer)
+        checks = {c["id"]: c["status"] for c in st["compliance"]["document"]["checks"]}
+        self.assertEqual(checks["edr"], "FAIL")
+        self.assertEqual(st["compliance"]["document"]["summary"]["state"], "NON_COMPLIANT")
+        self.assertEqual(st["status_report"]["document"]["security"]["edr"], "FAIL")
+        self.assertEqual(st["status_report"]["document"]["update"]["channel"], "stable")
 
     def test_retired_devices_are_cut_off(self):
         self.enroll()

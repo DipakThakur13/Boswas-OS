@@ -19,3 +19,5 @@ override_dh_auto_install:
 	install -D -m 0755 bin/boswas-status $(PKG)/usr/bin/boswas-status
 	install -d -m 0755 $(PYDIR)
 	install -m 0644 boswas_cli/*.py $(PYDIR)/
+	# Required EDR agent of an unmanaged device (conffile; check "edr")
+	install -D -m 0644 edr.conf $(PKG)/etc/boswas/edr.conf
