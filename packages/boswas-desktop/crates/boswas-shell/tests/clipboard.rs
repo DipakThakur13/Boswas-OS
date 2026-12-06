@@ -20,6 +20,15 @@
 //! two flyouts as they were open, `BOSWAS_TEST_SIZE=1366x768` sets the
 //! screen and `BOSWAS_TEST_CONFIG` adds lines to the compositor's
 //! configuration (`[appearance]` scheme, `[accessibility]` text_scale).
+//!
+//! No step waits a fixed time for the desktop: each waits for what it can
+//! see (a slow, loaded machine picked the wrong item when a flyout opened
+//! later than a sleep allowed). The shell has started when it says so in
+//! the log; a flyout is open when the window has lost the keyboard to it
+//! and closed when the window has it back; keys then go to the flyout in
+//! the order they are pressed, so Down has moved the selection before
+//! Enter arrives; an item is in the history when the shell says (in its
+//! debug log) that it kept it.
 
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -53,6 +62,11 @@ const KEY_DOT: u32 = 52;
 const KEY_DOWN: u32 = 108;
 const KEY_ENTER: u32 = 28;
 const KEY_ESC: u32 = 1;
+/// What the shell logs once it runs (main.rs), and what it logs for each item the history keeps and each
+/// copy it does not keep because it is marked secret (datacontrol.rs).
+const SHELL_STARTED: &str = "started (Desktop)";
+const KEPT: &str = "clipboard: an item was kept";
+const SECRET: &str = "marked secret; not kept";
 
 struct Session {
     root: PathBuf,
@@ -106,11 +120,30 @@ impl Session {
         std::fs::read_to_string(self.root.join("compositor.log")).unwrap_or_default()
     }
 
+    /// Waits until the desktop shell runs; false (and a message) where it cannot start for want of a font.
+    fn wait_for_desktop(&self) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let log = self.log();
+            if log.contains("no usable font") {
+                eprintln!("skipped: no font is installed, so the desktop does not start");
+                return false;
+            }
+            if log.contains(SHELL_STARTED) {
+                return true;
+            }
+            assert!(Instant::now() < deadline, "the shell did not start:\n{log}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// A screenshot for people to look at, when they asked for them.
     fn shot(&mut self, name: &str) {
         let Some(dir) = std::env::var_os("BOSWAS_TEST_SHOTS").map(PathBuf::from) else {
             return;
         };
+        // Only for the picture: the last key's frame on screen.
+        std::thread::sleep(Duration::from_millis(300));
         std::fs::create_dir_all(&dir).unwrap();
         let reply = self.call(json!({"cmd": "screenshot", "path": dir.join(format!("{name}.png"))}));
         assert_eq!(reply["ok"], true, "{reply}");
@@ -152,7 +185,7 @@ fn start_with(extra: &str) -> Option<Session> {
         .arg(&config)
         .env("XDG_RUNTIME_DIR", root.join("run"))
         .env("HOME", root.join("home"))
-        .env("BOSWAS_LOG", "info")
+        .env("BOSWAS_LOG", "info,boswas_shell::datacontrol=debug")
         .env_remove("XDG_CONFIG_HOME")
         .env_remove("XDG_DATA_HOME")
         .env_remove("XDG_STATE_HOME")
@@ -332,7 +365,18 @@ impl Window {
         }
     }
 
-    /// Copies text (with more types, such as a password manager's hint).
+    /// Waits until a flyout of the shell has the keyboard (the window lost it).
+    fn wait_for_flyout(&mut self, what: &str) {
+        self.until(what, |a| a.entered.is_none());
+    }
+
+    /// Waits until the window has the keyboard back (the flyout closed).
+    fn wait_for_keyboard(&mut self) {
+        self.until("the keyboard back", |a| a.entered.is_some());
+    }
+
+    /// Copies text (with more types, such as a password manager's hint). Whether and when the shell
+    /// keeps it, the caller waits for (`Session::wait_log`).
     fn copy(&mut self, text: &str, more: &[(&str, &str)]) {
         self.until("the keyboard", |a| a.entered.is_some());
         let qh = self.queue.handle();
@@ -344,9 +388,16 @@ impl Window {
         }
         self.device.set_selection(Some(&source), self.app.entered.expect("the keyboard"));
         self.queue.roundtrip(&mut self.app).unwrap();
-        // The shell reads it on its own time.
-        std::thread::sleep(Duration::from_millis(600));
-        self.queue.roundtrip(&mut self.app).unwrap();
+    }
+
+    /// Lets the shell read what the window copied (its requests are answered while this waits).
+    fn serve_until(&mut self, session: &Session, marker: &str, count: usize) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while session.log().matches(marker).count() < count {
+            assert!(Instant::now() < deadline, "timed out waiting for {count} x {marker:?}:\n{}", session.log());
+            self.queue.roundtrip(&mut self.app).unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// What a paste here would insert now.
@@ -379,9 +430,7 @@ fn copied_items_are_pasted_from_the_history_and_emoji_are_inserted() {
     let Some(mut session) = start() else {
         return;
     };
-    std::thread::sleep(Duration::from_secs(3));
-    if session.log().contains("no usable font") {
-        eprintln!("skipped: no font is installed, so the desktop does not start");
+    if !session.wait_for_desktop() {
         return;
     }
     let stream = UnixStream::connect(session.root.join("run").join(&session.display)).unwrap();
@@ -390,14 +439,17 @@ fn copied_items_are_pasted_from_the_history_and_emoji_are_inserted() {
 
     // Two copies, and a password a password manager copied.
     window.copy("the first thing copied", &[]);
+    window.serve_until(&session, KEPT, 1);
     window.copy("the second thing copied", &[]);
+    window.serve_until(&session, KEPT, 2);
     window.copy("hunter2", &[("x-kde-passwordManagerHint", "secret")]);
+    window.serve_until(&session, SECRET, 1);
     assert_eq!(window.clipboard(), "hunter2");
 
     // Super+V, Down, Enter: the item under the newest one. The password is
     // not in the list, so that is the first thing copied.
     session.keys(&[KEY_LEFTMETA, KEY_V]);
-    std::thread::sleep(Duration::from_millis(800));
+    window.wait_for_flyout("the clipboard history");
     session.shot("clipboard");
     window.app.keys.clear();
     session.keys(&[KEY_DOWN]);
@@ -406,8 +458,9 @@ fn copied_items_are_pasted_from_the_history_and_emoji_are_inserted() {
     assert_eq!(window.clipboard(), "the first thing copied", "{}", session.log());
 
     // Pinned with Ctrl+P (it is the newest item now), in a private file.
+    window.wait_for_keyboard();
     session.keys(&[KEY_LEFTMETA, KEY_V]);
-    std::thread::sleep(Duration::from_millis(800));
+    window.wait_for_flyout("the clipboard history");
     session.keys(&[KEY_LEFTCTRL, KEY_P]);
     let pinned = session.root.join("home/.local/state/boswas/clipboard-pinned.json");
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -420,16 +473,17 @@ fn copied_items_are_pasted_from_the_history_and_emoji_are_inserted() {
     assert!(!text.contains("hunter2"));
     assert_eq!(std::fs::metadata(&pinned).unwrap().permissions().mode() & 0o777, 0o600);
     session.keys(&[KEY_ESC]);
-    std::thread::sleep(Duration::from_millis(500));
+    window.wait_for_keyboard();
 
     // The emoji panel: Super+., a name, Enter.
+    let kept = session.log().matches(KEPT).count();
     window.copy("keep me", &[]);
+    window.serve_until(&session, KEPT, kept + 1);
     window.app.keys.clear();
     session.keys(&[KEY_LEFTMETA, KEY_DOT]);
-    std::thread::sleep(Duration::from_millis(800));
+    window.wait_for_flyout("the emoji panel");
     session.shot("emoji");
     session.type_text("grinning");
-    std::thread::sleep(Duration::from_millis(300));
     session.shot("emoji-search");
     session.keys(&[KEY_ENTER]);
     window.wait_for_paste();
@@ -457,9 +511,7 @@ fn with_the_history_off_nothing_is_kept_until_it_is_turned_on() {
     let Some(mut session) = start_with("[clipboard]\nhistory = false\n") else {
         return;
     };
-    std::thread::sleep(Duration::from_secs(3));
-    if session.log().contains("no usable font") {
-        eprintln!("skipped: no font is installed, so the desktop does not start");
+    if !session.wait_for_desktop() {
         return;
     }
     let stream = UnixStream::connect(session.root.join("run").join(&session.display)).unwrap();
@@ -469,7 +521,7 @@ fn with_the_history_off_nothing_is_kept_until_it_is_turned_on() {
     // Super+V shows that it is off; Enter is its Turn on, and pastes nothing.
     window.app.keys.clear();
     session.keys(&[KEY_LEFTMETA, KEY_V]);
-    std::thread::sleep(Duration::from_millis(800));
+    window.wait_for_flyout("the clipboard history");
     session.shot("clipboard-off");
     session.keys(&[KEY_ENTER]);
     let user = session.root.join("home/.config/boswas/compositor.toml");
@@ -481,14 +533,17 @@ fn with_the_history_off_nothing_is_kept_until_it_is_turned_on() {
     assert_eq!(written, "[clipboard]\nhistory = true\n");
     window.queue.roundtrip(&mut window.app).unwrap();
     assert!(!window.app.keys.iter().any(|(k, _)| *k == KEY_V), "nothing was pasted: {:?}", window.app.keys);
+    assert_eq!(session.log().matches(KEPT).count(), 0, "nothing was kept while it was off");
     session.keys(&[KEY_ESC]);
-    std::thread::sleep(Duration::from_millis(800));
+    window.wait_for_keyboard();
     // From now on it keeps what is copied.
     window.copy("one", &[]);
+    window.serve_until(&session, KEPT, 1);
     window.copy("two", &[]);
+    window.serve_until(&session, KEPT, 2);
     window.app.keys.clear();
     session.keys(&[KEY_LEFTMETA, KEY_V]);
-    std::thread::sleep(Duration::from_millis(800));
+    window.wait_for_flyout("the clipboard history");
     session.keys(&[KEY_DOWN]);
     session.keys(&[KEY_ENTER]);
     window.wait_for_paste();
