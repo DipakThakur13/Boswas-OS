@@ -217,7 +217,12 @@ impl Boswas {
     /// Whether glass is on (transparency effects on, no high-contrast
     /// preset): surfaces are translucent.
     pub fn glass_on(&self) -> bool {
-        self.config.appearance.transparency && !self.glass.high_contrast
+        self.config.appearance.transparency && !self.high_contrast()
+    }
+
+    /// A high-contrast preset or a contrast theme is chosen: glass is off.
+    pub fn high_contrast(&self) -> bool {
+        self.glass.high_contrast || self.config.accessibility.contrast_theme != "none"
     }
 
     /// Whether the compositor blurs what lies behind translucent surfaces.

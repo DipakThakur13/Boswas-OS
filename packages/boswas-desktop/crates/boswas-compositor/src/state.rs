@@ -281,6 +281,8 @@ pub struct Boswas {
     /// session, night light turned on or off now, and how the monitors are
     /// used (winkeys.rs).
     pub winkeys: crate::winkeys::WinKeys,
+    /// The screen reader and the keyboard interface it uses (a11y/).
+    pub screen_reader: crate::a11y::ScreenReader,
 
     // Protocol state
     _globals: Globals,
@@ -452,9 +454,10 @@ impl Boswas {
         let pointer = seat.add_pointer();
 
         let socket_name = Self::listen(display, &loop_handle, socket)?;
-        let theme = Theme::accented(
+        let theme = Theme::chosen(
             if config.appearance.scheme == "light" { Scheme::Light } else { Scheme::Dark },
             &config.appearance.accent,
+            &config.accessibility.contrast_theme,
         );
         let cursor_theme = CursorTheme::load(&config.pointer.cursor_theme, config.pointer.cursor_size);
 
@@ -503,6 +506,7 @@ impl Boswas {
             paste: crate::paste::Paste::default(),
             glass,
             winkeys: crate::winkeys::WinKeys::default(),
+            screen_reader: crate::a11y::ScreenReader::default(),
             _globals: Globals {
                 xdg_decoration_state,
                 output_manager_state,
@@ -1091,9 +1095,10 @@ impl Boswas {
             warn!("keyboard layout \"{}\" rejected: {err:?}", config.keyboard.layout);
         }
         self.set_num_lock(num_lock);
-        self.theme = Theme::accented(
+        self.theme = Theme::chosen(
             if config.appearance.scheme == "light" { Scheme::Light } else { Scheme::Dark },
             &config.appearance.accent,
+            &config.accessibility.contrast_theme,
         );
         self.cursor_theme = CursorTheme::load(&config.pointer.cursor_theme, config.pointer.cursor_size);
         if (config.appearance.scheme == "light") != self.app_icons.is_light() {

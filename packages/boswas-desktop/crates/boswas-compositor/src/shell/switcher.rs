@@ -400,12 +400,14 @@ impl Boswas {
 
     /// Draws the frame around the selected cell, at the cell's size.
     fn draw_switcher_selection(&mut self, key: &SelectionKey) -> Option<MemoryRenderBuffer> {
-        let t = tokens();
         let theme = self.theme;
         let (cw, ch) = (key.size.w as f32, key.size.h as f32);
         let mut canvas = Canvas::new(cw, ch, key.scale as f32)?;
-        canvas.fill_rounded_rect(0.0, 0.0, cw, ch, 6.0, t.fill(theme.scheme, "control-hover"));
+        canvas.fill_rounded_rect(0.0, 0.0, cw, ch, 6.0, theme.fill("control-hover"));
         canvas.stroke_rounded_rect(1.0, 1.0, cw - 2.0, ch - 2.0, 5.0, 2.0, theme.focus);
+        if theme.is_contrast() {
+            canvas.stroke_rounded_rect(4.0, 4.0, cw - 8.0, ch - 8.0, 3.0, 2.0, theme.accent);
+        }
         Some(to_buffer(&canvas, key.scale))
     }
 

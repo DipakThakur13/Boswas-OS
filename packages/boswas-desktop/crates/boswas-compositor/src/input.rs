@@ -193,6 +193,9 @@ pub enum Action {
     Project,
     /// Ctrl+Alt+Del: the security options (the shell's).
     SecurityOptions,
+    /// Super+Ctrl+Enter: the screen reader on or off (a11y/), also while
+    /// locked and while a program has taken the other shortcuts.
+    ScreenReader,
 }
 
 /// What a magnifier key does.
@@ -276,6 +279,9 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym, modified: Keysym, locked: bo
     // the lock screen) decides what each does.
     if let Some(key) = MediaKey::from_keysym(raw) {
         return Some(Action::Media(key));
+    }
+    if crate::a11y::is_toggle(mods, sym.raw()) {
+        return Some(Action::ScreenReader);
     }
     if locked {
         return None;
@@ -878,7 +884,8 @@ impl Boswas {
         }
     }
 
-    /// A key event that counts: shortcuts, then the focused client.
+    /// A key event that counts: the screen reader, shortcuts, then the
+    /// focused client.
     fn deliver_key(&mut self, keycode: u32, state: KeyState, time: u32) {
         let serial = SERIAL_COUNTER.next_serial();
         let keyboard = self.keyboard.clone();
@@ -888,9 +895,31 @@ impl Boswas {
             .is_some_and(|focus| self.seat.keyboard_shortcuts_inhibitor_for_surface(&focus).is_some_and(|i| i.is_active()));
         let pressed = state == KeyState::Pressed;
 
+        // The screen reader's modifier pressed on its own is the screen
+        // reader's alone, and must not change the keyboard's state (a11y/).
+        let held = keyboard.modifier_state();
+        let base_sym = keyboard.with_xkb_state(self, |context| {
+            let xkb = context.xkb().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            xkb.raw_syms_for_key_in_layout(keycode.into(), xkb.active_layout()).first().map(|sym| sym.raw()).unwrap_or(0)
+        });
+        if self.screen_reader_first_click(keycode, base_sym, pressed, &held, time).is_some() {
+            return;
+        }
+
         let action = keyboard.input::<Action, _>(self, keycode.into(), state, serial, time, |data, mods, handle| {
             let modified = handle.modified_sym();
             let sym = handle.raw_latin_sym_or_raw_current_sym().unwrap_or(modified);
+
+            // What the screen reader grabbed reaches nobody else; what it
+            // watches it is told about.
+            let unichar = modified.key_char().map(u32::from).unwrap_or(0);
+            if data.screen_reader_key(keycode, modified.raw(), unichar, pressed, &held) {
+                if pressed {
+                    data.super_tap = false;
+                }
+                data.suppressed_keys.remove(&keycode);
+                return FilterResult::Intercept(Action::Swallow);
+            }
 
             if !pressed {
                 // The release of an intercepted press is intercepted too, so
@@ -944,8 +973,13 @@ impl Boswas {
                     return FilterResult::Intercept(Action::TaskView(key));
                 }
             }
-            // Super+Ctrl+C only where Settings turned the shortcut on.
-            let allowed = |action: &Action| *action != Action::ToggleColorFilter || data.config.color_filter.shortcut;
+            // Super+Ctrl+C and Super+Ctrl+Enter only where Settings turned
+            // their shortcuts on.
+            let allowed = |action: &Action| match action {
+                Action::ToggleColorFilter => data.config.color_filter.shortcut,
+                Action::ScreenReader => data.config.screen_reader.shortcut,
+                _ => true,
+            };
             match shortcut(mods, sym, modified, locked, inhibited).filter(allowed) {
                 Some(action) => {
                     data.suppressed_keys.insert(keycode);
@@ -1089,6 +1123,7 @@ impl Boswas {
                 self.color_filter_on = !self.color_filter_on;
                 self.schedule_redraw();
             }
+            Action::ScreenReader => self.toggle_screen_reader(),
         }
     }
 

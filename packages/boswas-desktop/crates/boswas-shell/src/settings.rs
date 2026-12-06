@@ -21,6 +21,9 @@ pub struct Desktop {
     /// The user's desktop preset is a high-contrast one: glass is off as
     /// with transparency off (the compositor reads the preset record).
     pub high_contrast: bool,
+    /// The contrast theme (`[accessibility] contrast_theme`): one of the
+    /// token file's, or `none`.
+    pub contrast: String,
     /// Text size in percent, 100 to 225.
     pub text_scale: u32,
     pub taskbar: Taskbar,
@@ -245,6 +248,7 @@ impl Default for Desktop {
             accent: ACCENTS[0].into(),
             transparency: true,
             high_contrast: false,
+            contrast: "none".into(),
             text_scale: 100,
             taskbar: Taskbar::default(),
             start: Start::default(),
@@ -368,6 +372,11 @@ impl Desktop {
             accent,
             transparency: flag(&value["transparency"], true),
             high_contrast: flag(&value["high_contrast"], false),
+            contrast: value["contrast"]
+                .as_str()
+                .filter(|name| boswas_ui::tokens::CONTRAST_THEMES.contains(name))
+                .unwrap_or("none")
+                .to_owned(),
             text_scale: value["text_scale"].as_u64().map_or(100, |s| s.clamp(100, 225) as u32),
             taskbar: Taskbar {
                 left: taskbar["alignment"].as_str() == Some("left"),
@@ -453,6 +462,11 @@ mod tests {
         assert_eq!(d.icons, DesktopIcons { icons: false, system_icons: vec![SystemIcon::Computer, SystemIcon::Home], size: IconSize::Large, auto_arrange: true, align_to_grid: false });
         let off = Desktop::parse(&json!({"scheme": "dark", "taskbar": {"widgets": false}})).unwrap();
         assert!(!off.taskbar.widgets);
+        assert_eq!(d.contrast, "none");
+        let dusk = Desktop::parse(&json!({"scheme": "dark", "contrast": "dusk", "high_contrast": true})).unwrap();
+        assert_eq!((dusk.contrast.as_str(), dusk.high_contrast), ("dusk", true));
+        let unknown = Desktop::parse(&json!({"scheme": "dark", "contrast": "neon"})).unwrap();
+        assert_eq!(unknown.contrast, "none", "only the token file's themes"); 
         assert_eq!(d.start.layout, StartLayout::MorePins);
         assert!(!d.start.recently_added && !d.start.most_used);
         assert_eq!(d.start.folders, [Folder::Music, Folder::Settings]);

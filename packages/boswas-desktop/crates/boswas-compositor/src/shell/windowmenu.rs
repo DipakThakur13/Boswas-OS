@@ -478,7 +478,6 @@ impl Boswas {
         let key = (menu.hover, pixel_scale, theme.scheme == boswas_ui::Scheme::Light, self.glass_key(&output.name()));
         if menu.picture.as_ref().map(|(cached, _)| cached) != Some(&key) {
             let t = tokens();
-            let scheme = theme.scheme;
             let body = t.type_style("body");
             let (w, h) = (menu.rect.size.w as f32, menu.rect.size.h as f32);
             let rows: Vec<Item> = menu.items.clone();
@@ -495,11 +494,14 @@ impl Boswas {
                 let (iw, ih) = (item.rect.size.w as f32, item.rect.size.h as f32);
                 if item.entry.is_none() {
                     let line = (y + ih / 2.0).floor();
-                    canvas.fill_rect(0.0, line, w, 1.0, t.stroke(scheme, "divider"));
+                    canvas.fill_rect(0.0, line, w, 1.0, theme.stroke("divider"));
                     continue;
                 }
                 if hover == Some(index) {
-                    canvas.fill_rounded_rect(x, y + 1.0, iw, ih - 2.0, t.radius_control, t.fill(scheme, "subtle-hover"));
+                    canvas.fill_rounded_rect(x, y + 1.0, iw, ih - 2.0, t.radius_control, theme.fill("subtle-hover"));
+                    if theme.is_contrast() {
+                        canvas.stroke_rounded_rect(x + 1.0, y + 2.0, iw - 2.0, ih - 4.0, t.radius_control, 2.0, theme.accent);
+                    }
                 }
                 let colour = if item.enabled { theme.text } else { theme.text_muted.alpha(0.55) };
                 let style = TextStyle::new(body.size, colour).weight(body.weight);

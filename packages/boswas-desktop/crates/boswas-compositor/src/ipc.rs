@@ -321,7 +321,8 @@ impl Boswas {
             "reduced_motion": c.appearance.reduced_motion,
             "accent": c.appearance.accent,
             "transparency": c.appearance.transparency,
-            "high_contrast": self.glass.high_contrast,
+            "high_contrast": self.high_contrast(),
+            "contrast": c.accessibility.contrast_theme,
             "text_scale": c.accessibility.text_scale,
             // For the programs the shell starts (XCURSOR_SIZE).
             "cursor_size": c.pointer.cursor_size,
@@ -488,6 +489,19 @@ impl Boswas {
             // What the monitors are is no secret to a local program (every
             // client sees them as wl_output); Settings needs the modes too.
             "outputs" => return reply(Ok(self.outputs_json())),
+            // The screen reader on or off ("on"; without it, the other way):
+            // what Super+Ctrl+Enter does, for Settings' switch. It starts
+            // the program the system files name and nothing else, which the
+            // shortcut lets anyone at the keyboard do anyway; the answer
+            // says whether it runs.
+            "screen-reader" => {
+                if let Some(on) = request.get("on").and_then(Value::as_bool) {
+                    self.set_screen_reader(on);
+                } else if request.get("query").and_then(Value::as_bool) != Some(true) {
+                    self.toggle_screen_reader();
+                }
+                return reply(Ok(self.screen_reader_json()));
+            }
             // Starts the capture screen, where the user chooses what to keep
             // and confirms or cancels. Nothing is captured without that.
             "capture" => {

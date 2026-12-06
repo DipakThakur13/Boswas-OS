@@ -185,7 +185,7 @@ fn paint_panel_on(canvas: &mut Canvas, rect: Rect, material: &str, theme: &'stat
     glass::fill(canvas, rect.x, rect.y, rect.w, rect.h, [radius; 4], origin, theme, kind, source);
     match Glass::of(theme).filter(|_| transparency) {
         Some(g) => glass::draw_edges(canvas, rect.x, rect.y, rect.w, rect.h, radius, &g, kind, false),
-        None => canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, 1.0, tokens().stroke(theme.scheme, "surface")),
+        None => canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, 1.0, theme.stroke("surface")),
     }
 }
 
@@ -265,12 +265,12 @@ impl Resources {
 
     /// A one-pixel outline colour (`control`, `surface`, `divider`, `window`).
     pub fn stroke(&self, kind: &str) -> Rgba {
-        tokens().stroke(self.theme.scheme, kind)
+        self.theme.stroke(kind)
     }
 
     /// A state layer (`control`, `control-hover`, `subtle-hover`, ...).
     pub fn fill(&self, kind: &str) -> Rgba {
-        tokens().fill(self.theme.scheme, kind)
+        self.theme.fill(kind)
     }
 }
 
@@ -710,6 +710,12 @@ impl Frame<'_> {
         if let Some(kind) = kind {
             let color = self.res.fill(kind);
             self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, color);
+            // A contrast theme draws no translucent layer: hover and the
+            // selection are an outline in its selected background.
+            if self.theme().is_contrast() {
+                let accent = self.theme().accent;
+                self.canvas.stroke_rounded_rect(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0, (radius - 1.0).max(0.0), 2.0, accent);
+            }
         }
         // On glass a control under the pointer is lighter glass with a
         // brighter hairline.
@@ -781,8 +787,9 @@ impl Frame<'_> {
                 let stroke = self.res.stroke("control");
                 self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, fill);
                 self.canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, 1.0, stroke);
-                if !enabled {
-                    color = theme.text_muted;
+                color = if enabled { theme.button_text() } else { theme.text_muted };
+                if enabled && theme.is_contrast() && (touch.hovered || touch.pressed) {
+                    self.canvas.stroke_rounded_rect(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0, radius - 1.0, 2.0, theme.accent);
                 }
             }
             ButtonKind::Subtle => {

@@ -3,6 +3,8 @@
 //! The display server, window manager and effects engine of the Boswas
 //! desktop. It replaces KWin and, with boswas-shell, the Plasma session.
 
+// The screen reader and its keyboard interface.
+mod a11y;
 mod animation;
 mod backend;
 mod config;
@@ -285,6 +287,7 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if !args.command.is_empty() {
         state.spawn(&args.command);
     }
+    state.start_screen_reader_at_sign_in();
 
     // Housekeeping once a second: idle lock, lock screen supervision,
     // exited children.
@@ -297,6 +300,7 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             state.apply_night_light();
             state.check_screen_off();
             state.reap_children();
+            state.reap_screen_reader();
             state.screencopy_tick();
             TimeoutAction::ToDuration(Duration::from_secs(1))
         })?;
@@ -314,6 +318,8 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(path) = &state.ipc.socket_path {
         let _ = std::fs::remove_file(path);
     }
+    // The screen reader belongs to this session (or login screen).
+    state.set_screen_reader(false);
     if let Some(failure) = state.failure.take() {
         return Err(failure.into());
     }

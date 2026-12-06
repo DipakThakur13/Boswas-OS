@@ -80,6 +80,18 @@ transparency = true
 # Text size in percent (100 to 225); nothing else grows.
 text_scale = 100
 always_show_scrollbars = false
+# A contrast theme: lagoon, dune, dusk or starlight replace the colours of
+# the desktop and the applications with their own (text at 7:1 or more,
+# no glass); none keeps the scheme's.
+contrast_theme = "none"
+
+[screen_reader]
+# The screen reader (Orca). Super+Ctrl+Enter starts and stops it when
+# shortcut is true; enabled starts it at sign-in. Only the system files
+# may name the program: it is the one allowed to watch the keyboard.
+enabled = false
+shortcut = true
+command = ["/usr/bin/orca"]
 
 [color_filter]
 # grayscale, inverted, grayscale_inverted, deuteranopia, protanopia or

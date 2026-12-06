@@ -532,8 +532,10 @@ impl Shell {
         let first = !std::mem::replace(&mut self.st.desktop_known, true);
         let old = std::mem::replace(&mut self.st.desktop, desktop);
         let new = self.st.desktop.clone();
-        let scheme = if new.light { Scheme::Light } else { Scheme::Dark };
-        let theme = Theme::accented(scheme, &new.accent);
+        // A contrast theme replaces the scheme's colours (and brings the
+        // icons of its own scheme).
+        let theme = Theme::chosen(if new.light { Scheme::Light } else { Scheme::Dark }, &new.accent, &new.contrast);
+        let scheme = theme.scheme;
         if self.res.theme.scheme != scheme {
             // Other icons and panels; the fonts stay (reading them all
             // again would stall the desktop for a moment).
@@ -555,7 +557,7 @@ impl Shell {
         } else if old.light != new.light {
             self.background.scheme_changed();
         }
-        if first || old.wallpaper != new.wallpaper || old.light != new.light || old.accent != new.accent || old.transparency != new.transparency || old.high_contrast != new.high_contrast {
+        if first || old.wallpaper != new.wallpaper || old.light != new.light || old.accent != new.accent || old.transparency != new.transparency || old.high_contrast != new.high_contrast || old.contrast != new.contrast {
             self.res.backdrop = None;
             self.res.backdrop_generation += 1;
         }

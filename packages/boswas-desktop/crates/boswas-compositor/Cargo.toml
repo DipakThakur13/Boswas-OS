@@ -46,6 +46,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # with its log handler, which reports through the `log` crate.
 libseat = { version = "0.2", optional = true }
 log = { version = "0.4", optional = true }
+# The keyboard interface a screen reader needs on Wayland
+# (org.freedesktop.a11y.KeyboardMonitor), on the session bus; the same zbus
+# as boswas-services.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [dependencies.smithay]
 version = "0.7"
