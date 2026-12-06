@@ -144,9 +144,12 @@ impl Boswas {
             .env_remove("BOSWAS_COMPOSITOR_FD")
             .env_remove("NO_AT_BRIDGE")
             .stdin(std::process::Stdio::null());
+        // Orca 48 reads the X keymap with `xkbcomp $DISPLAY` and stops when
+        // DISPLAY is not set at all. Without an X server (the login screen)
+        // it is empty: xkbcomp fails quietly and Orca goes on.
         match self.x_display {
             Some(display) => cmd.env("DISPLAY", format!(":{display}")),
-            None => cmd.env_remove("DISPLAY"),
+            None => cmd.env("DISPLAY", ""),
         };
         if self.config.is_login_screen() {
             for (variable, dir) in login_screen_dirs() {
