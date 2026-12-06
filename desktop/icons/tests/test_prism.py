@@ -57,7 +57,7 @@ boswas-logo boswas-os start-here start-here-kde start-here-kde-plasma distributo
 boswas-store boswas-compat-manager boswas-device-agent boswas-security-center
 boswas-control-center boswas-update-center boswas-software-center boswas-install
 boswas-windows-application boswas-windows-installer boswas-compat-status
-boswas-repair boswas-sandbox boswas-app-policy
+boswas-repair boswas-sandbox boswas-app-policy boswas-scanner boswas-web-app
 boswas-launcher boswas-shell boswas-lock boswas-files boswas-terminal
 boswas-photos boswas-document-viewer boswas-snipping-tool boswas-weather
 """.split(),

@@ -232,6 +232,44 @@ FONT_LIST = ("Inter\tRegular\t/usr/share/fonts/truetype/inter/Inter-Regular.ttf\
              "Handwriting Demo\tRegular\t{home}/.local/share/fonts/HandwritingDemo.ttf\n"
              "broken line without tabs\n")
 LPSTAT_E = "Office_Laser\nHome_Inkjet\n"
+# lpstat -l -e: two added printers, a driverless printer on the network that was not added, one on USB (ipp-usb).
+LPSTAT_LE = ("Office_Laser permanent ipp://localhost/printers/Office_Laser socket://192.168.1.50:9100\n"
+             "Home_Inkjet permanent ipp://localhost/printers/Home_Inkjet "
+             "dnssd://Home%20Inkjet._ipp._tcp.local/?uuid=1b2c\n"
+             "HP_LaserJet_M404 network none ipps://HP%20LaserJet%20M404._ipps._tcp.local/\n"
+             "Brother_MFC_L2710 network none dnssd://Brother%20MFC-L2710%20(USB)._ipp._tcp.local/\n"
+             "bad name with spaces network none ipp://x/\n")
+LPQ_HOME = ("Home_Inkjet is ready and printing\n"
+            "Rank    Owner   Job     File(s)                         Total Size\n"
+            "active  alice   12      Quarterly report.pdf            123904 bytes\n"
+            "1st     unknown 13      unknown                         1024 bytes\n")
+LPQ_EMPTY = "Office_Laser is not ready\nno entries\n"
+LPINFO_M = ("everywhere IPP Everywhere\n"
+            "drv:///sample.drv/zebra.ppd Zebra ZPL Label Printer\n"
+            "drv:///sample.drv/zebraep2.ppd Zebra EPL2 Label Printer\n"
+            "drv:///sample.drv/generpcl.ppd Generic PCL Laser Printer\n"
+            "brlaser:0/cups/model/brlaser/br2350.ppd Brother HL-L2350DW series, using brlaser v6\n"
+            "gutenprint.5.3://brother-hl-l2350dw/expert Brother HL-L2350DW - CUPS+Gutenprint v5.3.4\n"
+            "-bad leading dash\n")
+DEVICES_GET = json.dumps({"type": "sa{ss}", "data": ["", {
+    "device-class:0": "direct", "device-uri:0": "usb://Brother/HL-L2350DW%20series?serial=E78123",
+    "device-info:0": "Brother HL-L2350DW series", "device-make-and-model:0": "Brother HL-L2350DW series",
+    "device-id:0": "MFG:Brother;CMD:PJL,PCL,PCLXL,URF;MDL:HL-L2350DW series;CLS:PRINTER;",
+    "device-class:1": "network", "device-uri:1": "socket", "device-info:1": "AppSocket/HP JetDirect",
+    "device-class:2": "network", "device-uri:2": "dnssd://Zebra%20ZD421._pdl-datastream._tcp.local/",
+    "device-info:2": "Zebra ZD421", "device-make-and-model:2": "Zebra ZD421", "device-id:2": "",
+    "device-class:3": "file", "device-uri:3": "cups-pdf:/", "device-info:3": "CUPS-PDF"}]})
+SCANIMAGE_LIST = ("airscan:e0:HP LaserJet MFP M426fdw\tHP\tLaserJet MFP M426fdw\teSCL network scanner\n"
+                  "epson2:libusb:001:004\tEpson\tPerfection V39\tflatbed scanner\n")
+OPENSC_READERS = ("# Detected readers (pcsc)\nNr.  Card  Features  Name\n"
+                  "0    Yes             Feitian ePass2003 00 00\n1    No    PIN pad   Generic Smart Card Reader 01 00\n")
+P11_MODULES = ("module: p11-kit-trust\n    path: /usr/lib/x86_64-linux-gnu/pkcs11/p11-kit-trust.so\n"
+               "    library-description: PKCS#11 Kit Trust Module\n    token: System Trust\n"
+               "        manufacturer: PKCS#11 Kit\n        model: p11-kit-trust\n        serial-number: 1\n"
+               "module: opensc-pkcs11\n    path: /usr/lib/x86_64-linux-gnu/pkcs11/opensc-pkcs11.so\n"
+               "    library-description: OpenSC smartcard framework\n    library-manufacturer: OpenSC Project\n"
+               "    token: ePass2003 (User PIN)\n        manufacturer: EnterSafe\n        model: PKCS#15\n"
+               "        serial-number: 2B2C3D4E5F\n        flags:\n              login-required\n")
 LPSTAT_PD = ("printer Home_Inkjet is idle.  enabled since Sat 21 Nov 2026 09:00:00\n"
              "printer Office_Laser disabled since Sat 21 Nov 2026 08:00:00 -\n\treason unknown\n"
              "system default destination: Office_Laser\n")
@@ -407,6 +445,13 @@ class FakeCommands:
             (E["fc-list"], commands.FONT_LIST_FORMAT): completed(FONT_LIST.replace("{home}", home)),
             (E["lpstat"], "-e"): completed(LPSTAT_E),
             (E["lpstat"], "-p", "-d"): completed(LPSTAT_PD),
+            (E["lpstat"], "-l", "-e"): completed(LPSTAT_LE),
+            (E["lpq"], "-P", "Home_Inkjet"): completed(LPQ_HOME),
+            (E["lpq"], "-P", "Office_Laser"): completed(LPQ_EMPTY),
+            (E["lpinfo"], "-m"): completed(LPINFO_M),
+            (E["scanimage"], "-f", "%d\t%v\t%m\t%t%n"): completed(SCANIMAGE_LIST),
+            (E["opensc-tool"], "--list-readers"): completed(OPENSC_READERS),
+            (E["p11-kit"], "list-modules"): completed(P11_MODULES),
             (E["nmcli"], "-t", "-f", "NAME,UUID,TYPE,DEVICE,ACTIVE", "connection", "show"): completed(NMCLI_CONNECTIONS),
             (E["flatpak"], "permission-list"): completed(PERMISSIONS),
             (E["systemctl"], "is-active", "bluetooth.service"): completed("active\n"),
@@ -631,6 +676,8 @@ def make_root(base: Path, live: bool = False, battery: bool = True, uu_log: bool
         write(root / "sys/class/video4linux" / node / "index", index + "\n")
         os.symlink(usb_camera, root / "sys/class/video4linux" / node / "device")
     write(root / "usr/sbin/cupsd", "")
+    write(root / "usr/share/dbus-1/system-services/org.opensuse.CupsPkHelper.Mechanism.service", "")
+    write(root / "usr/bin/chromium", "")
     write(root / "var/log/apt/history.log", HISTORY_LOG)
     write(root / "var/log/apt/history.log.1.gz", gzip.compress(HISTORY_LOG_OLD.encode()))
     for device, received, sent, mac in (("wlp2s0", 1536000000, 204800000, "a0:b1:c2:d3:e4:f5"),

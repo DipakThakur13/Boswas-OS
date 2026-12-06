@@ -150,10 +150,15 @@ PAGES = (
           ("preferences-system-bluetooth", "bluetooth-active-symbolic"),
           ("pair", "wireless", "headphones"),
           description="Pair headphones, keyboards, phones and other Bluetooth devices."),
-    _page("devices", "printers", "Printers", "Printers, the default printer, a test page",
-          ("printer", "document-print-symbolic"), ("printer", "print", "cups", "test page", "printing"),
-          description="The printers this device knows. Printers on the network that support driverless printing "
-                      "appear by themselves."),
+    _page("devices", "printers", "Printers & scanners", "Add printers, the print queue, scanners",
+          ("printer", "document-print-symbolic"), ("printer", "print", "cups", "test page", "printing", "scanner",
+                                                   "scan", "add printer", "print queue"),
+          description="Add printers on your network and on USB, see what is printing, and find your scanners. "
+                      "Printers that support driverless printing need no driver."),
+    _page("devices", "security-keys", "Security keys & smart cards", "Card readers, smart cards, signing tokens",
+          ("dialog-password-symbolic", "security-high-symbolic"),
+          ("smart card", "token", "digital signature", "dsc", "pkcs11", "card reader", "certificate"),
+          description="Card readers, smart cards and USB signing tokens, and where their certificates are used."),
     _page("devices", "cameras", "Cameras", "Connected cameras and the Camera application",
           ("camera-web", "camera-photo"), ("webcam", "camera", "video"),
           description="The cameras connected to this device.", programs=(CAMERA,), programs_title="Camera"),
@@ -245,6 +250,11 @@ PAGES = (
           heading="Boswas Software Center",
           description="Your applications in one place: open them, and install Linux software, Flatpak "
                       "applications and AppImages."),
+    _page("apps", "web-apps", "Web apps", "Websites you use every day as apps of their own",
+          ("boswas-web-app", "web-browser"), ("web app", "pwa", "outlook", "teams", "office 365", "microsoft 365",
+                                              "gmail", "google workspace", "zoho"),
+          description="Install a website as an app with its own window, its own place in Start and its own "
+                      "sign-in: mail, meetings and documents of the online office suites you use."),
     _page("apps", "default-apps", "Default apps", "The apps that open links and files",
           ("preferences-system-windows-actions", "preferences-system"), ("default", "open with", "browser"),
           description="Choose which application opens each kind of file and link."),
@@ -465,6 +475,12 @@ SETTINGS = (
     Setting("Metered connection", "ethernet", "wired-connection", ("data limit", "metered")),
     Setting("Eject a USB drive", "usb", "usb-devices", ("safely remove", "usb stick", "eject")),
     Setting("Print a test page", "printers", "printers", ("test page", "printer")),
+    Setting("Add a printer", "printers", "printers", ("add printer", "new printer", "network printer")),
+    Setting("Cancel printing", "printers", "printers", ("print queue", "stuck print job", "cancel print")),
+    Setting("Scan a document", "printers", "scanners", ("scanner", "scan")),
+    Setting("Use a digital signature token", "security-keys", "readers-and-tokens", ("dsc", "usb token",
+                                                                                     "epass2003", "signing")),
+    Setting("Install Outlook or Teams as an app", "web-apps", "web-apps", ("outlook", "teams", "microsoft 365")),
     Setting("Camera permissions", "app-permissions", "app-permissions", ("camera access", "webcam access")),
 )
 

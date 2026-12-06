@@ -161,14 +161,40 @@ settings or the boot loader's menu
 .BR "\-\-boot\-loader\-menu=0" )
 only where logind says the device supports it, after a question.
 .PP
-Printers lists the printers of CUPS
-.RB ( lpstat ),
+Printers & scanners lists the printers of CUPS and the driverless
+printers it finds on the network and on USB
+.RB ( "lpstat \-l \-e" ,
+.BR "lpstat \-p \-d" ),
+adds a printer (found, searched for by CUPS's backends, or typed by its
+address; driverless printing first, else a driver from
+.BR "lpinfo \-m" )
+and removes one through cups\-pk\-helper, which asks polkit for an
+administrator; a new printer is enabled, accepts jobs and is never shared.
+It shows each printer's queue
+.RB ( "lpq \-P" " printer" )
+and cancels a document through cups\-pk\-helper (one's own without a
+question), sets the user's default printer
+.RB ( "lpoptions \-d" " printer" ),
 prints CUPS's own test page
-.RB ( "lp \-d" " printer " /usr/share/cups/data/testprint )
-and, without CUPS, installs the package cups through the system helper,
-without what it only recommends
+.RB ( "lp \-d" " printer " /usr/share/cups/data/testprint ),
+lists the scanners SANE finds
+.RB ( "scanimage \-f" )
+and opens Scanner. Without CUPS it installs the package cups through the
+system helper, without what it only recommends
 .RB ( "apt\-install \-\-no\-recommends cups" ):
 cups\-daemon recommends cups\-browsed, which Boswas OS leaves out.
+Security keys & smart cards lists the card readers
+.RB ( "opensc\-tool \-\-list\-readers" )
+and the tokens of every PKCS#11 module registered with p11\-kit
+.RB ( "p11\-kit list\-modules" ;
+never a serial number), and registers a token maker's PKCS#11 library
+for the user in ~/.config/pkcs11/modules (a root\-owned file below
+/usr/lib or /opt only).
+Web apps installs a website as an application of its own: a desktop
+entry in the user's applications folder that runs Chromium in app mode
+with its own profile in ~/.local/share/boswas/web\-apps; uninstalling
+removes both. Suggestions are installed only when the user clicks
+Install.
 Cameras lists the cameras of /sys/class/video4linux and opens the Camera
 application. USB lists the connected USB devices; a drive on one opens in
 Files at its folder and is ejected
@@ -257,11 +283,12 @@ Open the window at
 a category: home, system, devices, network, personalization, apps,
 accounts, time\-language, accessibility, privacy\-security or updates; or a
 page: display, sound, notifications, power, storage, multitasking,
-troubleshoot, recovery, clipboard, about, install (live sessions only), bluetooth, printers, cameras, mouse, touchpad,
+troubleshoot, recovery, clipboard, about, install (live sessions only), bluetooth, printers,
+security\-keys, cameras, mouse, touchpad,
 keyboard, usb, hardware, wifi, ethernet, vpn, airplane, proxy,
 advanced\-network, background, colours, themes, start, taskbar, fonts,
 installed\-apps,
-applications (the Software Center), default\-apps, startup,
+applications (the Software Center), web\-apps, default\-apps, startup,
 optional\-features, windows, android, users, work, date\-time, region,
 text\-size, visual\-effects, mouse\-pointer, magnifier, color\-filters,
 accessibility\-keyboard, security, lock\-screen, app\-permissions,

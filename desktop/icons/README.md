@@ -159,7 +159,7 @@ mostly drawn in.
 
 ### Icons
 
-318 designs, written as 555 files: 347 in `Boswas-Prism/` (71 applications,
+320 designs, written as 557 files: 349 in `Boswas-Prism/` (73 applications,
 19 places, 17 devices, 32 mimetypes, 48 status, 160 actions) and the 208
 symbolic icons again in `Boswas-Prism-Light/`. Aliases are separate files
 with the same drawing and their own id prefix. This table is printed by
@@ -223,6 +223,8 @@ with the same drawing and their own id prefix. This table is printed by
 | apps | Weather | sun | White cloud in front of a sun. | `boswas-weather` |
 | apps | Boswas Launcher | azure | Three-by-three grid of azure application tiles, the centre one in sun. | `boswas-launcher`, `boswas-shell` |
 | apps | Lock Screen | iris | Screen with an iris display and a sun padlock in front of it. | `boswas-lock` |
+| apps | Scanner | metal | Flatbed scanner: metal body, a dark glass lid lifted at the back, an azure scan light, a sheet going in. | `boswas-scanner` |
+| apps | Web App | azure | Application window with an azure title bar, an azure globe badge (a website as an app). | `boswas-web-app` |
 | places | Folder | sun | Folder: deeper back with a tab, a sheet of paper, lighter front flap. | `folder` |
 | places | Open Folder | sun | Open folder: the front flap leans forward. | `folder-open` |
 | places | Home | sun | Folder with a house. | `user-home` |

@@ -27,8 +27,9 @@ log line as well.
 The modules of the first versions hold the settings that were there before
 the window was laid out in categories; the others hold the pages added with
 the categories (maintenance: device name, troubleshooters, recovery;
-cleanup: storage; peripherals: printers, cameras, USB; netadmin: VPN and
-adapters; fonts; apps: installed apps and optional features; permissions:
+cleanup: storage; peripherals: cameras, USB; printing: printers and
+scanners; securitykeys: smart cards and signing tokens; webapps: web apps;
+netadmin: VPN and adapters; fonts; apps: installed apps and optional features; permissions:
 app permissions; updates: update history and options).
 """
 
@@ -46,7 +47,7 @@ log = logging.getLogger("boswas_control_center.settings")
 # Imported in this order; the order on a page comes from each section's ``order``.
 MODULES = ("connectivity", "sound_power", "accounts", "system", "display", "input", "personalize", "maintenance",
            "cleanup", "peripherals", "netadmin", "fonts", "apps", "permissions", "updates", "colors", "taskbar",
-           "multitasking", "notifications", "accessibility", "clipboard")
+           "multitasking", "notifications", "accessibility", "clipboard", "printing", "securitykeys", "webapps")
 
 _sections: list[type] | None = None
 _problems: dict[str, str] = {}
@@ -96,6 +97,12 @@ def _import(name: str):
         from . import accessibility as module
     elif name == "clipboard":
         from . import clipboard as module
+    elif name == "printing":
+        from . import printing as module
+    elif name == "securitykeys":
+        from . import securitykeys as module
+    elif name == "webapps":
+        from . import webapps as module
     else:
         raise ImportError(f"{name} is not a settings module")
     return module
