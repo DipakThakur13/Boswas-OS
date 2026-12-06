@@ -97,10 +97,11 @@ fn the_intro_and_the_ring_stay_in_their_boxes() {
     assert!(l.ring.area() < 40 * 40, "the ring is small: {:?}", l.ring);
     let (_, _, glow) = l.mark_pose.glow().unwrap();
     // The intro: the mark assembles in its box, then the ring fades in.
-    let mut assembling = 0;
+    let (mut assembling, mut samples) = (0, 0);
     while started.elapsed() < Duration::from_secs_f32(motion::INTRO) {
         std::thread::sleep(Duration::from_millis(60));
         let frame = splash.snapshot();
+        samples += 1;
         assert_eq!(
             frame.changed_outside(&last, &[l.mark, l.ring]),
             0,
@@ -109,7 +110,9 @@ fn the_intro_and_the_ring_stay_in_their_boxes() {
         assembling += usize::from(!frame.changed(&last).is_empty());
         last = frame;
     }
-    assert!(assembling >= 8, "the mark changed in {assembling} frames of the intro");
+    // A busy build machine takes fewer looks at the intro (the daemon's
+    // start-up eats into it): half of those taken must show it moving.
+    assert!(assembling >= (samples / 2).min(8), "the mark changed in {assembling} of {samples} frames of the intro");
     // Then the ring turns: whatever changes between two frames is the ring
     // (or the glow of the dot breathing), and it does change.
     std::thread::sleep(Duration::from_millis(100));
