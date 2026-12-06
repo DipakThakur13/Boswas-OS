@@ -290,6 +290,14 @@ check "boot screen: emergency and rescue mode end it before their shell starts; 
 check "boot screen: the initramfs hook brings the graphics drivers itself (Debian's initramfs-tools has no FRAMEBUFFER option)" \
 	bash -c "x=\$(mktemp -d) && dpkg-deb -x '$splash_deb' \"\$x\" && h=\"\$x/usr/share/initramfs-tools/hooks/boswas-bootsplash\" &&
 		grep -q 'copy_modules_dir kernel/drivers/gpu/drm' \"\$h\" && grep -q 'manual_add_modules simpledrm' \"\$h\"; rc=\$?; rm -rf \"\$x\"; exit \$rc"
+# An installed system's initramfs takes only its own display controllers' drivers (the installer writes
+# GRAPHICS_DRIVERS=present); the login screen speaks in the system's language.
+check "boot screen: the installed hook reads GRAPHICS_DRIVERS from /etc/boswas/bootsplash.conf; the greeter reads /etc/default/locale" \
+	bash -c "x=\$(mktemp -d) && dpkg-deb -x '$splash_deb' \"\$x\" &&
+		dpkg-deb -x '$debs/boswas-desktop_${BOSWAS_VERSION_ID}_amd64.deb' \"\$x\" &&
+		h=\"\$x/usr/share/initramfs-tools/hooks/boswas-bootsplash\" && sh -n \"\$h\" &&
+		grep -qx 'CONFIG=/etc/boswas/bootsplash.conf' \"\$h\" && grep -q 'present_graphics_modules /sys' \"\$h\" &&
+		grep -qx 'system_locale /etc/default/locale' \"\$x/usr/libexec/boswas/boswas-greeter\"; rc=\$?; rm -rf \"\$x\"; exit \$rc"
 check "boot screen: the daemon reports its version and checks its own sandbox" \
 	bash -c "x=\$(mktemp -d) && dpkg-deb -x '$splash_deb' \"\$x\" &&
 		\"\$x/usr/bin/boswas-bootsplash\" --version | grep -q '^boswas-bootsplash ${BOSWAS_VERSION_ID}\$'; rc=\$?; rm -rf \"\$x\"; exit \$rc"
