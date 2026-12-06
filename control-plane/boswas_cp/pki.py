@@ -6,6 +6,8 @@
   tls/server.{key,crt}         the TLS server certificate (serverAuth)
   keys/policy-signing.{key,pub} Ed25519 key that signs device policies
   keys/audit-signing.{key,pub}  Ed25519 key that signs audit-trail checkpoints (audit.py)
+  keys/recovery-escrow.pub      RSA-3072 key devices encrypt their disk recovery keys to (escrow.py);
+                               its private key is not here (`boswas-cp escrow init`: root only)
 
 Device certificates are issued from the device's CSR with the subject forced
 to "O=Boswas OS device, CN=<device ID>" (whatever the CSR asks for), client
@@ -90,6 +92,7 @@ class Pki:
         self.policy_pub = self.dir / "keys/policy-signing.pub"
         self.audit_key = self.dir / "keys/audit-signing.key"
         self.audit_pub = self.dir / "keys/audit-signing.pub"
+        self.escrow_pub = self.dir / "keys/recovery-escrow.pub"
 
     # --- setup ---------------------------------------------------------------------------
     def initialize(self, server_names: list[str], *, ca_days: int = 3650, server_days: int = 825) -> None:

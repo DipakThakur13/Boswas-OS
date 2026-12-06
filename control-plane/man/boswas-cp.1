@@ -109,6 +109,25 @@ events or every
 while there are new events); write all checkpoints as JSON lines; print the
 audit public key.
 .TP
+.BR "escrow init" " [" "\-\-private\-key" " \fIFILE\fR]"
+Create the key devices escrow their disk recovery keys to (RSA 3072; run as
+root): the public key in the data directory, the private key, root only, in
+.B ESCROW_PRIVATE_KEY_FILE
+(default
+.IR /etc/credstore/boswas\-cp.recovery\-escrow\-key ).
+Back the private key up offline: no escrowed key can be read without it. An
+existing key is never replaced.
+.TP
+.BR "recovery\-key list" " [" "\-\-device" " \fIDEVICE_ID\fR] [" "\-\-key\-id" " \fIID\fR]"
+Escrowed recovery keys (metadata only); \fIID\fR is the 8 hexadecimal digits a
+device's start-up screen shows, or the whole key ID.
+.TP
+.BI "recovery\-key show " "DEVICE_ID KEY_ID " "\-\-reason " TEXT
+Retrieve a recovery key (needs the escrow private key). The retrieval, with
+the reason, is an event of the audit trail before the key is printed, and the
+device replaces the key at its next heartbeat. In the dashboard, the same
+needs the administrator role (local token or single sign-on).
+.TP
 .B ca\-certificate
 Print the CA certificate devices pin
 .RB ( CONTROL_PLANE_CA
@@ -138,8 +157,14 @@ through systemd's ImportCredential=). Without systemd,
 .B OIDC_CLIENT_SECRET_FILE
 is read (mode 0600 or 0640).
 .TP
+.I /etc/credstore/boswas\-cp.recovery\-escrow\-key
+The escrow private key of disk recovery keys (root only; the service
+receives it through ImportCredential=). Without it on this server, devices
+still escrow their keys, and retrieval answers 503.
+.TP
 .I /var/lib/boswas\-control\-plane/
-Database, CAs, server, policy and audit keys, stored installers (0700).
+Database (only ciphertext of recovery keys), CAs, server, policy and audit
+keys, the escrow public key, stored installers (0700).
 .TP
 .I /var/lib/boswas\-control\-plane/audit/checkpoints.jsonl
 Signed audit checkpoints, one per line (also written to the journal).

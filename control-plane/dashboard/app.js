@@ -67,7 +67,11 @@
     "APPLICATION_INSTALLED", "APPLICATION_REMOVED", "APPLICATION_LAUNCHED", "APPLICATION_BLOCKED",
     "APPLICATION_REPAIRED", "POLICY_UPDATED", "COMMAND_CREATED", "COMMAND_COMPLETED", "COMMAND_FAILED",
     "COMMAND_CANCELLED", "SECURITY_EVENT", "CATALOG_UPDATED", "ARTIFACT_UPLOADED", "ENROLLMENT_TOKEN_CREATED",
-    "OPERATOR_CHANGED", "CERTIFICATE_RENEWED"];
+    "OPERATOR_CHANGED", "CERTIFICATE_RENEWED", "RECOVERY_KEY_ESCROWED", "RECOVERY_KEY_RETRIEVED",
+    "RECOVERY_KEY_ROTATED"];
+  // PCRs a disk's TPM protector may be sealed to besides PCR 7 (Secure Boot), which is always included.
+  const TPM_EXTRA_PCRS = [4, 9, 14];
+  const RECOVERY_REASON_MIN = 10;
   const COMPAT_STATUSES = ["unknown", "untested", "experimental", "tested", "approved"];
   const POLICY_DEVICES = ["display", "audio", "gpu"];
   const POLICY_FOLDERS = ["documents", "downloads", "desktop", "pictures", "music", "videos"];
@@ -397,7 +401,12 @@
     if (v.directWine === "allow") body.compat.direct_wine = "allow";
     if (UPDATE_CHANNELS.includes(v.updateChannel)) body.updates.channel = v.updateChannel;
     const edr = String(v.requiredEdr || "").trim();
-    if (edr) body.security = { required_edr: edr };
+    const pcrs = (v.tpmPcrs || []).map(Number).filter((n) => TPM_EXTRA_PCRS.includes(n));
+    if (edr || v.requireSecureBoot || pcrs.length) {
+      body.security = { required_edr: edr || null };
+      if (v.requireSecureBoot) body.security.require_secure_boot = true;
+      if (pcrs.length) body.security.tpm_pcrs = [7].concat(pcrs).sort((a, b) => a - b);
+    }
     return body;
   }
 
@@ -418,7 +427,7 @@
     for (const id of body.compat.allowed_applications || []) {
       if (!isAppId(id)) problems.push(`Allowed applications: “${id}” is not an application ID (e.g. com.example.app).`);
     }
-    if (body.security && !EDR_RE.test(body.security.required_edr)) {
+    if (body.security && body.security.required_edr !== null && !EDR_RE.test(body.security.required_edr)) {
       problems.push("Required EDR agent: mdatp, wazuh-agent, falcon-sensor or a systemd service name.");
     }
     return problems;
@@ -1149,6 +1158,7 @@
     { pattern: /^policies$/, view: viewPolicies, nav: "policies" },
     { pattern: /^policies\/([a-z0-9][a-z0-9-]{0,31})$/, view: viewPolicy, nav: "policies" },
     { pattern: /^commands$/, view: viewCommands, nav: "commands" },
+    { pattern: /^recovery-keys$/, view: viewRecoveryKeys, nav: "recovery-keys" },
     { pattern: /^events$/, view: viewEvents, nav: "events" },
     { pattern: /^enrollment$/, view: viewEnrollment, nav: "enrollment", role: "admin" },
     { pattern: /^operators$/, view: viewOperators, nav: "operators", role: "admin" },
@@ -1497,7 +1507,7 @@
     const id = ctx.params[0];
     const canOperate = roleAllows(state.me.role, "operator");
     const isAdmin = roleAllows(state.me.role, "admin");
-    const [device, status, inventory, apps, commands, events, catalog, policies] = await Promise.all([
+    const [device, status, inventory, apps, commands, events, catalog, policies, keys] = await Promise.all([
       apiGet(`/api/v1/devices/${enc(id)}`),
       apiGet(`/api/v1/devices/${enc(id)}/status`),
       apiGet(`/api/v1/devices/${enc(id)}/inventory`),
@@ -1506,6 +1516,7 @@
       apiGet(`/api/v1/devices/${enc(id)}/events`, { limit: 50 }),
       canOperate ? apiGet("/api/v1/applications") : Promise.resolve(null),
       isAdmin ? apiGet("/api/v1/policies") : Promise.resolve(null),
+      apiGet(`/api/v1/devices/${enc(id)}/recovery-keys`),
     ]);
     const active = device.status === "active";
     const name = deviceLabel(device);
@@ -1532,6 +1543,7 @@
         compliancePanel(status)),
       applicationsPanel(device, apps.applications || [], catalog ? catalog.applications || [] : null, canOperate && active),
       inventoryPanel(device, inventory),
+      recoveryKeysPanel(device, keys.recovery_keys || [], { canRetrieve: isAdmin && keys.retrieval }),
       panel("Commands", { wide: true }, dataTable("Commands for this device",
         commandColumns({ cancel: canOperate, names: { [device.device_id]: name } }), commands.commands || [],
         "No commands for this device yet.")),
@@ -1627,6 +1639,114 @@
         { label: "Result", cell: (c) => badge(c.status) },
         { label: "Scored", cell: (c) => (c.scored ? "Yes" : "No (informational)") },
       ], doc.checks || [], "No checks reported."));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Disk recovery keys (escrowed by devices; retrieval is audited and makes the device replace the key)
+  // ---------------------------------------------------------------------------
+  function recoveryKeyColumns(opts) {
+    const columns = [
+      { label: "Recovery key ID", cell: (k) => h("span", { class: "cell-stack" }, h("span", { class: "mono strong" }, k.short_id),
+        h("span", { class: "cell-sub mono" }, k.key_id)) },
+    ];
+    if (opts.device) columns.push({ label: "Device", cell: (k) => deviceLink(k.device_id, opts.names || {}) });
+    columns.push(
+      { label: "Disk", cell: (k) => h("span", { class: "mono wrap-anywhere" }, k.volume_uuid) },
+      { label: "Escrowed", cell: (k) => timeEl(k.escrowed_at) },
+      {
+        label: "State", cell: (k) => h("span", { class: "cell-stack" },
+          k.state === "active" ? badge("active", "Current") : badge("superseded", "Replaced"),
+          k.rotation_requested_at && k.state === "active" ? badge("pending", "Replacement requested") : null),
+      },
+      {
+        label: "Retrieved", cell: (k) => (k.retrieved_count
+          ? h("span", { class: "cell-stack" }, `${k.retrieved_count}×`,
+            h("span", { class: "cell-sub" }, k.last_retrieved_by || ""), timeEl(k.last_retrieved_at))
+          : h("span", { class: "muted" }, "Never")),
+      });
+    if (opts.canRetrieve) {
+      columns.push({
+        label: "Actions", class: "cell-actions", cell: (k) => button("Retrieve…",
+          (event) => retrieveRecoveryKey(opts.deviceFor(k), k, event.currentTarget), { kind: "small" }),
+      });
+    }
+    return columns;
+  }
+
+  function recoveryKeysPanel(device, keys, opts) {
+    return panel("Disk recovery keys", { wide: true },
+      dataTable("Recovery keys of this device", recoveryKeyColumns({ canRetrieve: opts.canRetrieve, deviceFor: () => device }),
+        keys, "No recovery key escrowed. Devices escrow their disk's recovery key at a heartbeat once this Control Plane has an escrow key (boswas-cp escrow init)."),
+      h("p", { class: "hint" }, "The ID is what the device's start-up screen shows when it asks for the recovery key. Retrieving a key needs the administrator role and a reason; it is recorded in the audit trail, and the device replaces the key at its next check-in."));
+  }
+
+  async function retrieveRecoveryKey(device, key, btn) {
+    const label = deviceLabel(device);
+    const reason = await modal((finish, titleId) => {
+      const input = h("textarea", { rows: "3", maxlength: "500", spellcheck: "true", required: true,
+        placeholder: "Ticket number, who asked and why (at least 10 characters)" });
+      const confirmBtn = h("button", { type: "submit", class: "button button--danger", disabled: true }, "Retrieve key");
+      listen(input, "input", () => {
+        confirmBtn.disabled = input.value.trim().length < RECOVERY_REASON_MIN;
+      });
+      const form = h("form", { class: "dialog-form", novalidate: true },
+        h("h2", { id: titleId, class: "dialog-title" }, `Retrieve recovery key ${key.short_id}?`),
+        h("p", { class: "dialog-message" }, `Anyone who has this key can unlock the disk of “${label}”. The retrieval is recorded in the audit trail with your name and the reason, and the device replaces the key at its next check-in.`),
+        facts([["Device", `${label} · ${device.device_id}`], ["Recovery key ID", key.short_id], ["Disk", key.volume_uuid]]),
+        field("Reason", input, "Required. It is kept in the audit trail."),
+        h("div", { class: "dialog-actions" }, button("Cancel", () => finish(null)), confirmBtn));
+      listen(form, "submit", (event) => {
+        event.preventDefault();
+        const text = input.value.trim();
+        if (text.length >= RECOVERY_REASON_MIN) finish(text);
+      });
+      return { content: form, focus: input };
+    });
+    if (!reason) return;
+    let result = null;
+    await runAction(btn, async () => {
+      result = await api("POST", `/api/v1/devices/${enc(device.device_id)}/recovery-keys/${enc(key.key_id)}/retrieve`, { reason });
+    });
+    if (!result) return;
+    await secretDialog({
+      title: `Recovery key ${result.short_id}`,
+      secret: result.recovery_key,
+      secretLabel: "Recovery key",
+      warning: "Read it to the person at the device, who types the 48 digits at the start-up screen. It is not shown again; the device replaces it at its next check-in.",
+      facts: [["Device", label], ["Recovery key ID", result.short_id], ["Retrieved", result.retrieved_at],
+        ["Replacement", result.rotation === "requested" ? "Requested" : "Already replaced"]],
+    });
+    result.recovery_key = "";
+    render({ quiet: true });
+  }
+
+  async function viewRecoveryKeys(ctx) {
+    const wanted = /^[0-9a-fA-F]{8}$/.test(ctx.query.key_id || "") ? ctx.query.key_id.toUpperCase() : "";
+    const isAdmin = roleAllows(state.me.role, "admin");
+    const [data, devices] = await Promise.all([
+      apiGet("/api/v1/recovery-keys", { key_id: wanted || undefined, limit: 200 }),
+      apiGet("/api/v1/devices"),
+    ]);
+    const names = deviceNames(devices.devices);
+    const byId = new Map((devices.devices || []).map((d) => [d.device_id, d]));
+    const search = h("input", { type: "search", maxlength: "8", value: wanted, autocomplete: "off", spellcheck: "false",
+      autocapitalize: "characters", placeholder: "e.g. 1A2B3C4D", "data-no-hold": "" });
+    const form = h("form", { class: "toolbar", role: "search" },
+      field("Recovery key ID (as the device's start-up screen shows it)", search),
+      button("Find", null, { kind: "primary", type: "submit" }));
+    listen(form, "submit", (event) => {
+      event.preventDefault();
+      const value = search.value.trim();
+      location.hash = `#/recovery-keys${queryString({ key_id: /^[0-9a-fA-F]{8}$/.test(value) ? value.toUpperCase() : undefined })}`;
+    });
+    return page(
+      pageHeader("Recovery keys", "Disk recovery keys the devices escrowed. Find one by the ID the start-up screen shows."),
+      data.retrieval ? null : alertBox("info", "This server cannot decrypt recovery keys (no escrow private key here); retrieve them where the private key is kept."),
+      panel(null, { wide: true }, form,
+        dataTable("Escrowed recovery keys", recoveryKeyColumns({
+          device: true, names, canRetrieve: isAdmin && data.retrieval,
+          deviceFor: (k) => byId.get(k.device_id) || { device_id: k.device_id, name: k.device_name },
+        }), data.recovery_keys || [], wanted ? `No recovery key with the ID ${wanted}.` : "No recovery keys escrowed yet.")));
   }
 
   async function sendCommand(device, type, app, btn, version) {
@@ -2070,6 +2190,9 @@
       ["Agent updates", humanize(updates.agent_updates)],
       ["Update channel", updates.channel ? humanize(updates.channel) : "Device default (update.conf)"],
       ["Required EDR agent", security.required_edr ? mono(security.required_edr) : "None"],
+      ["Secure Boot", security.require_secure_boot ? "Required (devices with it off are non-compliant)"
+        : "Reported only"],
+      ["TPM protector sealed to", `PCR ${(security.tpm_pcrs || [7]).join(", ")}`],
     ]);
   }
 
@@ -2196,6 +2319,12 @@
       .concat(UPDATE_CHANNELS.map((c) => ({ value: c, label: humanize(c) }))), updates.channel || "");
     const requiredEdr = h("input", { type: "text", maxlength: "64", autocomplete: "off", spellcheck: "false",
       autocapitalize: "off", value: (doc.security || {}).required_edr || "" });
+    const requireSecureBoot = checkbox("Require Secure Boot: an installed device with it off is non-compliant and its desktop says so",
+      (doc.security || {}).require_secure_boot === true);
+    const tpmPcrs = checkGroup("TPM protector of the system disk: also seal it to",
+      TPM_EXTRA_PCRS.map((n) => ({ value: String(n), label: { 4: "PCR 4 (boot loader)", 9: "PCR 9 (kernel and initramfs)", 14: "PCR 14 (shim's MOK list)" }[n] })),
+      ((doc.security || {}).tpm_pcrs || []).filter((n) => n !== 7).map(String),
+      "PCR 7 (Secure Boot state and keys) is always included. With 4 or 9, every boot loader or kernel update asks for the recovery key once, until the device seals the protector again.");
     const errors = h("div", { class: "form-errors" });
     const publish = button("Publish", null, { kind: "primary", type: "submit" });
     const cancel = button("Cancel", () => render({ quiet: true }));
@@ -2226,6 +2355,9 @@
         field("Direct Wine", directWine, "Deny keeps every Windows program in boswas-winapp's sandbox; allow is an administrators' opt-out."),
         field("Update channel", updateChannel, "The Boswas repository suite the device follows; the address and key stay the device's own."),
         field("Required EDR agent", requiredEdr, "mdatp, wazuh-agent, falcon-sensor or a systemd service name; empty: none. Devices without it running are non-compliant.")),
+      h("h3", null, "Device encryption and Secure Boot"),
+      requireSecureBoot.node,
+      tpmPcrs.node,
       errors,
       h("div", { class: "form-actions" }, cancel, publish));
     listen(form, "submit", async (event) => {
@@ -2249,6 +2381,8 @@
         directWine: directWine.value,
         updateChannel: updateChannel.value,
         requiredEdr: requiredEdr.value,
+        requireSecureBoot: requireSecureBoot.input.checked,
+        tpmPcrs: tpmPcrs.values(),
       });
       const problems = validatePolicyBody(body);
       if (problems.length) {
