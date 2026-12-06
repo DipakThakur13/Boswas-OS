@@ -43,9 +43,6 @@ CONTRACT_OPERATIONS = {
     "realm-discover": "yes", "realm-status": "yes", "realm-join": "auth_admin_keep", "realm-leave": "auth_admin_keep",
     "realm-permit": "auth_admin_keep",
 }
-# Operations whose rows the coordinator adds to section 1 of platform-contracts.md with the ADR of work and
-# school accounts (the documentation is not edited together with the code); remove names as they appear there.
-CONTRACT_PENDING = {"realm-discover", "realm-status", "realm-join", "realm-leave", "realm-permit"}
 FORBIDDEN_MODULES = {"multiprocessing", "pty", "pexpect", "ctypes", "pickle", "shelve", "marshal", "importlib",
                      "runpy", "code", "codeop", "asyncio", "socket", "urllib", "http", "ftplib", "webbrowser"}
 FORBIDDEN_OS = {"system", "popen", "fork", "forkpty", "execv", "execve", "execl", "execle", "execlp", "execlpe",
@@ -77,8 +74,6 @@ class PolkitPolicyTest(unittest.TestCase):
         if CONTRACT.exists():
             text = CONTRACT.read_text(encoding="utf-8")
             for name in OPERATIONS:
-                if name in CONTRACT_PENDING and f"`{name}`" not in text:
-                    continue
                 self.assertIn(f"`{name}`", text)
 
     def test_one_action_per_operation(self):
