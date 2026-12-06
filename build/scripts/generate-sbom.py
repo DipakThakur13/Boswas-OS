@@ -255,10 +255,18 @@ def license_objects(names: list[str]) -> list[dict]:
 
 def cargo_lock(path: Path) -> list[dict]:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
+    packages = data.get("package", [])
+    if not isinstance(packages, list):
+        raise SbomError(f"{path}: not a Cargo.lock")
     crates = []
-    for p in data.get("package", []):
+    for p in packages:
+        deps = p.get("dependencies", []) if isinstance(p, dict) else None
+        if not (isinstance(p, dict) and isinstance(p.get("name"), str) and isinstance(p.get("version"), str)
+                and isinstance(p.get("source", ""), str) and isinstance(p.get("checksum", ""), str)
+                and isinstance(deps, list) and all(isinstance(d, str) and d.strip() for d in deps)):
+            raise SbomError(f"{path}: malformed package entry")
         crates.append({"name": p["name"], "version": p["version"], "source": p.get("source"),
-                       "checksum": p.get("checksum"), "dependencies": list(p.get("dependencies", []))})
+                       "checksum": p.get("checksum"), "dependencies": list(deps)})
     return crates
 
 
