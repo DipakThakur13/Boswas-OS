@@ -13,7 +13,7 @@ Depends: apt,
          polkitd,
          python3 (>= 3.11),
          ${misc:Depends}
-Suggests: flatpak
+Suggests: flatpak, realmd
 Description: Boswas OS privileged helper for software, updates and runtimes
  The one privileged component behind Boswas Control Center's software,
  update, storage, hardware and Android pages. Started through pkexec as
@@ -27,6 +27,9 @@ Description: Boswas OS privileged helper for software, updates and runtimes
   * approved Flatpak remotes
   * the Android runtime (Waydroid): install, initialise, update, repair,
     start and stop, from the Waydroid repository with its key pinned
+  * work and school accounts: join a domain (Active Directory, Samba AD,
+    Microsoft Entra Domain Services, FreeIPA) through realmd, leave it, and
+    choose who of it may sign in
  .
  It is never setuid, never a daemon, never runs a shell or an arbitrary
  command, refuses changes that would install software excluded by Boswas

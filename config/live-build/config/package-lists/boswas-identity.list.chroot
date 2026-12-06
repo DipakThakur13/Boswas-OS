@@ -1,0 +1,16 @@
+# Boswas OS - work and school accounts (domain sign-in; ADR of round 8)
+#
+# boswas-identity is built from packages/boswas-identity like the other Boswas
+# packages and depends on the rest; they are listed here as well so the image
+# manifest names every Debian package it brings. Joining FreeIPA domains also
+# needs freeipa-client, which Control Center installs when it is needed.
+
+boswas-identity
+realmd
+sssd
+sssd-tools
+sssd-dbus
+libnss-sss
+libpam-sss
+adcli
+krb5-user

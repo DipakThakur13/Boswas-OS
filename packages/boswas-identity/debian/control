@@ -1,0 +1,38 @@
+Source: boswas-identity
+Section: admin
+Priority: optional
+Maintainer: Boswas OS Platform Team <os-platform@boswas.invalid>
+Build-Depends: debhelper-compat (= 13), python3:any
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+
+Package: boswas-identity
+Architecture: all
+Depends: adcli,
+         boswas-sysops (>= 3.0~alpha1),
+         krb5-user,
+         libnss-sss,
+         libpam-modules,
+         libpam-runtime (>= 1.0.1-6),
+         libpam-sss,
+         realmd,
+         sssd,
+         sssd-dbus,
+         sssd-tools,
+         ${misc:Depends}
+Suggests: freeipa-client
+Description: Boswas OS work and school accounts (domain sign-in)
+ Signing in to Boswas OS with an account of an organisation's directory,
+ with Debian's realmd, SSSD and adcli:
+ .
+  * the software to join Active Directory, Samba AD and Microsoft Entra
+    Domain Services domains (FreeIPA domains also need freeipa-client,
+    which Control Center offers to install when it is needed); the join
+    itself is boswas-sysops' realm-join, from Control Center's Access work
+    or school page
+  * realmd settings: nothing is installed by realmd itself, SSSD is the
+    client, the device reports itself as Boswas OS
+  * a pam-auth-update profile that creates the home folder of a domain
+    account at its first sign-in, readable by its owner only (0700)
+  * the PAM service the login and lock screens use to change an expired
+    password of a domain account (the domain's own password rules apply)

@@ -154,7 +154,7 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(cancellable, {"apt-refresh", "apt-upgrade", "apt-install", "apt-install-local",
                                        "android-runtime-install", "android-init", "android-update"})
         read_only = {name for name, op in cli.OPERATIONS.items() if op.read_only}
-        self.assertEqual(read_only, {"firmware-report", "android-service"})
+        self.assertEqual(read_only, {"firmware-report", "android-service", "realm-discover", "realm-status"})
 
 
 class AuditTest(unittest.TestCase):

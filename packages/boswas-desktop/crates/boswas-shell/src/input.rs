@@ -797,6 +797,11 @@ impl Shell {
             Act::Reveal => self.st.auth.reveal = !self.st.auth.reveal,
             Act::User(user) => self.st.auth.select(user),
             Act::OtherUser => self.st.auth.other_user(),
+            Act::FocusChange(field) => {
+                if let Some(change) = self.st.auth.change.as_mut() {
+                    change.focus = field.min(1);
+                }
+            }
             Act::Power => {
                 let action = Action::Lock(Act::Power);
                 if let (Some(rect), Some(output)) = (self.control_rect(index, &action), self.surfaces.get(index).map(|s| s.output.clone())) {
@@ -1172,7 +1177,10 @@ impl Shell {
                 }
             }
             Keysym::Tab | Keysym::ISO_Left_Tab => {
-                if self.st.auth.user_field.is_some() && self.st.focus.is_none() {
+                if let (Some(change), None) = (self.st.auth.change.as_mut(), self.st.focus.as_ref()) {
+                    // An expired password: between the new password and its confirmation.
+                    change.next_field();
+                } else if self.st.auth.user_field.is_some() && self.st.focus.is_none() {
                     self.st.auth.editing_user = !self.st.auth.editing_user;
                 } else {
                     let nav = if self.modifiers.shift || event.keysym == Keysym::ISO_Left_Tab { Nav::Previous } else { Nav::Next };

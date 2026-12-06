@@ -5,6 +5,13 @@ of the absolute paths in EXECUTABLES, with the helper's fixed environment,
 no shell, stdin from /dev/null, and a timeout:
 
   run(command, timeout)      short commands; output captured
+  run(command, timeout, secret=...)
+                             only `realm join`: the administrator's password
+                             is written to the child's standard input through
+                             a pipe (realm reads it there and turns it into a
+                             Kerberos ticket); every other command gets
+                             /dev/null, and asking for a secret with any
+                             other command is refused
   stream(command, ...)       long commands (APT, Waydroid): output lines and
                              APT Status-Fd lines are handed to callbacks as
                              they arrive; ``poll`` is asked a few times a
@@ -37,6 +44,8 @@ EXECUTABLES = {
     "waydroid": "/usr/bin/waydroid",
     "systemctl": "/usr/bin/systemctl",
     "modprobe": "/usr/sbin/modprobe",
+    "realm": "/usr/sbin/realm",
+    "sssctl": "/usr/sbin/sssctl",
 }
 ALLOWED_PATHS = frozenset(EXECUTABLES.values())
 STATUS_FD_TOKEN = "@STATUS_FD@"
@@ -92,6 +101,17 @@ def _check(command: list[str]) -> None:
         raise ValueError(f"{command[0]!r} is not an allowed program")
 
 
+def _stdin(command: list[str], secret: bytes | None) -> dict:
+    """The child's standard input: /dev/null, or the secret through a pipe for `realm join` only."""
+    if secret is None:
+        return {"stdin": subprocess.DEVNULL}
+    if command[:2] != [EXECUTABLES["realm"], "join"]:
+        raise ValueError("only realm join receives a secret on its standard input")
+    if not isinstance(secret, bytes) or not secret or b"\n" in secret or b"\0" in secret:
+        raise ValueError("a secret is one non-empty line")
+    return {"input": secret + b"\n"}
+
+
 def _split_lines(buffer: bytes) -> tuple[list[str], bytes]:
     """Complete lines (\\n or \\r terminated: progress bars use \\r) and the unfinished rest."""
     lines = []
@@ -108,13 +128,14 @@ class Runner:
     def available(self, path: str) -> bool:
         return path in ALLOWED_PATHS and os.access(path, os.X_OK)
 
-    def run(self, command: list[str], timeout: float = 60.0) -> Completed:
+    def run(self, command: list[str], timeout: float = 60.0, *, secret: bytes | None = None) -> Completed:
         _check(command)
         if not timeout or timeout <= 0:
             raise ValueError("every command needs a timeout")
+        stdin = _stdin(command, secret)
         try:
-            proc = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
-                                  env=dict(SAFE_ENV), check=False, close_fds=True)
+            proc = subprocess.run(command, capture_output=True, timeout=timeout,
+                                  env=dict(SAFE_ENV), check=False, close_fds=True, **stdin)
         except subprocess.TimeoutExpired:
             return Completed(124, "", f"{os.path.basename(command[0])} did not finish within {int(timeout)} seconds")
         except OSError as exc:

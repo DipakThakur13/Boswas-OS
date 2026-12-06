@@ -44,6 +44,7 @@ mod netprompt;
 mod notify;
 mod open;
 mod osd;
+mod otheruser;
 mod pam;
 mod present;
 mod prewarm;
@@ -384,6 +385,8 @@ pub(crate) enum AuthResult {
     Unlocked,
     LoggedIn,
     Failed(String),
+    /// The password is right but has expired: ask for a new one (the expired one is kept for the change).
+    MustChange(zeroize::Zeroizing<String>),
 }
 
 /// A request to the compositor whose reply the shell waits for.
@@ -597,6 +600,13 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
             auth.greeter = true;
             auth.hint = "Sign in to Boswas OS".into();
             auth.users = std::fs::read_to_string("/etc/passwd").map(|text| lock::login_users(&text)).unwrap_or_default();
+            // A device of a work or school domain also lists the domain's people who signed in here before.
+            auth.domain = otheruser::read_joined_domain();
+            if let Some(domain) = auth.domain.clone() {
+                let local = auth.users.clone();
+                auth.users.extend(otheruser::read_domain_users(&domain, &local));
+                auth.users.truncate(8);
+            }
             if auth.users.is_empty() {
                 auth.other_user();
             } else {
@@ -1499,6 +1509,9 @@ impl Shell {
             self.st.auth.editing_user = false;
             return self.mark(Role::Auth);
         }
+        if self.st.auth.change.is_some() {
+            return self.submit_change();
+        }
         if self.st.auth.password.is_empty() {
             return;
         }
@@ -1511,21 +1524,26 @@ impl Shell {
             Mode::Lock => {
                 let user = self.st.user.clone();
                 std::thread::Builder::new().name("auth".into()).spawn(move || {
-                    let result = if pam::authenticate(PAM_SERVICE, &user, password) {
-                        AuthResult::Unlocked
-                    } else {
-                        AuthResult::Failed("The password is incorrect. Try again.".into())
+                    let old = password.clone();
+                    let result = match pam::check(PAM_SERVICE, &user, password) {
+                        pam::Check::Ok => AuthResult::Unlocked,
+                        pam::Check::MustChange => AuthResult::MustChange(old),
+                        pam::Check::Denied => AuthResult::Failed("The password is incorrect. Try again.".into()),
                     };
                     let _ = sender.send(result);
                 })
             }
             _ => {
-                let user = self.st.auth.login_name();
+                let typed = self.st.auth.login_name();
                 let socket = std::env::var_os("GREETD_SOCK").map(PathBuf::from);
                 std::thread::Builder::new().name("auth".into()).spawn(move || {
+                    // DOMAIN\name, name@domain and .\name, as the password database knows them (otheruser.rs).
+                    let user = otheruser::login_name(&typed, pam::canonical_user);
+                    let old = password.clone();
                     let result = match socket {
                         Some(socket) => match greetd::login(&socket, &user, password, &[SESSION_COMMAND.to_owned()]) {
                             Ok(()) => AuthResult::LoggedIn,
+                            Err(message) if message == greetd::EXPIRED => AuthResult::MustChange(old),
                             Err(message) => AuthResult::Failed(message),
                         },
                         None => AuthResult::Failed("The login service is not available".into()),
@@ -1560,6 +1578,58 @@ impl Shell {
                 self.st.auth.state = lock::AuthState::Failed(message);
                 self.mark(Role::Auth);
             }
+            AuthResult::MustChange(old) => {
+                self.st.auth.change = Some(otheruser::ChangeView::new(old));
+                self.st.auth.state = lock::AuthState::Failed(greetd::EXPIRED.into());
+                self.mark(Role::Auth);
+            }
+        }
+    }
+
+    /// An expired password: the new one, typed twice, goes to PAM (pam_chauthtok
+    /// through boswas-password, otheruser.rs); then the sign-in or the unlock
+    /// goes on with it.
+    fn submit_change(&mut self) {
+        use lock::AuthState;
+        let Some(change) = self.st.auth.change.as_mut() else {
+            return;
+        };
+        if change.focus == 0 && change.confirm.is_empty() {
+            change.focus = 1;
+            return self.mark(Role::Auth);
+        }
+        if let Some(problem) = change.problem() {
+            self.st.auth.state = AuthState::Failed(problem.into());
+            return self.mark(Role::Auth);
+        }
+        let (old, new) = change.take();
+        change.focus = 0;
+        self.st.auth.state = AuthState::Checking;
+        self.mark(Role::Auth);
+        let sender = self.auth_sender.clone();
+        let lock = self.st.mode == Mode::Lock;
+        let typed = if lock { self.st.user.clone() } else { self.st.auth.login_name() };
+        let socket = std::env::var_os("GREETD_SOCK").map(PathBuf::from);
+        let spawned = std::thread::Builder::new().name("auth".into()).spawn(move || {
+            let user = if lock { typed } else { otheruser::login_name(&typed, pam::canonical_user) };
+            let result = match pam::change_expired(otheruser::PASSWORD_SERVICE, &user, old, new.clone()) {
+                Err(message) => AuthResult::Failed(message),
+                Ok(()) if lock => match pam::check(PAM_SERVICE, &user, new) {
+                    pam::Check::Ok => AuthResult::Unlocked,
+                    _ => AuthResult::Failed("The password was changed, but the screen did not unlock. Type the new password.".into()),
+                },
+                Ok(()) => match socket {
+                    Some(socket) => match greetd::login(&socket, &user, new, &[SESSION_COMMAND.to_owned()]) {
+                        Ok(()) => AuthResult::LoggedIn,
+                        Err(message) => AuthResult::Failed(message),
+                    },
+                    None => AuthResult::Failed("The login service is not available".into()),
+                },
+            };
+            let _ = sender.send(result);
+        });
+        if spawned.is_err() {
+            self.st.auth.state = AuthState::Failed("Could not change the password; try again".into());
         }
     }
 }

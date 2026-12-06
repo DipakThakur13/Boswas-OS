@@ -411,6 +411,7 @@ class FakeCommands:
             (E["flatpak"], "permission-list"): completed(PERMISSIONS),
             (E["systemctl"], "is-active", "bluetooth.service"): completed("active\n"),
             (E["locale"], "-a"): completed("C\nC.utf8\nPOSIX\nde_DE.utf8\nen_US.utf8\n"),
+            (E["realm"], "list"): completed(""),                     # no work or school domain
         })
         for question, answer in LOGIND.items():
             self.outputs[tuple(commands.logind_argv(question))] = completed(json.dumps({"type": "s",
@@ -420,6 +421,7 @@ class FakeCommands:
         self.ran: list[list[str]] = []
         self.started: list[list[str]] = []
         self.streamed: list[list[str]] = []
+        self.secrets: list[tuple[list[str], bytes]] = []        # (argv, secret) of every stream given one
         self.streams: dict[tuple, object] = {}
         self.timeouts: list[float] = []
         self.start_errors: dict[tuple, Exception] = {}
@@ -461,7 +463,7 @@ class FakeCommands:
             raise error
 
     def stream(self, command: list[str], on_line, handle: commands.StreamHandle,
-               timeout: float = commands.STREAM_TIMEOUT) -> int:
+               timeout: float = commands.STREAM_TIMEOUT, *, secret: bytes | None = None) -> int:
         """Play the scripted output of a long operation.
 
         A script is (lines, exit code) or a callable(handle, emit) -> exit code
@@ -471,8 +473,12 @@ class FakeCommands:
         self._check(command)
         commands._check(command)
         assert timeout and timeout > 0
+        if secret is not None:
+            assert command[2] in commands.SECRET_OPERATIONS, command      # the real runner's rule
         with self.lock:
             self.streamed.append(list(command))
+            if secret is not None:
+                self.secrets.append((list(command), secret))
         script = self.streams.get(tuple(command))
         try:
             if callable(script):

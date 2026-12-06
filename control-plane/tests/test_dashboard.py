@@ -351,6 +351,16 @@ class AppScriptSecurityTests(unittest.TestCase):
         self.assertEqual(len([lit for lit in self.literals if lit.text == "/api/v1/"]), 1)
         api_literals = [lit for lit in self.literals if "/api/" in lit.text and lit.text != "/api/v1/"]
         self.assertGreater(len(api_literals), 25)
+        # One address is a navigation, not a request: single sign-on's start, which the browser opens as a page
+        # (the server sends it on to the provider). It is a constant, opened by startSingleSignOn() only.
+        navigation = [lit for lit in api_literals if lit.text == "/api/v1/auth/oidc/start"]
+        self.assertEqual(len(navigation), 1)
+        self.assertRegex(self.src, r'const SSO_START_PATH = "/api/v1/auth/oidc/start";')
+        self.assertEqual(self.src.count("window.location.assign("), 1)
+        self.assertIn("window.location.assign(SSO_START_PATH);", self.src)
+        start = next(r for r in routes if r.method == "GET" and r.pattern.match("/api/v1/auth/oidc/start"))
+        self.assertEqual(start.access, "signin")
+        api_literals = [lit for lit in api_literals if lit not in navigation]
         used = []
         for lit in api_literals:
             path = lit.text
@@ -373,7 +383,7 @@ class AppScriptSecurityTests(unittest.TestCase):
                 if matched:
                     break
             self.assertIsNotNone(matched, f"{method} {path} is not a route of boswas_cp.api")
-            self.assertIn(matched.access, OPERATOR_ACCESS, f"{method} {path} is not an operator route")
+            self.assertIn(matched.access, OPERATOR_ACCESS + ("signin",), f"{method} {path} is not an operator route")
             used.append(matched)
         # The management functions the dashboard must offer.
         device = f"/api/v1/devices/{PATH_SAMPLES[0]}"
@@ -389,6 +399,7 @@ class AppScriptSecurityTests(unittest.TestCase):
             ("GET", "/api/v1/events/verify"), ("GET", "/api/v1/enrollment-tokens"),
             ("POST", "/api/v1/enrollment-tokens"), ("POST", "/api/v1/enrollment-tokens/0123456789ab/revoke"),
             ("GET", "/api/v1/operators"), ("POST", "/api/v1/operators"), ("POST", "/api/v1/operators/alice/disable"),
+            ("GET", "/api/v1/auth/methods"), ("POST", "/api/v1/auth/oidc/session"), ("POST", "/api/v1/auth/logout"),
         ]
         for method, path in required:
             self.assertTrue(any(r.method == method and r.pattern.match(path) for r in used),

@@ -1,0 +1,19 @@
+#!/usr/bin/make -f
+# Boswas identity: settings for work and school accounts. Every file is
+# installed with an explicit mode; /etc/realmd.conf and the PAM service are
+# conffiles.
+
+PKG := debian/boswas-identity
+
+%:
+	dh $@
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	python3 -B -m unittest discover -s tests -v
+endif
+
+override_dh_auto_install:
+	install -D -m 0644 data/boswas-mkhomedir $(PKG)/usr/share/pam-configs/boswas-mkhomedir
+	install -D -m 0644 data/realmd.conf $(PKG)/etc/realmd.conf
+	install -D -m 0644 data/boswas-password.pam $(PKG)/etc/pam.d/boswas-password

@@ -70,9 +70,11 @@ EXPECTED_EXECUTABLES = {
     "lpstat": "/usr/bin/lpstat", "lp": "/usr/bin/lp", "dpkg-query": "/usr/bin/dpkg-query",
     "boswas-camera": "/usr/bin/boswas-camera", "udisksctl": "/usr/bin/udisksctl",
     "dbus-update-activation-environment": "/usr/bin/dbus-update-activation-environment",
+    "realm": "/usr/sbin/realm",
 }
 EXPECTED_SYSOPS = {"apt-refresh", "apt-upgrade", "apt-install", "apt-remove", "apt-install-local", "apt-clean",
-                   "journal-vacuum", "firmware-report", "flatpak-remote-enable", "flatpak-remote-disable"}
+                   "journal-vacuum", "firmware-report", "flatpak-remote-enable", "flatpak-remote-disable",
+                   "realm-discover", "realm-status", "realm-join", "realm-leave", "realm-permit"}
 # Changing files is allowed only in userfiles.py: AppImages, their menu entries, the thumbnail cache, the
 # settings files of write_config()/remove_config() (boswas/compositor.toml and its .bak, boswas/appearance.toml,
 # mimeapps.list, autostart/<id>.desktop in the user's config directory), the account picture ~/.face, the
