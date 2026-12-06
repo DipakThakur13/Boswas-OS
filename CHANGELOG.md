@@ -21,6 +21,16 @@ native settings. The Wayland protocol stays (applications speak it).
 Entries marked *(native desktop)* below belong to this change; they
 describe the desktop as it is now, not the first version of 2026-11-15.
 
+**Round 8 (2026-12-06, ADR-0065 to ADR-0069)** closed gaps a buyer listed
+when comparing Boswas OS with Windows 11: work and school accounts,
+network sign-in, printing, office and mail, a screen reader, and trust in
+releases and the fleet. On the merged tree (0fb784b) the desktop
+workspace passed 725 Rust tests (11 ignored), the Python suites passed
+(Control Center 791, the applications 2,362, the Control Plane 102, the
+device agent 118, sysops 149 and the rest) and the static stage 88
+checks; its package build, lintian, package stage, image build and boots
+have not run yet.
+
 Verification status of the native desktop
 ([docs/architecture/verification.md](docs/architecture/verification.md)):
 
@@ -311,6 +321,112 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **Work and school accounts** ([ADR-0065](docs/architecture/decisions.md#adr-0065-work-and-school-accounts-domain-sign-in-on-the-device-single-sign-on-for-the-dashboard)): Settings >
+  Accounts > Access work or school joins the device to an Active
+  Directory, Samba AD, Microsoft Entra Domain Services or FreeIPA domain
+  (realmd, SSSD and adcli, through the new `boswas-sysops` operations
+  `realm-discover`, `realm-status`, `realm-join`, `realm-leave`,
+  `realm-permit`; the joining account's password only on the helper's
+  standard input), chooses who may sign in, checks and disconnects. The
+  new package `boswas-identity` brings the software, realmd's settings, a
+  PAM profile that creates a domain user's home (0700) at the first
+  sign-in, and the PAM service for expired passwords. The login screen
+  has **Other user** (`name@domain`, `DOMAIN\name`, `.\name`), lists the
+  domain's people who signed in before, and changes an expired domain
+  password before signing in; so does the lock screen. People who signed
+  in before can sign in without the network; Firefox ESR signs in to the
+  domain's sites with Kerberos. Microsoft Entra ID accounts reach the
+  device through Entra Domain Services (Himmelblau or SSSD's `idp`
+  provider later; Intune for Linux rejected).
+- **Single sign-on for the Control Plane's dashboard** ([ADR-0065](docs/architecture/decisions.md#adr-0065-work-and-school-accounts-domain-sign-in-on-the-device-single-sign-on-for-the-dashboard)):
+  OpenID Connect with PKCE (Microsoft Entra ID, Okta, Google, Keycloak),
+  roles mapped from a group or role claim, sessions kept as hashes in
+  memory, the client secret in systemd's credential store, local operator
+  tokens kept as the break-glass access (`OIDC_*` settings,
+  `/api/v1/auth/*`).
+- **Network sign-in, VPNs and pairing** ([ADR-0066](docs/architecture/decisions.md#adr-0066-network-sign-in-vpns-bluetooth-pairing-and-choosing-a-screen-to-share)): the shell is
+  NetworkManager's secret agent and asks for Wi-Fi passphrases, 802.1X
+  user names and passwords, key passphrases, VPN passwords and one-time
+  codes when a connection needs them, with "Remember my sign-in info";
+  enterprise Wi-Fi from quick settings opens a sign-in (PEAP or TTLS, the
+  certificate check, an anonymous identity); OpenConnect servers are
+  signed in to with `openconnect --authenticate`. Settings sets up 802.1X
+  for Wi-Fi and Ethernet and adds OpenConnect, L2TP/IPsec, Cisco IPsec and
+  OpenVPN connections, saved through the services bridge (`profile-save`)
+  so that no secret is on a command line. Quick settings has a VPN tile.
+  Bluetooth devices that need a PIN, a passkey or a comparison of numbers
+  are paired in a dialog of the shell. The image gains `wpasupplicant` and
+  NetworkManager's OpenVPN, OpenConnect, vpnc and L2TP plugins.
+- **Choosing a screen to share** ([ADR-0066](docs/architecture/decisions.md#adr-0066-network-sign-in-vpns-bluetooth-pairing-and-choosing-a-screen-to-share)): screen sharing through the
+  portal asks "Choose a screen to share" in the shell
+  (`boswas-shell --choose-output`), with a map of the monitors.
+- **Printing and scanning** ([ADR-0067](docs/architecture/decisions.md#adr-0067-printing-scanning-security-keys-an-office-suite-mail-and-web-apps)): CUPS with driverless
+  printing over the network and USB, drivers for office lasers and
+  inkjets and for Brother, DYMO and Zebra label printers, and discovery
+  through avahi; Settings > Bluetooth & devices > **Printers & scanners**
+  adds printers found on the network or USB (through cups-pk-helper, with
+  an administrator's question), shows the queue, sets your default
+  printer and removes printers. The new **Scanner** application scans to
+  PNG, JPEG or a PDF of several pages through SANE (driverless eSCL and
+  WSD included).
+- **Smart cards and USB signing tokens** ([ADR-0067](docs/architecture/decisions.md#adr-0067-printing-scanning-security-keys-an-office-suite-mail-and-web-apps)): pcscd, OpenSC and
+  p11-kit; Firefox ESR uses every token registered with p11-kit, and
+  LibreOffice signs through its store; Settings > **Security keys & smart
+  cards** lists readers and tokens and registers a maker's module.
+- **An office suite, mail and web apps** ([ADR-0067](docs/architecture/decisions.md#adr-0067-printing-scanning-security-keys-an-office-suite-mail-and-web-apps)): LibreOffice Writer,
+  Calc, Impress and Draw (GTK 3), saving in the Word, Excel and PowerPoint
+  formats by default and opening them by default; Thunderbird for mail and
+  `mailto:`; English and Hindi dictionaries; Chromium, and Settings > Apps
+  > **Web apps**, which installs sites such as Outlook, Teams or Google
+  Docs as applications of their own, each with its own profile. Document
+  Viewer hands office documents to LibreOffice; Start pins Writer, Calc,
+  Impress and Thunderbird.
+- **A compatibility report kit for Windows applications** ([ADR-0067](docs/architecture/decisions.md#adr-0067-printing-scanning-security-keys-an-office-suite-mail-and-web-apps)):
+  `boswas-compat-report` installs each installer into a fresh sandbox,
+  looks for kernel drivers, starts it on a private desktop, takes a
+  screenshot and writes `report.json` and `report.html`.
+- **A screen reader for the whole desktop** ([ADR-0068](docs/architecture/decisions.md#adr-0068-a-screen-reader-for-the-whole-desktop-contrast-themes-and-colour-filters-without-a-gpu)): Orca is in the
+  image; Super+Ctrl+Enter starts and stops it, also on the lock and login
+  screens; the compositor gives it the keyboard through
+  `org.freedesktop.a11y.KeyboardMonitor` (to the screen reader it started
+  and nobody else); the shell's surfaces are an accessibility tree
+  (AccessKit over AT-SPI), and the window switcher, Task View and the
+  window menu announce their selection. Settings > Accessibility >
+  **Narrator**: on or off, at sign-in, the shortcut, Orca's settings.
+- **Contrast themes** ([ADR-0068](docs/architecture/decisions.md#adr-0068-a-screen-reader-for-the-whole-desktop-contrast-themes-and-colour-filters-without-a-gpu)): Lagoon, Dune, Dusk and Starlight, every
+  text at least 7:1, in the shell, the compositor's own surfaces and the
+  Boswas Qt applications (Settings > Accessibility > **Contrast themes**,
+  `[accessibility] contrast_theme`).
+- **Signed releases, tooling** ([ADR-0069](docs/architecture/decisions.md#adr-0069-trust-in-what-ships-and-in-the-fleet-signed-releases-sbom-certificate-renewal-audit-checkpoints-direct-wine-edr-and-the-benchmark)):
+  `build/scripts/release-repo.py` publishes a signed APT repository per
+  update channel (`trixie-dev`, `-qa`, `-stable`; immutable pool,
+  `Valid-Until`) and signs release files; `generate-sbom.py` writes a
+  CycloneDX 1.5 SBOM of the image's Debian packages, the Boswas packages
+  and the Rust crates; `boswas-os` writes the Boswas APT source, always
+  `Signed-By` the Boswas key, with the channel from `update.conf` or the
+  signed policy. Key custody: `docs/security/release-signing.md`.
+- **Device certificates renewed without enrolling again** ([ADR-0069](docs/architecture/decisions.md#adr-0069-trust-in-what-ships-and-in-the-fleet-signed-releases-sbom-certificate-renewal-audit-checkpoints-direct-wine-edr-and-the-benchmark)): after
+  two thirds of their life, with a new key, over mutual TLS
+  (`POST /api/v1/devices/{id}/certificate`); `boswas-device status`
+  shows the validity.
+- **Signed audit checkpoints** ([ADR-0069](docs/architecture/decisions.md#adr-0069-trust-in-what-ships-and-in-the-fleet-signed-releases-sbom-certificate-renewal-audit-checkpoints-direct-wine-edr-and-the-benchmark)): the Control Plane signs the head
+  of its audit chain every 100 events or hourly, writes each checkpoint to
+  the journal for a SIEM, and `boswas-cp audit verify` detects edited,
+  removed or reordered events and, with the SIEM's copies, a rewritten
+  database.
+- **An EDR requirement and benchmark checks** ([ADR-0069](docs/architecture/decisions.md#adr-0069-trust-in-what-ships-and-in-the-fleet-signed-releases-sbom-certificate-renewal-audit-checkpoints-direct-wine-edr-and-the-benchmark)): `boswas status`
+  gains `edr` (the required Defender for Endpoint, Wazuh, Falcon or other
+  agent must run; signed policy or `/etc/boswas/edr.conf`) and
+  `kernel-hardening`, `password-policy`, `ssh-hardening`, `core-dumps`,
+  `time-sync`, `wine-direct`; `docs/security/benchmark.md` maps the
+  controls to the CIS Debian Linux Benchmark's sections; `edr.md`
+  describes deploying EDR agents and forwarding logs to a SIEM. Signed
+  policies may set the update channel, the required EDR agent and direct
+  Wine.
+- **`SECURITY.md` and a support lifecycle** ([ADR-0069](docs/architecture/decisions.md#adr-0069-trust-in-what-ships-and-in-the-fleet-signed-releases-sbom-certificate-renewal-audit-checkpoints-direct-wine-edr-and-the-benchmark)): how to report a
+  vulnerability (the contact is the owner's to fill in), and Boswas OS
+  3.x following Debian 13's security support, with the commercial terms
+  left for the owner.
 - **Glass across the desktop, and live blur** ([ADR-0063](docs/architecture/decisions.md#adr-0063-one-glass-system-for-the-desktop-and-live-blur)): the
   shell and the compositor's own surfaces are the same Boswas glass as
   the applications, from one token table and one rule that raises a tint
@@ -757,6 +873,16 @@ Verification status of the native desktop
   instead of being deleted.
 
 ### Changed
+- **Colour filters without a GPU** ([ADR-0068](docs/architecture/decisions.md#adr-0068-a-screen-reader-for-the-whole-desktop-contrast-themes-and-colour-filters-without-a-gpu)): with pixman the compositor
+  filters every pixel on the processor, so Settings no longer disables
+  the colour filters there.
+- **The host firewall** ([ADR-0067](docs/architecture/decisions.md#adr-0067-printing-scanning-security-keys-an-office-suite-mail-and-web-apps)): accepts the answers of printer and
+  scanner discovery from the local link only (multicast DNS answers,
+  unicast ones with a TTL of 255, WS-Discovery replies within 10 seconds
+  of a probe); the device still answers no mDNS query.
+- **Printers** in Settings became **Printers & scanners**; "Install
+  printing support" remains only for systems where CUPS was removed
+  ([ADR-0067](docs/architecture/decisions.md#adr-0067-printing-scanning-security-keys-an-office-suite-mail-and-web-apps)).
 - **Release builds of tiny-skia** (ADR-0064): `boswas-desktop` builds the
   drawing library tiny-skia without integer overflow checks, as its own
   releases are (`[profile.release.package.tiny-skia]`), an exception to
@@ -943,6 +1069,31 @@ Verification status of the native desktop
     into the user's `kdeglobals`.
 
 ### Security
+- **Direct Wine denied** ([ADR-0069](docs/architecture/decisions.md#adr-0069-trust-in-what-ships-and-in-the-fleet-signed-releases-sbom-certificate-renewal-audit-checkpoints-direct-wine-edr-and-the-benchmark)): the AppArmor profile
+  `boswas-wine-direct` stops Debian's Wine loaders started outside the
+  `boswas-winapp` sandbox, loaded at boot by `boswas-wine-policy.service`
+  unless the policy's `DIRECT_WINE` is `allow`. A Wine binary a user
+  brings along is not blocked.
+- **The screen reader's keyboard** ([ADR-0068](docs/architecture/decisions.md#adr-0068-a-screen-reader-for-the-whole-desktop-contrast-themes-and-colour-filters-without-a-gpu)): only the process the
+  compositor started as `[screen_reader] command` (system files only) is
+  answered, checked by the process ID the bus daemon recorded for the
+  connection; the keystrokes of Super+Ctrl+Enter are never grabbed. Orca
+  runs Python the user can write, so an unsandboxed program of the same
+  user can reach the keyboard through it, as on GNOME. With accessibility
+  on, any program of the user can read the shell's and the Qt
+  applications' accessibility trees (passwords only as bullets).
+- **Secrets** ([ADR-0065](docs/architecture/decisions.md#adr-0065-work-and-school-accounts-domain-sign-in-on-the-device-single-sign-on-for-the-dashboard), [ADR-0066](docs/architecture/decisions.md#adr-0066-network-sign-in-vpns-bluetooth-pairing-and-choosing-a-screen-to-share)): the domain-joining password only on
+  `boswas-sysops`'s standard input; network secrets kept by NetworkManager
+  only when the person chose "Remember"; the OpenConnect password on
+  `openconnect`'s standard input; the dashboard's client secret in
+  systemd's credential store, its sessions as hashes in memory.
+- **Pinned out** ([ADR-0067](docs/architecture/decisions.md#adr-0067-printing-scanning-security-keys-an-office-suite-mail-and-web-apps)): `system-config-printer` (whose udev part adds
+  USB printers as root) and `notification-daemon`, both recommended by
+  `chromium-common`; `cups-browsed` stays out.
+- **Two robustness fixes found by fuzz-style tests** ([ADR-0069](docs/architecture/decisions.md#adr-0069-trust-in-what-ships-and-in-the-fleet-signed-releases-sbom-certificate-renewal-audit-checkpoints-direct-wine-edr-and-the-benchmark)): a heartbeat
+  with a number above 64 bits made the Control Plane answer HTTP 500, and
+  a message whose `schema` was not a string raised an error in the
+  privacy check instead of being refused.
 - **Protocol trust** *(native desktop)*: ordinary applications get the
   application protocols only. Layer shell, session lock, the window list,
   clipboard control and the input-method protocols are offered only to
@@ -1081,26 +1232,43 @@ Verification status of the native desktop
   the 99th percentile. The slowdowns glass brought on pixman (ADR-0063),
   the taskbar's included, are gone: the shell's frames in Start, the
   flyouts and the taskbar cost as much as before glass or less.
-- **Printing support** installed from Control Center (ADR-0061) no longer
-  brings `avahi-daemon`, which `cups-daemon` only recommends. Without it
-  CUPS does not discover printers on the network; the image's package
-  lists do not name it, and whether another package brings it is not
-  checked. The host firewall also drops the multicast DNS answers
-  discovery needs (UDP 5353); a printer added by its address works.
-- **Quick settings and Settings** *(native desktop)*: Bluetooth devices
-  that need a PIN cannot be paired, and enterprise Wi-Fi (802.1X) cannot
-  be set up. Control Center shows the proxy read-only, and a VPN that
-  asks for a password when it connects cannot be connected (the desktop
-  has no secret agent for NetworkManager). A password that an
-  administrator sets for another user is stored as SHA-512 crypt, not
-  with Debian's default scheme.
+- **Round 8** ([ADR-0065](docs/architecture/decisions.md#adr-0065-work-and-school-accounts-domain-sign-in-on-the-device-single-sign-on-for-the-dashboard) to [ADR-0069](docs/architecture/decisions.md#adr-0069-trust-in-what-ships-and-in-the-fleet-signed-releases-sbom-certificate-renewal-audit-checkpoints-direct-wine-edr-and-the-benchmark)) has run against stand-ins and in labs
+  only: the domain join and sign-in against a Samba AD lab (no FreeIPA,
+  no Windows Server, no Entra Domain Services), printing to files with a
+  private CUPS, Scanner with SANE's test backend, Orca on the headless
+  compositor, apt with `gpgv` instead of Debian 13's `sqv`. NetworkManager,
+  BlueZ and the portal have not answered the new prompts; no
+  cups-pk-helper call has reached the real service; no real printer,
+  scanner or token has been used; the direct-Wine profile has not run on
+  a kernel with AppArmor enforcing. The package build, lintian, the
+  package stage, the image build and any boot have not run for it. The
+  office list adds an estimated 1.5 GiB installed (about +500 to 600 MB
+  on the ISO), not measured.
+- **Left out of round 8:** Entra ID sign-in on the device other than
+  through Entra Domain Services (no MFA or Conditional Access at
+  sign-in), multi-tenant issuers for the dashboard, zero-touch
+  enrolment, browsing `smb://` shares in Files; sharing one window (the
+  portal back end of Debian 13 shares whole monitors), OpenConnect web or
+  single sign-on, a keyring for agent-owned secrets; Microsoft 365's
+  desktop applications, Teams' desktop client and Acrobat, Windows kernel
+  drivers; braille on the image, contrast themes for GTK programs and
+  Firefox, speech on the login screen (may need a sound server for its
+  account); signed releases (the key ceremony and the repository server
+  are the owner's), an external security review or penetration test, a
+  service agreement and CIS certification.
+- **Quick settings and Settings** *(native desktop)*: Control Center
+  shows the proxy read-only. A password that an administrator sets for
+  another user is stored as SHA-512 crypt, not with Debian's default
+  scheme.
 - **Screen sharing** *(native desktop)*: the portal for it is installed
-  and has not been tested; it shares the first monitor.
+  and has not been tested; the shell asks which monitor to share, and one
+  window cannot be shared.
 - **Input methods** *(native desktop)*: the compositor supports one, none
   is in the image.
 - **The system applications** *(native desktop)* do less than what they
   replace: among other things there is no syntax highlighting in the Text
-  Editor, the Document Viewer reads PDF only and cannot annotate, Photos
+  Editor, the Document Viewer reads PDF only (office documents go to
+  LibreOffice) and cannot annotate, Photos
   loses XMP and IPTC data on save, the Terminal has no split panes. None
   has run on the desktop yet, and the Camera has run against a stand-in
   only. The list is in ADR-0040 and in the verification document.
@@ -1117,12 +1285,11 @@ Verification status of the native desktop
   `XDG_STATE_HOME` set only in `~/.profile` is not seen by the user
   manager, so the update then writes where the lock screen does not look.
   The hours are labelled in the place's local time.
-- **Accessibility** *(native desktop)*: no screen reader can read the
-  shell or the compositor's own surfaces, and there are no contrast
-  themes. Colour filters are not available where the compositor draws
-  with pixman. The magnifier and the colour filters have not run on real
-  graphics hardware, and sticky and filter keys have run in unit tests
-  only.
+- **Accessibility** *(native desktop)*: the screen reader and the
+  contrast themes have not run on real hardware ([ADR-0068](docs/architecture/decisions.md#adr-0068-a-screen-reader-for-the-whole-desktop-contrast-themes-and-colour-filters-without-a-gpu)); the snap-layout
+  flyout and Task View's desktop strip are not announced. The magnifier
+  and the colour filters have not run on real graphics hardware, and
+  sticky and filter keys have run in unit tests only.
 - **Presets** *(native desktop)*: the taskbar, Start and the lock screen
   follow a preset's light or dark variant and wallpaper, not its accent
   colour. The preview pictures still sketch the panel of the Plasma image.
