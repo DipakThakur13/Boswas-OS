@@ -676,7 +676,7 @@ class DataTest(unittest.TestCase):
                                                 "boswas-update-center"),
             "com.boswas.DeviceEncryption.desktop": ("Device encryption",
                                                     "boswas-control-center --page device-encryption",
-                                                    "drive-harddisk"),
+                                                    "boswas-security-center"),
         }
         self.assertEqual(sorted(p.name for p in DATA), sorted(expected))
         for name, (title, exec_line, icon) in expected.items():

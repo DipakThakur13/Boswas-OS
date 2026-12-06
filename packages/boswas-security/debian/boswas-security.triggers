@@ -1,0 +1,3 @@
+# The TPM unlock step lives in the initramfs (scripts/local-top/boswas-tpm-unlock):
+# rebuild it whenever this package is installed or upgraded.
+activate-noawait update-initramfs

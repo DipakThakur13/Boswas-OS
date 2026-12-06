@@ -556,7 +556,6 @@ check_not "branding: the retired teal accent and Boswas Group gear logo are gone
 	bash -c "grep -rqiE '#17C6C0|#2ED3CD|23,198,192' '$extract/usr/share/boswas' '$extract/usr/share/color-schemes' '$extract/usr/share/icons' ||
 		test -e '$extract/usr/share/boswas/branding/boswas-group-logo.svg'"
 rm -rf "$extract"
-rm -f "$listing_file"
 
 # The office list of the image (boswas-office.list.chroot): printing with discovery and printer
 # administration, scanning, smart cards and tokens, the office suite, mail and Chromium; cups-browsed
@@ -657,6 +656,7 @@ check "device encryption: the image installs the clevis stack (boswas-disk.list.
 	bash -c "for p in clevis clevis-luks clevis-tpm2 clevis-initramfs tpm2-tools cryptsetup-initramfs; do
 		grep -qx \"\$p\" '$BOSWAS_REPO_ROOT/config/live-build/config/package-lists/boswas-disk.list.chroot' || exit 1; done"
 rm -rf "$dex" "$dctl"
+rm -f "$listing_file"
 
 for suite in build/scripts packages/boswas-os; do
 	out="$(cd "$BOSWAS_REPO_ROOT/$suite" && python3 -B -m unittest discover -s tests 2>&1)"
