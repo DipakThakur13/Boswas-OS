@@ -251,6 +251,30 @@ if command -v lb >/dev/null 2>&1; then
 			done"
 	rm -rf "${lbtest:?}"
 fi
+# The installer's disk-protect step hands the disk passphrase to the target on
+# standard input through in-target, inside the installer's debconf session.
+# in-target's chroot_setup asks debconf over stdin and fd 3 while
+# DEBIAN_HAS_FRONTEND is set (debconf-get): that read the passphrase as
+# debconf's answers and left debconf's real answers in the installer's channel
+# (boot test). The stand-in in-target below behaves like chroot_setup.
+dp_work="$(mktemp -d)"
+mkdir -p "$dp_work/bin"
+cat > "$dp_work/bin/in-target" <<'EOF'
+#!/bin/sh
+if [ -n "${DEBIAN_HAS_FRONTEND:-}" ]; then
+	echo "GET mirror/protocol" >&3 && read -r _answer
+fi
+exec "$@"
+EOF
+chmod 0755 "$dp_work/bin/in-target"
+printf 'disk-passphrase-of-the-test' > "$dp_work/key"
+check "installer disk-protect: the passphrase reaches the target program, debconf's channels are not touched" \
+	bash -c "cd '$dp_work' && eval \"\$(sed -n '/^keyed_in_target() {/,/^}/p' '$BOSWAS_REPO_ROOT/installer/disk-encryption/disk-protect')\" &&
+		[ \"\$(type -t keyed_in_target)\" = function ] &&
+		out=\$(PATH='$dp_work/bin':\$PATH DEBIAN_HAS_FRONTEND=1 DEBCONF_REDIR=1 keyed_in_target cat < key 3>fd3) &&
+		[ \"\$out\" = disk-passphrase-of-the-test ] && [ ! -s fd3 ] &&
+		! grep -nE '^[^#]*[^_]in-target [^|]*<' '$BOSWAS_REPO_ROOT/installer/disk-encryption/disk-protect'"
+rm -rf "${dp_work:?}"
 # build.sh and build-packages.sh run these scripts directly: they must be
 # executable in the repository (lib.sh is sourced).
 check "build/scripts/*.sh (except lib.sh) are executable in git" \
