@@ -18,7 +18,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-from . import JSON_SCHEMA, __version__, checks, identity, system
+from . import JSON_SCHEMA, __version__, checks, hwreport, identity, system
 
 EXIT_OK, EXIT_CHECK_FAILED, EXIT_USAGE, EXIT_UNAVAILABLE, EXIT_SOFTWARE = 0, 1, 2, 69, 70
 
@@ -183,6 +183,37 @@ def cmd_update_status(args) -> int:
     return EXIT_OK
 
 
+def _ask(prompt: str) -> str:
+    """A question on standard error, so standard output stays the report."""
+    sys.stderr.write(prompt)
+    sys.stderr.flush()
+    return sys.stdin.readline()
+
+
+def cmd_hwreport(args) -> int:
+    """The hardware certification report (docs/deployment/certification.md)."""
+    manual = None
+    if args.checklist:
+        if not sys.stdin.isatty():
+            sys.stderr.write("boswas hwreport: --checklist asks questions and needs a terminal.\n")
+            return EXIT_USAGE
+        manual = hwreport.ask_checklist(_ask, lambda text: sys.stderr.write(text + "\n"))
+    report = hwreport.collect(include_serials=args.include_serials, manual=manual)
+    if args.output:
+        try:
+            paths = hwreport.write_files(report, args.output)
+        except OSError as exc:
+            sys.stderr.write(f"boswas hwreport: cannot write the report: {exc.strerror or exc}\n")
+            return EXIT_SOFTWARE
+        blockers = sum(1 for f in report["findings"] if f["level"] == "blocker")
+        _emit(args, "hwreport", {"files": [str(p) for p in paths], "findings": report["findings"]},
+              "Hardware report written:\n" + "\n".join(f"  {p}" for p in paths)
+              + f"\n{len(report['findings'])} finding(s), {blockers} blocker(s).")
+        return EXIT_OK
+    _emit(args, "hwreport", {"report": report}, hwreport.to_markdown(report))
+    return EXIT_OK
+
+
 WINAPP = "/usr/bin/boswas-winapp"
 
 
@@ -229,6 +260,13 @@ def build_parser() -> argparse.ArgumentParser:
     add("info", cmd_info, "show OS identity, build and device summary")
     add("status", cmd_status, "run all local posture checks")
     add("version", cmd_version, "show the boswas CLI version")
+    hw = add("hwreport", cmd_hwreport, "hardware certification report (JSON, Markdown, HTML)")
+    hw.add_argument("-o", "--output", metavar="DIR",
+                    help="write the report as JSON, Markdown and HTML files into DIR")
+    hw.add_argument("--include-serials", action="store_true",
+                    help="include serial numbers, MAC addresses and UUIDs (left out by default)")
+    hw.add_argument("--checklist", action="store_true",
+                    help="ask the manual checks (keyboard backlight, function keys, lid, sound, camera)")
 
     for group, help_text, actions in (
         ("device", "device identity and hardware", {"status": cmd_device_status}),
