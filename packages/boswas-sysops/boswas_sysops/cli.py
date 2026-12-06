@@ -15,7 +15,7 @@ import os
 import sys
 from dataclasses import dataclass
 
-from . import android, apt, audit, firmware, flatpak, maintenance, realm
+from . import android, apt, audit, firmware, flatpak, maintenance, realm, switchuser
 from .context import CancelRequest, Context, stdin_secret, watch_stdin
 from .protocol import EXIT_CODES, Emitter, SysopsError
 from .rootfs import Root
@@ -76,6 +76,10 @@ OPERATIONS = {
                              "Authentication is required to remove this device from its domain."),
     "realm-permit": Operation(realm.permit, False, False, "Choose who of the domain may sign in to this device",
                               "Authentication is required to change who may sign in to this device."),
+    # Allowed for the active session like the read-only operations: it changes nothing of the system and
+    # shows a sign-in screen, and only in front of the caller's own locked session (switchuser.py).
+    "switch-user": Operation(switchuser.switch_user, False, True, "Switch to another person's account",
+                             "Authentication is required to show the sign-in screen for another person."),
 }
 
 

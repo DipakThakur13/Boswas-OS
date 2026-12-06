@@ -41,11 +41,11 @@ CONTRACT_OPERATIONS = {
     "android-runtime-remove": "auth_admin_keep", "android-init": "auth_admin_keep",
     "android-update": "auth_admin_keep", "android-repair": "auth_admin_keep", "android-service": "yes",
     "realm-discover": "yes", "realm-status": "yes", "realm-join": "auth_admin_keep", "realm-leave": "auth_admin_keep",
-    "realm-permit": "auth_admin_keep",
+    "realm-permit": "auth_admin_keep", "switch-user": "yes",
 }
 # Operations whose rows the coordinator adds to section 1 of platform-contracts.md with the ADR of work and
 # school accounts (the documentation is not edited together with the code); remove names as they appear there.
-CONTRACT_PENDING = {"realm-discover", "realm-status", "realm-join", "realm-leave", "realm-permit"}
+CONTRACT_PENDING = {"realm-discover", "realm-status", "realm-join", "realm-leave", "realm-permit", "switch-user"}
 FORBIDDEN_MODULES = {"multiprocessing", "pty", "pexpect", "ctypes", "pickle", "shelve", "marshal", "importlib",
                      "runpy", "code", "codeop", "asyncio", "socket", "urllib", "http", "ftplib", "webbrowser"}
 FORBIDDEN_OS = {"system", "popen", "fork", "forkpty", "execv", "execve", "execl", "execle", "execlp", "execlpe",

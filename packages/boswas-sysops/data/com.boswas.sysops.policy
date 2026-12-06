@@ -267,4 +267,16 @@
     <annotate key="org.freedesktop.policykit.exec.argv1">realm-permit</annotate>
   </action>
 
+  <action id="com.boswas.sysops.switch-user">
+    <description>Switch to another person's account</description>
+    <message>Authentication is required to show the sign-in screen for another person.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">switch-user</annotate>
+  </action>
+
 </policyconfig>

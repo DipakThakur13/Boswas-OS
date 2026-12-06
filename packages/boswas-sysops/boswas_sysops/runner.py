@@ -46,6 +46,7 @@ EXECUTABLES = {
     "modprobe": "/usr/sbin/modprobe",
     "realm": "/usr/sbin/realm",
     "sssctl": "/usr/sbin/sssctl",
+    "loginctl": "/usr/bin/loginctl",
 }
 ALLOWED_PATHS = frozenset(EXECUTABLES.values())
 STATUS_FD_TOKEN = "@STATUS_FD@"
