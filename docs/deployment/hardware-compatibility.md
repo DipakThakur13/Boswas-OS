@@ -135,9 +135,12 @@ Plymouth:
   (through NetworkManager and BlueZ), sound devices (PipeWire), the
   battery and the backlight, cameras (the Camera application, through Qt
   Multimedia) and removable drives (Files, through UDisks2). None of
-  these paths has run on hardware. Printers are not supported in this
-  image: no print service (CUPS) is in the manifest, so the applications'
-  Print dialogs can print to a PDF file only.
+  these paths has run on hardware. Since ADR-0067 the image has CUPS
+  (driverless printers over the network and USB, drivers for common
+  office and label printers), SANE scanners and smart-card readers
+  (pcscd, OpenSC); none has met a real printer, scanner, reader or token.
+  802.1X adapters and Bluetooth devices that pair with a PIN or passkey
+  are handled since ADR-0066, against stand-ins only.
 - **If the graphical login cannot start** (no usable graphics device),
   the login falls back to a text login on the first virtual terminal.
 

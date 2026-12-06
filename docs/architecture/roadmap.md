@@ -26,9 +26,11 @@ review and an integration test all exist.
 | M6 Boswas Store | `boswas-store` client and catalog API; Windows apps through WinCompat manifests | Planned |
 | M7 Update infrastructure | Debian snapshot pinning, dev → qa → stable promotion, staged updates, rollback | Planned |
 | M8 Hardware certification | `boswas hardware test`, `boswas-hardware-profile`, certification levels | Planned |
-| M9 Production signing/release | Key custody, signed artifacts, SBOM, release channels | Planned |
+| M9 Production signing/release | Key custody, signed artifacts, SBOM, release channels | **Tooling implemented in round 8** (ADR-0069): signed repository per channel, signed release files, SBOM, key-custody procedure, policy-chosen channel. Open: the key ceremony, the repository server, signing in the release pipeline, an external security review |
 
 Boswas ID is intentionally deferred (ADR-0015); only interfaces exist.
+Domain accounts on devices and single sign-on for the dashboard exist
+since ADR-0065.
 
 ## Native desktop (Desktop Platform project plan, Draft 1)
 
@@ -107,8 +109,8 @@ screenshot tool; the portal path is not tested).
 | Icons | **Implemented**: Boswas Prism and Boswas Prism Light, 300 designs in 535 files (ADR-0031), including every icon name the system applications, Settings and the Compatibility Manager ask for |
 | Pointer | **Implemented**: Boswas-Cursors, Boswas's own XCursor theme, the default of the compositor, the login screen and every program (ADR-0043). Not yet seen on hardware |
 | Boot screen | **Implemented**: `boswas-bootsplash` (ADR-0029), in the Boswas UI look since ADR-0038, drawn from vectors with motion since ADR-0050. Booted in a virtual machine from the packages (ADR-0044), with the picture before ADR-0050; **not on the image, an encrypted disk or hardware** |
-| System applications | **Implemented, not run on the desktop** (`boswas-apps`, ADR-0040): Files, Terminal, Text Editor, Calculator, Photos, Document Viewer, Archive Manager, Media Player, Camera, Clock, Calendar, Task Manager and a reminders service replace KDE's applications in the image. Open: what each leaves out (ADR-0040), an office suite, a mail client, a print service |
-| Settings | **Implemented against stand-ins** (ADR-0041, ADR-0049): Control Center laid out like Windows 11's Settings, in eleven categories with search and the deep links of earlier versions; native sections for network (VPN and adapters included), Bluetooth, printers, cameras, sound, power, display, night light, mouse, touchpad, keyboard, notifications, multitasking, personalization (accent colour, taskbar, Start, fonts), storage cleanup, troubleshooters, advanced start-up, installed apps, optional features, app permissions, update history, lock and screen timeouts, date and time, region, default and start-up applications, user accounts, accessibility; the clipboard history, desktop icons, wired IP and DNS settings, ejecting USB drives (ADR-0058 to ADR-0061). Open: proxy editing, VPNs that ask for a password (no secret agent), drawing tablets, an automatic suspend time, pausing updates |
+| System applications | **Implemented, not run on the desktop** (`boswas-apps`, ADR-0040): Files, Terminal, Text Editor, Calculator, Photos, Document Viewer, Archive Manager, Media Player, Camera, Clock, Calendar, Task Manager and a reminders service replace KDE's applications in the image. Open: what each leaves out (ADR-0040). LibreOffice, Thunderbird, CUPS and a Scanner application are on the image since ADR-0067 |
+| Settings | **Implemented against stand-ins** (ADR-0041, ADR-0049): Control Center laid out like Windows 11's Settings, in eleven categories with search and the deep links of earlier versions; native sections for network (VPN and adapters included), Bluetooth, printers, cameras, sound, power, display, night light, mouse, touchpad, keyboard, notifications, multitasking, personalization (accent colour, taskbar, Start, fonts), storage cleanup, troubleshooters, advanced start-up, installed apps, optional features, app permissions, update history, lock and screen timeouts, date and time, region, default and start-up applications, user accounts, accessibility; the clipboard history, desktop icons, wired IP and DNS settings, ejecting USB drives (ADR-0058 to ADR-0061). Round 8 added work and school accounts, 802.1X and VPNs typed in, printers and scanners, security keys, web apps, contrast themes and Narrator (ADR-0065 to ADR-0068). Open: proxy editing, drawing tablets, an automatic suspend time, pausing updates |
 
 ### Done since the first version of the native desktop
 
@@ -138,6 +140,11 @@ booted system.
 | The shell's controls that only pretended (new windows, night light, the battery, the lock screen's keys, account pictures, dark mode for GTK programs, Num Lock) and the Windows shortcuts and right-click menus, Ctrl+Alt+Del and Super+P | ADR-0062 |
 | One glass for the shell, the compositor and the applications; live blur on OpenGL ES; icons that grow under the pointer in the shell | ADR-0063 |
 | No full-screen redraws for what appears in front; the snipping overlay, the lock screen's start, Task View and the preparation of the flyouts made cheap; memory given back | ADR-0064 |
+| Work and school accounts, domain sign-in at the login and lock screens, dashboard single sign-on | ADR-0065 |
+| NetworkManager's secret agent, 802.1X, VPNs typed in, Bluetooth PIN pairing, the screen chooser | ADR-0066 |
+| Printing, scanning, smart cards and tokens, LibreOffice, Thunderbird, web apps | ADR-0067 |
+| A screen reader for the whole desktop, contrast themes, colour filters without a GPU | ADR-0068 |
+| Signed-release tooling, SBOM, certificate renewal, audit checkpoints, direct Wine denied, EDR and benchmark checks | ADR-0069 |
 
 ### Planned work on the native desktop
 
@@ -152,22 +159,24 @@ In rough order of what a user misses first:
 2. **Settings**: run every section against the real services, the Users
    page first (AccountsService, polkit, `passwd`), then the pages of
    ADR-0049 (NetworkManager, CUPS, logind, systemd-hostnamed, the Flatpak
-   permission store); then what ADR-0041 and ADR-0049 leave out, among
-   them a secret agent for NetworkManager.
+   permission store), and the pages of round 8 (NetworkManager's
+   secret agent and profiles, cups-pk-helper, realmd on the image); then
+   what ADR-0041 and ADR-0049 leave out.
 3. **System applications**: run every application on the desktop and on
-   real devices (a camera, removable drives, sound);
-   a print service in the image, so that Print reaches a printer; then
-   what ADR-0040 leaves out, by demand.
+   real devices (a camera, removable drives, sound, printers and
+   scanners); then what ADR-0040 leaves out, by demand.
 4. **Screen sharing through the portal**: test `xdg-desktop-portal-wlr`
-   with PipeWire and a browser; a chooser for one monitor or one window.
+   with PipeWire and a browser, and the shell's monitor chooser of
+   ADR-0066; one window needs a newer portal back end.
 5. **Windows applications and X11**: decide whether the WinCompat
    sandbox keeps offering the X11 socket now that the session has an X
    server (ADR-0034), and test Wine on the desktop either way.
 6. **Input**: an input method in the image (Indian and East Asian
-   languages), an on-screen keyboard; pairing Bluetooth devices that need
-   a PIN; enterprise Wi-Fi.
-7. **Accessibility**: screen-reader support in the shell and for what
-   the compositor draws, contrast themes for the shell. Text size, the
+   languages), an on-screen keyboard. (PIN pairing and enterprise Wi-Fi:
+   ADR-0066.)
+7. **Accessibility**: the screen reader and the contrast themes of
+   ADR-0068 on real hardware and the image, speech on the login screen,
+   braille, contrast themes for GTK programs and Firefox. Text size, the
    magnifier, colour filters, sticky and filter keys, always visible
    scroll bars and `reduced_motion` exist (ADR-0049); they have not run on
    real hardware.
@@ -180,9 +189,10 @@ In rough order of what a user misses first:
    GPU.
 10. **Session integration**: fingerprint unlock where policy allows, user
     switching, notifications that survive a restart of the shell.
-11. **Build**: vendored crates for offline builds, an advisory check and an
-    SBOM for the Rust dependencies (ADR-0032); the performance benchmark
-    job of the plan.
+11. **Build**: vendored crates for offline builds, an advisory check for
+    the Rust dependencies (ADR-0032; the SBOM exists since ADR-0069, but
+    `build.sh` does not make it yet); the performance benchmark job of the
+    plan.
 
 ## Decided
 
@@ -208,15 +218,19 @@ In rough order of what a user misses first:
 - **Production WinCompat policy.** The Control Plane's `default` policy
   already uses `UNLISTED_APPS=deny` and `approved tested`. The shipped local
   policy stays permissive for unmanaged alpha devices.
-- **Direct `/usr/bin/wine` use.** Not mediated.
+- **Direct `/usr/bin/wine` use.** Denied outside the sandbox since
+  ADR-0069 (AppArmor, unless policy allows it); a Wine binary a user
+  brings along is not blocked, and the profile has not run with AppArmor
+  enforcing.
 - **Runtime components.** Boswas-packaged dependencies (VC++ runtimes and
   similar) need licensing review before manifests may request them.
 - **Control Plane:**
   - policy hierarchy (group, profile, override) and an organisation model;
   - high availability, and PostgreSQL behind `store.Store`;
-  - certificate renewal before the 365-day device certificates expire (today:
-    re-enrollment);
-  - an external anchor for the audit hash chain.
+  - certificate renewal (done in ADR-0069: renewed over mutual TLS after
+    two thirds of the validity) and an external anchor for the audit hash
+    chain (done in ADR-0069: signed checkpoints, copied to the journal for
+    a SIEM).
 - **Device agent:**
   - TPM-backed credential store;
   - `UPDATE_AGENT` needs a Boswas APT repository (M7) to be useful;
@@ -235,7 +249,8 @@ In rough order of what a user misses first:
   Wine profile exists since M1.
 - Pin the build to a `snapshot.debian.org` timestamp and a builder image
   digest, for bit-for-bit reproducible releases (M7).
-- Sign release artifacts once the release signing key custody is defined (M9).
+- Sign release artifacts: the custody is defined and the tooling exists
+  (ADR-0069); the key ceremony and a repository server remain (M9).
 - Decide whether the live session keeps live-config's passwordless sudo
   (convenient for diagnostics, but too permissive for a production image).
 - Original Boswas Group font file, for UI-wide typography.

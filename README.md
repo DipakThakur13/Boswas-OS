@@ -330,7 +330,7 @@ boswas-compat-report --out ~/report setup.exe   # test a Windows installer, writ
 | Windows compatibility | [docs/compatibility/README.md](docs/compatibility/README.md) |
 | Android applications | [docs/android/README.md](docs/android/README.md) |
 | Privileged helper (boswas-sysops) | [docs/administration/sysops.md](docs/administration/sysops.md) |
-| Platform contracts (sysops, Android, Control Center, the desktop's configuration, control socket and service bridge) | [docs/architecture/platform-contracts.md](docs/architecture/platform-contracts.md) |
+| Platform contracts (sysops, Android, Control Center, the desktop's configuration, control socket and service bridge, the screen reader's keyboard interface, the Control Plane's sign-in and renewal routes, the APT source) | [docs/architecture/platform-contracts.md](docs/architecture/platform-contracts.md) |
 | The Boswas OS experience | [docs/experience/README.md](docs/experience/README.md) |
 | Boswas UI tokens and the Prism palette | [desktop/ui/README.md](desktop/ui/README.md) |
 | The Qt toolkit of the Boswas applications | [desktop/ui/qt/README.md](desktop/ui/qt/README.md) |
