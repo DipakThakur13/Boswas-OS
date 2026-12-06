@@ -274,6 +274,11 @@ check "installer disk-protect: the passphrase reaches the target program, debcon
 		out=\$(PATH='$dp_work/bin':\$PATH DEBIAN_HAS_FRONTEND=1 DEBCONF_REDIR=1 keyed_in_target cat < key 3>fd3) &&
 		[ \"\$out\" = disk-passphrase-of-the-test ] && [ ! -s fd3 ] &&
 		! grep -nE '^[^#]*[^_]in-target [^|]*<' '$BOSWAS_REPO_ROOT/installer/disk-encryption/disk-protect'"
+# Templates go into the running frontend (X_LOADTEMPLATEFILE); debconf-loadtemplate
+# would write them behind its back and the question loop would never end.
+check "installer disk-protect: templates are loaded into the running debconf frontend" \
+	bash -c "f='$BOSWAS_REPO_ROOT/installer/disk-encryption/disk-protect'
+		grep -q '^db_x_loadtemplatefile ' \"\$f\" && ! grep -qE '^[^#]*debconf-loadtemplate' \"\$f\""
 rm -rf "${dp_work:?}"
 # build.sh and build-packages.sh run these scripts directly: they must be
 # executable in the repository (lib.sh is sourced).
