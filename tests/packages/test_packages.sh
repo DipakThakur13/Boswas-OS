@@ -223,6 +223,8 @@ check "boswas-identity: conffiles; pam-auth-update adds the profile and removes 
 check "boswas-identity: home folders 0700 (umask=0077), only under /home; realmd installs nothing; the password service only reaches SSSD" \
 	bash -c "grep -qE '^[[:space:]]+optional[[:space:]]+pam_mkhomedir.so umask=0077$' '$ix/usr/share/pam-configs/boswas-mkhomedir' &&
 		grep -qF 'pam_succeed_if.so quiet home !~ /home/*' '$ix/usr/share/pam-configs/boswas-mkhomedir' &&
+		grep -qF 'pam_succeed_if.so quiet home =~ */..*' '$ix/usr/share/pam-configs/boswas-mkhomedir' &&
+		grep -qx 'OFFLINE_SIGN_IN_DAYS=\"30\"' '$ix/etc/boswas/identity.conf' && grep -qx /etc/boswas/identity.conf '$ictl/conffiles' &&
 		grep -qx 'automatic-install = no' '$ix/etc/realmd.conf' &&
 		test \"\$(grep -v '^#' '$ix/etc/pam.d/boswas-password' | grep -c .)\" = 2 &&
 		grep -qE '^password[[:space:]]+sufficient[[:space:]]+pam_sss.so$' '$ix/etc/pam.d/boswas-password'"
@@ -560,7 +562,7 @@ dpkg-deb -e "$debs/boswas-compat_${BOSWAS_VERSION_ID}_all.deb" "$rc/compat"
 dpkg-deb -e "$debs/boswas-cli_${BOSWAS_VERSION_ID}_all.deb" "$rc/cli"
 check "release: boswas-os writes the Boswas APT source (0755 tool, confined oneshot unit enabled at installation)" \
 	bash -c "test -x '$rx/usr/lib/boswas/apt/boswas-apt-sources' &&
-		grep -qx 'ReadWritePaths=/etc/apt/sources.list.d' '$rx/usr/lib/systemd/system/boswas-apt-sources.service' &&
+		grep -qx 'ReadWritePaths=/etc/apt/sources.list.d /etc/apt/preferences.d' '$rx/usr/lib/systemd/system/boswas-apt-sources.service' &&
 		grep -q \"deb-systemd-helper enable 'boswas-apt-sources.service'\" '$rc/os/postinst'"
 if [ -f "$BOSWAS_REPO_ROOT/config/apt/boswas-archive-keyring.pgp" ]; then
 	check "release: the Boswas archive keyring is shipped (public key, 0644)" \
@@ -574,6 +576,15 @@ check "direct Wine: profile outside /etc/apparmor.d, root helper (0755) and unit
 		test -x '$rx/usr/lib/boswas/compat/boswas-wine-policy' &&
 		grep -qx 'CapabilityBoundingSet=CAP_MAC_ADMIN' '$rx/usr/lib/systemd/system/boswas-wine-policy.service' &&
 		grep -q 'apparmor_parser --remove' '$rc/compat/prerm'"
+# Security review, round 8: logins, cron and at wait for the policy unit; the sandbox profile attaches only at
+# the runner's in-sandbox path (nothing is installed there).
+check "direct Wine: logins, cron and at want the policy unit and start after it (drop-ins); runner not at its sandbox path" \
+	bash -c "for u in systemd-user-sessions cron atd; do
+			grep -qx 'Wants=boswas-wine-policy.service' '$rx/usr/lib/systemd/system/'\$u'.service.d/boswas-wine-policy.conf' &&
+			grep -qx 'After=boswas-wine-policy.service' '$rx/usr/lib/systemd/system/'\$u'.service.d/boswas-wine-policy.conf' || exit 1
+		done
+		! test -e '$rx/run/boswas-winapp' &&
+		grep -q '^profile boswas-winapp /run/boswas-winapp/winapp-exec ' '$rx/etc/apparmor.d/boswas-winapp'"
 if command -v apparmor_parser >/dev/null 2>&1 && [ -e /usr/share/apparmor-features/features ]; then
 	if out="$(apparmor_parser -Q -K -T --base /etc/apparmor.d --features-file /usr/share/apparmor-features/features \
 		"$rx/usr/share/boswas/compat/apparmor/boswas-wine-direct" 2>&1)"; then

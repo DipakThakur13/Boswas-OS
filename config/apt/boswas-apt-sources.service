@@ -7,9 +7,10 @@ ConditionPathExists=/etc/boswas/update.conf
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/boswas/apt/boswas-apt-sources
-# Writes one file in /etc/apt/sources.list.d and nothing else.
+# Writes one file in /etc/apt/sources.list.d and one in /etc/apt/preferences.d
+# (the channel pin), nothing else.
 ProtectSystem=strict
-ReadWritePaths=/etc/apt/sources.list.d
+ReadWritePaths=/etc/apt/sources.list.d /etc/apt/preferences.d
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

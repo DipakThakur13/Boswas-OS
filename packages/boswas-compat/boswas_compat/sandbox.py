@@ -231,6 +231,8 @@ def build_command(*, app_id: str, appdir: Path, session: HostSession, grants: Gr
         for sysdir in ("/sys/class/drm", "/sys/dev/char", *gpu_sysfs_dirs()):
             argv += ["--ro-bind-try", sysdir, sysdir]
 
+    # The runner, at the one path the boswas-winapp AppArmor profile attaches to; it exists only in here.
+    argv += ["--ro-bind", paths.RUNNER_FILE, paths.RUNNER]
     argv += ["--perms", "0700", "--dir", run_dir]
 
     env: dict[str, str] = {}

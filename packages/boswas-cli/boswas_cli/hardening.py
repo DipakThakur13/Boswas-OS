@@ -9,7 +9,8 @@ to are listed in the benchmark document.
   ssh-hardening     if an SSH server is installed: no root or password logins
   core-dumps        no core dumps of set-user-ID programs
   time-sync         a time synchronisation service runs
-  wine-direct       Wine cannot be started outside the boswas-winapp sandbox
+  wine-direct       direct starts of the Wine loaders, outside the boswas-winapp sandbox, are
+                    denied (against casual use; not a boundary: see the check's text)
 """
 
 from __future__ import annotations
@@ -47,6 +48,9 @@ SSHD_DEFAULTS = {"permitrootlogin": "prohibit-password", "passwordauthentication
 TIME_SERVICES = ("systemd-timesyncd.service", "chrony.service", "ntpsec.service", "ntp.service", "openntpd.service")
 WINE_LOADER = "/usr/lib/wine/wine64"
 WINE_DIRECT_PROFILE = "boswas-wine-direct"
+# The sandbox's runner path (boswas-compat paths.RUNNER): the boswas-winapp profile attaches there, so it must
+# exist only inside the sandbox. Nothing creates it on the host; only root could.
+WINAPP_RUNNER_SANDBOX_DIR = "/run/boswas-winapp"
 COMPAT_POLICIES = ("/var/lib/boswas/compat/policy.conf", "/etc/boswas/compat/policy.conf")
 APPARMOR_PROFILES = "/sys/kernel/security/apparmor/profiles"
 
@@ -234,6 +238,12 @@ def direct_wine_allowed() -> bool:
     return False
 
 
+# What PASS means, and what it does not (security review, round 8): AppArmor attaches by the path executed.
+WINE_DIRECT_GUARDS = ("denied: the Wine loaders started directly (wine, a script, the runner outside its sandbox) "
+                      "stop at once. This stops casual use, not a determined user: Wine started through the "
+                      "dynamic loader (ld.so), in a user namespace, or from a copy is not blocked")
+
+
 def wine_direct():
     from .checks import INFO, PASS, UNKNOWN, WARN
     cid, title = "wine-direct", "Wine outside the sandbox"
@@ -250,7 +260,11 @@ def wine_direct():
         if name == WINE_DIRECT_PROFILE:
             mode = mode.strip("()")
             if mode == "enforce":
-                return _check(cid, "security", title, PASS, "denied: Windows programs run only through boswas-winapp")
+                if system.sysroot_path(WINAPP_RUNNER_SANDBOX_DIR).exists():
+                    return _check(cid, "security", title, WARN, f"{WINAPP_RUNNER_SANDBOX_DIR} exists outside the "
+                                                                "sandbox: a program started from there runs Wine "
+                                                                "confined by boswas-winapp, not denied")
+                return _check(cid, "security", title, PASS, WINE_DIRECT_GUARDS)
             return _check(cid, "security", title, WARN, f"boswas-wine-direct profile in {mode} mode (not enforcing)")
     if system.is_live_session():
         return _check(cid, "security", title, INFO, "live session: AppArmor profiles are not loaded on live media",

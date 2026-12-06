@@ -15,6 +15,8 @@ message, Cancel, and afterwards the outcome with Retry when useful.
 
 from __future__ import annotations
 
+import dataclasses
+
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QPushButton, QWidget
 
@@ -100,7 +102,16 @@ class JobController(QObject):
         if running is not self.current:
             return
         self.current = None
-        self.last = (running.spec, outcome, running.on_done)
+        kept = running.spec
+        if kept.secret:
+            # The secret (realm-join's password) is not kept once the operation has ended: the finished
+            # operation is remembered without it, and its Try Again is the page's to offer (it asks again).
+            kept = dataclasses.replace(kept, secret="")
+            outcome_kept = dataclasses.replace(outcome, retryable=False)
+        else:
+            outcome_kept = outcome
+        running.spec = kept
+        self.last = (kept, outcome_kept, running.on_done)
         self.changed.emit()
         self.finished.emit(running.spec, outcome)
         if running.on_done is not None:

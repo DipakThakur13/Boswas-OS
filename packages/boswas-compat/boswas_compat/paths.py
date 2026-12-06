@@ -16,7 +16,12 @@ from pathlib import Path
 # helper. The AppArmor profile only grants this sandbox view.
 VIEW_ROOT = "/var/lib/boswas/wine"
 
-RUNNER = "/usr/lib/boswas/compat/winapp-exec"
+# The in-sandbox runner is installed at RUNNER_FILE; bubblewrap binds it, read-only, to RUNNER, a path that
+# exists only inside the sandbox (nothing creates /run/boswas-winapp on the host, and only root could). The
+# boswas-winapp AppArmor profile attaches to RUNNER, so the runner started on the host stays unconfined: it
+# refuses to start Wine (REQUIRE_APPARMOR), and the loaders it would start enter boswas-wine-direct.
+RUNNER_FILE = "/usr/lib/boswas/compat/winapp-exec"
+RUNNER = "/run/boswas-winapp/winapp-exec"
 APPARMOR_PROFILE = "boswas-winapp"
 BWRAP = "/usr/bin/bwrap"
 

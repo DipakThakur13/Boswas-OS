@@ -33,8 +33,8 @@ PKG = HERE.parents[1]
 REPO = HERE.parents[3]
 sys.path.insert(0, str(PKG))
 
-from boswas_compat import ops, paths, winedirect  # noqa: E402
-from boswas_compat.policy import Policy  # noqa: E402
+from boswas_compat import ops, paths, sandbox, winedirect  # noqa: E402
+from boswas_compat.policy import Grants, Policy  # noqa: E402
 
 PROFILE = REPO / "security/apparmor/boswas-wine-direct"
 WINAPP_PROFILE = REPO / "compatibility/policies/apparmor/boswas-winapp"
@@ -194,13 +194,56 @@ class ProfileTests(unittest.TestCase):
         text = WINAPP_PROFILE.read_text()
         for loader in ("/usr/lib/wine/wine64", "/usr/lib/wine/wine", "/usr/lib/wine/wineserver64"):
             self.assertRegex(text, rf"(?m)^\s*{re.escape(loader)} mrix,$")
-        self.assertRegex(text, r"(?m)^profile boswas-winapp /usr/lib/boswas/compat/winapp-exec ")
+        self.assertRegex(text, rf"(?m)^profile boswas-winapp {re.escape(paths.RUNNER)} ")
+
+    def test_the_sandbox_profile_attaches_only_where_the_runner_exists_inside_the_sandbox(self):
+        """Security review, round 8 (office-release finding 2): the profile attached to the installed runner, so
+        anyone could run /usr/lib/boswas/compat/winapp-exec on the host, enter boswas-winapp and start Wine with
+        "ix", past boswas-wine-direct and past the sandbox. Now it attaches only to a path that bubblewrap
+        creates inside the sandbox, and the installed file is not there."""
+        header = re.search(r"(?m)^profile boswas-winapp (\S+) flags=\(attach_disconnected\) \{$",
+                           WINAPP_PROFILE.read_text())
+        self.assertIsNotNone(header)
+        attachment = header.group(1)
+        self.assertEqual(attachment, paths.RUNNER)
+        self.assertNotEqual(attachment, paths.RUNNER_FILE)
+        # On the host the attachment path lies below /run, which only root can write, in a directory nothing on
+        # the host creates; the package installs the runner elsewhere and nothing below /run.
+        self.assertEqual(attachment, "/run/boswas-winapp/winapp-exec")
+        rules = (PKG / "debian/rules").read_text()
+        self.assertIn(f"$(PKG){paths.RUNNER_FILE}", rules)
+        self.assertNotIn("$(PKG)/run", rules)
+        self.assertNotIn(paths.RUNNER_FILE + " ", WINAPP_PROFILE.read_text().split("{", 1)[1],
+                         "no rule of the profile names the installed runner")
+        # The sandbox binds the installed runner read-only at the attachment path and starts it there.
+        session = sandbox.HostSession(uid=4242, username="u", home=Path("/home/u"))
+        argv = sandbox.build_command(app_id="com.example.app", appdir=Path("/home/u/app"), session=session,
+                                     grants=Grants(), runtime=sandbox.Runtime(),
+                                     command=["/usr/lib/wine/wine64", "app.exe"])
+        binds = [argv[i:i + 3] for i, a in enumerate(argv) if a in ("--bind", "--ro-bind", "--dev-bind")]
+        self.assertIn(["--ro-bind", paths.RUNNER_FILE, paths.RUNNER], binds)
+        self.assertEqual(argv[argv.index("--") + 1:], [paths.RUNNER, "/usr/lib/wine/wine64", "app.exe"])
+
+    def test_the_runner_started_on_the_host_refuses(self):
+        """Unconfined (as it is on the host now), the runner starts nothing: REQUIRE_APPARMOR."""
+        runner = REPO / "compatibility/runners/winapp-exec"
+        proc = subprocess.run(["sh", str(runner), "/bin/echo", "started"], capture_output=True, text=True,
+                              check=False, env={"PATH": "/usr/bin:/bin"})
+        self.assertEqual(proc.returncode, 77, proc.stderr)
+        self.assertNotIn("started", proc.stdout)
+        self.assertIn("refused", proc.stderr)
+
+    def test_the_profiles_say_what_they_do_not_guard(self):
+        text = PROFILE.read_text()
+        for words in ("not a", "security boundary", "dynamic loader", "user namespaces", "copied"):
+            self.assertIn(words, text)
 
     def test_the_unit_runs_the_helper_before_logins_with_one_capability(self):
         unit = UNIT.read_text()
         for line in ("Type=oneshot", "ExecStart=/usr/lib/boswas/compat/boswas-wine-policy", "After=apparmor.service",
-                     "Before=systemd-user-sessions.service", "CapabilityBoundingSet=CAP_MAC_ADMIN",
-                     "NoNewPrivileges=yes", "PrivateNetwork=yes", "WantedBy=multi-user.target"):
+                     "Before=systemd-user-sessions.service cron.service atd.service",
+                     "CapabilityBoundingSet=CAP_MAC_ADMIN", "NoNewPrivileges=yes", "PrivateNetwork=yes",
+                     "WantedBy=multi-user.target"):
             self.assertIn(line + "\n", unit)
         rules = (PKG / "debian/rules").read_text()
         self.assertIn("$(SHARE)/apparmor/boswas-wine-direct", rules)
@@ -208,15 +251,40 @@ class ProfileTests(unittest.TestCase):
         prerm = (PKG / "debian/boswas-compat.prerm").read_text()
         self.assertIn('/usr/sbin/apparmor_parser --remove "$profile"', prerm)
 
+    def test_logins_cron_and_at_always_wait_for_the_policy(self):
+        """Security review, round 8: the ordering was only Before= in this unit (no effect if it is not in the same
+        start-up transaction) and cron, whose @reboot jobs run users' programs, was not ordered after it.
+        Drop-ins pull it in and order those units after it; Wants=, so a failure does not lock everyone out."""
+        drop_in = (PKG / "systemd/boswas-wine-policy-order.conf").read_text()
+        lines = [line for line in drop_in.splitlines() if line and not line.startswith("#")]
+        self.assertEqual(lines, ["[Unit]", "Wants=boswas-wine-policy.service", "After=boswas-wine-policy.service"])
+        rules = (PKG / "debian/rules").read_text()
+        self.assertIn("for unit in systemd-user-sessions cron atd; do", rules)
+        self.assertIn("install -D -m 0644 systemd/boswas-wine-policy-order.conf \\\n"
+                      "\t\t\t$(PKG)/usr/lib/systemd/system/$$unit.service.d/boswas-wine-policy.conf", rules)
+
+    @unittest.skipUnless(shutil.which("systemd-analyze"), "systemd-analyze is not installed")
+    def test_the_unit_files_parse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("boswas-wine-policy.service",):
+                shutil.copy(PKG / "systemd" / name, Path(tmp) / name)
+            proc = subprocess.run(["systemd-analyze", "verify", "--man=no", str(Path(tmp) / UNIT.name)],
+                                  capture_output=True, text=True, check=False)
+        problems = [line for line in proc.stderr.splitlines()
+                    if UNIT.name in line and "boswas-wine-policy is not executable" not in line
+                    and "Command /usr/lib/boswas/compat/boswas-wine-policy" not in line]
+        self.assertEqual(problems, [])
+
     @unittest.skipUnless(shutil.which("apparmor_parser") and Path("/etc/apparmor.d/tunables/global").is_file(),
                          "apparmor_parser and the AppArmor base files are not installed")
-    def test_the_profile_compiles(self):
+    def test_the_profiles_compile(self):
         args = ["apparmor_parser", "-Q", "-K", "-T", "--base", "/etc/apparmor.d"]
         features = Path("/usr/share/apparmor-features/features")
         if features.is_file():
             args += ["--features-file", str(features)]
-        proc = subprocess.run(args + [str(PROFILE)], capture_output=True, text=True, check=False)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        for profile in (PROFILE, WINAPP_PROFILE):
+            proc = subprocess.run(args + [str(profile)], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, f"{profile.name}: {proc.stderr}")
 
 
 @unittest.skipUnless(os.environ.get("BOSWAS_WINE_DIRECT_LIVE") == "1" and os.geteuid() == 0

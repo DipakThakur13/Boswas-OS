@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cp_testlib import ADMIN, ControlPlaneCase, csr, enrollment_request  # noqa: E402
 
 from boswas_cp import store as store_module  # noqa: E402
-from boswas_cp.pki import certificate_der, fingerprint_pem  # noqa: E402
+from boswas_cp.pki import certificate_der, fingerprint_der, fingerprint_pem  # noqa: E402
 from boswas_cp.service import ServiceError  # noqa: E402
 from boswas_cp.store import Store  # noqa: E402
 
@@ -97,6 +97,23 @@ class RenewalTests(ControlPlaneCase):
         self.assertEqual(code_of(lambda: self.renew(csr_pem="not a csr")), "INVALID_CSR")
         self.assertEqual(self.events("CERTIFICATE_RENEWED"), [])
 
+    def test_the_same_key_in_another_encoding_is_still_the_same_key(self):
+        """The check compares the keys, not their text: a compressed EC point or explicit curve parameters are the
+        same key (security review, round 8: identity finding 8)."""
+        key = self.tmp / f"{self.device_id}.key"
+        for form in (["-conv_form", "compressed"], ["-param_enc", "explicit"],
+                     ["-conv_form", "compressed", "-param_enc", "explicit"]):
+            with self.subTest(form=form):
+                other = self.tmp / "same-key-other-encoding.key"
+                subprocess.run(["openssl", "ec", "-in", str(key), *form, "-out", str(other)], check=True,
+                               capture_output=True)
+                request = subprocess.run(["openssl", "req", "-new", "-key", str(other), "-subj", "/CN=x"],
+                                         capture_output=True, text=True, check=True).stdout
+                self.assertEqual(code_of(lambda: self.renew(csr_pem=request)), "KEY_REUSED")
+        self.assertEqual(self.events("CERTIFICATE_RENEWED"), [])
+        self.renew()                                       # a new key still renews
+        self.assertEqual(len(self.events("CERTIFICATE_RENEWED")), 1)
+
     def test_expired_retired_and_foreign_requests_are_refused(self):
         self.assertEqual(code_of(lambda: self.renew(device_id=str(uuid.uuid4()))), "DEVICE_MISMATCH")
         self.assertEqual(code_of(lambda: self.renew(extra_field="x")), "PRIVACY_VIOLATION")
@@ -108,6 +125,63 @@ class RenewalTests(ControlPlaneCase):
         self.clock[0] = saved
         self.cp.retire_device(ADMIN, self.device_id)
         self.assertEqual(code_of(lambda: self.renew()), "DEVICE_RETIRED")
+
+    def renewal_racing(self, presented, meanwhile):
+        """A renewal that passed the certificate check, with ``meanwhile`` run before its registry update (in the
+        window of the openssl calls, as two request threads of the server can interleave)."""
+        device = self.cp.device_for_certificate(presented, self.device_id)
+        original = self.cp.pki.csr_reuses_key
+
+        def interleave(*args, **kwargs):
+            meanwhile()
+            return original(*args, **kwargs)
+        self.cp.pki.csr_reuses_key = interleave
+        try:
+            return code_of(lambda: self.cp.renew_certificate(device, presented, self.renewal()))
+        finally:
+            self.cp.pki.csr_reuses_key = original
+
+    def test_a_renewal_in_flight_cannot_undo_a_re_enrollment(self):
+        """A thief holding the device's key and certificate keeps renewing; the administrator re-enrolls the real
+        device to end the stolen certificate. A renewal that was already past the certificate check must not
+        replace the re-enrolled certificate (security review, round 8: identity finding 1)."""
+        stolen, real = self.cert, {}
+
+        def re_enroll():
+            result = self.cp.enroll(enrollment_request(self.token(device_id=self.device_id), self.tmp,
+                                                       device_id=self.device_id))
+            real["der"] = certificate_der(result["certificate_pem"])
+        self.assertEqual(self.renewal_racing(stolen, re_enroll), "CERTIFICATE_REVOKED")
+        self.assertEqual(self.cp.device_for_certificate(real["der"], self.device_id)["device_id"], self.device_id,
+                         "the re-enrolled device keeps working")
+        self.assertEqual(code_of(lambda: self.cp.device_for_certificate(stolen, self.device_id)), "CERTIFICATE_REVOKED")
+        row = self.device(self.device_id)
+        self.assertEqual(row["certificate_fingerprint"], fingerprint_der(real["der"]))
+        self.assertIsNone(row["previous_certificate_fingerprint"])
+        self.assertEqual(self.events("CERTIFICATE_RENEWED"), [])
+        refused = [e for e in self.events("SECURITY_EVENT") if e["detail"].get("action") == "certificate renewal refused"]
+        self.assertEqual(len(refused), 1)
+        self.assertEqual(refused[0]["detail"]["presented"], fingerprint_der(stolen)[:16])
+        self.assertTrue(self.cp.verify_events()["valid"])
+
+    def test_a_renewal_in_flight_cannot_revive_a_certificate_the_device_replaced(self):
+        """The old certificate ends when the device first uses its new one; a renewal with the old certificate that
+        was already past the check must not bring it back as the hand-over certificate."""
+        new = certificate_der(self.renew()["certificate_pem"])
+
+        def device_uses_new():
+            self.cp.device_for_certificate(new, self.device_id)
+        self.assertEqual(self.renewal_racing(self.cert, device_uses_new), "CERTIFICATE_REVOKED")
+        self.assertEqual(self.cp.device_for_certificate(new, self.device_id)["device_id"], self.device_id)
+        self.assertEqual(code_of(lambda: self.cp.device_for_certificate(self.cert, self.device_id)),
+                         "CERTIFICATE_REVOKED")
+        self.assertEqual(self.device(self.device_id)["certificate_fingerprint"], fingerprint_der(new))
+        self.assertEqual(len(self.events("CERTIFICATE_RENEWED")), 1)
+
+    def test_a_retired_device_cannot_renew_in_flight(self):
+        self.assertEqual(self.renewal_racing(self.cert, lambda: self.cp.retire_device(ADMIN, self.device_id)),
+                         "DEVICE_RETIRED")
+        self.assertEqual(self.events("CERTIFICATE_RENEWED"), [])
 
     def test_enrolling_again_ends_a_pending_hand_over(self):
         self.renew()

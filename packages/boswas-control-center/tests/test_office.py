@@ -188,19 +188,49 @@ class SecurityKeysParsersTest(unittest.TestCase):
                 return SimpleNamespace(st_uid=uid, st_mode=mode if path.endswith(".so") else 0o40755)
             return call
 
+        same = lambda path: path                            # noqa: E731 (no links: the path is its own target)
         good = "/opt/WatchData/ProxKey/lib/libwdpkcs_SignatureP11.so"
-        self.assertEqual(securitykeys.check_module_path(good, lstat=fake(), stat_follow=fake()), good)
+        self.assertEqual(securitykeys.check_module_path(good, lstat=fake(), stat_follow=fake(), realpath=same), good)
         self.assertEqual(securitykeys.module_name_for(good), "libwdpkcs_signaturep11")
         for bad, why in (("relative/lib.so", "a file ending"), ("/home/a/lib.so", "installed in the system"),
                          ("/usr/lib/../../home/a/x.so", "a file ending"), ("/usr/lib/x.txt", "a file ending")):
             with self.assertRaises(ValueError, msg=bad) as caught:
-                securitykeys.check_module_path(bad, lstat=fake(), stat_follow=fake())
+                securitykeys.check_module_path(bad, lstat=fake(), stat_follow=fake(), realpath=same)
             self.assertIn(why, str(caught.exception))
         with self.assertRaises(ValueError):
-            securitykeys.check_module_path(good, lstat=fake(), stat_follow=fake(uid=1000))
+            securitykeys.check_module_path(good, lstat=fake(), stat_follow=fake(uid=1000), realpath=same)
         with self.assertRaises(ValueError):
-            securitykeys.check_module_path(good, lstat=fake(), stat_follow=fake(mode=0o100777))
+            securitykeys.check_module_path(good, lstat=fake(), stat_follow=fake(mode=0o100777), realpath=same)
         self.assertEqual(securitykeys.module_file_text(good).splitlines()[-1], f"module: {good}")
+
+
+    def test_a_linked_module_is_registered_by_its_resolved_path(self):
+        """Security review, round 8 (office-release finding 3): the file and folders checked were the link's
+        target's, but the module file named the link, which someone else could re-point later if its folder is
+        theirs to write (here: a world-writable vendor folder below /opt)."""
+        library = "/usr/lib/x86_64-linux-gnu/vendor/libtoken.so.1"
+        link = "/opt/vendor/lib/libtoken.so"
+
+        def lstat(path):
+            if path == link:
+                return SimpleNamespace(st_uid=1000, st_mode=stat.S_IFLNK | 0o777)
+            return SimpleNamespace(st_uid=0, st_mode=0o100755 if path == library else 0o40755)
+
+        def stat_follow(path):
+            if path == "/opt/vendor/lib":
+                return SimpleNamespace(st_uid=0, st_mode=0o40777)        # writable by everyone, no sticky bit
+            return SimpleNamespace(st_uid=0, st_mode=0o100755 if path in (library, link) else 0o40755)
+
+        resolved = securitykeys.check_module_path(link, lstat=lstat, stat_follow=stat_follow,
+                                                  realpath=lambda path: library if path == link else path)
+        self.assertEqual(resolved, library)
+        self.assertEqual(securitykeys.module_file_text(resolved).splitlines()[-1], f"module: {library}")
+        self.assertNotIn(link, securitykeys.module_file_text(resolved))
+        # A link that leads out of the system's library folders, or to something that is not a plain file.
+        for target in ("/home/u/evil.so", "/tmp/x.so", "/usr/lib/../../home/u/x.so"):
+            with self.assertRaises(ValueError, msg=target):
+                securitykeys.check_module_path(link, lstat=lstat, stat_follow=stat_follow,
+                                               realpath=lambda path, t=target: t if path == link else path)
 
 
 class WebAppsTest(unittest.TestCase):

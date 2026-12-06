@@ -13,6 +13,7 @@ Run: python3 -B -m unittest discover -s tests -v
 from __future__ import annotations
 
 import configparser
+import fnmatch
 import re
 import unicodedata
 import unittest
@@ -46,12 +47,40 @@ class PamProfileTest(unittest.TestCase):
         self.assertEqual(self.fields["Session-Type"], "Additional")
         self.assertEqual(self.fields["Session-Interactive-Only"], "yes")
         modules = [line.split() for line in self.fields["Session"].splitlines()]
-        # Never a folder outside /home (nobody's /nonexistent, a service's home): the check skips mkhomedir.
-        self.assertEqual(modules, [["[success=1", "default=ignore]", "pam_succeed_if.so", "quiet", "home", "!~",
+        # Never a folder outside /home (nobody's /nonexistent, a service's home), and never a path that leaves
+        # /home again with "..": the checks skip mkhomedir.
+        self.assertEqual(modules, [["[success=2", "default=ignore]", "pam_succeed_if.so", "quiet", "home", "!~",
                                     "/home/*"],
+                                   ["[success=1", "default=ignore]", "pam_succeed_if.so", "quiet", "home", "=~",
+                                    "*/..*"],
                                    ["optional", "pam_mkhomedir.so", "umask=0077"]])
-        umask = int(modules[1][2].split("=")[1], 8)
+        umask = int(modules[2][2].split("=")[1], 8)
         self.assertEqual(0o777 & ~umask, 0o700, "a new home folder is 0700")
+
+    def mkhomedir_runs_for(self, home: str) -> bool:
+        """The profile's session stack run for a home folder: pam_succeed_if's globs match like fnmatch(3) without
+        flags ("*" also matches "/", as Python's fnmatchcase); success=N skips the next N lines."""
+        modules = [line.split() for line in self.fields["Session"].splitlines()]
+        index = 0
+        while index < len(modules):
+            words = modules[index]
+            if "pam_mkhomedir.so" in words:
+                return True
+            field, operator, pattern = words[-3:]
+            self.assertEqual(field, "home")
+            matched = fnmatch.fnmatchcase(home, pattern)
+            succeeded = matched if operator == "=~" else not matched
+            jump = int(words[0].split("=")[1]) if succeeded else 0
+            index += 1 + jump
+        return False
+
+    def test_home_folders_outside_home_are_never_created(self):
+        """Security review, round 8 (identity finding 6): pam_succeed_if's glob let /home/../etc/x through."""
+        self.assertTrue(self.mkhomedir_runs_for("/home/alice@corp.example.com"))
+        self.assertTrue(self.mkhomedir_runs_for("/home/a..b@corp.example.com"), "two dots in a name are fine")
+        for home in ("/home/../etc/cron.d", "/home/x/../../root", "/home/..", "/var/lib/svc", "/nonexistent",
+                     "/", "/homeless/x"):
+            self.assertFalse(self.mkhomedir_runs_for(home), home)
 
     def test_nothing_but_the_session_is_touched(self):
         for field in self.fields:
@@ -80,6 +109,20 @@ class RealmdSettingsTest(unittest.TestCase):
         self.assertEqual(set(config.sections()), {"service", "active-directory", "users"})
 
 
+class IdentitySettingsTest(unittest.TestCase):
+    def test_offline_sign_in_ends_after_thirty_days_by_default(self):
+        """Security review, round 8 (identity finding 7): read by boswas-sysops' realm-join (realm.offline_days)."""
+        values = {}
+        for line in (DATA / "identity.conf").read_text(encoding="utf-8").splitlines():
+            if line.strip() and not line.startswith("#"):
+                key, _, value = line.partition("=")
+                values[key] = value
+        self.assertEqual(values, {"OFFLINE_SIGN_IN_DAYS": '"30"'})
+        sysops = (PACKAGE.parent / "boswas-sysops/boswas_sysops/realm.py").read_text(encoding="utf-8")
+        self.assertIn('IDENTITY_CONF = "/etc/boswas/identity.conf"', sysops)
+        self.assertIn("DEFAULT_OFFLINE_DAYS = 30", sysops)
+
+
 class PasswordServiceTest(unittest.TestCase):
     def test_only_a_domain_password_can_be_changed(self):
         lines = [line.split() for line in (DATA / "boswas-password.pam").read_text(encoding="utf-8").splitlines()
@@ -98,6 +141,7 @@ class PackagingTest(unittest.TestCase):
             ("0644", "data/boswas-mkhomedir", "/usr/share/pam-configs/boswas-mkhomedir"),
             ("0644", "data/realmd.conf", "/etc/realmd.conf"),
             ("0644", "data/boswas-password.pam", "/etc/pam.d/boswas-password"),
+            ("0644", "data/identity.conf", "/etc/boswas/identity.conf"),
         ]))
         self.assertEqual({p.name for p in DATA.iterdir()}, {Path(i[1]).name for i in installs})
 

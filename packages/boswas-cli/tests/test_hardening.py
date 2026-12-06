@@ -165,6 +165,16 @@ class WineDirectTests(Base):
             self.assertEqual(hardening.wine_direct().status, "WARN", "profile not loaded")
             self.write("/sys/kernel/security/apparmor/profiles", "boswas-wine-direct (enforce)\n")
             self.assertEqual(hardening.wine_direct().status, "PASS")
+            # What PASS guards and what it does not (security review, round 8: office-release finding 2).
+            detail = hardening.wine_direct().detail
+            for words in ("casual use", "not a determined user", "dynamic loader (ld.so)", "user namespace"):
+                self.assertIn(words, detail)
+            # The sandbox runner's path on the host would let anyone start Wine under boswas-winapp.
+            self.write("/run/boswas-winapp/winapp-exec", "#!/bin/sh\n")
+            self.assertEqual(hardening.wine_direct().status, "WARN")
+            self.assertIn("/run/boswas-winapp exists outside the sandbox", hardening.wine_direct().detail)
+            os.remove(self.root / "run/boswas-winapp/winapp-exec")
+            os.rmdir(self.root / "run/boswas-winapp")
             self.write("/sys/kernel/security/apparmor/profiles", "boswas-wine-direct (complain)\n")
             self.assertEqual(hardening.wine_direct().status, "WARN")
         self.write("/etc/boswas/compat/policy.conf", 'DIRECT_WINE="allow"\n')

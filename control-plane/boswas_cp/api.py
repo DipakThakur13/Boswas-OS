@@ -260,7 +260,7 @@ class Api:
         if self.limiter.blocked(req.client):
             return error(429, "TOO_MANY_ATTEMPTS", "too many failed authentication attempts")
         try:
-            url, binding = self.oidc.start()
+            url, binding = self.oidc.start(req.client)
         except oidc.OidcError as exc:
             return self._oidc_failed(req, exc)
         return Response(302, headers={"Location": url, "Set-Cookie": self.set_cookie(
@@ -278,8 +278,12 @@ class Api:
                                                           self.cookie(req, oidc.STATE_COOKIE))
         except oidc.OidcError as exc:
             return self._oidc_failed(req, exc)
+        # The provider's stable account (issuer and subject): display claims can be edited and shared. The issuer
+        # is an https URL without a fragment, so the first "#" ends it.
+        issuer, _sep, subject = session.subject.partition("#")
         self.cp.record("OPERATOR_CHANGED", actor=session.actor, detail={"action": "signed-in", "method": "oidc",
-                                                                       "role": session.role})
+                                                                       "role": session.role, "issuer": issuer,
+                                                                       "subject": subject})
         return Response(302, headers={"Location": "/#/signed-in", "Set-Cookie": self.set_cookie(
             oidc.HANDOFF_COOKIE, handoff, "/api/v1/auth/oidc/session", int(oidc.HANDOFF_TTL), "Strict")})
 

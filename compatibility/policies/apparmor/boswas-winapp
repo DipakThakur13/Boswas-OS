@@ -2,12 +2,17 @@
 #
 # Installed as /etc/apparmor.d/boswas-winapp by boswas-compat.
 #
-# Attaches to the in-sandbox runner /usr/lib/boswas/compat/winapp-exec, which
-# boswas-winapp starts inside a bubblewrap sandbox. The runner, the Wine
-# loaders (64-bit, and 32-bit for x86 programs), wineserver and every Windows
-# process inherit this profile, and the
-# runner refuses to start Wine unless it is enforcing (policy
-# REQUIRE_APPARMOR). Running /usr/bin/wine directly is not affected.
+# Attaches to the in-sandbox runner at /run/boswas-winapp/winapp-exec, a path
+# that exists only inside the bubblewrap sandbox: boswas-winapp binds the
+# installed runner (/usr/lib/boswas/compat/winapp-exec) there, read-only.
+# Nothing creates /run/boswas-winapp on the host (only root could), so the
+# runner started on the host is not confined by this profile: it refuses to
+# start Wine (REQUIRE_APPARMOR), and the loaders it would start enter
+# boswas-wine-direct instead. Inside the sandbox the runner, the Wine loaders
+# (64-bit, and 32-bit for x86 programs), wineserver and every Windows process
+# inherit this profile, and the runner refuses to start Wine unless it is
+# enforcing (policy REQUIRE_APPARMOR). Running /usr/bin/wine directly is
+# denied by boswas-wine-direct, not by this profile.
 #
 # Two layers (docs/compatibility/README.md, "Security model"):
 #   bubblewrap  decides per application what exists in the sandbox: the
@@ -45,7 +50,7 @@ abi <abi/4.0>,
 
 include <tunables/global>
 
-profile boswas-winapp /usr/lib/boswas/compat/winapp-exec flags=(attach_disconnected) {
+profile boswas-winapp /run/boswas-winapp/winapp-exec flags=(attach_disconnected) {
   include <abstractions/base>
   include <abstractions/fonts>
   include <abstractions/nameservice>
@@ -60,7 +65,7 @@ profile boswas-winapp /usr/lib/boswas/compat/winapp-exec flags=(attach_disconnec
   include <abstractions/ssl_certs>
 
   # --- Runner and Wine runtime (Debian packages, read-only) -----------------
-  /usr/lib/boswas/compat/winapp-exec r,
+  /run/boswas-winapp/winapp-exec r,
   /usr/bin/dash mrix,
   /usr/lib/wine/wine64 mrix,
   /usr/lib/wine/wineserver64 mrix,

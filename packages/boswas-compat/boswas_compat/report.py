@@ -39,6 +39,13 @@ Linux device must be supported by Linux itself).
 Every program is started from a fixed argument list, without a shell; the
 installer path and the application name are checked first. Run it as the
 desktop user, not as root.
+
+What the tested application can write is not trusted: the prefix's .sys
+files are opened without following links or blocking (a FIFO or a link is
+skipped), the compositor writes the screenshot into the private run
+directory (0700), and every file of the report folder is created under a
+new random name (O_EXCL, O_NOFOLLOW) and renamed into place, so a link left
+in the folder is replaced, never written through.
 """
 
 from __future__ import annotations
@@ -54,6 +61,7 @@ import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -75,6 +83,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._+()-]{0,79}$")
 # Wine's own drivers carry one of these markers in their PE file: they are not the application's.
 WINE_MARKERS = (b"Wine builtin DLL", b"Wine placeholder DLL")
 MAX_DRIVER_SCAN = 20000
+MAX_SCREENSHOT = 64 * 1024 * 1024
 COMPOSITOR_CONFIG = """# A private Boswas compositor for boswas-compat-report: headless, trusting its own clients
 [policy]
 privileged_protocols = "all"
@@ -276,8 +285,39 @@ class PrivateDesktop:
         return [w for w in data if isinstance(w, dict)] if isinstance(data, list) else []
 
     def screenshot(self, path: str) -> bool:
-        answer = self.call("screenshot", path=path)
-        return bool(answer.get("ok")) and os.path.isfile(path)
+        """A picture of the screen at ``path``. The compositor writes it into the private run directory (0700,
+        which nothing in the test's sandbox can reach); it is then copied to ``path`` without following a link
+        there (create_exclusive)."""
+        self._next_shot = getattr(self, "_next_shot", 0) + 1
+        private = os.path.join(self.run_dir, f"screenshot-{self._next_shot}.png")
+        answer = self.call("screenshot", path=private)
+        if not answer.get("ok"):
+            return False
+        try:
+            fd = os.open(private, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except OSError:
+            return False
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_SCREENSHOT:
+                return False
+            data = b""
+            while len(data) <= MAX_SCREENSHOT:
+                chunk = os.read(fd, 1024 * 1024)
+                if not chunk:
+                    break
+                data += chunk
+        finally:
+            os.close(fd)
+            try:
+                os.unlink(private)
+            except OSError:
+                pass
+        try:
+            create_exclusive(Path(path), data)
+        except OSError:
+            return False
+        return True
 
     def stop(self) -> None:
         for closing in (self._file, self._socket):
@@ -314,11 +354,20 @@ def kernel_drivers(prefix: str) -> list[str]:
             if not name.casefold().endswith(".sys"):
                 continue
             path = os.path.join(folder, name)
+            # The application under test made these files: never follow a link, never wait on a FIFO or a
+            # device, read only regular files.
             try:
-                with open(path, "rb") as handle:
-                    head = handle.read(4096)
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOCTTY)
             except OSError:
                 continue
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    continue
+                head = os.read(fd, 4096)
+            except OSError:
+                continue
+            finally:
+                os.close(fd)
             if head[:2] == b"MZ" and not any(marker in head for marker in WINE_MARKERS):
                 found.append(os.path.relpath(path, root))
     return sorted(found)[:50]
@@ -467,9 +516,26 @@ def write_report(out: Path, rows: list[dict], about: dict) -> None:
 
 
 def _atomic(path: Path, text: str) -> None:
-    temporary = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    temporary.write_text(text, encoding="utf-8")
-    os.replace(temporary, path)
+    create_exclusive(path, text.encode("utf-8"))
+
+
+def create_exclusive(path: Path, data: bytes) -> None:
+    """Write ``path`` (0644) through a new file of a random name, created with O_EXCL and O_NOFOLLOW, then
+    renamed over ``path``: a link at either name is never followed (rename replaces the link itself)."""
+    temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
 
 
 def render_html(rows: list[dict], about: dict) -> str:

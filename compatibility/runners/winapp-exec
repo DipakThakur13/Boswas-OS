@@ -1,9 +1,12 @@
 #!/bin/sh
-# Boswas WinCompat in-sandbox runner (/usr/lib/boswas/compat/winapp-exec).
+# Boswas WinCompat in-sandbox runner (installed as
+# /usr/lib/boswas/compat/winapp-exec).
 #
 # boswas-winapp starts this script inside the application's bubblewrap
-# sandbox. The AppArmor profile "boswas-winapp" attaches to this path, so this
-# script, the Wine loader, wineserver and every Windows process run confined.
+# sandbox, where it is bound read-only to /run/boswas-winapp/winapp-exec. The
+# AppArmor profile "boswas-winapp" attaches to that path only, so inside the
+# sandbox this script, the Wine loader, wineserver and every Windows process
+# run confined; started on the host it is unconfined and refuses (step 2).
 #
 # Usage (only meaningful inside the sandbox): winapp-exec COMMAND [ARG...]
 #

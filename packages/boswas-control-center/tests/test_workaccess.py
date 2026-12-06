@@ -279,6 +279,42 @@ class WorkPageTest(PageCase):
         self.assertNotIn("wrong-password", dialog.problem.message() + section.notice.message())
         self.shot(w, "wrong-password")
 
+    def assert_password_not_kept(self, w, password: str) -> None:
+        """Nothing the window keeps after the operations holds the password: the finished operation's description,
+        its outcome, or its completion callback (Try Again)."""
+        last = w.jobs.last
+        self.assertIsNotNone(last)
+        spec, outcome, on_done = last
+        self.assertEqual(spec.secret, "")
+        self.assertNotIn(password, repr(outcome))
+        cells = [cell.cell_contents for cell in (getattr(on_done, "__closure__", None) or ())]
+        self.assertFalse(any(isinstance(value, str) and password in value for value in cells), cells)
+
+    def test_the_password_is_not_kept_after_the_join(self):
+        """Security review, round 8 (identity note): JobController.last kept realm-join's password until the next
+        operation, and the discovery's callback (kept for Try Again) held it too."""
+        w, section, dialog = self.join_dialog()
+        self.fill(dialog, password="wrong-password")
+        self.script(("realm-discover", "boswas.test"), data={"supported": True, "missing_packages": []})
+        self.script(("realm-join", "boswas.test", "Administrator"), ok=False, code="NETWORK",
+                    message="The domain could not be reached.", data={"reason": "unreachable"})
+        dialog.primary_button.click()
+        self.settle(w)
+        self.assertEqual(self.cmd.secrets[-1][1], b"wrong-password", "the join itself got the password")
+        self.assertEqual(w.jobs.last[0].words[0], "realm-join")
+        self.assertFalse(w.jobs.last[1].retryable, "no Try Again without the password: the dialog asks again")
+        self.assert_password_not_kept(w, "wrong-password")
+
+    def test_the_discovery_does_not_hold_the_password(self):
+        w, section, dialog = self.join_dialog()
+        self.fill(dialog, password="kept-nowhere-1")
+        self.script(("realm-discover", "boswas.test"), ok=False, code="NETWORK", message="No domain answered.",
+                    data={"reason": "unreachable"})
+        dialog.primary_button.click()
+        self.settle(w)
+        self.assertEqual(w.jobs.last[0].words[0], "realm-discover")
+        self.assert_password_not_kept(w, "kept-nowhere-1")
+
     def test_missing_software_is_installed_first(self):
         w, section, dialog = self.join_dialog()
         self.fill(dialog, domain="ipa.example.org", user="admin")
