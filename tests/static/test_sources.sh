@@ -226,6 +226,37 @@ if bad:
 check "live USB: the default boot entry is the live session; the installer is a separate entry" \
 	bash -c "grep -m1 '^menuentry' config/live-build/config/bootloaders/grub-pc/grub.cfg | grep -q 'Live session' &&
 		grep -q 'splash' config/live-build/auto/config && ! grep -qE 'auto=true|priority=critical' config/live-build/auto/config"
+# Debian mirrors: none is fixed in the live-build configuration, so a build can
+# use HTTPS mirrors or a local cache, and the image's own APT sources can name
+# another mirror than the build. Where live-build is installed, lb config is
+# run with HTTPS mirrors.
+check "live-build: every mirror comes from BOSWAS_MIRROR, BOSWAS_MIRROR_SECURITY, BOSWAS_MIRROR_BINARY(_SECURITY)" \
+	bash -c "! grep -qE -- '--mirror-[a-z-]+ \"?https?://' config/live-build/auto/config &&
+		for v in BOSWAS_MIRROR BOSWAS_MIRROR_SECURITY BOSWAS_MIRROR_BINARY BOSWAS_MIRROR_BINARY_SECURITY; do
+			grep -qF -- \"\\\"\\\${\$v}\\\"\" config/live-build/auto/config || exit 1
+		done"
+if command -v lb >/dev/null 2>&1; then
+	lbtest="$(mktemp -d)"
+	cp -a config/live-build/. "$lbtest/"
+	check "lb config uses the HTTPS mirrors it is given (bootstrap, chroot, security, the image's sources, installer)" \
+		bash -c "cd '$lbtest' && BOSWAS_MIRROR=https://deb.debian.org/debian/ \
+			BOSWAS_MIRROR_SECURITY=https://security.debian.org/debian-security/ \
+			BOSWAS_MIRROR_BINARY=https://deb.debian.org/debian/ \
+			BOSWAS_MIRROR_BINARY_SECURITY=https://security.debian.org/debian-security/ lb config >/dev/null 2>&1 &&
+			for k in BOOTSTRAP CHROOT BINARY DEBIAN_INSTALLER; do
+				grep -qx \"LB_MIRROR_\$k=\\\"https://deb.debian.org/debian/\\\"\" config/bootstrap || exit 1
+			done &&
+			for k in CHROOT_SECURITY BINARY_SECURITY; do
+				grep -qx \"LB_MIRROR_\$k=\\\"https://security.debian.org/debian-security/\\\"\" config/bootstrap || exit 1
+			done"
+	rm -rf "${lbtest:?}"
+fi
+# The image build calls the SBOM generator with the chroot's dpkg status,
+# before the chroot is removed, and keeps the SBOM next to the ISO.
+check "build.sh writes the SBOM from the image's dpkg status before lb clean" \
+	bash -c "awk '/generate-sbom.py/ { s = NR } /dpkg-status .*lbdir\\/chroot\\/var\\/lib\\/dpkg\\/status/ { d = NR }
+		/lb clean noauto/ { c = NR } END { exit !(s && d && c && s < c && d < c) }' build.sh &&
+		grep -q 'sbom.cdx.json' build.sh"
 # The native desktop (ADR-0026 to ADR-0030): KDE Plasma and Plymouth are
 # replaced, not accompanied.
 lists=config/live-build/config/package-lists

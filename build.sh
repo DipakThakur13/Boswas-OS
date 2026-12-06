@@ -8,10 +8,17 @@
 # Options:
 #   --keep-work      keep the live-build working tree after the build
 #   --clean-cache    drop the live-build package/bootstrap cache first
+#   --debs=DIR       use the Boswas packages already built into DIR by
+#                    build/scripts/build-packages.sh (the server package in
+#                    DIR/server) instead of building them; in container mode
+#                    DIR must be inside the repository, given relative to it
 #   -h, --help       show this help
 #
 # Environment:
 #   BOSWAS_MIRROR / BOSWAS_MIRROR_SECURITY   Debian mirrors used during the build
+#   BOSWAS_MIRROR_BINARY / BOSWAS_MIRROR_BINARY_SECURITY
+#                                            Debian mirrors the image's APT sources name
+#   BOSWAS_MIN_FREE_GB                       free space required in the work directory (25)
 #   BOSWAS_WORK_DIR, BOSWAS_CACHE_DIR        native-mode work and cache locations
 #   BOSWAS_CONTAINER_RUNTIME                 docker | podman (auto-detected)
 #   BOSWAS_BUILDER_IMAGE                     builder image tag (boswas-os-builder:trixie)
@@ -25,14 +32,15 @@ set -Eeuo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/build/scripts/lib.sh"
 load_release
 
-mode="auto" keep_work=false clean_cache=false
+mode="auto" keep_work=false clean_cache=false prebuilt_debs=""
 for arg in "$@"; do
 	case "$arg" in
 		--container) mode="container" ;;
 		--native) mode="native" ;;
 		--keep-work) keep_work=true ;;
 		--clean-cache) clean_cache=true ;;
-		-h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		--debs=?*) prebuilt_debs="${arg#--debs=}" ;;
+		-h|--help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) die "unknown option: $arg (see ./build.sh --help)" ;;
 	esac
 done
@@ -61,6 +69,7 @@ if [ "$mode" = "container" ]; then
 	pass=()
 	$keep_work && pass+=(--keep-work)
 	$clean_cache && pass+=(--clean-cache)
+	[ -n "$prebuilt_debs" ] && pass+=("--debs=$prebuilt_debs")
 	log "starting containerised build (privileged: live-build needs mounts inside its chroot)"
 	# Keep Git Bash on Windows from rewriting container paths.
 	export MSYS_NO_PATHCONV=1
@@ -70,7 +79,8 @@ if [ "$mode" = "container" ]; then
 		-e BOSWAS_IN_CONTAINER=1 \
 		-e BOSWAS_BUILDER_IMAGE="$image ($image_id)" \
 		-e BOSWAS_HOST_UID="$(id -u)" -e BOSWAS_HOST_GID="$(id -g)" \
-		-e BOSWAS_MIRROR -e BOSWAS_MIRROR_SECURITY -e NO_COLOR \
+		-e BOSWAS_MIRROR -e BOSWAS_MIRROR_SECURITY -e BOSWAS_MIRROR_BINARY -e BOSWAS_MIRROR_BINARY_SECURITY \
+		-e BOSWAS_MIN_FREE_GB -e NO_COLOR \
 		-w /src "$image" ./build.sh --native "${pass[@]}"
 fi
 
@@ -90,8 +100,10 @@ else
 fi
 mkdir -p "$WORK" "$CACHE"
 
+min_free_gb="${BOSWAS_MIN_FREE_GB:-25}"
+case "$min_free_gb" in ''|*[!0-9]*) die "BOSWAS_MIN_FREE_GB must be a whole number of GB" ;; esac
 free_gb=$(( $(df -Pk "$WORK" | awk 'NR==2 {print $4}') / 1024 / 1024 ))
-[ "$free_gb" -ge 25 ] || die "need at least 25 GB free in $WORK (have ${free_gb} GB)"
+[ "$free_gb" -ge "$min_free_gb" ] || die "need at least $min_free_gb GB free in $WORK (have ${free_gb} GB)"
 
 git_meta
 if [ "$BOSWAS_GIT_COMMIT" != "none" ] && [ "$BOSWAS_GIT_DIRTY" = "false" ] && [ -n "$BOSWAS_GIT_COMMIT_EPOCH" ]; then
@@ -124,8 +136,16 @@ if $clean_cache; then
 fi
 
 # 1. Boswas packages -----------------------------------------------------------------
-rm -rf "$WORK/debs"
-"$BOSWAS_REPO_ROOT/build/scripts/build-packages.sh" "$WORK/debs"
+if [ -n "$prebuilt_debs" ]; then
+	debs="$(cd "$prebuilt_debs" 2>/dev/null && pwd)" || die "--debs: no directory $prebuilt_debs"
+	ls "$debs"/boswas-os_*.deb >/dev/null 2>&1 && ls "$debs"/server/boswas-control-plane_*.deb >/dev/null 2>&1 \
+		|| die "--debs: $debs holds no boswas-os package or no server/boswas-control-plane package"
+	log "using the Boswas packages built beforehand in $debs"
+else
+	debs="$WORK/debs"
+	rm -rf "$debs"
+	"$BOSWAS_REPO_ROOT/build/scripts/build-packages.sh" "$debs"
+fi
 
 # 2. Image metadata ------------------------------------------------------------------
 image_info="$WORK/image-info"
@@ -156,11 +176,11 @@ if [ -d "$lbdir/chroot" ]; then
 	log "cleaning previous live-build state"
 	(cd "$lbdir" && lb clean noauto >/dev/null 2>&1) || true
 fi
-"$BOSWAS_REPO_ROOT/build/scripts/prepare-live-config.sh" "$lbdir" "$WORK/debs" "$image_info" "$WORK/firmware-index.tsv"
+"$BOSWAS_REPO_ROOT/build/scripts/prepare-live-config.sh" "$lbdir" "$debs" "$image_info" "$WORK/firmware-index.tsv"
 ln -sfn "$CACHE" "$lbdir/cache"
 
 # 5. live-build ---------------------------------------------------------------------------
-export BOSWAS_BASE_CODENAME BOSWAS_ARCH BOSWAS_IMAGE_TAG
+export BOSWAS_BASE_CODENAME BOSWAS_ARCH BOSWAS_IMAGE_TAG BOSWAS_MIRROR_BINARY BOSWAS_MIRROR_BINARY_SECURITY
 export BOSWAS_ISO_VOLUME="BOSWAS_OS_$(echo "$BOSWAS_IMAGE_TAG" | tr 'a-z-' 'A-Z_')"
 log "lb config"
 (cd "$lbdir" && lb config)
@@ -186,10 +206,11 @@ if [ -s "$OUT/${BOSWAS_IMAGE_BASENAME}.iso" ]; then
 	log "previous image kept in build/previous/$(basename "$prev_dir")/"
 fi
 rm -f "$OUT/${BOSWAS_IMAGE_BASENAME}".* "$OUT"/boswas-control-plane_*.deb
-cp "$iso_src" "$iso"
+# Moved, not copied, unless the work tree is kept: the image is several GB.
+if $keep_work; then cp "$iso_src" "$iso"; else mv "$iso_src" "$iso"; fi
 (cd "$OUT" && sha256sum "$(basename "$iso")" > "${BOSWAS_IMAGE_BASENAME}.sha256")
 # The Control Plane is a server package: delivered next to the ISO, never in it.
-cp "$WORK"/debs/server/boswas-control-plane_*.deb "$OUT/"
+cp "$debs"/server/boswas-control-plane_*.deb "$OUT/"
 
 kernel="$(basename "$(ls "$lbdir"/chroot/boot/vmlinuz-* | sort -V | tail -1)" | sed 's/^vmlinuz-//')"
 python3 "$BOSWAS_REPO_ROOT/build/scripts/generate-manifest.py" \
@@ -203,6 +224,15 @@ python3 "$BOSWAS_REPO_ROOT/build/scripts/generate-manifest.py" \
 	--set "debootstrap=$(dpkg-query -W -f='${Version}' debootstrap)" \
 	--set "builder=${BOSWAS_BUILDER_IMAGE:-native $(. /etc/os-release && echo "$PRETTY_NAME")}"
 
+# Software bill of materials, from the image's own package database (before
+# the chroot is removed): Debian packages with licences, the Boswas packages
+# with their SHA-256, and the Rust crates (docs/security/release-signing.md).
+log "SBOM (CycloneDX 1.5)"
+python3 "$BOSWAS_REPO_ROOT/build/scripts/generate-sbom.py" \
+	--output "$OUT/${BOSWAS_IMAGE_BASENAME}.sbom.cdx.json" \
+	--dpkg-status "$lbdir/chroot/var/lib/dpkg/status" --chroot "$lbdir/chroot" \
+	--debs "$debs" --image-info "$image_info"
+
 # 7. Clean temporary state -------------------------------------------------------------
 if $keep_work; then
 	log "keeping work tree in $lbdir (--keep-work)"
@@ -210,7 +240,7 @@ else
 	log "removing live-build chroot and binary trees (package cache kept in $CACHE)"
 	(cd "$lbdir" && lb clean noauto >/dev/null 2>&1) || true
 	safe_rm_tree "$lbdir"
-	rm -rf "$WORK/debs" "$image_info" "$WORK/firmware-index.tsv"
+	rm -rf "$WORK/debs" "$image_info" "$WORK/firmware-index.tsv"   # never a --debs directory
 fi
 
 if [ -n "${BOSWAS_HOST_UID:-}" ]; then
@@ -221,5 +251,6 @@ fi
 ok "ISO:       build/output/$(basename "$iso") ($(du -h "$iso" | cut -f1))"
 ok "SHA-256:   build/output/${BOSWAS_IMAGE_BASENAME}.sha256"
 ok "Manifest:  build/output/${BOSWAS_IMAGE_BASENAME}.manifest.txt, build/manifest/${BUILD_ID}.json"
+ok "SBOM:      build/output/${BOSWAS_IMAGE_BASENAME}.sbom.cdx.json"
 ok "Server:    build/output/$(basename "$(ls "$OUT"/boswas-control-plane_*.deb)") (Control Plane, not in the image)"
 ok "Next:      ./test.sh"

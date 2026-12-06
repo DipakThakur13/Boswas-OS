@@ -29,6 +29,17 @@ for pkg in openssh-server kdeconnect plasma-discover packagekit libpam-fprintd c
 	installed "$pkg" && fail "excluded package present: $pkg"
 done
 
+# Printing, work accounts, the screen reader, office, mail, browser and TPM
+# unlock. Chromium's recommended second printer tool and notification server
+# stay out (cups-browsed is checked above: CUPS 2.4 finds network printers itself).
+for pkg in cups avahi-daemon sssd realmd orca speech-dispatcher thunderbird libreoffice-writer chromium \
+	clevis-tpm2 clevis-initramfs tpm2-tools; do
+	installed "$pkg" || fail "required package missing: $pkg"
+done
+for pkg in system-config-printer notification-daemon; do
+	installed "$pkg" && fail "excluded package present: $pkg"
+done
+
 # 64-bit and 32-bit Windows applications (ADR-0022): the system is amd64; the
 # only foreign architecture is i386, for wine32 and its libraries.
 [ "$(dpkg --print-architecture)" = amd64 ] || fail "the image architecture is not amd64"
@@ -130,6 +141,9 @@ for initrd in /boot/initrd.img-*; do
 	echo "$listing" | grep -q 'usr/bin/plymouth$' \
 		|| fail "$initrd lacks the boot screen's client under the name the disk-unlock helper calls"
 	echo "$listing" | grep -q 'plymouthd' && fail "$initrd contains Plymouth"
+	# TPM unlock with the recovery-key fallback runs before cryptroot.
+	echo "$listing" | grep -q 'scripts/local-top/boswas-tpm-unlock$' \
+		|| fail "$initrd lacks the TPM unlock step (boswas-tpm-unlock)"
 	# The display's own driver is loaded in the initramfs (the package's
 	# hook copies the DRM drivers; Debian's initramfs-tools does not).
 	echo "$listing" | grep -q 'kernel/drivers/gpu/drm/.*\.ko' \
