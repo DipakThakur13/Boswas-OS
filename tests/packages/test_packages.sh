@@ -181,7 +181,7 @@ check "boswas-sysops: every operation is a polkit action; state changes need adm
 import sys
 import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
-read_only = {"firmware-report", "android-service"}
+read_only = {"firmware-report", "android-service", "realm-discover", "realm-status"}
 seen = set()
 for action in root.findall("action"):
     ann = {a.get("key"): a.text for a in action.findall("annotate")}
@@ -195,6 +195,31 @@ for action in root.findall("action"):
 assert {"apt-install", "apt-remove", "apt-upgrade", "android-runtime-install", "android-init"} <= seen, seen
 PYEOF
 rm -rf "$sx"
+
+# Work and school accounts (boswas-identity): realmd, SSSD and adcli; home folders 0700; no PackageKit
+identity_deb="$debs/boswas-identity_${BOSWAS_VERSION_ID}_all.deb"
+check "boswas-identity_${BOSWAS_VERSION_ID} .deb produced" test -s "$identity_deb"
+check "boswas-identity: PAM profile, realmd settings and the password-change service (0644)" \
+	bash -c "grep -qE '^-rw-r--r-- root/root .* \./usr/share/pam-configs/boswas-mkhomedir$' <\"\$1\" &&
+		grep -qE '^-rw-r--r-- root/root .* \./etc/realmd.conf$' <\"\$1\" &&
+		grep -qE '^-rw-r--r-- root/root .* \./etc/pam.d/boswas-password$' <\"\$1\"" _ "$listing_file"
+ictl="$(mktemp -d)" ix="$(mktemp -d)"
+dpkg-deb -e "$identity_deb" "$ictl" 2>/dev/null
+dpkg-deb -x "$identity_deb" "$ix" 2>/dev/null
+check "boswas-identity: conffiles; pam-auth-update adds the profile and removes it; depends on realmd, sssd, adcli" \
+	bash -c "grep -qx /etc/realmd.conf '$ictl/conffiles' && grep -qx /etc/pam.d/boswas-password '$ictl/conffiles' &&
+		grep -q 'pam-auth-update --package' '$ictl/postinst' &&
+		grep -q 'pam-auth-update --package --remove boswas-mkhomedir' '$ictl/prerm' &&
+		d=\$(dpkg-deb -f '$identity_deb' Depends) && for p in realmd sssd adcli libpam-sss libnss-sss krb5-user boswas-sysops; do
+			grep -qE \"(^|[ ,])\$p([ ,(]|\\\$)\" <<<\"\$d\" || exit 1; done"
+check "boswas-identity: home folders 0700 (umask=0077); realmd installs nothing; the password service only reaches SSSD" \
+	bash -c "grep -qE '^[[:space:]]+optional[[:space:]]+pam_mkhomedir.so umask=0077$' '$ix/usr/share/pam-configs/boswas-mkhomedir' &&
+		grep -qx 'automatic-install = no' '$ix/etc/realmd.conf' &&
+		test \"\$(grep -v '^#' '$ix/etc/pam.d/boswas-password' | grep -c .)\" = 2 &&
+		grep -qE '^password[[:space:]]+sufficient[[:space:]]+pam_sss.so$' '$ix/etc/pam.d/boswas-password'"
+check_not "boswas-identity: neither PackageKit nor winbind" \
+	bash -c "dpkg-deb -f '$identity_deb' Depends Recommends | grep -qE 'packagekit|winbind'"
+rm -rf "$ictl" "$ix"
 
 # Android runtime manager: no runtime, no autostart, the pinned repository key
 android_deb="$debs/boswas-android_${BOSWAS_VERSION_ID}_all.deb"

@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "configure" ]; then
+	# Adds the Boswas profile (home folders of domain accounts, 0700) to
+	# /etc/pam.d/common-session; profiles an administrator turned off stay off.
+	pam-auth-update --package
+fi
+
+#DEBHELPER#
+
+exit 0
