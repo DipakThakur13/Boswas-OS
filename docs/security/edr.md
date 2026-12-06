@@ -112,7 +112,8 @@ name (`REQUIRED_EDR="<service>"`).
 
 - **Secure Boot:** an agent that loads its own kernel module needs that
   module signed with a key the firmware trusts (MOK); agents that use eBPF
-  do not. Boswas OS boots with Secure Boot enforced.
+  do not. Boswas OS is built to boot with Secure Boot on (the device
+  reports its state, `secure-boot`; it does not enforce it as a policy).
 - **AppArmor:** Boswas confines Windows applications (`boswas-winapp`) and
   denies running Wine outside that sandbox (`boswas-wine-direct`); an EDR
   agent runs outside both and is not affected by them.
@@ -170,6 +171,7 @@ trixie indices):
           StreamDriverPermittedPeers="siem.example")
    ```
 
+None of these forwarding settings has been tried against a real SIEM.
 Boswas OS ships none of these configurations enabled: the SIEM's address,
 its CA and the client certificates are the organisation's. Configure them
 with the device management of your choice, or ship them as a package in the

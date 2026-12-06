@@ -8,8 +8,8 @@ a deviation.
 
 - **Reference edition.** Section numbers and titles follow the structure of
   the CIS Debian Linux 12 Benchmark v1.1.0. No CIS benchmark for Debian 13
-  could be verified when this was written. Confirm the numbering against
-  the edition your auditor uses.
+  could be verified when this was written. **To be confirmed:** the
+  numbering against the edition your auditor uses.
 - **No CIS text.** Only section numbers and titles are referenced; the
   recommendations themselves are CIS's and are not reproduced here.
 - **Self-assessment.** `boswas status` is a local self-assessment (not
@@ -35,7 +35,7 @@ release's), **N/A** (does not apply to Boswas OS).
 | 1.1.2 Configure Filesystem Partitions | One encrypted volume: LVM inside LUKS2 with the guided "atomic" recipe (`/` and swap). No separate `/tmp`, `/var`, `/var/log`, `/home` with `nodev`/`nosuid`/`noexec` | `disk-encryption` (FAIL if `/` is not encrypted) | A custom partman recipe in `installer/configuration/preseed.cfg`; `tmp.mount` for a `/tmp` tmpfs with `nosuid,nodev` | Partial (encryption: implemented; separate partitions: gap) |
 | 1.2.1 Configure Package Repositories | Only signature-verified sources: Debian's archive with the Debian keyring; the Boswas repository only with `Signed-By` the Boswas archive key (`docs/security/release-signing.md`); live medium's unsigned pool removed at installation | `apt-trust` (FAIL for `trusted=yes`) | Remove the offending source | Implemented |
 | 1.2.2 Configure Package Updates | unattended-upgrades daily, Debian security origin only, no automatic reboot | `updates` (WARN if disabled or lists older than 7 days) | `apt-get update`; re-enable `APT::Periodic::Unattended-Upgrade` | Implemented |
-| 1.3.1 Configure AppArmor | AppArmor enabled (Debian kernel default LSM), Debian's profiles, the Boswas profiles `boswas-winapp` (Windows applications) and `boswas-wine-direct` (Wine outside the sandbox), all enforcing | `apparmor`, `winapp-confinement`, `wine-direct` | `systemctl enable --now apparmor`; `aa-enforce`; `systemctl start boswas-wine-policy.service` | Implemented (Partial: browsers use Debian's profiles only) |
+| 1.3.1 Configure AppArmor | AppArmor enabled (Debian kernel default LSM), Debian's profiles, the Boswas profiles `boswas-winapp` (Windows applications) and `boswas-wine-direct` (Wine outside the sandbox), all enforcing (`boswas-wine-direct` has not yet run on a kernel with AppArmor enforcing) | `apparmor`, `winapp-confinement`, `wine-direct` | `systemctl enable --now apparmor`; `aa-enforce`; `systemctl start boswas-wine-policy.service` | Implemented (Partial: browsers use Debian's profiles only) |
 | 1.4 Configure Bootloader | Debian-signed shim, GRUB and kernel, Secure Boot enforced on the ISO; the disk is encrypted, so the boot menu cannot read the system. No GRUB password | `secure-boot` (WARN if off) | GRUB superuser and `password_pbkdf2` in a `/etc/grub.d` drop-in if the threat model needs it | Partial |
 | 1.5 Configure Additional Process Hardening | Kernel hardening (`/usr/lib/sysctl.d/60-boswas-hardening.conf`): `kptr_restrict=2`, `dmesg_restrict=1`, unprivileged BPF off, `ptrace_scope=1`, kexec off, restricted SysRq, protected links and FIFOs, `fs.suid_dumpable=0`. ASLR is Debian's default. Unprivileged user namespaces stay enabled (Flatpak, browser and WinCompat sandboxes) | `kernel-hardening` (WARN on any difference), `core-dumps` | Remove the overriding file in `/etc/sysctl.d/`; `sysctl --system` | Implemented (Deviation: user namespaces enabled) |
 | 1.6 Configure Command Line Warning Banners | Boswas OS banners in `/etc/issue`, `/etc/issue.net` and the message of the day, without system details beyond the product name | (none) | Add the organisation's legal notice to `/etc/issue` and `/etc/issue.net` | Partial |
@@ -45,7 +45,7 @@ release's), **N/A** (does not apply to Boswas OS).
 
 | CIS section | Boswas OS default | `boswas status` | Remediation | Status |
 |-------------|-------------------|-----------------|-------------|--------|
-| 2.1 Configure Server Services | No network server is installed by default: openssh-server, cups-browsed, KDE Connect and PackageKit are pinned out of the image; a later installation of openssh-server is not enabled (systemd preset) | `ssh-server`, `ssh-hardening`, `firewall` | Remove or disable the service; inbound traffic is dropped by the firewall anyway | Implemented |
+| 2.1 Configure Server Services | No remote-access server is installed: openssh-server, cups-browsed, KDE Connect and PackageKit are pinned out of the image; a later installation of openssh-server is not enabled (systemd preset). CUPS, avahi-daemon, ipp-usb and pcscd run with Debian's configuration for printing, discovery and smart cards (ADR-0067); the firewall lets in only discovery answers from the local link | `ssh-server`, `ssh-hardening`, `firewall` | Remove or disable the service; inbound traffic is dropped by the firewall anyway | Implemented |
 | 2.2 Configure Client Services | Debian's desktop defaults; the image's package lists name no legacy cleartext clients (telnet, rsh, ftp); whether a dependency brings one is visible in the build manifest and the SBOM | (none) | `apt purge` unwanted clients | Partial |
 | 2.3 Configure Time Synchronization | systemd-timesyncd (Debian's default) | `time-sync` (WARN if no time service runs) | `systemctl enable --now systemd-timesyncd`; set the organisation's NTP servers in `/etc/systemd/timesyncd.conf.d/` | Implemented |
 | 2.4 Job Schedulers | Debian's defaults; cron access is not restricted | (none) | `/etc/cron.allow` and `/etc/at.allow` if users must not schedule jobs | Gap |
@@ -54,7 +54,7 @@ release's), **N/A** (does not apply to Boswas OS).
 
 | CIS section | Boswas OS default | `boswas status` | Remediation | Status |
 |-------------|-------------------|-----------------|-------------|--------|
-| 3.1 Configure Network Devices | NetworkManager manages interfaces; IPv6 stays enabled; Bluetooth is available to the user (pairing only for a device the user chose) | (none) | Disable radios by policy where required | Partial |
+| 3.1 Configure Network Devices | NetworkManager manages interfaces; IPv6 stays enabled; Bluetooth is available to the user (pairing only after the user's answer in the shell, ADR-0066) | (none) | Disable radios by policy where required | Partial |
 | 3.2 Configure Network Kernel Modules | Debian's defaults: dccp, tipc, rds and sctp are not blacklisted (they autoload only on use) | (none) | `install <module> /bin/false` drop-ins in `/etc/modprobe.d/` | Gap |
 | 3.3 Configure Network Kernel Parameters | No routing; ICMP redirects neither accepted nor sent; no source routing; SYN cookies; broadcast pings ignored (same sysctl file) | `kernel-hardening` | As 1.5 | Implemented |
 
@@ -64,7 +64,7 @@ release's), **N/A** (does not apply to Boswas OS).
 |-------------|-------------------|-----------------|-------------|--------|
 | 4.1 Configure a single firewall utility | nftables only (no ufw, no iptables rules) | `firewall` | (none) | Implemented |
 | 4.2 Configure UncomplicatedFirewall | ufw is not used | (none) | (none) | N/A |
-| 4.3 Configure nftables | `/etc/boswas/firewall/nftables.conf`: inbound and forward default drop, loopback and replies allowed, ICMP needed by IP, rate-limited drop log; outbound allowed (a workstation) | `firewall` (FAIL if nftables is inactive) | `systemctl enable --now nftables`; local additions in `/etc/boswas/firewall/input.d/` | Implemented (Deviation: outbound open by design; egress control belongs to the network) |
+| 4.3 Configure nftables | `/etc/boswas/firewall/nftables.conf`: inbound and forward default drop, loopback and replies allowed, ICMP needed by IP, mDNS answers and WS-Discovery replies from the local link only (ADR-0067), rate-limited drop log; outbound allowed (a workstation) | `firewall` (FAIL if nftables is inactive) | `systemctl enable --now nftables`; local additions in `/etc/boswas/firewall/input.d/` | Implemented (Deviation: outbound open by design; egress control belongs to the network) |
 | 4.4 Configure iptables | iptables is not used | (none) | (none) | N/A |
 
 ## 5 Access Control

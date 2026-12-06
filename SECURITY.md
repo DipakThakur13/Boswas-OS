@@ -28,6 +28,9 @@ Include:
 
 ## What happens next
 
+The time limits below are proposed; **to be confirmed by the owner**
+together with the contact above.
+
 | Step | Time limit (from the report) |
 |------|------------------------------|
 | Acknowledgement of receipt | 3 working days |
@@ -37,11 +40,13 @@ Include:
 
 - **Fixes** ship as signed packages through the Boswas repository, out of
   band from the monthly releases, and in the next images
-  (`docs/security/support-lifecycle.md`).
+  (`docs/security/support-lifecycle.md`). The repository and its signing
+  key do not exist yet (`docs/security/release-signing.md`, "Not done
+  yet"); until they do, fixes ship as new images and package versions.
 - **Advisories** name the issue, the affected and fixed versions, the
   severity, mitigations, and credit the reporter unless they ask not to be
   named. They are published at `<advisory location>` (to be filled in by the
-  owner) and signed with the Boswas archive key
+  owner) and signed with the Boswas archive key once it exists
   (`docs/security/release-signing.md`).
 - **CVE identifiers** are requested for vulnerabilities in Boswas code.
 - **We will keep you informed** at each step, and agree on any change of

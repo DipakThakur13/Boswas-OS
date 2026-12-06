@@ -58,7 +58,7 @@ Limits worth knowing:
 |---------|------|--------|
 | 3.0 alpha (3.0~alpha1) | Debian 13 | Pilot devices only; not production-ready. Fixes ship as new images and package versions |
 | 3.x stable releases | Debian 13 | Supported until the end of Debian 13's security support (see above), subject to the owner's commitment |
-| 2.x and earlier | (internal predecessors) | Not supported |
+| 1.0 alpha releases | Debian 13, KDE Plasma image | Not supported |
 
 Only the newest 3.x release is supported: devices follow it through the
 update channels (`stable`, `qa`, `dev`; `docs/architecture/update-architecture.md`).
@@ -67,11 +67,11 @@ update channels (`stable`, `qa`, `dev`; `docs/architecture/update-architecture.m
 
 | What | How it reaches devices | Cadence |
 |------|------------------------|---------|
-| Debian security updates | unattended-upgrades from `trixie-security`, origin Debian-Security only (`boswas-security`) | daily check; installed automatically, no automatic reboot (the desktop says when a restart is needed) |
+| Debian security updates | unattended-upgrades from `trixie-security`, origin Debian-Security only (`boswas-security`) | daily check; installed automatically, no automatic reboot (the desktop does not yet say when a restart is needed) |
 | Debian point releases (13.x) | new images; the Boswas repository may carry them after testing | about every two months (Debian's schedule) |
-| Boswas packages | the Boswas repository, signed (`docs/security/release-signing.md`): `dev`, then `qa` (pilot), then `stable` after approval | monthly to `stable`; security fixes out of band, as soon as they are tested |
+| Boswas packages | the Boswas repository, signed (`docs/security/release-signing.md`): `dev`, then `qa` (pilot), then `stable` after approval. **Not yet in place:** the key ceremony and the repository server are still to come; until then Boswas packages reach devices with new images | monthly to `stable`; security fixes out of band, as soon as they are tested (the intended cadence, to be confirmed by the owner) |
 | Boswas security fixes | the same packages, promoted to `stable` without waiting for the monthly release; announced as a security advisory (`SECURITY.md`) | within the time limits of `SECURITY.md` |
-| Images (ISO) | new build, signed, with SBOM | with each Boswas release; at least after each Debian point release |
+| Images (ISO) | new build, signed, with SBOM (once the signing key exists) | with each Boswas release; at least after each Debian point release |
 | Control Plane | `boswas-control-plane` package for the server, signed with the release files | with each Boswas release; security fixes out of band |
 
 Devices refuse repository metadata older than its `Valid-Until`, so a
