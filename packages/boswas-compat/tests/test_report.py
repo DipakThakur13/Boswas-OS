@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -203,6 +204,68 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(code, 1, "one installer could not be tested")
         rows = json.loads((self.out / "report.json").read_text())["rows"]
         self.assertEqual([r["name"] for r in rows], ["Tally"])
+
+
+class UntrustedFilesTest(unittest.TestCase):
+    """Security review, round 8 (office-release finding 4): what the application under test can write."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+
+    def test_a_fifo_or_a_link_named_sys_is_skipped(self):
+        drivers = self.tmp / "prefix/drive_c/windows/system32/drivers"
+        drivers.mkdir(parents=True)
+        (drivers / "real.sys").write_bytes(b"MZ" + b"\0" * 100)
+        os.mkfifo(drivers / "hang.sys")                       # a raw syscall from the Windows program
+        outside = self.tmp / "private-user-file"
+        outside.write_bytes(b"MZ user data")
+        (drivers / "link.sys").symlink_to(outside)
+        found: list = []
+        worker = threading.Thread(target=lambda: found.append(report.kernel_drivers(str(self.tmp / "prefix"))),
+                                  daemon=True)
+        worker.start()
+        worker.join(10)
+        self.assertFalse(worker.is_alive(), "the report hung on a FIFO")
+        self.assertEqual(found, [["windows/system32/drivers/real.sys"]])
+
+    def test_the_screenshot_is_taken_in_private_and_copied_without_following_links(self):
+        desktop = report.PrivateDesktop("/nonexistent-compositor")
+        self.addCleanup(lambda: shutil.rmtree(desktop.run_dir, ignore_errors=True))
+        asked = []
+
+        def call(command, **values):
+            asked.append(values["path"])
+            Path(values["path"]).write_bytes(b"\x89PNG\r\n\x1a\npicture")
+            return {"ok": True}
+        desktop.call = call
+        out = self.tmp / "report"
+        out.mkdir()
+        victim = self.tmp / "victim"
+        victim.write_bytes(b"precious")
+        shot = out / "App-12345678.png"
+        shot.symlink_to(victim)                             # left in a folder the sandbox could write
+        self.assertTrue(desktop.screenshot(str(shot)))
+        self.assertEqual(os.path.dirname(asked[0]), desktop.run_dir, "the compositor writes only in private")
+        self.assertEqual(stat.S_IMODE(os.stat(desktop.run_dir).st_mode), 0o700)
+        self.assertEqual(victim.read_bytes(), b"precious", "the link was not written through")
+        self.assertFalse(shot.is_symlink())
+        self.assertEqual(shot.read_bytes(), b"\x89PNG\r\n\x1a\npicture")
+        self.assertEqual(stat.S_IMODE(shot.stat().st_mode), 0o644)
+        self.assertEqual(os.listdir(desktop.run_dir), [], "the private copy is removed")
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["App-12345678.png"], "no temporary file is left")
+
+    def test_report_files_replace_links_instead_of_writing_through_them(self):
+        out = self.tmp / "report"
+        out.mkdir()
+        victim = self.tmp / "victim"
+        victim.write_text("precious")
+        (out / report.REPORT_JSON).symlink_to(victim)
+        report.write_report(out, [], {"system": "Boswas OS", "wine": "Wine 10", "updated": "now"})
+        self.assertEqual(victim.read_text(), "precious")
+        self.assertFalse((out / report.REPORT_JSON).is_symlink())
+        self.assertEqual(json.loads((out / report.REPORT_JSON).read_text())["rows"], [])
 
 
 @unittest.skipUnless(os.environ.get("BOSWAS_TEST_COMPOSITOR") and shutil.which("foot"),
