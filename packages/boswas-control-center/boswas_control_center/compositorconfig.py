@@ -431,8 +431,10 @@ SCHEMA: dict[str, dict[str, Key]] = {
     },
     "shell": {"command": _program(("/usr/libexec/boswas/boswas-shell",), user=False)},
     "input_method": {"command": _program((), user=False)},
-    # Switch user: what starts the sign-in screen for another person (the administrator's).
-    "switch_user": {"command": _program(("/usr/bin/pkexec", "/usr/libexec/boswas/sysops", "switch-user"), user=False)},
+    # Switch user: what starts the sign-in screen for another person, the administrator's to set. Known here so that
+    # a system file setting it is read; Settings never shows or writes it, and the compositor's built-in program
+    # (boswas-sysops switch-user) is not repeated.
+    "switch_user": {"command": _program((), user=False)},
     # X11 apps on scaled monitors: "native" (sharp, they are told the scale) or "enlarge" (drawn at 100 % and
     # enlarged by the compositor).
     "xwayland": {"enabled": _boolean(True),

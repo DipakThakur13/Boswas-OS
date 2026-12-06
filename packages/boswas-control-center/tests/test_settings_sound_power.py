@@ -280,7 +280,7 @@ class PowerTest(Case if PYSIDE else unittest.TestCase):
         mine = [cls.__name__ for cls in settings.sections_for("power") if cls.__module__.endswith("sound_power")]
         self.assertEqual(mine, ["BatterySection", "BrightnessSection", "PowerModeSection"])
         display = [cls.__name__ for cls in settings.sections_for("display")]
-        self.assertEqual(display, ["MonitorsSection", "BrightnessSection", "NightLightSection"],
+        self.assertEqual(display, ["MonitorsSection", "BrightnessSection", "NightLightSection", "OlderAppsSection"],
                          "Display has the brightness, as Windows' Display page has it")
         self.assertEqual(sound_power.BrightnessSection.page, "display", "search and the catalog lead to Display")
         self.assertEqual(settings.find("volume")[0], sound_power.OutputSection)
