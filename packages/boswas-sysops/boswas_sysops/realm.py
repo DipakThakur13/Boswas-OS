@@ -21,14 +21,19 @@
 After a join the helper adds what Boswas sets for every domain, and removes it when the device leaves:
 
     /etc/sssd/conf.d/50-boswas-DOMAIN.conf (0600)  cached credentials, so the people who signed in
-                    before can sign in without the network; failed offline attempts are slowed down
+                    before can sign in without the network for OFFLINE_SIGN_IN_DAYS days after they last
+                    signed in with the domain answering (/etc/boswas/identity.conf, default 30; 0: no
+                    limit); failed offline attempts are slowed down; home folders are always
+                    /home/user@domain, whatever the directory says
     /etc/firefox-esr/boswas-sso.js (0644)           Kerberos single sign-on in Firefox ESR to the
-                    domain's web sites with the ticket from signing in
+                    domain's https web sites with the ticket from signing in
     /var/lib/boswas/identity/domain.conf (0644)     the domain's name, for the login screen ("Sign in to")
                     and Control Center, which run without privileges
 
 Every program is started through the runner with a fixed argument list; names, the domain, the
-organisational unit and the computer name are validated first.
+organisational unit and the computer name are validated first. What realmd reports (from the network:
+the name a domain controller gives, or from its configuration) is validated the same way before it is
+used in an argument list or a file, and the domain a controller names must be the one that was typed.
 """
 
 from __future__ import annotations
@@ -58,6 +63,11 @@ IDENTITY_DIR = "/var/lib/boswas/identity"
 DOMAIN_FILE = "/var/lib/boswas/identity/domain.conf"
 SSSD_CACHE = "/var/lib/sss/db/cache_{domain}.ldb"
 MARKER = "Written by boswas-sysops"
+# How long cached credentials work without the domain (days since the person last signed in while the domain
+# answered): OFFLINE_SIGN_IN_DAYS in IDENTITY_CONF (boswas-identity), 0 = no limit. Read when the device joins.
+IDENTITY_CONF = "/etc/boswas/identity.conf"
+DEFAULT_OFFLINE_DAYS = 30
+MAX_OFFLINE_DAYS = 3650
 
 # DNS names of domains and servers: at least two labels, letters, digits and hyphens, at most 253 characters.
 _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -71,6 +81,9 @@ COMPUTER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,14}$")
 # An organisational unit's distinguished name: OU=...,OU=...,DC=...,DC=... (no escapes, no special characters).
 _RDN_VALUE = r"[A-Za-z0-9][A-Za-z0-9 ._&()'/-]{0,63}"
 OU_RE = re.compile(rf"^(?:OU|CN)={_RDN_VALUE}(?:,(?:OU|CN|DC)={_RDN_VALUE}){{0,15}}$", re.IGNORECASE)
+# What realmd reports besides the domain's name: the Kerberos realm (upper-case DNS name) and the server software.
+REALM_NAME_RE = re.compile(r"^[A-Z0-9](?:[A-Z0-9.-]{0,251}[A-Z0-9])?$")
+SOFTWARE_RE = re.compile(r"^[a-z][a-z-]{0,39}$")
 POLICIES = {"allow-any-login": "all", "allow-realm-logins": "all", "allow-permitted-logins": "listed",
             "deny-any-login": "none"}
 
@@ -179,13 +192,24 @@ def parse_realms(text: str) -> list[dict]:
     return realms
 
 
+def valid_domain(value: object) -> str:
+    """The domain name if it is a valid one (domain_name), else ""."""
+    try:
+        return domain_name(value)
+    except SysopsError:
+        return ""
+
+
 def realm_facts(realm: dict) -> dict:
-    """What a caller needs of one realm."""
+    """What a caller needs of one realm. Names come from the network (a domain controller's answer) or realmd's
+    configuration: the domain, the realm and the software are kept only if valid ("" otherwise)."""
     software = realm.get("server-software", "")
+    software = software if SOFTWARE_RE.fullmatch(software) else ""
     configured = realm.get("configured", "no")
+    realm_name = realm.get("realm-name", "")
     return {
-        "domain": (realm.get("domain-name") or realm.get("name") or "").lower(),
-        "realm": realm.get("realm-name", ""),
+        "domain": valid_domain(realm.get("domain-name") or realm.get("name") or ""),
+        "realm": realm_name if REALM_NAME_RE.fullmatch(realm_name) else "",
         "server_software": software,
         "server_software_name": SOFTWARE_NAMES.get(software, software or "unknown"),
         "client_software": realm.get("client-software", ""),
@@ -251,7 +275,8 @@ def _realms(ctx: Context) -> list[dict]:
     result = ctx.runner.run(argv("realm", "list"), STATUS_TIMEOUT)
     if result.code != 0:
         raise SysopsError("FAILED", "realmd did not answer.", {"detail": _detail(result.stderr, result.stdout)})
-    return [realm_facts(r) for r in parse_realms(result.stdout) if realm_facts(r)["configured"]]
+    facts = [realm_facts(r) for r in parse_realms(result.stdout)]
+    return [f for f in facts if f["configured"] and f["domain"]]
 
 
 def _joined(ctx: Context, domain: str) -> dict:
@@ -262,10 +287,19 @@ def _joined(ctx: Context, domain: str) -> dict:
 
 
 def _discover(ctx: Context, domain: str) -> dict | None:
+    """What `realm discover` found for ``domain`` (None: nothing answered). Its "domain" is the name the domain
+    controller gave, validated ("" if invalid): callers require it to be ``domain`` (_answered_as)."""
     result = ctx.runner.run(argv("realm", "discover", "--verbose", domain), DISCOVER_TIMEOUT)
     realms = [realm_facts(r) for r in parse_realms(result.stdout)] if result.code == 0 else []
     usable = [r for r in realms if r["server_software"] in (AD, IPA)]
     return (usable or realms or [None])[0]
+
+
+def _answered_as(found: dict, domain: str) -> str | None:
+    """None if the domain controller named the domain that was typed; otherwise the (valid) name it gave, or ""
+    for a name that is not a domain name. A controller, or whoever answers in its place on the network, must
+    not choose which domain this device joins."""
+    return None if found["domain"] == domain else found["domain"]
 
 
 def _needed(found: dict) -> list[str]:
@@ -305,14 +339,38 @@ def sssd_dropin_path(domain: str) -> str:
     return f"{SSSD_DROPIN_DIR}/50-boswas-{domain}.conf"
 
 
-def sssd_dropin(domain: str, software: str = AD) -> str:
+def offline_days(ctx: Context) -> int:
+    """OFFLINE_SIGN_IN_DAYS of IDENTITY_CONF: 0 to MAX_OFFLINE_DAYS; DEFAULT_OFFLINE_DAYS if missing or invalid."""
+    text = ctx.root.read(IDENTITY_CONF, 64 * 1024) or ""
+    value = None
+    for line in text.splitlines():
+        key, sep, raw = line.strip().partition("=")
+        if sep and key.strip() == "OFFLINE_SIGN_IN_DAYS":
+            value = raw.strip().strip('"')
+    if value is not None and value.isdigit() and len(value) <= 4 and int(value) <= MAX_OFFLINE_DAYS:
+        return int(value)
+    if value is not None:
+        ctx.emit.log(f"{IDENTITY_CONF}: OFFLINE_SIGN_IN_DAYS must be a number of days from 0 to {MAX_OFFLINE_DAYS}; "
+                     f"using {DEFAULT_OFFLINE_DAYS}.", "warning")
+    return DEFAULT_OFFLINE_DAYS
+
+
+def sssd_dropin(domain: str, software: str = AD, days: int = DEFAULT_OFFLINE_DAYS) -> str:
     """Boswas's SSSD settings for a domain realmd configured (a drop-in: realmd's sssd.conf stays as it wrote it)."""
+    if not 0 <= days <= MAX_OFFLINE_DAYS:
+        raise ValueError(days)
+    limit = (f"for {days} days after they last signed in while the domain answered" if days else
+             "with no time limit (OFFLINE_SIGN_IN_DAYS=0)")
     text = (f"# {MARKER} when this device joined {domain}; removed when it leaves the domain.\n"
-            "# The people who signed in before can sign in without the network (cached credentials);\n"
+            "# The people who signed in before can sign in without the network (cached credentials),\n"
+            f"# {limit};\n"
             "# five failed attempts without the network make the next one wait five minutes.\n"
+            "# Home folders are /home/user@domain whatever the directory says (the login screen expects\n"
+            "# them there, and pam_mkhomedir must never create one elsewhere).\n"
             f"[domain/{domain}]\n"
             "cache_credentials = True\n"
-            "krb5_store_password_if_offline = True\n")
+            "krb5_store_password_if_offline = True\n"
+            "override_homedir = /home/%u@%d\n")
     if software == AD:
         # SSSD applies the domain's Group Policy logon rights (ad_gpo_access_control = enforcing) and refuses
         # PAM services it cannot map: the login screen (greetd) and the lock screen are interactive logons,
@@ -320,7 +378,7 @@ def sssd_dropin(domain: str, software: str = AD) -> str:
         text += "ad_gpo_map_interactive = +greetd, +boswas-lock\n"
     text += ("\n"
              "[pam]\n"
-             "offline_credentials_expiration = 0\n"
+             f"offline_credentials_expiration = {days}\n"
              "offline_failed_login_attempts = 5\n"
              "offline_failed_login_delay = 5\n")
     if software == AD:
@@ -332,10 +390,13 @@ def sssd_dropin(domain: str, software: str = AD) -> str:
 
 
 def firefox_prefs(domain: str) -> str:
+    # Firefox matches each entry as [scheme://]host[:port]: with a scheme, only that scheme; a host matches
+    # itself and its subdomains. "https://DOMAIN" never offers a ticket to a plain-http site, which anyone
+    # who can spoof DNS on the network could relay to another Kerberos service.
     return (f"// {MARKER} when this device joined {domain}; removed when it leaves the domain.\n"
-            "// Firefox signs in to the domain's web sites with the Kerberos ticket from signing in to\n"
-            "// Boswas OS (SPNEGO). Credentials are never delegated to the sites.\n"
-            f'pref("network.negotiate-auth.trusted-uris", ".{domain}");\n')
+            "// Firefox signs in to the domain's https web sites with the Kerberos ticket from signing in to\n"
+            "// Boswas OS (SPNEGO); never to http sites. Credentials are never delegated to the sites.\n"
+            f'pref("network.negotiate-auth.trusted-uris", "https://{domain}");\n')
 
 
 def domain_file(facts: dict, now: float | None = None) -> str:
@@ -358,8 +419,9 @@ def _remove_ours(ctx: Context, path: str) -> bool:
 def _write_extras(ctx: Context, facts: dict) -> list[str]:
     """The files Boswas adds for a joined domain; the problems, if any."""
     problems = []
-    domain = facts["domain"]
-    for path, text, mode in ((sssd_dropin_path(domain), sssd_dropin(domain, facts["server_software"]), 0o600),
+    domain = domain_name(facts["domain"])
+    days = offline_days(ctx)
+    for path, text, mode in ((sssd_dropin_path(domain), sssd_dropin(domain, facts["server_software"], days), 0o600),
                              (FIREFOX_PREFS, firefox_prefs(domain), 0o644),
                              (DOMAIN_FILE, domain_file(facts), 0o644)):
         try:
@@ -391,6 +453,12 @@ def discover(ctx: Context, args: list[str]) -> tuple[str, dict]:
         raise SysopsError("NETWORK", f"No domain called {domain} answered. Check the name and the network "
                                      "connection: this device must reach the domain's DNS servers.",
                           {"domain": domain, "reachable": False})
+    other = _answered_as(found, domain)
+    if other is not None:
+        return ((f"{domain} answered as the domain {other}. To join it, type {other}." if other else
+                 f"{domain} answered with a name that is not a domain name. Check the name and the network."),
+                {"domain": domain, "reachable": True, "supported": False, "reason": "other-name",
+                 "answered_as": other, "missing_packages": []})
     software = found["server_software"]
     supported = software in (AD, IPA)
     missing = _installed(ctx, _needed(found)) if supported else []
@@ -416,7 +484,8 @@ def status(ctx: Context, args: list[str]) -> tuple[str, dict]:
     facts = joined[0]
     domain = facts["domain"]
     ctx.emit.progress("inspect", None, f"Checking {domain}", cancellable=False)
-    reachable = _discover(ctx, domain) is not None
+    found = _discover(ctx, domain)
+    reachable = found is not None and _answered_as(found, domain) is None
     active = ctx.runner.run(argv("systemctl", "is-active", "sssd.service"), STATUS_TIMEOUT)
     sssd_active = active.stdout.strip() == "active"
     online = None
@@ -456,6 +525,13 @@ def join(ctx: Context, args: list[str]) -> tuple[str, dict]:
     if found is None:
         raise SysopsError("NETWORK", f"No domain called {domain} answered. Check the name and the network "
                                      "connection.", {"reason": "unreachable", "domain": domain})
+    other = _answered_as(found, domain)
+    if other is not None:
+        raise SysopsError("NOT_ALLOWED", (f"{domain} answered as another domain, {other}. Nothing was changed; to "
+                                          f"join {other}, type its name." if other else
+                                          f"{domain} answered with a name that is not a domain name. Nothing was "
+                                          "changed."),
+                          {"reason": "other-name", "domain": domain, "answered_as": other})
     software = found["server_software"]
     if software not in (AD, IPA):
         raise SysopsError("UNSUPPORTED", f"{domain} is not an Active Directory or FreeIPA domain.",
@@ -476,7 +552,7 @@ def join(ctx: Context, args: list[str]) -> tuple[str, dict]:
         words.append("--server-software=ipa")
     if ou:
         words.append(f"--computer-ou={ou}")
-    words.append(found["domain"] or domain)
+    words.append(domain)                  # validated, and what the domain controller answered as
     ctx.emit.progress("configure", None, f"Joining {domain}", cancellable=False)
     result = ctx.runner.run(argv("realm", *words), JOIN_TIMEOUT, secret=secret)
     if result.code != 0:
@@ -484,7 +560,7 @@ def join(ctx: Context, args: list[str]) -> tuple[str, dict]:
         raise SysopsError(code, sentence, {"reason": reason, "domain": domain,
                                            "detail": _detail(result.stderr, result.stdout, secret=secret)})
     del secret
-    joined = next((r for r in _realms(ctx) if r["domain"] == (found["domain"] or domain)), None)
+    joined = next((r for r in _realms(ctx) if r["domain"] == domain), None)
     if joined is None:
         raise SysopsError("FAILED", "realm reported success, but the device does not list the domain.",
                           {"reason": "other", "domain": domain})
@@ -533,6 +609,13 @@ def permit(ctx: Context, args: list[str]) -> tuple[str, dict]:
         wanted_groups = {canonical(g, domain) for g in groups}
         stale_users = [n for n in current["permitted_logins"] if canonical(n, domain) not in wanted_users]
         stale_groups = [n for n in current["permitted_groups"] if canonical(n, domain) not in wanted_groups]
+        # Names realm lists go back into realm's argument list: the same rules as typed names (never an option).
+        odd = [n for n in stale_users if not USER_RE.fullmatch(n)] + \
+            [n for n in stale_groups if not GROUP_RE.fullmatch(n) or n != n.strip() or "  " in n]
+        if odd:
+            raise SysopsError("FAILED", "This device's list of who may sign in holds a name that cannot be changed "
+                                        "here. Change it with realm permit, or allow everyone first.",
+                              {"domain": domain, "names": [clip(n, 80) for n in odd[:5]]})
         if stale_users:
             commands.append(argv("realm", "permit", "--withdraw", realm_option, *stale_users))
         if stale_groups:

@@ -94,11 +94,18 @@ Join this device to the domain with realmd, SSSD and adcli (Active
 Directory) or ipa-client-install (FreeIPA). The password of
 .I USER
 is the first line of standard input: it is never an argument, never in the
-environment and never logged. After the join the helper writes
+environment and never logged. The domain controller must answer with the
+name that was typed; otherwise nothing is changed. After the join the
+helper writes
 .IR /etc/sssd/conf.d/50-boswas-DOMAIN.conf
-(cached credentials for signing in without the network),
+(cached credentials for signing in without the network, for
+.B OFFLINE_SIGN_IN_DAYS
+of
+.IR /etc/boswas/identity.conf ,
+default 30, 0 for no limit; home folders always
+.IR /home/user@domain ),
 .I /etc/firefox-esr/boswas-sso.js
-(Kerberos single sign-on to the domain's web sites) and
+(Kerberos single sign-on to the domain's https web sites) and
 .IR /var/lib/boswas/identity/domain.conf .
 .TP
 .BI "realm-leave " DOMAIN

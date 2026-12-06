@@ -243,6 +243,11 @@ class JoinTest(RealmCase):
         text = Path(dropin).read_text()
         self.assertIn("[domain/boswas.test]\ncache_credentials = True\n", text)
         self.assertIn("offline_failed_login_attempts = 5\n", text)
+        # Security review, round 8 (identity findings 6 and 7): the home folder is never the directory's choice,
+        # and cached credentials end 30 days after the last sign-in with the domain answering.
+        self.assertIn("\noverride_homedir = /home/%u@%d\n", text)
+        self.assertLess(text.index("override_homedir"), text.index("[pam]"), "in the domain's section")
+        self.assertIn("\noffline_credentials_expiration = 30\n", text)
         # Without this SSSD's Group Policy check refuses the login and lock screens (found with a real Samba AD).
         self.assertIn("ad_gpo_map_interactive = +greetd, +boswas-lock\n", text)
         self.assertIn("[sssd]\nservices = nss, pam, ifp\n", text)
@@ -250,7 +255,9 @@ class JoinTest(RealmCase):
         self.assertNotIn("ad_gpo", ipa)
         self.assertNotIn("[sssd]", ipa, "FreeIPA's own sssd.conf keeps its services")
         prefs = Path(self.h.path(realm.FIREFOX_PREFS)).read_text()
-        self.assertIn('pref("network.negotiate-auth.trusted-uris", ".boswas.test");', prefs)
+        # Security review, round 8 (identity finding 5): https sites of the domain only, never plain http.
+        self.assertIn('pref("network.negotiate-auth.trusted-uris", "https://boswas.test");', prefs)
+        self.assertNotIn('".boswas.test"', prefs)
         self.assertNotIn("delegation-uris", prefs)
         facts = Path(self.h.path(realm.DOMAIN_FILE)).read_text()
         self.assertIn('DOMAIN="boswas.test"\nREALM="BOSWAS.TEST"\nSERVER_SOFTWARE="active-directory"\n', facts)
@@ -325,6 +332,122 @@ class JoinTest(RealmCase):
         self.assertNotIn("Tr0ub4dor", log + self.everything_emitted())
 
 
+class DiscoveredNameTest(RealmCase):
+    """Security review, round 8 (identity finding 4): the name a domain controller gives, or realmd lists, is
+    validated, and the domain joined is the one that was typed. The reviewer's two proofs, turned around."""
+
+    def setUp(self):
+        super().setUp()
+        self.on_installed()
+
+    def refused_join(self, answer: str) -> SysopsError:
+        self.h.runner.on(is_realm("join"), Completed(1, "", "realm: failed"))
+        self.on_discover(DISCOVER_AD.replace("domain-name: boswas.test", f"domain-name: {answer}"))
+        with self.assertRaises(SysopsError) as raised:
+            realm.join(self.h.ctx, ["boswas.test", "admin"])
+        self.assertEqual(self.realm_calls("join"), [], "realm join never runs")
+        for path in (realm.sssd_dropin_path("boswas.test"), realm.FIREFOX_PREFS, realm.DOMAIN_FILE):
+            self.assertFalse(os.path.exists(self.h.path(path)), path)
+        return raised.exception
+
+    def test_a_discovered_name_never_reaches_realm_joins_arguments(self):
+        refused = self.refused_join("--install=/tmp/x")
+        self.assertEqual(refused.code, "NOT_ALLOWED")
+        self.assertEqual((refused.data["reason"], refused.data["answered_as"]), ("other-name", ""))
+        self.assertNotIn("--install", refused.message + json.dumps(refused.data))
+
+    def test_the_discovered_domain_must_be_the_typed_one(self):
+        refused = self.refused_join("attacker.example")
+        self.assertEqual(refused.data["answered_as"], "attacker.example")
+        self.assertIn("Nothing was changed", refused.message)
+        self.on_discover(DISCOVER_AD.replace("domain-name: boswas.test", "domain-name: attacker.example"))
+        message, data = realm.discover(self.h.ctx, ["boswas.test"])
+        self.assertFalse(data["supported"])
+        self.assertEqual(data["answered_as"], "attacker.example")
+        self.assertIn("answered as the domain attacker.example", message)
+        self.assertNotIn("realm", data, "nothing else of the answer is passed on")
+
+    def test_the_join_uses_the_typed_and_validated_name(self):
+        self.on_discover(DISCOVER_AD.replace("domain-name: boswas.test", "domain-name: BOSWAS.Test"))
+
+        def join(command):
+            self.joined = True
+            return Completed(0, "", "")
+        self.h.runner.on(is_realm("join"), join)
+        realm.join(self.h.ctx, [" Boswas.TEST ", "admin"])
+        self.assertEqual(self.realm_calls("join")[0][-1], "boswas.test")
+
+    def test_names_realm_reports_are_validated(self):
+        facts = realm.realm_facts(realm.parse_realms(
+            '--x\n  domain-name: ../../etc\n  realm-name: EVIL" X=1\n  server-software: active directory;\n'
+            '  configured: kerberos-member\n')[0])
+        self.assertEqual((facts["domain"], facts["realm"], facts["server_software"]), ("", "", ""))
+        # realm list: a configured realm without a valid name is not this device's domain.
+        self.joined = True
+        self.list_text = LIST_JOINED.replace("domain-name: boswas.test", "domain-name: -x.test")
+        self.assertFalse(realm.status(self.h.ctx, [])[1]["joined"], "an invalid domain name is no domain")
+        self.list_text = "--evil\n  domain-name: --evil\n  configured: kerberos-member\n"
+        self.assertFalse(realm.status(self.h.ctx, [])[1]["joined"])
+
+    def test_status_counts_an_answer_for_another_domain_as_no_answer(self):
+        self.joined = True
+        self.on_discover(DISCOVER_AD.replace("domain-name: boswas.test", "domain-name: attacker.example"))
+        self.h.runner.on(("is-active", "sssd.service"), Completed(0, "active\n", ""))
+        self.assertFalse(realm.status(self.h.ctx, [])[1]["reachable"])
+
+    def test_listed_names_that_could_be_options_are_never_passed_on(self):
+        self.joined = True
+        self.list_text = LIST_JOINED.replace("login-policy: allow-realm-logins",
+                                             "login-policy: allow-permitted-logins\n"
+                                             "  permitted-logins: --all, bob@boswas.test")
+        with self.assertRaises(SysopsError) as raised:
+            realm.permit(self.h.ctx, ["boswas.test", "listed", "user:alice"])
+        self.assertEqual(raised.exception.code, "FAILED")
+        self.assertEqual(raised.exception.data["names"], ["--all"])
+        self.assertEqual(self.realm_calls("permit"), [])
+
+
+class OfflineSignInTest(RealmCase):
+    """Security review, round 8 (identity finding 7): cached credentials no longer work offline forever."""
+
+    def setUp(self):
+        super().setUp()
+        self.on_discover()
+        self.on_installed()
+
+        def join(command):
+            self.joined = True
+            return Completed(0, "", "")
+        self.h.runner.on(is_realm("join"), join)
+
+    def joined_with(self, conf: str | None) -> str:
+        if conf is not None:
+            self.h.write(realm.IDENTITY_CONF, conf)
+        realm.join(self.h.ctx, ["boswas.test", "admin"])
+        return Path(self.h.path(realm.sssd_dropin_path("boswas.test"))).read_text()
+
+    def test_thirty_days_by_default(self):
+        self.assertIn("\noffline_credentials_expiration = 30\n", self.joined_with(None))
+
+    def test_the_administrator_chooses(self):
+        text = self.joined_with('# a comment\nOFFLINE_SIGN_IN_DAYS="14"\n')
+        self.assertIn("\noffline_credentials_expiration = 14\n", text)
+        self.assertIn("for 14 days after they last signed in", text)
+
+    def test_no_limit_like_windows_only_when_asked(self):
+        self.assertIn("\noffline_credentials_expiration = 0\n", self.joined_with("OFFLINE_SIGN_IN_DAYS=0\n"))
+
+    def test_an_invalid_value_is_the_default(self):
+        for bad in ("OFFLINE_SIGN_IN_DAYS=-1\n", 'OFFLINE_SIGN_IN_DAYS="forever"\n', "OFFLINE_SIGN_IN_DAYS=99999\n"):
+            with self.subTest(bad=bad):
+                self.joined = False
+                self.assertIn("\noffline_credentials_expiration = 30\n", self.joined_with(bad))
+                self.assertIn("OFFLINE_SIGN_IN_DAYS must be", self.everything_emitted())
+                os.unlink(self.h.path(realm.sssd_dropin_path("boswas.test")))
+        with self.assertRaises(ValueError):
+            realm.sssd_dropin("boswas.test", realm.AD, -1)
+
+
 class LeaveTest(RealmCase):
     def test_leave_removes_only_what_boswas_wrote(self):
         self.joined = True
@@ -340,7 +463,7 @@ class LeaveTest(RealmCase):
 
     def test_a_firefox_file_someone_else_wrote_stays(self):
         self.joined = True
-        self.h.write(realm.FIREFOX_PREFS, 'pref("network.negotiate-auth.trusted-uris", ".corp");\n')
+        self.h.write(realm.FIREFOX_PREFS, 'pref("network.negotiate-auth.trusted-uris", "https://corp");\n')
         self.h.runner.on(is_realm("leave"), Completed(0, "", ""))
         realm.leave(self.h.ctx, ["boswas.test"])
         self.assertTrue(os.path.exists(self.h.path(realm.FIREFOX_PREFS)))
