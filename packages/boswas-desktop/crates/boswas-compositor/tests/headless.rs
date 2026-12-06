@@ -1087,6 +1087,34 @@ fn x11_applications_draw_at_the_monitors_resolution_and_are_told_the_scale() {
     let height = window["height"].as_i64().unwrap();
     assert!((100..=160).contains(&height), "100 under a title bar: {height}");
 
+    // Input in the X server's pixels: a window of our own that listens for
+    // clicks; a click 25 desktop points into it arrives 50 X pixels in.
+    use x11rb::protocol::{
+        xproto::{CreateWindowAux, EventMask, WindowClass},
+        Event,
+    };
+    let ours = conn.generate_id().unwrap();
+    let aux = CreateWindowAux::new().event_mask(EventMask::BUTTON_PRESS).background_pixel(conn.setup().roots[screen].white_pixel);
+    conn.create_window(0, ours, root, 0, 0, 160, 160, 0, WindowClass::INPUT_OUTPUT, 0, &aux).unwrap();
+    conn.map_window(ours).unwrap();
+    conn.flush().unwrap();
+    let placed = wait_for("our X11 window", || {
+        control.ok(json!({"cmd": "windows"})).as_array()?.iter().find(|w| w["width"] == 80).cloned()
+    });
+    let bar = placed["height"].as_f64().unwrap() - 80.0;
+    let (x, y) = (placed["x"].as_f64().unwrap() + 25.0, placed["y"].as_f64().unwrap() + bar + 25.0);
+    control.ok(json!({"cmd": "pointer", "x": x, "y": y}));
+    control.ok(json!({"cmd": "button", "button": 0x110, "pressed": true}));
+    control.ok(json!({"cmd": "button", "button": 0x110, "pressed": false}));
+    let press = wait_for("the click in X pixels", || match conn.poll_for_event().ok().flatten() {
+        Some(Event::ButtonPress(press)) if press.event == ours => Some(press),
+        _ => None,
+    });
+    assert_eq!((press.event_x, press.event_y), (50, 50), "25 desktop points are 50 X pixels at 200 %");
+    conn.destroy_window(ours).unwrap();
+    conn.flush().unwrap();
+    wait_for("our window to go", || (control.ok(json!({"cmd": "windows"})).as_array()?.len() == 1).then_some(()));
+
     // "enlarge": the X server is told 100 % again, the window keeps its
     // place and size on the desktop and is drawn with half the pixels.
     compositor.user_config("[xwayland]\nscaling = \"enlarge\"\n");
