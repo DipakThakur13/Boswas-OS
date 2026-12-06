@@ -37,7 +37,7 @@ DEFAULT_SYSCTL = {
 }
 PWQUALITY = "/etc/security/pwquality.conf"
 PWQUALITY_DIR = "/etc/security/pwquality.conf.d"
-PAM_PASSWORD = "/etc/pam.d/common-password"
+PAM_COMMON_STACK = "/etc/pam.d/common-password"
 SSHD = "/usr/sbin/sshd"
 SSHD_CONFIG = "/etc/ssh/sshd_config"
 # OpenSSH's own defaults (sshd_config(5)) for what the baseline sets.
@@ -135,7 +135,7 @@ def password_policy():
         problems.append(f"{number('minclass', 0)} character classes required (baseline 2)")
     if "enforce_for_root" not in settings:
         problems.append("not enforced for root")
-    pam = system.read_text(PAM_PASSWORD) or ""
+    pam = system.read_text(PAM_COMMON_STACK) or ""
     if not any("pam_pwquality.so" in line.split("#", 1)[0] for line in pam.splitlines()):
         problems.append("pam_pwquality is not in common-password")
     if problems:

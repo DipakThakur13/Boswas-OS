@@ -21,7 +21,8 @@ for f in config/live-build/auto/* config/live-build/config/hooks/live/*.hook.chr
 	packages/boswas-bootsplash/initramfs/hook packages/boswas-bootsplash/initramfs/init-premount \
 	packages/boswas-bootsplash/initramfs/init-bottom packages/boswas-bootsplash/initramfs/panic \
 	packages/boswas-bootsplash/tests/build-askpass.sh \
-	compatibility/runners/* packages/boswas-device-agent/bin/agent-update; do
+	compatibility/runners/* packages/boswas-device-agent/bin/agent-update \
+	config/apt/boswas-apt-sources packages/boswas-compat/debian/boswas-compat.prerm; do
 	[ -f "$f" ] && { sh -n "$f" 2>/dev/null || bad="$bad $f"; }
 done
 [ -z "$bad" ] && pass "shell scripts parse" || fail "shell syntax errors:$bad"
@@ -35,7 +36,8 @@ done < <(find build packages desktop tests control-plane -name '*.py' -not -path
 		packages/boswas-device-agent/bin/boswas-device packages/boswas-device-agent/bin/boswas-device-agent \
 		packages/boswas-device-agent/bin/boswas-session-agent packages/boswas-compat-manager/bin/boswas-compat-manager \
 		packages/boswas-sysops/bin/sysops packages/boswas-android/bin/boswas-android \
-		control-plane/bin/boswas-cp)
+		control-plane/bin/boswas-cp packages/boswas-compat/bin/boswas-wine-policy \
+		build/scripts/release-repo.py build/scripts/generate-sbom.py)
 [ -z "$pyfail" ] && pass "Python sources parse" || fail "Python syntax errors:$pyfail"
 
 # Versions: release.conf is the single source of truth
@@ -358,5 +360,24 @@ sys.path[:0] = ["packages/boswas-device-agent", "packages/boswas-compat"]
 from boswas_agent.commands import CommandType
 schema = json.load(open("packages/boswas-device-agent/schemas/device-command-v2.schema.json"))
 assert schema["properties"]["type"]["enum"] == [c.value for c in CommandType]'
+
+# Direct Wine (security/apparmor/boswas-wine-direct): the profile attaches to
+# the Wine loaders and grants nothing but the caller's terminal; it is not in
+# /etc/apparmor.d (only boswas-wine-policy loads it, by DIRECT_WINE).
+wine_direct=security/apparmor/boswas-wine-direct
+check "direct Wine: the profile attaches to the Wine loaders and wineservers" \
+	grep -qx 'profile boswas-wine-direct /usr/lib/wine/{wine,wine64,wineserver32,wineserver64} {' "$wine_direct"
+check_not "direct Wine: the profile grants no library, execution, capability, network or include inside it" \
+	bash -c "sed -n '/^profile /,/^}/p' '$wine_direct' | sed 1d | grep -v '^[[:space:]]*#' | grep -qE ' [a-z]*[mx][a-z]*,|capability|network|include|/usr/|/lib/'"
+check "direct Wine: shipped outside /etc/apparmor.d; boswas-winapp's profile keeps inheriting the loaders (ix)" \
+	bash -c "grep -q 'security/apparmor/boswas-wine-direct \$(SHARE)/apparmor/boswas-wine-direct' packages/boswas-compat/debian/rules &&
+		grep -qx '  /usr/lib/wine/wine64 mrix,' compatibility/policies/apparmor/boswas-winapp"
+# Release signing: the device's Boswas source is generated and always signed;
+# no keyring file in the repository holds anything but public keys.
+check "release: the Boswas APT source is written with Signed-By only, never trusted=yes" \
+	bash -c "grep -q 'Signed-By: \$KEYRING' config/apt/boswas-apt-sources && ! grep -qi 'trusted=yes\|trusted: yes' config/apt/boswas-apt-sources"
+check_not "release: no secret key packet in a committed keyring" \
+	bash -c "for k in \$(find config packages -name '*.pgp' -o -name '*.gpg' 2>/dev/null); do
+		python3 -B -c 'import sys; d=open(sys.argv[1],\"rb\").read(); t=d[0] if d else 0; sys.exit(0 if (t & 0x80) and (((t & 0x3f) if t & 0x40 else (t >> 2) & 15) in (5, 7)) else 1)' \"\$k\" && exit 0; done; exit 1"
 
 finish

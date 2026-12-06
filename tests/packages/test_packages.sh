@@ -468,6 +468,54 @@ check_not "branding: the retired teal accent and Boswas Group gear logo are gone
 rm -rf "$extract"
 rm -f "$listing_file"
 
+# Release round: the signed Boswas APT source (boswas-os), direct Wine denied
+# (boswas-compat), the EDR requirement (boswas-cli), and the release and SBOM
+# tools (build/scripts, tested with a throwaway key and apt itself).
+rx="$(mktemp -d)" rc="$(mktemp -d)"
+for p in boswas-os boswas-compat boswas-cli; do dpkg-deb -x "$debs/${p}_${BOSWAS_VERSION_ID}_all.deb" "$rx"; done
+dpkg-deb -e "$debs/boswas-os_${BOSWAS_VERSION_ID}_all.deb" "$rc/os"
+dpkg-deb -e "$debs/boswas-compat_${BOSWAS_VERSION_ID}_all.deb" "$rc/compat"
+dpkg-deb -e "$debs/boswas-cli_${BOSWAS_VERSION_ID}_all.deb" "$rc/cli"
+check "release: boswas-os writes the Boswas APT source (0755 tool, confined oneshot unit enabled at installation)" \
+	bash -c "test -x '$rx/usr/lib/boswas/apt/boswas-apt-sources' &&
+		grep -qx 'ReadWritePaths=/etc/apt/sources.list.d' '$rx/usr/lib/systemd/system/boswas-apt-sources.service' &&
+		grep -q \"deb-systemd-helper enable 'boswas-apt-sources.service'\" '$rc/os/postinst'"
+if [ -f "$BOSWAS_REPO_ROOT/config/apt/boswas-archive-keyring.pgp" ]; then
+	check "release: the Boswas archive keyring is shipped (public key, 0644)" \
+		bash -c "cmp -s '$BOSWAS_REPO_ROOT/config/apt/boswas-archive-keyring.pgp' '$rx/usr/share/keyrings/boswas-archive-keyring.pgp'"
+else
+	check_not "release: no Boswas archive keyring before the key ceremony (no Boswas source on devices)" \
+		test -e "$rx/usr/share/keyrings/boswas-archive-keyring.pgp"
+fi
+check "direct Wine: profile outside /etc/apparmor.d, root helper (0755) and unit; prerm unloads the profile" \
+	bash -c "test -s '$rx/usr/share/boswas/compat/apparmor/boswas-wine-direct' && ! test -e '$rx/etc/apparmor.d/boswas-wine-direct' &&
+		test -x '$rx/usr/lib/boswas/compat/boswas-wine-policy' &&
+		grep -qx 'CapabilityBoundingSet=CAP_MAC_ADMIN' '$rx/usr/lib/systemd/system/boswas-wine-policy.service' &&
+		grep -q 'apparmor_parser --remove' '$rc/compat/prerm'"
+if command -v apparmor_parser >/dev/null 2>&1 && [ -e /usr/share/apparmor-features/features ]; then
+	if out="$(apparmor_parser -Q -K -T --base /etc/apparmor.d --features-file /usr/share/apparmor-features/features \
+		"$rx/usr/share/boswas/compat/apparmor/boswas-wine-direct" 2>&1)"; then
+		pass "direct Wine: the AppArmor profile compiles (apparmor_parser, Debian 13 feature set)"
+	else
+		fail "direct Wine: the AppArmor profile does not compile: $out"
+	fi
+else
+	skip "direct Wine: profile compile check (apparmor_parser not installed; rebuild the builder image)"
+fi
+check "EDR: /etc/boswas/edr.conf is a conffile and requires nothing by default" \
+	bash -c "grep -qx /etc/boswas/edr.conf '$rc/cli/conffiles' && grep -qx 'REQUIRED_EDR=\"\"' '$rx/etc/boswas/edr.conf'"
+rm -rf "$rx" "$rc"
+for suite in build/scripts packages/boswas-os; do
+	out="$(cd "$BOSWAS_REPO_ROOT/$suite" && python3 -B -m unittest discover -s tests 2>&1)"
+	count="$(grep -oE '^Ran [0-9]+' <<<"$out" | grep -oE '[0-9]+')"
+	skipped="$(grep -oE 'skipped=[0-9]+' <<<"$out" | grep -oE '[0-9]+' || true)"
+	if grep -qE '^OK' <<<"$out"; then
+		pass "$suite unit tests (${count:-?} tests${skipped:+, $skipped skipped}; release signing with $(command -v sqv >/dev/null && echo sqv || echo gpgv))"
+	else
+		fail "$suite unit tests: $(grep -E '^(FAIL|ERROR):' <<<"$out" | head -5 | tr '\n' ';')"
+	fi
+done
+
 # CLI unit tests (also run during the package build; repeated for a direct report)
 if out="$(cd "$BOSWAS_REPO_ROOT/packages/boswas-cli" && python3 -B -m unittest discover -s tests 2>&1)"; then
 	pass "boswas CLI unit tests ($(grep -oE '^Ran [0-9]+' <<<"$out" | grep -oE '[0-9]+') tests)"
