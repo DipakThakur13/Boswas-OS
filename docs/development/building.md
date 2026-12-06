@@ -90,9 +90,10 @@ inside the image and **fails the build** if:
   `thunderbird`, `libreoffice-writer`, `chromium`, `clevis-tpm2`,
   `clevis-initramfs` and `tpm2-tools`
 - an excluded package slipped in, among them `cups-browsed`,
-  `system-config-printer` and `notification-daemon` (a package that only
-  *provides* an excluded name is not caught: the round-8 image has
-  `xfce4-notifyd`, which provides `notification-daemon`)
+  `system-config-printer` and `notification-daemon`, or any installed
+  package provides `notification-daemon` (since ADR-0073: the round-8
+  image had `xfce4-notifyd`, which provides it; a pin stops a package by
+  name, not a package that provides the excluded name)
 - nftables, auditd or AppArmor is not enabled
 - sudoers does not validate
 - `boswas info` does not run
@@ -430,6 +431,17 @@ and the test can take 30–60 minutes. Docker Desktop does not expose
 `/dev/kvm` to containers. For fast boot tests, use a Linux host with KVM and
 Docker/Podman, or a Debian 13 machine (native mode). `./test.sh --no-boot`
 skips the boot test.
+
+**Qt programs under TCG.** Without KVM the boot test gives QEMU
+`-cpu max`, which offers AVX2. QEMU's emulation loads all 32 bytes of an
+AVX2 masked load and faults where a processor does not, and Qt 6.8's AVX2
+blend uses such loads at the edges of an image, so a Qt program can end
+with SIGSEGV there that it never meets on a computer (Files did on the
+round-8 image; the toolkit's glass is padded against it since ADR-0073).
+Repeat such a crash with KVM before calling it a bug of the program.
+`-cpu max,-avx2`, or `QT_NO_CPU_FEATURE=avx2` in the session (Qt reads
+names separated by spaces, not commas), would avoid it; neither is set
+yet.
 
 **Scenario `tpm`** (device encryption, ADR-0070 and ADR-0072), part of
 `./test.sh --install-test`, or alone:

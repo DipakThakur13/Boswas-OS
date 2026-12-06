@@ -33,7 +33,7 @@ Results are a **local self-assessment**, not remote attestation.
 | Device management | `boswas-device-agent.service` sandboxed (ProtectSystem=strict, one capability, no new privileges, system-call filter). Control Plane traffic over mutual TLS with a pinned CA. Only typed commands, no remote shell (ADR-0019). Policies Ed25519-signed and verified before use; they can never disable AppArmor (ADR-0020). Local API authorised by kernel peer credentials. Privacy allowlists on every message. Device certificates renewed over mutual TLS with a new key after two thirds of their life; the Control Plane's audit trail has signed checkpoints (ADR-0069). Standalone without a Control Plane ([details](../device-management/README.md)) | `agent`, `enrollment` (informational) | (none) |
 | Endpoint detection and response | No EDR product is shipped; the agent the organisation requires (signed policy or `/etc/boswas/edr.conf`) must be installed and running ([edr.md](edr.md), ADR-0069) | `edr` | **FAIL** if required and missing or stopped; INFO when none is required |
 | Work and school accounts | Optional domain membership through realmd, SSSD and adcli, joined by an administrator through `boswas-sysops` (ADR-0065); see [Work and school accounts](#work-and-school-accounts) | (none) | (none) |
-| Service minimisation | Network-listening and unmanaged-install software pinned out of the image: KDE Connect, Discover/PackageKit, cups-browsed, openssh-server, fingerprint PAM; since ADR-0067 also system-config-printer (whose udev part adds USB printers as root) and notification-daemon. CUPS, avahi-daemon, ipp-usb and pcscd are on the image since ADR-0067; the firewall keeps them unreachable from the network except for the discovery answers above. The replaced desktop is pinned out as well (Plasma shell and session, KWin, SDDM, System Settings, Plymouth). The only X server is Xwayland, started by the compositor for the session, without an abstract socket (ADR-0034) | test suite | (none) |
+| Service minimisation | Network-listening and unmanaged-install software pinned out of the image: KDE Connect, Discover/PackageKit, cups-browsed, openssh-server, fingerprint PAM; since ADR-0067 also system-config-printer (whose udev part adds USB printers as root) and notification-daemon, and since ADR-0073 every package that provides notification-daemon (a second notification server beside the shell's; the image check fails on any). CUPS, avahi-daemon, ipp-usb and pcscd are on the image since ADR-0067; the firewall keeps them unreachable from the network except for the discovery answers above. The replaced desktop is pinned out as well (Plasma shell and session, KWin, SDDM, System Settings, Plymouth). The only X server is Xwayland, started by the compositor for the session, without an abstract socket (ADR-0034) | test suite | (none) |
 
 Compliance states:
 
@@ -523,20 +523,26 @@ screens, the screen-capture question (end-to-end tests against the real
 compositor, headless); the policy layering; the service backends and the
 polkit agent against stand-ins of the system daemons; the greeter's
 message handling; the boot screen's protocol, sandbox and passphrase path
-with Debian's unmodified unlock helper. **Not yet verified:** anything on
-a real boot (QEMU or hardware) or against a real system service: the DRM
-and input path, greetd login and PAM on the image, suspend and resume,
-the boot screen on an encrypted disk, polkit, NetworkManager and BlueZ,
-the portal, and the confinement of Weather's update under a real systemd
-user manager. Round 8 (ADR-0065 to ADR-0069) added runs against a Samba AD
-domain controller, a private CUPS, Orca 48.1, apt with signatures and the
-Control Plane over mutual TLS in the sandbox; NetworkManager, BlueZ, the
-portal, cups-pk-helper and AppArmor enforcement still have not run. Its
-second batch (ADR-0070, ADR-0071) ran LUKS2 with a software TPM and the
-initramfs script in the sandbox (no device-mapper there, so no mapping was
-opened), escrow over mutual TLS, and Switch user up to the helper's
-refusal on the headless compositor; no real boot, TPM, logind seat or
-virtual terminal. An internal security review of the first batch found
+with Debian's unmodified unlock helper. Round 8 (ADR-0065 to ADR-0069)
+added runs against a Samba AD domain controller, a private CUPS, Orca
+48.1, apt with signatures and the Control Plane over mutual TLS in the
+sandbox. Its second batch (ADR-0070, ADR-0071) ran LUKS2 with a software
+TPM and the initramfs script in the sandbox (no device-mapper there, so
+no mapping was opened), escrow over mutual TLS, and Switch user up to the
+helper's refusal on the headless compositor. **The image, in QEMU only**
+(ADR-0072): built from Debian 13 and booted with OVMF's Secure Boot
+firmware and a software TPM, it showed greetd's login with PAM, the boot
+screen on an encrypted disk (passphrase and recovery-key prompts), the
+TPM unlock and the recovery key, neither key nor passphrase in any log,
+AppArmor enforcing `boswas-wine-direct`, the shell registering as
+NetworkManager's secret agent, and cups-pk-helper activatable. The fixes
+made after those boots (ADR-0073) have not been in an image yet. **Not
+yet verified:** anything on physical hardware (the DRM and input path, a
+real TPM and a vendor's firmware), suspend and resume, a polkit dialog
+answered by the shell's agent, a network secret asked for by a real
+NetworkManager, BlueZ pairing, a cups-pk-helper call, the portal, a logind
+seat and virtual terminals for Switch user, and the confinement of
+Weather's update under a real systemd user manager. An internal security review of the first batch found
 two high, five medium and fifteen low issues, all confirmed and fixed or
 partly fixed, with the remaining risks stated in ADR-0065 to ADR-0069. No
 external security review has taken place. The full list is in
@@ -592,8 +598,10 @@ installed system never inherits the live user.
   `boswas-winapp` confinement outside the catalog and policy), and a Wine
   build a user copies in. Closing them needs `noexec` home and temporary
   directories, restricted unprivileged user namespaces, or application
-  allow-listing. The profiles have not yet run on a kernel with AppArmor
-  enforcing.
+  allow-listing. On the image in QEMU (ADR-0072) AppArmor enforced
+  `boswas-wine-direct`: `wine` and `wine64` were denied and the live test
+  passed; `boswas-winapp`'s profile attaching to the runner under a real
+  bubblewrap has not run (no Windows application ran there).
 - **Update channels:** one signing key signs every channel; the channel
   pin (`/etc/apt/preferences.d/boswas-channel.pref`) stops a mirror from
   swapping channels, not a compromise of that key.
@@ -625,7 +633,9 @@ installed system never inherits the live user.
   batch; its remaining risks are in ADR-0065 to ADR-0069 and in
   [verification.md](../architecture/verification.md#known-not-to-work-or-left-out).
 - **Desktop, verification:** the native desktop and the boot screen have
-  not run on a real boot yet, and the shell's services and its polkit
-  agent have not run against the real daemons (see above). Their Rust
+  run from the image in QEMU only (ADR-0072), not on hardware, and the
+  shell's services and its polkit agent have not run against the real
+  daemons, apart from the secret agent registering with NetworkManager
+  (see above). Their Rust
   dependencies come from crates.io without an automated advisory check
   (ADR-0032).

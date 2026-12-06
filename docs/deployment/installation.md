@@ -84,10 +84,14 @@ preseeded. **You** always provide:
    organisation's Control Plane.
 
 **How long it takes.** In QEMU without hardware acceleration the offline
-installation took 68 minutes: about 25 copying the system, and two
-regenerations of a 142 MB initramfs of about 10 minutes each (the
-initramfs is being made smaller). A computer is faster; how much has not
-been measured.
+installation of the round-8 image took 68 minutes: about 25 copying the
+system, and two regenerations of a 142 MB initramfs of about 10 minutes
+each. Since then (ADR-0073) the installer removes the live system's own
+packages and builds an initramfs with only this computer's graphics
+drivers (66 MB for QEMU's standard VGA, 73 to 116 MB for Intel, AMD and
+NVIDIA graphics, measured outside the installer); no image with that
+change has been installed yet, so the new time is not known. A computer
+is faster; how much has not been measured.
 
 ### First and second start
 
@@ -150,11 +154,13 @@ another computer, or a firmware setting that changes PCR 7.
    Plane, the device replaces it with a new one afterwards and escrows
    that; the old key no longer works.
 
-The desktop is meant to say after sign-in that the device started with
-its recovery key; on the round-8 image that notice did not appear
-(Debian's Qt refused the notification call), which is being fixed.
-Sealing again with `tpm-reseal` was tried in QEMU; the Seal again button
-in Settings was not.
+After sign-in the desktop says that the device started with its
+recovery key; a click on that notice opens Device encryption. On the round-8
+image that notice did not appear (Debian's Qt refused the notification
+call). It is fixed since (ADR-0073) and was tested with Debian 13's Qt
+against a stand-in of the desktop's notification service, but not yet on
+an image. Sealing again with `tpm-reseal` was tried in QEMU; the Seal
+again button in Settings was not.
 
 ## 5. Verify
 
@@ -191,6 +197,19 @@ model's certification), run `sudo boswas hwreport -o DIR`
 - **Installation report:** `/var/log/boswas/install-report.txt` (build,
   firmware the installer loaded, firmware installed, package sources).
   The installer's own logs are in `/var/log/installer/`.
+- **The live system's own packages are removed** (live-boot, live-config,
+  live-tools and their parts), before the installer builds the installed
+  system's initramfs (ADR-0073).
+- **The initramfs holds this computer's graphics drivers only**: the
+  installer writes `GRAPHICS_DRIVERS=present` to
+  `/etc/boswas/bootsplash.conf`, and the boot screen's initramfs hook then
+  takes the drivers of the display controllers present when the
+  initramfs is built, plus the firmware frame buffer's (ADR-0073). After
+  adding or replacing a graphics card, the passphrase prompt still
+  appears, drawn on the firmware frame buffer, until the initramfs is
+  built again: `sudo update-initramfs -u` (a kernel update does it too).
+  Without the file, or with any other value, every graphics driver is
+  taken, as on the live medium.
 
 ## If the installation fails
 

@@ -109,8 +109,10 @@ its driver and no missing firmware.
    written down: "No" shows it again, "Yes" goes on. Write it down; it is
    needed in step 5.
 4. **Pass:** the installation completes and the computer restarts. Time it
-   (68 minutes in the reference VM without acceleration, most of it
-   copying and two initramfs regenerations).
+   (68 minutes in the reference VM without acceleration with the round-8
+   image, most of it copying and two regenerations of a 142 MB initramfs;
+   builds since 3b308d6 make a smaller initramfs with only the computer's
+   own graphics drivers, ADR-0073, not yet timed).
 
 ## 4. First starts and status (required)
 
@@ -133,9 +135,12 @@ its driver and no missing firmware.
 2. Type a wrong key, then the real one. **Pass:** the wrong key is
    refused with a message; the real one unlocks the disk; after signing
    in, the desktop shows the notice that the recovery key was used. (On
-   the round-8 image the notice did not appear, a bug being fixed; until a
-   release with the fix, record it as a known failure, not a hardware
-   one.)
+   the round-8 image, `BOS-3.0~alpha1-20261206T190105Z`, the notice did
+   not appear: Debian's Qt refused the notification call. It is fixed in
+   the tree since 3b308d6 (ADR-0073), not yet confirmed on an image. On a
+   build from before that commit record it as a known failure, not a
+   hardware one; on a later build a missing notice is a failure to
+   report.)
 3. Turn Secure Boot on again and start. If the TPM still refuses, use
    Settings > Privacy & security > Device encryption > **Seal again** (or
    `pkexec /usr/libexec/boswas/sysops tpm-reseal`) and restart. **Pass:**

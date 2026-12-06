@@ -38,15 +38,20 @@ layer**.
 **Status.** The native desktop is new. It is tested in the development
 sandbox: unit tests, end-to-end tests of the compositor with real clients
 on its headless back end, and tests of the service backends against
-stand-ins of the system daemons. It has not yet run on real hardware or
-against the real system services, and the image build and the boot test
-with it are still to be done
+stand-ins of the system daemons. In round 8 the image was built with it
+and booted in QEMU, drawing with pixman, through the boot screen, the
+login screen and the desktop (ADR-0072); the bugs those boots found are
+fixed in the tree, not yet in an image (ADR-0073). It has not yet run on
+real hardware or against the real system services, and the scripted boot
+test has not run
 ([what is verified](../architecture/verification.md)).
 [Known gaps](#known-gaps) lists what it does not do.
 
 The system applications and the settings are described under
 [Boswas applications](#boswas-applications) and [Settings](#settings).
-They have their tests and have not run on the desktop yet.
+They have their tests; on the image in QEMU Calculator and Control
+Center were started and Files crashed (a fault of the emulator, fixed
+since), and nothing else was opened there.
 
 ## Identity
 

@@ -59,12 +59,27 @@ a recovery key and unable to boot (fixed and installed again), a unit
 that failed on the live system, six packaging slips and an image build
 that could not start (fixed); Files crashing on the image, desktop
 notifications failing on Debian's Qt, live-tools left on installed
-systems, a 142 MB initramfs and the login screen's speech locale are
-being fixed. The package build (twelve packages' unit tests), the package
-stage (135 passed, 0 failed, 4 skipped) and lintian (clean on 15
-packages) ran; the static stage passes 93 checks (94 where live-build is
-installed). A hardware report, `boswas hwreport`, and a certification
-plan for laptop models were added. Nothing has run on physical hardware.
+systems, a 142 MB initramfs and the login screen's speech locale were
+fixed afterwards (below). The package build (twelve packages' unit
+tests), the package stage (135 passed, 0 failed, 4 skipped) and lintian
+(clean on 15 packages) ran; the static stage passed 93 checks (94 where
+live-build is installed). A hardware report, `boswas hwreport`, and a
+certification plan for laptop models were added. Nothing has run on
+physical hardware.
+
+**Round 8, what the boots found, fixed (2026-12-06, ADR-0073)**, in the
+tree and **not yet in an image** (the ISO above predates it): Files'
+crash, which QEMU's emulation without KVM caused where a processor would
+not fault (the glass pixmaps are padded); notifications from the Qt
+applications with exactly the specification's types; the installer
+removes the live packages and builds an initramfs with only the
+computer's own graphics drivers (66 to 116 MB where 142, measured in a
+chroot); the login screen speaks in the system's language; the chooser
+draws its own monitor; and every package that provides a second
+notification server stays off the image (`xfce4-notifyd` was on it). On
+the merged tree (3b308d6) the desktop workspace passed 773 Rust tests
+(11 ignored), the Qt toolkit 193, Control Center 827, the applications
+2,362, the CLI 72, sysops 195, compat 132 and the static stage 97 checks.
 
 Verification status of the native desktop
 ([docs/architecture/verification.md](docs/architecture/verification.md)):
@@ -84,7 +99,8 @@ Verification status of the native desktop
   screen's passphrase and recovery-key prompts; TPM unlock with a
   software TPM; the greetd login on the image; software rendering only.
   The scripted QEMU boot test and the image stages of `./test.sh` did not
-  run (the boots were driven step by step with a scratch driver).
+  run (the boots were driven step by step with a scratch driver), and the
+  fixes made after the boots (ADR-0073) have not been in an image yet.
 - **Not yet verified:** anything on physical hardware: the hardware path
   (DRM/KMS on real graphics hardware, libinput, libseat), the boot screen
   on real hardware, a real TPM and a vendor's firmware; every service
@@ -94,6 +110,39 @@ Verification status of the native desktop
   with real devices; screen sharing through the portal.
 
 ### Fixed
+- **What the image's boots found, after them** ([ADR-0073](docs/architecture/decisions.md#adr-0073-what-the-images-boots-found-fixed-typed-notification-calls-glass-inside-its-buffer-this-machines-graphics-drivers-in-the-initramfs-no-live-packages-one-notification-server));
+  in the tree, not yet booted in an image:
+  - Files ended with SIGSEGV on start on the image: QEMU without KVM
+    faults on the masked-out lanes of Qt's AVX2 blend where a processor
+    does not, and Files' large glass pixmap began at the edge of its
+    memory. Every cached glass surface keeps 32 bytes of empty rows
+    around it now; the pictures are unchanged.
+  - Notifications from the Qt applications failed on Debian's Qt (the
+    notice after a start with the recovery key, Clock's alarms,
+    Calendar's reminders, `fluent.notify`): QtDBus typed the hints wrongly
+    against the shell's service, and other ways of calling sent the
+    wrong number types. `boswas_fluent.notifications` sends exactly
+    `susssasa{sv}i`, or nothing.
+  - live-tools stayed on installed systems, and its `update-initramfs`
+    wrapper did nothing when the system was repaired from the live
+    medium. The installer removes the live packages before it builds the
+    initramfs.
+  - The installed system's initramfs was 142 MB, with every graphics
+    driver and its firmware. It takes only the drivers of the computer's
+    own display controllers now (`GRAPHICS_DRIVERS=present` in
+    `/etc/boswas/bootsplash.conf`, written by the installer): 66 to 116 MB
+    measured in a chroot.
+  - The login screen's screen reader spoke in the C locale; the login
+    screen takes the system's language from `/etc/default/locale`.
+  - The screen chooser and the capture question showed a placeholder
+    square where no icon theme had a monitor icon; the shell draws its
+    own.
+  - `xfce4-notifyd` came onto the image as the package that provides
+    `notification-daemon` for Chromium, a second notification server.
+    Every Debian 13 package that provides it is pinned out and refused by
+    `boswas-sysops`, and the image check fails on any that is installed.
+  - The shell's clipboard end-to-end tests failed now and then under
+    load; they wait for what they can see instead of fixed times.
 - **What the first boots of the image found** ([ADR-0072](docs/architecture/decisions.md#adr-0072-the-real-image-built-from-debian-13s-mirrors-booted-with-secure-boot-and-a-tpm-installed-with-disk-encryption-and-a-hardware-certification-kit)):
   - The installer added no recovery key and left a system that could not
     boot: its disk-protect step ran inside debconf, where in-target's
@@ -383,6 +432,15 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **Notifications with urgency and actions from Qt programs** ([ADR-0073](docs/architecture/decisions.md#adr-0073-what-the-images-boots-found-fixed-typed-notification-calls-glass-inside-its-buffer-this-machines-graphics-drivers-in-the-initramfs-no-live-packages-one-notification-server)):
+  `boswas_fluent.notifications` (`proxy`, `notify`, `close`,
+  `urgency_byte`) calls `org.freedesktop.Notifications` with exactly the
+  specification's types on a connection of its own, with actions and the
+  urgency byte, and refuses to call when it cannot be sure of the types.
+- **The renderer in the compositor's `version` answer** ([ADR-0073](docs/architecture/decisions.md#adr-0073-what-the-images-boots-found-fixed-typed-notification-calls-glass-inside-its-buffer-this-machines-graphics-drivers-in-the-initramfs-no-live-packages-one-notification-server)):
+  `"renderer": "gles"` or `"pixman"` (`null` before a back end runs);
+  `boswas hwreport` takes it from there inside a session and reads the
+  journal only outside one.
 - **A hardware report and a certification plan** ([ADR-0072](docs/architecture/decisions.md#adr-0072-the-real-image-built-from-debian-13s-mirrors-booted-with-secure-boot-and-a-tpm-installed-with-disk-encryption-and-a-hardware-certification-kit)):
   `boswas hwreport [-o DIR] [--include-serials] [--checklist] [--json]`
   reports, offline, the model and firmware, CPU and memory, UEFI, Secure
@@ -1011,7 +1069,15 @@ Verification status of the native desktop
   check also requires CUPS, avahi, SSSD, realmd, Orca, speech-dispatcher,
   Thunderbird, LibreOffice Writer, Chromium and the TPM unlock packages,
   refuses `system-config-printer` and `notification-daemon`, and requires
-  the TPM unlock step in every initramfs.
+  the TPM unlock step in every initramfs. Since ADR-0073 it also fails on
+  any installed package that provides `notification-daemon`.
+- **The installed system's initramfs** ([ADR-0073](docs/architecture/decisions.md#adr-0073-what-the-images-boots-found-fixed-typed-notification-calls-glass-inside-its-buffer-this-machines-graphics-drivers-in-the-initramfs-no-live-packages-one-notification-server)):
+  the boot screen's initramfs hook takes only the graphics drivers of the
+  display controllers present when `/etc/boswas/bootsplash.conf` says
+  `GRAPHICS_DRIVERS=present`, which the installer writes (the live medium
+  keeps every driver). A graphics card added later shows the passphrase
+  prompt on the firmware frame buffer until the initramfs is built again
+  (`sudo update-initramfs -u`, or the next kernel update).
 - **Colour filters without a GPU** ([ADR-0068](docs/architecture/decisions.md#adr-0068-a-screen-reader-for-the-whole-desktop-contrast-themes-and-colour-filters-without-a-gpu)): with pixman the compositor
   filters every pixel on the processor, so Settings no longer disables
   the colour filters there.
@@ -1235,7 +1301,13 @@ Verification status of the native desktop
   systemd's credential store, its sessions as hashes in memory.
 - **Pinned out** ([ADR-0067](docs/architecture/decisions.md#adr-0067-printing-scanning-security-keys-an-office-suite-mail-and-web-apps)): `system-config-printer` (whose udev part adds
   USB printers as root) and `notification-daemon`, both recommended by
-  `chromium-common`; `cups-browsed` stays out.
+  `chromium-common`; `cups-browsed` stays out. Since ADR-0073 also every
+  other Debian 13 package that provides `notification-daemon`
+  (`xfce4-notifyd`, `dunst`, `mako-notifier`, `lxqt-notificationd`,
+  `mate-notification-daemon`, `notify-osd`, `awesome`, `cinnamon`,
+  `gnome-flashback`, `gnome-shell`, `lomiri`, `phosh`, `python3-jarabe`;
+  `plasma-workspace` was out already), so that only the shell owns
+  `org.freedesktop.Notifications`; `boswas-sysops` refuses them too.
 - **Two robustness fixes found by fuzz-style tests** ([ADR-0069](docs/architecture/decisions.md#adr-0069-trust-in-what-ships-and-in-the-fleet-signed-releases-sbom-certificate-renewal-audit-checkpoints-direct-wine-edr-and-the-benchmark)): a heartbeat
   with a number above 64 bits made the Control Plane answer HTTP 500, and
   a message whose `schema` was not a string raised an error in the
@@ -1448,17 +1520,22 @@ Verification status of the native desktop
 - **The round-8 image** ([ADR-0072](docs/architecture/decisions.md#adr-0072-the-real-image-built-from-debian-13s-mirrors-booted-with-secure-boot-and-a-tpm-installed-with-disk-encryption-and-a-hardware-certification-kit)) has run in QEMU only, never on
   physical hardware, and its packages were built on an Ubuntu 24.04 host
   (the Rust packages without their tests), not in the Debian 13 builder.
-  Found there and being fixed: Files crashes on start; desktop
-  notifications from the Qt applications fail on Debian's QtDBus (the
-  notice after a start with the recovery key, Clock's alarms);
-  live-tools stays on installed systems; the 142 MB initramfs makes the
-  installation regenerate it twice (68 minutes in QEMU without
-  acceleration); the login screen's speech runs in the C locale; the
-  screen chooser's icon is a placeholder. Not assigned yet: `xfce4-notifyd`
-  is on the image as the package that provides `notification-daemon`
-  for Chromium, and can be started over D-Bus as a second notification
-  server. The scripted boot test, its new `tpm` scenario and the image
-  stages of `./test.sh` have not run.
+  That ISO has the bugs its boots found: Files crashes on start under
+  QEMU without KVM; desktop notifications from the Qt applications fail
+  on Debian's QtDBus (the notice after a start with the recovery key,
+  Clock's alarms); live-tools stays on installed systems; the 142 MB
+  initramfs makes the installation regenerate it twice (68 minutes in
+  QEMU without acceleration); the login screen's speech runs in the C
+  locale; `xfce4-notifyd` is on it, a second notification server that
+  D-Bus can start. All are fixed in the tree (ADR-0073), and **none of
+  the fixes has been in an image yet**: Files' crash is explained from
+  Qt's and QEMU's sources and measurements, not seen to stop; the
+  notices were tested against a stand-in of the shell's service; the
+  installer's new steps ran with stand-ins; the initramfs sizes were
+  measured in a chroot. Under QEMU without KVM other Qt programs can
+  still meet the emulator's defect behind the Files crash. The scripted
+  boot test, its new `tpm` scenario and the image stages of `./test.sh`
+  have not run.
 - **What the internal security review left** (ADR-0065 to ADR-0069): a
   program of the user can still run code inside the screen reader and
   read every keystroke while it runs; non-secret text of the shell stays

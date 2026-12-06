@@ -226,8 +226,9 @@ cores and threads, virtualization and whether it runs in a virtual
 machine; memory and swap; UEFI or BIOS, Secure Boot, setup mode, the TPM's
 version and driver and whether `/dev/tpmrm0` exists; each GPU with its
 driver and whether it is the boot display, and whether the desktop draws
-with OpenGL ES or pixman (the compositor's "drawing with" message in this
-boot's journal; its `version` answer has no renderer); the displays with
+with OpenGL ES or pixman (inside a session as the running compositor's
+`version` answer says, else from its "drawing with" message in this
+boot's journal); the displays with
 the EDID's maker, name, size, preferred mode and refresh range, and in a
 session the mode, refresh rate, scale and adaptive sync the compositor
 uses; NVMe, SATA, USB, eMMC and virtio storage with model, size and

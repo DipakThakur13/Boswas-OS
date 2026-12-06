@@ -96,7 +96,9 @@ TPM unlock, and refuses `system-config-printer` and `notification-daemon`;
 every build also writes a CycloneDX SBOM. The first build of the native
 desktop's manifest held 1,641 packages. A pin does not stop a virtual
 package: with `notification-daemon` pinned out, APT installed
-`xfce4-notifyd`, which provides it.)*
+`xfce4-notifyd`, which provides it. Since ADR-0073 every Debian 13
+package that provides it is pinned out, and the image check fails on any
+installed package that provides it.)*
 
 **Why.** "Install Recommends, but never these" is reviewable and fails loudly:
 if a hard dependency ever needs an excluded package, the build fails instead
@@ -2163,7 +2165,9 @@ glyphs in the atlas, or a font in the initramfs after all).
   the toolkit does not ask for yet)*; shadows of menus, combo box popups and
   tooltips; animated state changes of standard widgets; the urgency and
   the action buttons of a notification sent through `fluent.notify`. The
-  README lists the rest.
+  README lists the rest. *(Changed by ADR-0073: `boswas_fluent.notifications`
+  sends urgency and actions with the specification's types;
+  `fluent.notify` itself still takes neither.)*
 - KDE applications (Dolphin, Konsole and the others) do not use it. They
   keep the Breeze style with the Prism colour scheme, so two looks were on
   the desktop until the system applications moved to the toolkit as well
@@ -2836,7 +2840,11 @@ login is a poor desktop and a sufficient way in.
 - With the DRM drivers and their firmware the initramfs is as large as
   one made for Plymouth. In the virtual machine, whose firmware package
   holds every vendor's files, it grew from 65 MB to 143 MB; the logo
-  appeared after the same 11 seconds as before.
+  appeared after the same 11 seconds as before. *(Changed by ADR-0073: an
+  installed system, for which the installer writes
+  `GRAPHICS_DRIVERS=present` to `/etc/boswas/bootsplash.conf`, takes only
+  the drivers of its own display controllers, 66 to 116 MB measured in a
+  chroot of Debian 13; the live medium keeps every driver.)*
 - The boot screen's last frame does not stay until the login screen
   draws: greetd switches to and clears the console first, so the display
   is an empty console for the moment the compositor needs to start.
@@ -4430,7 +4438,10 @@ the current UI so it would feel better than macOS".
   pixmap and copied (37 µs where drawing took 237 µs). *(Changed by
   ADR-0064: while a window resized by hand outgrows its backdrop, the new
   one is made only once the size has stood still for 150 ms; until then
-  the kept one shows, centred, with its mean colour beyond it.)*
+  the kept one shows, centred, with its mean colour beyond it.)* *(Changed
+  by ADR-0073: each cached surface keeps 32 bytes of transparent rows
+  above and below and is drawn from the rows between, so that Qt's AVX2
+  blend never reads outside its buffer; QEMU without KVM faulted there.)*
 - **Coloured text on glass:** the `*-text` colours and
   `accent-text-strong` keep 4.5:1 down to a slightly darker or lighter
   "glass floor" (`DERIVED["glass-floor"]`: 0.08 dark, 0.07 light). In the
@@ -6336,7 +6347,11 @@ ask for a code, and xdg-desktop-portal-wlr ran without a chooser.
 - `openconnect` and `wpasupplicant` in `boswas-desktop`'s Recommends (they
   are in the image's list).
 - The chooser's monitor icon: the installed icon theme has no
-  `video-display-symbolic`, and a placeholder square shows.
+  `video-display-symbolic`, and a placeholder square shows. *(Wrong, and
+  changed by ADR-0073: Boswas Prism has that icon; the placeholder showed
+  where no icon theme with it was installed, as for these pictures. The
+  chooser and the capture question now draw the shell's own monitor
+  glyph.)*
 
 **Consequences.**
 
@@ -6774,7 +6789,11 @@ for, and nothing on the image opened an office document.
   server out: APT installed `xfce4-notifyd` 0.9.7-2, which provides
   `notification-daemon` for `chromium-common`'s Recommends and is
   D-Bus-activatable as `org.freedesktop.Notifications` (its autostart
-  entry is for Xfce only); not fixed yet.)*
+  entry is for Xfce only). Fixed since in the tree (ADR-0073): the
+  thirteen Debian 13 packages that provide `notification-daemon`,
+  `xfce4-notifyd` among them, are pinned out too (`plasma-workspace` was
+  already), `boswas-sysops` refuses them, and the image check fails on
+  any installed package that provides it; not yet in an image build.)*
 
 **Revisit when** cups-pk-helper or discovery behave differently on the
 image, the image's size matters more than its contents (then: the optional
@@ -7101,7 +7120,8 @@ it receives the keyboard and grabs its own keys.
   PipeWire-Pulse for `_greetd`, espeak-ng opened its audio output and the
   shortcut stopped it again; the machine had no sound device, so nothing
   was heard, and speech-dispatcher ran in the C locale without its symbol
-  dictionaries, which is being fixed.)*
+  dictionaries. Since ADR-0073 the login screen takes the system's
+  language from `/etc/default/locale`; not yet heard on an image.)*
 
 **Revisit when** the greeter's speech needs a sound server, GTK programs
 must follow the contrast themes, several monitors need correct screen
@@ -7788,12 +7808,16 @@ image builds its initramfs with initramfs-tools; Debian 13 has clevis 20
     `cdebconf/questions.dat` included), `/var/cache/debconf`,
     `state.json`, `/etc` or the journal.
 - **Still not verified:** the desktop notice after a start with the
-  recovery key (it fails: Debian's QtDBus refuses the `Notify` call with a
-  `QVariantMap` argument; being fixed); Control Center's Device encryption
-  page and its Seal again in a session; the polkit dialogs; escrow on the
-  image (no Control Plane host); a real TPM, a vendor's firmware, PCR 7
-  after a firmware update, and how long the 142 MB initramfs takes to load
-  on hardware; the boot-test scenario `tpm` run unattended.
+  recovery key (on the image it failed: Debian's QtDBus refused the
+  `Notify` call with a `QVariantMap` argument; fixed since with a typed
+  proxy, ADR-0073, and tested with Debian 13's Qt against a stand-in of
+  the shell's service, not yet on an image); Control Center's Device
+  encryption page and its Seal again in a session; the polkit dialogs;
+  escrow on the image (no Control Plane host); a real TPM, a vendor's
+  firmware, PCR 7 after a firmware update, and how long the initramfs
+  takes to load on hardware (142 MB on that image; an installed system's
+  takes only its own graphics drivers since ADR-0073); the boot-test
+  scenario `tpm` run unattended.
 
 **Revisit when** a boot on hardware or in QEMU with a TPM shows a
 difference, Debian's clevis gains a PIN or the image moves to a systemd
@@ -8076,7 +8100,9 @@ sources, packages built beforehand, an SBOM in every build), ADR-0023
 (the firmware index could not be built), ADR-0069 (`build.sh` writes the
 SBOM) and ADR-0070 (the units on the live system, the initramfs trigger,
 and what the boots showed). Round 8, after its second batch, 2026-12-06
-(see ADR-0065).
+(see ADR-0065). *(The bugs this record lists as found and not fixed were
+fixed afterwards in the tree, ADR-0073; no image has been built with
+those fixes yet.)*
 
 **Context.** Among the buyer's gaps: Boswas OS had "never run on real
 hardware or from its own image on Debian 13". That was so. No ISO had
@@ -8135,7 +8161,8 @@ whether a given laptop model works, short of trying everything by hand.
     `system-config-printer` and `notification-daemon` (`cups-browsed` was
     refused already), and requires the TPM unlock step
     (`scripts/local-top/boswas-tpm-unlock`) in every initramfs. Both
-    builds of this round passed it.
+    builds of this round passed it. *(Since ADR-0073 it also refuses any
+    installed package that provides `notification-daemon`.)*
   - **Building on a host that is not Debian 13** (here Ubuntu 24.04,
     where plain HTTP to deb.debian.org does not resolve and the outgoing
     proxy re-signs TLS with a certificate that APT inside the chroot does
@@ -8228,7 +8255,9 @@ whether a given laptop model works, short of trying everything by hand.
     not checked.
   - **The renderer** is read from the compositor's "drawing with" message
     in this boot's journal, because its `version` answer has no renderer
-    field.
+    field. *(Changed by ADR-0073: the answer has `renderer` now, and the
+    report takes it from the running compositor, the journal only
+    outside a session.)*
   - `boswas-cli` recommends `ethtool` (1:6.14.2-1 in Debian 13) and
     `pci.ids` (0.0~2025.06.09-1). The test plan for a model is
     `docs/deployment/certification.md`.
@@ -8251,7 +8280,7 @@ whether a given laptop model works, short of trying everything by hand.
 | HTTPS as the image's default sources | APT verifies the signed Release files either way; an organisation that wants HTTPS sets `BOSWAS_MIRROR_BINARY*` |
 | `chroot /target` in disk-protect, without in-target | It would skip in-target's preparation of the target system |
 | `debconf-loadtemplate` for the installer's templates | It writes behind the running frontend, which never sees them |
-| Reading the renderer from the compositor's `version` answer | It has no such field (adding one is suggested) |
+| Reading the renderer from the compositor's `version` answer | It had no such field (added since, ADR-0073) |
 | Serial numbers in the report by default | A submitted report goes into the repository; serial numbers identify one machine and its owner |
 
 **The boots.** QEMU 8.2 without hardware acceleration (TCG), q35, OVMF's
@@ -8275,20 +8304,20 @@ are those of this emulated machine.
 | `systemctl is-system-running` on the live system | First ISO "degraded" (the disk-encryption unit, fixed above); final ISO "running" | |
 | `boswas status` on the live system | Passed: 11 pass and 1 warning (AppArmor profiles load only once installed); as root 13 pass and the same warning | |
 | `boswas hwreport` on the live system | Passed: UEFI, Secure Boot on, TPM 2.0 through `tpm_crb`, `bochs-drm` drawing with pixman, NVMe, virtio-net, deep sleep; as root, no missing firmware | |
-| Files | **Failed**: crashes on start every time (SIGSEGV in `boswas_fluent/paint.py:125`, `painter.drawPixmap` in `paint.glass`, called from `files/window.py:45`), under Wayland with Qt 6.8.2 and PySide6 6.8.2.1; not offscreen, and also with Qt's SIMD paths turned off. Calculator and Control Center do not crash | |
+| Files | **Failed**: crashes on start every time (SIGSEGV in `boswas_fluent/paint.py:125`, `painter.drawPixmap` in `paint.glass`, called from `files/window.py:45`), under Wayland with Qt 6.8.2 and PySide6 6.8.2.1; not offscreen. A retry meant to turn Qt's SIMD paths off crashed too, but its `QT_NO_CPU_FEATURE` list was separated by commas, which Qt 6.8.2 does not read, so nothing was turned off (ADR-0073). Calculator and Control Center do not crash | |
 | Offline installation on NVMe with LUKS2 (first ISO) | **Failed**: no recovery key, debconf out of step, the system could not boot (fixed above); the disk was repaired from the live system to go on | |
-| Offline installation (final ISO) | Passed | 68 min from GRUB to power-off: about 25 min copying, and two regenerations of a 142 MB initramfs of about 10 min each |
+| Offline installation (final ISO) | Passed | 68 min from GRUB to power-off: about 25 min copying, and two regenerations of a 142 MB initramfs of about 10 min each (smaller since ADR-0073; not yet timed) |
 | The installer's recovery-key note | Passed: the 48-digit key and its ID (5A1C454E); "No" showed the key again, "Yes" went on; the installer's logs were saved; disk-protect's log records only the key ID | |
 | First start | Passed: the boot screen asked for the installer's passphrase; `boswas-disk-encryption` sealed a clevis token to PCR 7 in keyslot 2 and removed the passphrase (passphrases 0); a `boswas-recovery` token on keyslot 1 | Prompt 56 s after power-on; login 57 s after typing it; sealing 43 s |
 | The initramfs | Passed: `boswas-tpm-unlock`, clevis with `clevis-decrypt-tpm2`, `tpm2_*`, jose, `libtss2-tcti-device`, the boot screen's daemon, `cryptsetup/functions` and the crypttab; `TCG_CRB` is built into the kernel | |
 | Second start | Passed: no prompt, `TPM="unlocked"` | Login 83 to 103 s after power-on; 52.6 to 58.9 s in systemd-analyze; desktop about 20 s after signing in |
 | `boswas status` on the installed system | Passed: COMPLIANT, 18 pass, 0 warnings, 0 failures | |
 | Recovery: Secure Boot turned off in the firmware variables (`virt-fw-vars`) | Passed: "Enter the recovery key", "Recovery key ID", and "The TPM did not unlock the disk: the start-up changed since it was set up."; a wrong key refused with a message; the key copied off the installer's screen opened the disk; `TPM="refused"`, and `boswas status` warned for Secure Boot and TPM | Login 34 s after the key |
-| The desktop's notice after a start with the recovery key | **Failed**: `securitynotices.py`'s `Notify` call through `QMetaObject.invokeMethod` with a `QVariantMap` argument is refused by Debian's QtDBus ("No such method"; the hints, `a{sv}`, are not mapped to `QVariantMap`) | |
+| The desktop's notice after a start with the recovery key | **Failed**: `securitynotices.py`'s `Notify` call through `QMetaObject.invokeMethod` with a `QVariantMap` argument is refused by Debian's QtDBus ("No such method"; the hints, `a{sv}`, are not mapped to `QVariantMap`). Fixed since in the tree, not yet booted (ADR-0073) | |
 | Sealing again (`tpm-reseal` through pkexec, first installation) | Passed: the next start, Secure Boot still off, needed no key | |
 | Replacing the recovery key (`recovery-key-rotate`, first installation) | Passed: ID C2B7CFB6 became 1BD2C820 | |
 | Leak check (both installations) | Passed: neither the key nor the passphrase in `/var/log` (`installer/syslog` and `cdebconf/questions.dat` included), `/var/cache/debconf`, `state.json`, `/etc` or the journal; the only hits were sudo's record of the check's own command | |
-| The screen reader at the login screen (Super+Ctrl+Enter, first installation) | Passed, without sound: Orca, AT-SPI, speech-dispatcher with espeak-ng and PipeWire-Pulse start for `_greetd`, espeak-ng opened its audio output, the shortcut stops it. There is no sound device, so nothing was heard, and speech-dispatcher ran in the C locale (its symbol dictionaries not loaded) | |
+| The screen reader at the login screen (Super+Ctrl+Enter, first installation) | Passed, without sound: Orca, AT-SPI, speech-dispatcher with espeak-ng and PipeWire-Pulse start for `_greetd`, espeak-ng opened its audio output, the shortcut stops it. There is no sound device, so nothing was heard, and speech-dispatcher ran in the C locale (its symbol dictionaries not loaded; the login screen takes the system's locale since ADR-0073, not yet booted) | |
 | Direct Wine (first installation) | Passed: `winapp-exec` run directly exits 77; `wine` and `wine64` are denied (the `boswas-wine-direct` profile is loaded at boot); the compat suite as root with `BOSWAS_WINE_DIRECT_LIVE=1` 18 of 18, the live test included | |
 | NetworkManager and printing | Passed: the shell registered as NetworkManager's secret agent (live and installed); CUPS runs; cups-pk-helper is activatable; `cups-browsed`, `system-config-printer` and `notification-daemon` are not installed | |
 | Not attempted | Adding a printer in Control Center through cups-pk-helper and its polkit dialogs; Bluetooth pairing (no controller is emulated); escrow end to end (no Control Plane host); Control Center's Seal again and its Device encryption page; the `tpm` scenario run unattended; the other scenarios of `qemu_boot_test.py` and the image stages of `./test.sh` | |
@@ -8303,7 +8332,8 @@ second installation from the final ISO.
 second GPU, more than 60 Hz, external monitors, docks); Wi-Fi, Bluetooth,
 sound and speech output, cameras, fingerprint readers; a vendor's
 firmware (its Secure Boot key databases, PCR 7 after a firmware update,
-firmware TPMs, how long a 142 MB initramfs takes to load); suspend,
+firmware TPMs, how long the initramfs takes to load: 142 MB on this
+image, smaller for an installed system since ADR-0073); suspend,
 resume, the lid, battery life and heat; function keys and the keyboard
 backlight; real NVMe controllers. `certification.md` is the plan for
 those, model by model.
@@ -8318,12 +8348,13 @@ those, model by model.
 | disk-protect's passphrase read by debconf: no recovery key, an installation that could not boot | Fixed (93c61f7) |
 | disk-protect's question loop could never end | Fixed (d119d32) |
 | `boswas hwreport`: the compositor's `outputs` answer is `{ok, data}`; virtio devices had no PCI IDs | Fixed (3924d00, 409d813) |
-| Files crashes on start on the image | Found; being fixed |
-| Qt desktop notifications fail on Debian's Qt 6.8 (`securitynotices.py`, Clock's alarms in `reminders/notifier.py`, `boswas_fluent/desktop.py`); `callWithArgumentList` reaches the shell but sends `replaces_id` as `i`, not `u` | Found; being fixed |
-| live-tools stays installed on the target, with its `update-initramfs` wrapper | Found; being fixed |
-| The 142 MB initramfs (two regenerations of about 10 minutes during the installation) | Found; being fixed |
-| The login screen's speech runs in the C locale | Found; being fixed |
-| The screen chooser's monitor icon is a placeholder square (ADR-0066) | Being fixed with the above |
+| Files crashes on start on the image | Fixed in the tree (d717584, ADR-0073): QEMU without KVM faults on the masked-out lanes of Qt's AVX2 blend at the edge of a mapping; the glass pixmaps keep 32 bytes of empty rows around them. Not reproducible natively; to be confirmed on the next image |
+| Qt desktop notifications fail on Debian's Qt 6.8 (`securitynotices.py`, Clock's alarms in `reminders/notifier.py`, `boswas_fluent/desktop.py`); `callWithArgumentList` reaches the shell but sends `replaces_id` as `i`, not `u` | Fixed in the tree (256ddb3, ADR-0073): a typed QtDBus proxy, `boswas_fluent/notifications.py`; tested with Debian 13's Qt against a stand-in like the shell's service, not yet on an image |
+| live-tools stays installed on the target, with its `update-initramfs` wrapper | Fixed in the tree (0c26aa0, ADR-0073): the installer purges the live packages before the initramfs is built; run with stand-ins only |
+| The 142 MB initramfs (two regenerations of about 10 minutes during the installation) | Fixed in the tree (0c26aa0, ADR-0073): an installed system takes only its own display controllers' drivers, 66 to 116 MB measured in a chroot; not yet in an installation |
+| The login screen's speech runs in the C locale | Fixed in the tree (0c26aa0, ADR-0073): the login screen reads `/etc/default/locale`; not yet heard |
+| The screen chooser's monitor icon is a placeholder square (ADR-0066) | Fixed in the tree (e5e2907, ADR-0073): the shell draws its own glyph. Not seen on the image: Boswas Prism has the icon, and the placeholder showed only where no icon theme with it was installed |
+| `xfce4-notifyd` on the image (found while this record was written, below) | Fixed in the tree (7af40f6, ADR-0073); not yet in an image build |
 | The boot screen's daemon test does not run in the package build (and this build made the two Rust packages without their tests) | Open |
 | QEMU 8.2 crashed once on a warm reboot with swtpm and froze once in the installer's shell | Test infrastructure: use cold starts |
 
@@ -8335,7 +8366,11 @@ installed `xfce4-notifyd` 0.9.7-2, which provides it. Its autostart entry
 is `OnlyShowIn=XFCE` (the user manager skipped it in the Boswas session),
 but it ships a D-Bus service file for `org.freedesktop.Notifications`, so
 a notification sent while the shell does not hold that name would start
-it. The image check refuses `notification-daemon` only. Not assigned yet.
+it. The image check refused `notification-daemon` only. *(Fixed since in
+the tree, ADR-0073: every Debian 13 package that provides
+`notification-daemon` is pinned out and refused by `boswas-sysops`, and
+the image check fails on any installed package that provides it; no
+image has been built with it yet.)*
 
 **Consequences.**
 
@@ -8368,8 +8403,8 @@ it. The image check refuses `notification-daemon` only. Not assigned yet.
   skipped for tools missing on the host (`apparmor_parser` twice,
   `desktop-file-validate`, `update-desktop-database`), and lintian with
   `--fail-on error,warning` clean on all 15 packages, both on the
-  packages of 7a9e49f (`boswas-cli` and `boswas-sysops` were rebuilt
-  afterwards for bd76c20 and 409d813 and not put through the stage
+  packages of 7a9e49f (`boswas-sysops`, for bd76c20, and `boswas-cli`,
+  for 409d813, were rebuilt afterwards and not put through the stage
   again); the static stage 94 on the build host, where live-build was
   installed, and 93 on the merged tree (a267ba1), where it is not, so
   the check that runs `lb config` with HTTPS mirrors does not run; the
@@ -8381,5 +8416,273 @@ it. The image check refuses `notification-daemon` only. Not assigned yet.
   builder container; everything "Not attempted" above.
 
 **Revisit when** a laptop model has been through `certification.md`, the
-fixes listed as being made are merged and booted, the `tpm` scenario has
+fixes of ADR-0073 have been booted in an image, the `tpm` scenario has
 run unattended, or the package build moves into the Debian 13 builder.
+
+## ADR-0073 What the image's boots found, fixed: typed notification calls, glass inside its buffer, this machine's graphics drivers in the initramfs, no live packages, one notification server
+
+Changes ADR-0004 and ADR-0067 (every package that provides
+`notification-daemon` is pinned out, and the image check refuses one),
+ADR-0039 (notifications with urgency and actions from the toolkit),
+ADR-0044 (an installed system's initramfs takes only its own graphics
+drivers), ADR-0057 (how the cached glass surfaces are drawn), ADR-0066
+(the chooser's icon), ADR-0068 (the login screen's language), ADR-0070
+(the notice after a start with the recovery key) and ADR-0072 (its bugs,
+and the renderer in the compositor's `version` answer). Round 8, after
+ADR-0072, 2026-12-06; merged at 3b308d6. **No image has been built with
+these fixes:** the last ISO, `BOS-3.0~alpha1-20261206T190105Z` (SHA-256
+`ab99d65f…`, from d119d32), predates them.
+
+**Context.** The boots of ADR-0072 found six bugs that were not fixed
+there: Files crashed on start, the Qt applications' notifications failed
+on Debian's Qt, live-tools stayed on the installed system, the
+initramfs was 142 MB, the login screen's speech ran in the C locale, and
+the screen chooser's icon was a placeholder. Writing ADR-0072 found a
+seventh in the build log: `xfce4-notifyd` on the image.
+
+**Decision.**
+
+- **Notifications with exactly the specification's types**
+  (`desktop/ui/qt/boswas_fluent/notifications.py`, 256ddb3). The cause:
+  `QDBusInterface` builds its meta-object from the service's
+  introspection data and maps `a{sv}` to `QVariantMap` only when the data
+  carries QtDBus's own type annotation, which the shell's service (zbus)
+  does not write. Every `invokeMethod(..., Q_ARG("QVariantMap", ...))`
+  therefore failed with "No such method … QDBusRawType<0x617b73767d>",
+  with Debian's Qt 6.8 and with Qt 6.12 alike. `QDBusMessage` and
+  `call()` send `replaces_id` as `i` (on 6.12 an empty action list as
+  `av`), and `QDBusArgument << int` picks `q`; the shell refuses all of
+  them. The old tests passed only because their stand-in was a QtDBus
+  service, which writes the annotation. Now:
+  - `proxy()` uses a connection of its own (`boswas-fluent-notifications`,
+    or one a test hands in). Before it creates the interface of the real
+    service, it exports a private object that declares
+    `org.freedesktop.Notifications` with Qt types
+    (`/org/boswas/Fluent/NotificationTypes`, no-op slots), introspects it
+    locally and unregisters it at once. QtDBus keeps one meta-object per
+    connection and interface name, so the real interface reuses the
+    typed one. `proxy()` checks that `Notify` and `CloseNotification`
+    have their typed signatures and raises `NotificationError` otherwise:
+    a call is exactly `susssasa{sv}i` or is not made. Calls wait at most
+    3 seconds (`TIMEOUT_MS`).
+  - `notify()` takes actions (key and label pairs, at most 16) and hints
+    (strings, booleans, integers, and the `urgency` byte from
+    `urgency_byte()`, left out where a PySide cannot build one); `close()`
+    takes a notification away.
+  - `fluent.notify`, the reminders service (`reminders/notifier.py`:
+    Clock's alarms and Calendar's reminders) and Control Center's
+    `ui/securitynotices.py` (the notices after a start with the recovery
+    key and about Secure Boot) use it. The notices' click
+    (`ActionInvoked`) is received on the same connection; their `main()`
+    takes `bus=` for tests.
+  - Tests: a stand-in service, `desktop/ui/qt/tests/notification_service.py`,
+    speaks the D-Bus wire protocol itself, publishes introspection without
+    annotations (as zbus does), accepts only `susssasa{sv}i` and answers
+    with `u`. Against it: six toolkit tests (the exact signature, typed
+    hints, `u` up to 0xFFFFFFF0, empty lists, `CloseNotification`, signals
+    on the proxy's connection, why the plain path fails, the refusal on an
+    untyped connection, a missing service failing fast, `fluent.notify`
+    end to end); the reminders D-Bus test, which fails with the old
+    notifier; and a Control Center test of both notices, a click and the
+    `gio launch` it starts. They passed with PySide6 6.12, 6.8.2.1 and
+    Debian 13's own PySide6 and Qt (in a trixie chroot).
+- **Glass drawn from rows inside its buffer** (`boswas_fluent/paint.py`,
+  d717584). Files did not crash on any native run: with PySide6
+  6.8.2.1, in a trixie chroot with Debian 13's Qt and with the image's own
+  packages, the session's environment, a clipboard owner and pointer
+  motion; valgrind was clean on the paint path. The cause, found by
+  reading Qt's and QEMU's sources and measuring the geometry, not by
+  seeing the crash again: Qt 6.8.2's AVX2 SourceOver blend
+  (`qdrawhelper_avx2.cpp`) reads up to seven pixels before the first and
+  after the last pixel of a row with masked loads (`VPMASKMOVD`). A
+  processor never faults on the masked-out lanes; QEMU's emulation without
+  KVM (TCG, 7.2 to at least 10.0), which the image was booted under, loads
+  all 32 bytes and faults when they reach an unmapped page. Files' content
+  frame is a 943×558 glass pixmap of about 2 MB, which malloc maps on its
+  own with its first pixel 16 bytes into the mapping; drawn at (245,140)
+  into a 1180-pixel-wide backing store, the blend reads 20 bytes before
+  it. Calculator's pixmaps are small and on the heap, and Control
+  Center's large ones fall where the read stays inside. Every cached
+  glass or solid surface now has `GLASS_PAD_BYTES` (32) bytes of
+  transparent rows above and below and is drawn from the rows in
+  between, so every masked read stays inside its buffer. The pictures are
+  pixel for pixel those of before (compared with the old module, glass on
+  and off, at 100, 125, 150 and 200 %); Control Center's navigation frame
+  takes the same path. Two tests: at least 32 bytes of buffer before the
+  first and after the last drawn pixel, Files' 943×558 included (it fails
+  on the old code), and the padded drawing equal to drawing an unpadded
+  pixmap. The retry of ADR-0072 "with Qt's SIMD paths turned off" turned
+  nothing off: Qt 6.8.2 splits `QT_NO_CPU_FEATURE` at spaces, and the
+  list given was separated by commas.
+- **This machine's graphics drivers in an installed system's initramfs**
+  (`packages/boswas-bootsplash/initramfs/hook`,
+  `installer/configuration/preseed.cfg`, 0c26aa0). Measured in a trixie
+  chroot with Debian 13's kernel 6.12.118, the firmware packages, clevis,
+  tpm2-tools and cryptsetup: 138 MB (286 MB unpacked), of it amdgpu's
+  firmware 81.5 MB, NVIDIA's GSP firmware for nouveau 64.6 MB, i915's
+  10.5 MB, the DRM modules 9.8 MB, every Intel processor's microcode
+  15.1 MB, the udev hardware database 13.6 MB and libraries 37 MB; the
+  boot screen 1.5 MB. The drivers came from the boot screen's hook
+  (`copy_modules_dir kernel/drivers/gpu/drm`, ADR-0044) and live-boot's
+  `kms` hook. Now the installer's `late_command` writes
+  `GRAPHICS_DRIVERS=present` to `/etc/boswas/bootsplash.conf` (0644). With
+  `MODULES=most` (Debian's default) and that value, the hook takes the
+  drivers of the PCI display controllers present (class 03, bound or not:
+  the installer has not loaded them), by modalias through
+  `modprobe --set-version=KERNEL --resolve-alias`, keeping only plain
+  module names; when it finds none (no `/sys`, no display controller, no
+  driver) it takes every driver as before. The file is read with `sed`,
+  never run; any other value, or no file (the live medium), means every
+  driver. `MODULES=dep` and `MODULES=list` are unchanged. `simpledrm`,
+  `efifb`, `vesafb`, `simplefb` and the virtual machines' drivers are
+  always added. Sizes in the chroot afterwards: 66 MB for QEMU's standard
+  VGA (built in 11 s where 17 s before, natively), 73 MB Intel, 86 MB AMD,
+  109 MB NVIDIA, 116 MB Intel and NVIDIA. Static checks run the hook's
+  functions against a fake `/sys` and a stand-in `modprobe`, with hostile
+  names, and a package check reads the installed hook.
+- **The live system's packages leave before the initramfs is built**
+  (`preseed.cfg`, 0c26aa0). live-tools (1:20240525 in Debian 13) diverts
+  `update-initramfs` to a wrapper that passes through on a normal start
+  but does nothing ("disabled") whenever the running kernel was started
+  with `boot=live`, which is what the repair from the live medium in
+  ADR-0072 ran into. live-build installs live-boot, live-config and
+  live-tools in the install pass (its generated `live.list.chroot`), so
+  `filesystem.packages-remove` stays empty, and live-installer's
+  `14remove-live-packages` purges live-boot and live-config only after
+  `10update-initramfs` has built the initramfs with them, and live-tools
+  only if `autoremove` takes it. The `late_command` now purges those of
+  live-tools, live-boot, live-boot-initramfs-tools, live-boot-doc,
+  live-config, live-config-systemd and live-config-doc that are installed
+  (`in-target apt-get --yes purge`), after disk-protect and before
+  finish-install and the installer's own initramfs build, so live-boot's
+  drivers and firmware are not in that build either. A static check runs
+  the real `late_command` against a fake target with a stand-in
+  `in-target`.
+- **The login screen speaks in the system's language**
+  (`boswas-greeter`, 0c26aa0). greetd starts it with an environment of its
+  own without a locale, so speech-dispatcher and Orca ran in C. It now
+  takes `LANG`, `LANGUAGE` and `LC_*` from `/etc/default/locale` before
+  the compositor starts: the file is read, never run; only plain values
+  (letters, digits, `_.@:-`) are taken, and a variable already set is
+  left alone. Static check under `sh`: injection attempts, other
+  variables, existing values, a missing file.
+- **The chooser draws its own monitor** (`boswas-shell`, e5e2907).
+  ADR-0066 was wrong about the cause: Boswas Prism has
+  `video-display-symbolic`, and with the built package's theme the icon
+  showed; the placeholder square appears wherever no icon theme with it is
+  installed, as in the pictures made for ADR-0066 (it was not seen on the
+  image). "Choose a screen to share" and "Allow screen capture?" now draw
+  the shell's own `Glyph::Monitor`; a unit test renders the chooser with no
+  icon theme at all.
+- **One notification server** (the coordinator's 7af40f6). With
+  `notification-daemon` pinned out, APT had satisfied `chromium-common`'s
+  Recommends with `xfce4-notifyd`, which provides it and ships a D-Bus
+  service for `org.freedesktop.Notifications`. Every Debian 13 package
+  that provides `notification-daemon` is now pinned out
+  (`boswas-exclude.pref.chroot`) and refused by `boswas-sysops`'
+  `apt-install` (`EXCLUDED` in `policy.py`): `xfce4-notifyd`, `dunst`,
+  `mako-notifier`, `lxqt-notificationd`, `mate-notification-daemon`,
+  `notify-osd`, `awesome`, `cinnamon`, `gnome-flashback`, `gnome-shell`,
+  `lomiri`, `phosh` and `python3-jarabe` (`plasma-workspace` was pinned
+  already). These fourteen are all the packages with that Provides in the
+  amd64 indices of Debian 13's main, contrib and non-free-firmware and of
+  its security archive. The
+  image check (`0100-boswas-verify`) also fails on any installed package
+  whose Provides names `notification-daemon`, so a package added to Debian
+  later stops the build instead of slipping in.
+- **The renderer in the compositor's `version` answer** (8946fb6):
+  `"renderer"` is `"gles"` or `"pixman"`: on hardware what the primary
+  graphics device draws with, `pixman` on the headless back end, `gles`
+  nested, `null` before a back end runs. `boswas hwreport` takes it from
+  the running compositor and reads the journal only outside a session
+  (also under `sudo`, which drops the session's variables) or when the
+  answer names no known renderer. The man page says so.
+- **The shell's clipboard end-to-end tests** (fa3b9d2), which the second
+  batch's merge saw fail under load, wait for what they can see instead of fixed
+  times: the shell's start message, the window losing the keyboard to the
+  flyout and getting it back, and a new debug line that names no content
+  (`clipboard: an item was kept`). They take 1.5 s instead of 10 and
+  passed three times beside eight busy loops on four cores.
+
+**Alternatives rejected.**
+
+| Rejected | Why |
+|----------|-----|
+| `QDBusMessage` or `QDBusAbstractInterface.call` for `Notify` | They send `replaces_id` as `i` and, on Qt 6.12, an empty action list as `av` |
+| `QDBusArgument << int` for the unsigned arguments | It picks the 16-bit `q` |
+| Relying on the service to write QtDBus's type annotations | zbus and GLib services do not |
+| dbus-python, Gio, or a `busctl` subprocess | A new dependency, and the PySide6 6.8 environment the tests run in could not test it |
+| Turning AVX2 off for every Qt program | It slows real hardware for a fault of an emulator |
+| `MODULES=dep` | It drops the storage and other drivers this machine does not use at the time, not only the graphics ones |
+| Dropping only the GPU firmware | amdgpu without its firmware removes `simpledrm` and then fails: a black passphrase prompt |
+| Dropping the microcode | The early microcode carries the processors' security fixes, loaded first thing at boot |
+
+**Notes, not done.**
+
+- **Microcode, an owner decision.** Debian's intel-microcode puts every
+  Intel processor's microcode into the early initramfs (15.1 MB) because
+  `MODULES=most`. `IUCODE_TOOL_SCANCPUS=yes` in
+  `/etc/default/intel-microcode` would keep only this machine's processor's
+  (about 15 MB less), and a disk moved to another computer would start
+  without its processor's early microcode until the initramfs is built
+  again there: a trade between size, security and portability that is
+  left to the owner. The udev hardware database (13.6 MB) is unchanged as
+  well.
+- **QEMU's defect** (masked-out lanes of `VPMASKMOV` loads fault under
+  TCG) is worth reporting upstream. Until it is fixed, any large
+  translucent image that Qt draws from the start of its own mapping can
+  still hit it under TCG, in any Qt program, and so can Qt's reads at the
+  very end of a backing store (rarely). Two ways out, neither taken yet:
+  `boswas-session` could set `QT_NO_CPU_FEATURE="avx2"` (names separated
+  by spaces) when `systemd-detect-virt --vm` says `qemu`, which protects
+  every Qt program under emulation; or the boot tests run with KVM, or
+  with `-cpu max,-avx2` (`tests/boot/qemu_boot_test.py` gives TCG
+  `-cpu max`).
+- live-build could remove the live packages itself if
+  `config/live-build` had a `live.list.chroot_live`.
+
+**Consequences.**
+
+- **Security:** the declaration object has only no-op slots and is
+  exported on the process's own connection only while it is introspected
+  locally; the notification module fails closed when it cannot be sure of
+  the types. An installed system's initramfs drives a graphics device
+  added later with the firmware frame buffer until the next initramfs
+  update takes its driver (a kernel update does); unlocking is not
+  affected. Installed systems no longer carry live-tools' diversion of
+  `update-initramfs`. No second notification server can come into the
+  image through a Recommends; on a device `boswas-sysops` refuses a change
+  that would install one, by name or pulled in by another package (root's
+  own `apt` is not restricted, as before).
+- **Verified** on the merged tree (3b308d6), as the coordinator ran the
+  suites: desktop workspace 773 passed, 0 failed, 11 ignored;
+  `cargo +1.85.0 check --locked --workspace --all-targets` clean; Qt
+  toolkit 193; Control Center 827 (6 skipped); `boswas-apps` 2,362 in 16
+  suites; CLI 72; sysops 195; `boswas-compat` 132 (2 skipped); the static
+  stage 97 (four new checks: the installer's `late_command`, the hook's
+  reading of its file, its choice of drivers, the greeter's locale).
+  The toolkit, CLI, sysops and static counts were run again for this
+  record and agree. On its branch the fixes' author also ran the
+  compositor (243) and the shell (292, the end-to-end tests included)
+  alone, the boot screen's packaging tests (5), the toolkit and the
+  reminders (103) on both PySide6 versions, and the new package check on
+  stand-in packages.
+- **Not verified:** any image or QEMU run with these fixes. Files has not
+  been started again under TCG (the explanation rests on the sources and
+  the measured geometry); the notices have not reached the shell's own
+  service (only the stand-in that behaves like it); the `late_command`
+  ran with stand-ins only (the purge and `/sys` inside `in-target` not in
+  the installer); the initramfs sizes were measured in a chroot, not on an
+  installed computer, and how much shorter the installation becomes is
+  not known; the login screen's speech has not been heard with real Orca
+  in another language; the notification pins have not met APT in an image
+  build; the package stage has not run on packages built with these
+  fixes.
+
+**Revisit when** the next image has been booted (Files under TCG, the
+notice after a start with the recovery key, the installed initramfs's
+size and the absence of the live packages and of `xfce4-notifyd`), a Qt
+program crashes the same way under emulation (then: `QT_NO_CPU_FEATURE`
+in `boswas-session` under QEMU, or KVM for the boot tests), a computer's
+display has no driver in its installed initramfs, or the owner decides
+about the microcode.

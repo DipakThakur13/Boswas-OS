@@ -418,7 +418,7 @@ connections.
 
 ```
 -> {"id": 1, "cmd": "version"}
-<- {"id": 1, "ok": true, "data": {"name": "boswas-compositor", "version": "1.0.0-alpha.3", "trusted": false, "locked": false, "color_filters": true, "x11": null, "switch_user": true}}
+<- {"id": 1, "ok": true, "data": {"name": "boswas-compositor", "version": "1.0.0-alpha.3", "trusted": false, "locked": false, "color_filters": true, "renderer": "pixman", "x11": null, "switch_user": true}}
 -> {"id": 2, "cmd": "windows"}
 <- {"id": 2, "ok": false, "error": "\"windows\" is not available on this connection"}
 ```
@@ -435,7 +435,7 @@ Commands of every connection (the static test stage pins this set):
 
 | Command | Arguments | Reply data |
 |---------|-----------|------------|
-| `version` | – | `name`, `version`, `trusted`, `locked`, `color_filters` (whether the renderer can draw the colour filters: before ADR-0068 `true` with OpenGL ES only; since then `true` on every back end that draws, OpenGL ES in a shader and pixman, the headless back end included, on the processor), `x11` (ADR-0071: `null` without an X server, else `{display, scaling, scale, dpi, resources}`, the scale X11 applications draw at, its DPI and the `RESOURCE_MANAGER` entries written), `switch_user` (whether the shell may offer Switch user) |
+| `version` | – | `name`, `version`, `trusted`, `locked`, `color_filters` (whether the renderer can draw the colour filters: before ADR-0068 `true` with OpenGL ES only; since then `true` on every back end that draws, OpenGL ES in a shader and pixman, the headless back end included, on the processor), `renderer` (ADR-0073: what draws the desktop, `"gles"` or `"pixman"`: on hardware the primary graphics device's renderer, `"pixman"` on the headless back end, `"gles"` nested; `null` before a back end runs; `boswas hwreport` reads it), `x11` (ADR-0071: `null` without an X server, else `{display, scaling, scale, dpi, resources}`, the scale X11 applications draw at, its DPI and the `RESOURCE_MANAGER` entries written), `switch_user` (whether the shell may offer Switch user) |
 | `lock` | – | `null`; the session is locked when the reply arrives |
 | `reload-config` | – | `{"warnings": [...]}` |
 | `outputs` | – | every monitor: `name` (a monitor of a second graphics device is `cardN-CONNECTOR` when its connector's name is taken already, ADR-0071), `description`, `make`, `model`, `physical_width_mm`, `physical_height_mm`, `enabled`, `x`, `y`, `width`, `height`, `scale`, `recommended_scale` (the scale the monitor uses when none is set, ADR-0055: 1.0 to 2.0 in steps of 0.25), `rotation`, `mode` (`width`, `height`, `refresh` in millihertz), `modes` (the same, with `preferred`), `adaptive_sync` (`supported`, `enabled`), `hdr` (ADR-0071: what the EDID says, `{supported, enabled, pq, hlg, bt2020, max_luminance, max_frame_average, min_luminance}`, or `{supported: false, enabled: false}`; `enabled` is always `false`: HDR is not shown), `usable`. A monitor that is connected and turned off is `{name, enabled: false}`. This is what every client already sees as `wl_output`, plus the modes |
