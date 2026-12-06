@@ -24,10 +24,13 @@
 //! * A combination needs Super, Ctrl or Alt, except for a function key,
 //!   Print, Pause or Scroll Lock: anything else would take a key away from
 //!   typing.
-//! * A combination belongs to one action. A combination the configuration
-//!   names explicitly wins over a default; between two explicit ones the
-//!   action earlier in [`TABLE`] keeps it. The other loses it (with a
-//!   warning), so a hand-edited file never makes one key run two actions.
+//! * A combination belongs to one action. When two actions name the same
+//!   one, the action set in the more specific file keeps it (the user's
+//!   file over the administrator's over the shipped defaults; the built-in
+//!   defaults count least); between actions of the same file, the one
+//!   earlier in [`TABLE`]. The other loses it (with a warning), so a
+//!   hand-edited file never makes one key run two actions. Settings'
+//!   editor writes both actions, so its files never conflict.
 //!
 //! `[screen_reader] shortcut` and `[color_filter] shortcut` stay the
 //! switches that turn those two shortcuts on and off (Settings' Narrator
@@ -360,7 +363,7 @@ pub struct Bindings {
 
 impl Default for Bindings {
     fn default() -> Self {
-        Bindings::resolve(&Shortcuts::default(), &mut Vec::new())
+        Bindings::resolve(&Shortcuts::default(), &BTreeMap::new(), &mut Vec::new())
     }
 }
 
@@ -382,8 +385,10 @@ fn parse_all(id: &str, texts: &[&str], warnings: &mut Vec<String>) -> Vec<Combo>
 
 impl Bindings {
     /// The combinations in use: the configured ones over the defaults,
-    /// after the rules of the module.
-    pub fn resolve(configured: &Shortcuts, warnings: &mut Vec<String>) -> Bindings {
+    /// after the rules of the module. `ranks` says which file set an action
+    /// (higher: more specific); an action configured but not in it counts
+    /// as 1, one not configured (its built-in default) as 0.
+    pub fn resolve(configured: &Shortcuts, ranks: &BTreeMap<String, u8>, warnings: &mut Vec<String>) -> Bindings {
         let n = TABLE.len();
         let mut wanted: Vec<Vec<Combo>> = Vec::with_capacity(n);
         let mut explicit = vec![false; n];
@@ -411,19 +416,20 @@ impl Bindings {
                 None => wanted.push(defaults),
             }
         }
-        // Reserved first, then what was set explicitly, then the defaults;
-        // within each, table order.
-        let rank = |index: usize| {
-            if TABLE[index].reserved {
-                0
+        // Reserved first, then by the file that set the action (the most
+        // specific first, built-in defaults last); within each, table order.
+        let rank = |index: usize| -> u8 {
+            let entry = &TABLE[index];
+            if entry.reserved {
+                u8::MAX
             } else if explicit[index] {
-                1
+                ranks.get(entry.id).copied().unwrap_or(1).min(u8::MAX - 1)
             } else {
-                2
+                0
             }
         };
         let mut order: Vec<usize> = (0..n).collect();
-        order.sort_by_key(|index| (rank(*index), *index));
+        order.sort_by_key(|index| (std::cmp::Reverse(rank(*index)), *index));
         let mut combos: Vec<Vec<Combo>> = vec![Vec::new(); n];
         let mut lookup: Vec<(Combo, usize)> = Vec::new();
         for index in order {
@@ -567,7 +573,7 @@ mod tests {
     #[test]
     fn a_changed_shortcut_replaces_the_default_and_frees_it() {
         let mut warnings = Vec::new();
-        let b = Bindings::resolve(&shortcuts("files = \"Super+F\"\nwidgets = []\n"), &mut warnings);
+        let b = Bindings::resolve(&shortcuts("files = \"Super+F\"\nwidgets = []\n"), &BTreeMap::new(), &mut warnings);
         assert!(warnings.is_empty(), "{warnings:?}");
         let logo = mods(true, false, false, false);
         assert_eq!(b.action(&logo, keysyms::KEY_f), Some(Action::Files));
@@ -580,17 +586,47 @@ mod tests {
     fn an_explicit_shortcut_takes_its_keys_from_a_default() {
         let mut warnings = Vec::new();
         // Super+D is Show desktop's by default; Files asks for it.
-        let b = Bindings::resolve(&shortcuts("files = \"Super+D\"\n"), &mut warnings);
+        let b = Bindings::resolve(&shortcuts("files = \"Super+D\"\n"), &BTreeMap::new(), &mut warnings);
         let logo = mods(true, false, false, false);
         assert_eq!(b.action(&logo, keysyms::KEY_d), Some(Action::Files));
         assert!(b.of("show_desktop").is_empty());
         assert!(warnings.iter().any(|w| w.contains("show_desktop") && w.contains("Super+D")), "{warnings:?}");
         // Two explicit claims: the action earlier in the table keeps it.
         let mut warnings = Vec::new();
-        let b = Bindings::resolve(&shortcuts("files = \"Super+J\"\nsearch = \"Super+J\"\n"), &mut warnings);
+        let b = Bindings::resolve(&shortcuts("files = \"Super+J\"\nsearch = \"Super+J\"\n"), &BTreeMap::new(), &mut warnings);
         assert_eq!(b.action(&logo, keysyms::KEY_j), Some(Action::Search));
         assert!(b.of("files").is_empty());
         assert_eq!(warnings.len(), 1, "{warnings:?}");
+    }
+
+    #[test]
+    fn the_more_specific_file_wins_a_conflict() {
+        // Every action is listed in the shipped file (rank 1); the user's
+        // file (rank 3) gives Files Super+D, which the shipped file gives
+        // Show desktop: the user's choice holds.
+        let mut all = String::new();
+        for entry in TABLE {
+            let list: Vec<String> = entry.defaults.iter().map(|d| format!("{d:?}")).collect();
+            all.push_str(&format!("{} = [{}]\n", entry.id, list.join(", ")));
+        }
+        let mut configured = shortcuts(&all);
+        configured.0.insert("files".into(), Keys::One("Super+D".into()));
+        let mut ranks: BTreeMap<String, u8> = TABLE.iter().map(|e| (e.id.to_owned(), 1)).collect();
+        ranks.insert("files".into(), 3);
+        let mut warnings = Vec::new();
+        let b = Bindings::resolve(&configured, &ranks, &mut warnings);
+        let logo = mods(true, false, false, false);
+        assert_eq!(b.action(&logo, keysyms::KEY_d), Some(Action::Files));
+        assert!(b.of("show_desktop").is_empty());
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        // The administrator's file (rank 2) loses to the user's too.
+        ranks.insert("show_desktop".into(), 2);
+        let b = Bindings::resolve(&configured, &ranks, &mut Vec::new());
+        assert_eq!(b.action(&logo, keysyms::KEY_d), Some(Action::Files));
+        // ...and wins over the shipped defaults.
+        ranks.insert("files".into(), 1);
+        let b = Bindings::resolve(&configured, &ranks, &mut Vec::new());
+        assert_eq!(b.action(&logo, keysyms::KEY_d), Some(Action::ShowDesktop));
     }
 
     #[test]
@@ -602,6 +638,7 @@ mod tests {
                 "files = [\"Super+L\", \"Super+3\", \"Alt+Tab\", \"Super+Q\"]\n",
                 "search = [\"Ctrl+Alt+Delete\", \"Shift+Q\", \"Super+S\", \"Super+J\", \"Super+O\"]\n",
             )),
+            &BTreeMap::new(),
             &mut warnings,
         );
         let logo = mods(true, false, false, false);
@@ -651,7 +688,7 @@ mod tests {
         assert!(toml::Value::Table(table).try_into::<Shortcuts>().is_err());
         // A combination that cannot be read is a warning, not an invalid file.
         let mut warnings = Vec::new();
-        let b = Bindings::resolve(&shortcuts("files = \"Super+Nothing\"\n"), &mut warnings);
+        let b = Bindings::resolve(&shortcuts("files = \"Super+Nothing\"\n"), &BTreeMap::new(), &mut warnings);
         assert!(b.of("files").is_empty() && warnings.len() == 1, "{warnings:?}");
     }
 
@@ -665,7 +702,7 @@ mod tests {
             assert_eq!(listed, entry.defaults, "{}", entry.id);
         }
         let mut warnings = Vec::new();
-        let read = Bindings::resolve(&toml::Value::Table(table.clone()).try_into::<Shortcuts>().unwrap(), &mut warnings);
+        let read = Bindings::resolve(&toml::Value::Table(table.clone()).try_into::<Shortcuts>().unwrap(), &BTreeMap::new(), &mut warnings);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(read, Bindings::default());
     }

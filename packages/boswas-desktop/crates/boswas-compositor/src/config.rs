@@ -71,6 +71,10 @@ pub struct Config {
     /// configuration is read.
     #[serde(skip)]
     pub bindings: crate::shortcuts::Bindings,
+    /// Which file set each shortcut (`load_layers`): a later file's
+    /// combination wins a conflict.
+    #[serde(skip)]
+    pub shortcut_ranks: BTreeMap<String, u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -487,6 +491,7 @@ impl Default for Config {
             shortcuts: crate::shortcuts::Shortcuts::default(),
             policy: Policy::default(),
             bindings: crate::shortcuts::Bindings::default(),
+            shortcut_ranks: BTreeMap::new(),
         }
     }
 }
@@ -719,9 +724,23 @@ impl Config {
     pub fn load_layers(system: &[&Path], user: Option<&Path>, appearance: Option<&Path>) -> (Self, Vec<String>) {
         let mut warnings = Vec::new();
         let mut merged = Table::new();
-        for path in system {
+        // Which file last set each shortcut (1 for the first file, and so
+        // on; the user's is last): the more specific file's combination
+        // wins a conflict (shortcuts.rs).
+        let mut shortcut_ranks: BTreeMap<String, u8> = BTreeMap::new();
+        let rank_layer = |table: &Table, rank: usize, ranks: &mut BTreeMap<String, u8>| {
+            if let Some(Value::Table(shortcuts)) = table.get("shortcuts") {
+                for id in shortcuts.keys() {
+                    ranks.insert(id.clone(), rank.min(usize::from(u8::MAX - 1)) as u8);
+                }
+            }
+        };
+        for (index, path) in system.iter().enumerate() {
             if let Some(table) = read_table(path, &mut warnings) {
-                apply_layer(&mut merged, table, path, &mut warnings);
+                let layer = table.clone();
+                if apply_layer(&mut merged, table, path, &mut warnings) {
+                    rank_layer(&layer, index + 1, &mut shortcut_ranks);
+                }
             }
         }
         // X11 applications can watch each other: when the administrator
@@ -745,7 +764,10 @@ impl Config {
                 }
             }
             if let Some(path) = user {
-                apply_layer(&mut merged, table, path, &mut warnings);
+                let layer = table.clone();
+                if apply_layer(&mut merged, table, path, &mut warnings) {
+                    rank_layer(&layer, system.len() + 1, &mut shortcut_ranks);
+                }
             }
         }
         if let Some((path, table)) = appearance.and_then(|path| Some((path, read_table(path, &mut warnings)?))) {
@@ -754,7 +776,7 @@ impl Config {
                 Some(Value::Table(look)) if table.len() == 1 => {
                     let mut only = Table::new();
                     only.insert("appearance".into(), Value::Table(look.clone()));
-                    apply_layer(&mut merged, only, path, &mut warnings);
+                    let _ = apply_layer(&mut merged, only, path, &mut warnings);
                 }
                 _ => warnings.push("appearance.toml may only contain the [appearance] table; ignored".into()),
             }
@@ -770,6 +792,7 @@ impl Config {
             config.xwayland.enabled = false;
             warnings.push("[xwayland] enabled is ignored in a user configuration: X11 applications are turned off for this device".into());
         }
+        config.shortcut_ranks = shortcut_ranks;
         config.sanitize(&mut warnings);
         (config, warnings)
     }
@@ -925,7 +948,7 @@ impl Config {
             warnings.push("policy.privileged_protocols must be \"shell\" or \"all\"; using shell".into());
             self.policy.privileged_protocols = "shell".into();
         }
-        self.bindings = crate::shortcuts::Bindings::resolve(&self.shortcuts, warnings);
+        self.bindings = crate::shortcuts::Bindings::resolve(&self.shortcuts, &self.shortcut_ranks, warnings);
         let max = self.policy.lock_idle_max_seconds;
         if max > 0 && (self.lock.idle_seconds == 0 || self.lock.idle_seconds > max) {
             warnings.push(format!("lock.idle_seconds limited to {max} by policy"));
@@ -1052,13 +1075,20 @@ fn read_table(path: &Path, warnings: &mut Vec<String>) -> Option<Table> {
 /// is still a configuration: a file with an unknown key or a value of the
 /// wrong kind is reported and ignored as a whole, and what the files before
 /// it decided stays. (Without this a user's damaged file would also throw
-/// away the administrator's settings, the lock policy among them.)
-fn apply_layer(merged: &mut Table, layer: Table, path: &Path, warnings: &mut Vec<String>) {
+/// away the administrator's settings, the lock policy among them.) Returns
+/// whether the file was used.
+fn apply_layer(merged: &mut Table, layer: Table, path: &Path, warnings: &mut Vec<String>) -> bool {
     let mut candidate = merged.clone();
     merge(&mut candidate, layer);
     match Value::Table(candidate.clone()).try_into::<Config>() {
-        Ok(_) => *merged = candidate,
-        Err(err) => warnings.push(format!("{}: ignored: {}", path.display(), err.to_string().trim())),
+        Ok(_) => {
+            *merged = candidate;
+            true
+        }
+        Err(err) => {
+            warnings.push(format!("{}: ignored: {}", path.display(), err.to_string().trim()));
+            false
+        }
     }
 }
 
@@ -1129,6 +1159,14 @@ mod tests {
         assert!(warnings.iter().any(|w| w.contains("Super+L")), "{warnings:?}");
         assert_eq!(c.xwayland.scaling, "enlarge");
         assert!(c.bindings.of("widgets").is_empty());
+        // Over the shipped file, which lists every action: the user's
+        // Super+D for Files takes it from Show desktop.
+        let shipped = file(dir.path(), "shipped.toml", include_str!("../../../config/compositor.toml"));
+        let mine = file(dir.path(), "mine.toml", "[shortcuts]\nfiles = \"Super+D\"\n");
+        let (c, warnings) = Config::load_from(&[shipped.as_path()], Some(mine.as_path()));
+        assert_eq!(c.bindings.action(&logo, keysyms::KEY_d), Some(crate::input::Action::Files), "{warnings:?}");
+        assert!(c.bindings.of("show_desktop").is_empty());
+        assert!(warnings.iter().any(|w| w.contains("show_desktop")), "{warnings:?}");
     }
 
     #[test]
