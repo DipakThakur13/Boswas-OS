@@ -73,7 +73,8 @@ fi
 
 . /usr/share/debconf/confmodule
 debconf-loadtemplate boswas-disk "$TEMPLATES" || { log "templates not loaded"; exit 0; }
-if [ -r /sys/class/tpm/tpm0/tpm_version_major ] && [ "$(cat /sys/class/tpm/tpm0/tpm_version_major)" = 2 ]; then
+if [ -r /sys/class/tpm/tpm0/tpm_version_major ] && [ "$(cat /sys/class/tpm/tpm0/tpm_version_major)" = 2 ] &&
+	! grep -qx 'TPM_PROTECTOR="off"' "$TARGET/etc/boswas/disk-encryption.conf" 2>/dev/null; then
 	db_metaget boswas-disk/text-tpm description
 else
 	db_metaget boswas-disk/text-no-tpm description
