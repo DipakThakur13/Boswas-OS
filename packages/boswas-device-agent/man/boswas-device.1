@@ -22,7 +22,10 @@ published status and say so.
 .B status
 Device state (READY, DEGRADED, OFFLINE, UPDATING, ERROR, MAINTENANCE,
 INITIALIZING), agent version, Control Plane connection and last contact,
-applied policy, pending messages.
+the device certificate's validity, applied policy, pending messages.
+The agent renews the certificate over its mutual-TLS connection, with a new
+key, once two thirds of its validity have passed; an expired certificate
+stops the connection until the device is enrolled again.
 .TP
 .B identity
 The device ID (a random UUID created at the agent's first start), when and how
