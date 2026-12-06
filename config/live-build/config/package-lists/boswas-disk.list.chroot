@@ -1,0 +1,16 @@
+# Boswas OS: device encryption (TPM unlock of the encrypted system disk, recovery keys).
+#
+# boswas-sysops seals the disk key to the TPM 2.0 with clevis and adds the
+# 48-digit recovery key with cryptsetup; boswas-security's initramfs script asks
+# the TPM for the key before cryptroot would ask for a passphrase. Debian 13
+# (trixie) versions checked: clevis, clevis-luks, clevis-tpm2 and
+# clevis-initramfs 20-1, tpm2-tools 5.7-1, cryptsetup 2:2.7.5-2, jose 14-2,
+# luksmeta 9-4+deb13u1. clevis-initramfs works with initramfs-tools (the image's
+# initramfs generator); clevis-dracut and clevis-systemd are not needed.
+cryptsetup
+cryptsetup-initramfs
+clevis
+clevis-luks
+clevis-tpm2
+clevis-initramfs
+tpm2-tools

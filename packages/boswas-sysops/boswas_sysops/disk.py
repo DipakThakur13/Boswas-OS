@@ -76,7 +76,7 @@ TPM_DEVICE = "/dev/tpmrm0"
 STATE_SCHEMA = "boswas-disk-encryption-state/1"
 KEY_SCHEMA = "boswas-recovery-key/1"
 TOKEN_TYPE = "boswas-recovery"
-CLEVIS_TOKEN = "clevis"
+CLEVIS_TYPE = "clevis"
 PCR_BANK = "sha256"
 DEFAULT_PCRS = (7,)
 OPTIONAL_PCRS = (4, 9, 14)
@@ -230,7 +230,7 @@ def parse_protectors(metadata: dict) -> Protectors:
             continue
         slots = [s for s in _slots(token.get("keyslots")) if s in p.keyslots]
         kind = token.get("type")
-        if kind == CLEVIS_TOKEN:
+        if kind == CLEVIS_TYPE:
             header = _b64url_json(((token.get("jwe") or {}).get("protected")) or "") or {}
             clevis = header.get("clevis") if isinstance(header.get("clevis"), dict) else {}
             pin = clevis.get("pin")

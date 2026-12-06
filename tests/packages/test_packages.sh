@@ -189,7 +189,9 @@ check "boswas-sysops: every operation is a polkit action; state changes need adm
 import sys
 import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
-read_only = {"firmware-report", "android-service", "realm-discover", "realm-status"}
+read_only = {"firmware-report", "android-service", "realm-discover", "realm-status", "tpm-status"}
+# Showing the disk's recovery key asks for an administrator every time (no kept authorization).
+fresh = {"recovery-key-show"}
 seen = set()
 for action in root.findall("action"):
     ann = {a.get("key"): a.text for a in action.findall("annotate")}
@@ -198,9 +200,11 @@ for action in root.findall("action"):
     assert action.get("id") == f"com.boswas.sysops.{op}", op
     d = action.find("defaults")
     assert d.findtext("allow_any") == "no" and d.findtext("allow_inactive") == "no", op
-    assert d.findtext("allow_active") == ("yes" if op in read_only else "auth_admin_keep"), op
+    assert d.findtext("allow_active") == ("yes" if op in read_only else "auth_admin" if op in fresh
+                                          else "auth_admin_keep"), op
     seen.add(op)
 assert {"apt-install", "apt-remove", "apt-upgrade", "android-runtime-install", "android-init"} <= seen, seen
+assert {"tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show"} <= seen, seen
 PYEOF
 rm -rf "$sx"
 
@@ -587,6 +591,49 @@ fi
 check "EDR: /etc/boswas/edr.conf is a conffile and requires nothing by default" \
 	bash -c "grep -qx /etc/boswas/edr.conf '$rc/cli/conffiles' && grep -qx 'REQUIRED_EDR=\"\"' '$rx/etc/boswas/edr.conf'"
 rm -rf "$rx" "$rc"
+# Device encryption (TPM unlock of the system disk, recovery keys and their escrow): the root-only helper
+# entry and its units (boswas-sysops), the installer's step, the initramfs script (boswas-security), the
+# Control Center page and notices, the clevis stack in the image.
+check "device encryption: sysops' root entry (0755) and units, the policy file, the installer step" \
+	bash -c "grep -qE '^-rwxr-xr-x root/root .* \./usr/libexec/boswas/disk-encryption$' <\"\$1\" &&
+		grep -qE '^-rw-r--r-- root/root .* \./usr/lib/systemd/system/boswas-disk-encryption\.service$' <\"\$1\" &&
+		grep -qE '^-rw-r--r-- root/root .* \./usr/lib/systemd/system/boswas-recovery-key-rotate\.service$' <\"\$1\" &&
+		grep -qE '^-rw-r--r-- root/root .* \./etc/boswas/disk-encryption\.conf$' <\"\$1\" &&
+		grep -qE '^-rwxr-xr-x root/root .* \./usr/lib/boswas/installer/disk-protect$' <\"\$1\" &&
+		grep -qE '^-rw-r--r-- root/root .* \./usr/share/boswas/installer/disk-encryption\.templates$' <\"\$1\"" \
+	_ "$listing_file"
+check "device encryption: the initramfs unlocks with the TPM before cryptroot (boswas-security, 0755)" \
+	bash -c "grep -qE '^-rwxr-xr-x root/root .* \./usr/share/initramfs-tools/scripts/local-top/boswas-tpm-unlock$' <\"\$1\"" \
+	_ "$listing_file"
+check "device encryption: Control Center's page entry and the sign-in notices (autostart)" \
+	bash -c "grep -qE '^-rw-r--r-- root/root .* \./usr/share/applications/com\.boswas\.DeviceEncryption\.desktop$' <\"\$1\" &&
+		grep -qE '^-rw-r--r-- root/root .* \./etc/xdg/autostart/com\.boswas\.SecurityNotices\.desktop$' <\"\$1\"" \
+	_ "$listing_file"
+dex="$(mktemp -d)" dctl="$(mktemp -d)"
+dpkg-deb -x "$sysops_deb" "$dex" 2>/dev/null
+dpkg-deb -e "$sysops_deb" "$dctl" 2>/dev/null
+check "device encryption: the policy is a conffile; the first-boot unit is enabled, nothing is started on install" \
+	bash -c "grep -qx /etc/boswas/disk-encryption.conf '$dctl/conffiles' &&
+		grep -q 'boswas-disk-encryption.service' '$dctl/postinst' &&
+		! grep -qE \"deb-systemd-invoke (start|restart) .*boswas-(disk-encryption|recovery-key-rotate)\" '$dctl/postinst'"
+check "device encryption: PCR 7, the TPM protector on and the installer passphrase removed by default" \
+	bash -c "grep -qx 'TPM_PCRS=\"7\"' '$dex/etc/boswas/disk-encryption.conf' &&
+		grep -qx 'TPM_PROTECTOR=\"auto\"' '$dex/etc/boswas/disk-encryption.conf' &&
+		grep -qx 'INSTALLER_PASSPHRASE=\"remove\"' '$dex/etc/boswas/disk-encryption.conf'"
+check "device encryption: sysops recommends clevis-luks, clevis-tpm2 and cryptsetup-bin" \
+	bash -c "r=\$(dpkg-deb -f '$sysops_deb' Recommends); for p in clevis-luks clevis-tpm2 cryptsetup-bin; do
+		grep -qE \"(^|[ ,])\$p([ ,(]|\$)\" <<<\"\$r\" || exit 1; done"
+check "device encryption: boswas-security recommends clevis-initramfs; its initramfs is rebuilt on install" \
+	bash -c "c=\$(mktemp -d) && dpkg-deb -e '$debs/boswas-security_${BOSWAS_VERSION_ID}_all.deb' \"\$c\" &&
+		dpkg-deb -f '$debs/boswas-security_${BOSWAS_VERSION_ID}_all.deb' Recommends | grep -q clevis-initramfs &&
+		grep -q update-initramfs \"\$c/triggers\"; rc=\$?; rm -rf \"\$c\"; exit \$rc"
+check_not "device encryption: no unit or script ever names a recovery key or passes a key on a command line" \
+	grep -rqE -- '--key-file=[^-]|recovery_key=|RECOVERY_KEY=' "$dex/usr/lib/systemd/system" "$dex/usr/libexec/boswas/disk-encryption"
+check "device encryption: the image installs the clevis stack (boswas-disk.list.chroot)" \
+	bash -c "for p in clevis clevis-luks clevis-tpm2 clevis-initramfs tpm2-tools cryptsetup-initramfs; do
+		grep -qx \"\$p\" '$BOSWAS_REPO_ROOT/config/live-build/config/package-lists/boswas-disk.list.chroot' || exit 1; done"
+rm -rf "$dex" "$dctl"
+
 for suite in build/scripts packages/boswas-os; do
 	out="$(cd "$BOSWAS_REPO_ROOT/$suite" && python3 -B -m unittest discover -s tests 2>&1)"
 	count="$(grep -oE '^Ran [0-9]+' <<<"$out" | grep -oE '[0-9]+')"
