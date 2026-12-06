@@ -53,7 +53,7 @@ They have their tests and have not run on the desktop yet.
 | Surface | What users see |
 |---------|----------------|
 | Boot menu (USB/DVD) | Boswas OS mark, Inter wordmark, "Boswas OS v3 Alpha - Live session" (default), "Install Boswas OS" |
-| Boot, shutdown, restart, disk unlock | The Boswas boot screen, drawn from vector outlines at the display's size (ADR-0050): the mark assembles itself on a dark background lit softly in the brand's blues, with no name written, and a progress ring turns close under it. For encrypted disks the mark glides up and the prompt slides in: "Unlock your disk", the disk's name and a text box with one dot per character, a Caps Lock hint and a line for a rejected passphrase. Shutdown and restart show the mark, the ring and one line of text |
+| Boot, shutdown, restart, disk unlock | The Boswas boot screen, drawn from vector outlines at the display's size (ADR-0050): the mark assembles itself on a dark background lit softly in the brand's blues, with no name written, and a progress ring turns close under it. For encrypted disks the mark glides up and the prompt slides in: "Unlock your disk", the disk's name and a text box with one dot per character, a Caps Lock hint and a line for a rejected passphrase. Normally the TPM unlocks the disk and nothing is asked (ADR-0070); when it refuses, the prompt asks for the recovery key: "Recovery key ID: 1A2B3C4D", why the TPM did not unlock the disk, and a box for the 48 digits that adds the dashes itself. Shutdown and restart show the mark, the ring and one line of text |
 | Login screen | The Boswas login screen: first the clock over the background, then, after a key or a click, the people who can sign in and a password field. Another user name can be typed. A power button offers sleep, restart and shut down (the lock screen has none). If graphics cannot start, a text login takes its place |
 | Desktop | The background (or the preset's wallpaper) with the desktop icons (the Trash and the files of the desktop folder), the taskbar with the Boswas mark as the Start button and the widgets button at its left end, Boswas Prism icons |
 | Lock screen | First the clock, with the weather of the home place chosen in Weather in the lower left corner (ADR-0051), then, after a key or a click, the user's name and a password field; applications are neither shown nor given input, and no notifications appear |
@@ -277,11 +277,19 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
   also on the lock screen and the login screen, which show it themselves
   above the hint (ADR-0062).
 - **Security options** (Ctrl+Alt+Del; ADR-0062): over the whole screen,
-  Lock, Sign out, Change a password (Settings > Accounts > Your info),
-  Task Manager and Cancel, and the power button at the bottom right. The
+  Lock, Switch user (ADR-0071), Sign out, Change a password (Settings >
+  Accounts > Your info), Task Manager and Cancel, and the power button at
+  the bottom right. The
   arrow keys and Tab move, Escape cancels. It works even while a remote
   desktop or a virtual machine window has taken the other shortcuts.
-  There is no Switch user.
+- **Switch user** (ADR-0071): on the Ctrl+Alt+Del screen and in Start's
+  user menu. The session locks at once, then a login screen for another
+  person appears on another virtual terminal while the session stays
+  signed in. There the people who are signed in already are marked
+  "Signed in"; choosing one goes back to their session, which asks for
+  their password on its own lock screen (a person never gets a second
+  session). Someone else signs in to a new session. A failed switch is
+  shown on the lock screen.
 - **Projection** (Super+P; ADR-0062): PC screen only, Duplicate, Extend,
   Second screen only. Super+P again or the arrow keys move, Enter or a
   click takes the choice, which holds for the session on top of the
@@ -429,7 +437,7 @@ applications get the same frame and behave like every other window.
 | Super+E, Super+I, Ctrl+Alt+T, Ctrl+Shift+Esc | Files, Settings (Control Center), Terminal and Task Manager (the programs named in `[apps]`) |
 | Super+U | Settings > Accessibility |
 | Super+L | Lock the session |
-| Ctrl+Alt+Del | Security options: Lock, Sign out, Change a password, Task Manager |
+| Ctrl+Alt+Del | Security options: Lock, Switch user, Sign out, Change a password, Task Manager |
 | Super+1 ... Super+9 | Start or switch to the taskbar application at that place; with Shift, open another window of it (its "new window" action), or start it when it is not running |
 | Alt+Tab, Alt+Shift+Tab | Pick a window, most recently used first; live previews, Escape cancels |
 | Super+Tab, Super+Shift+Tab | Task View: every window and the desktops |
@@ -492,8 +500,10 @@ same while another keyboard layout is active. Super+L, Ctrl+Alt+Del and
 the virtual terminal keys work even when an application (a remote
 desktop, a virtual machine) has taken the other shortcuts. The middle
 button on a running application's taskbar button opens another window
-of it. The shortcuts are fixed in this
-version; there is no shortcut editor.
+of it. Settings > Accessibility > Keyboard shortcuts changes the keys of
+every shortcut in the table but Super+L and Ctrl+Alt+Del: press the new
+combination, and if another shortcut had it, it moves (ADR-0071). Super
+alone, Super+1 to 9, Alt+Tab and Ctrl+Alt+F1 to F12 stay as they are.
 
 Desktops are created and closed as needed: a session starts with one.
 Task View shows them in a strip under the windows.
@@ -590,7 +600,12 @@ shared (ADR-0066). This path has not been tested with a real portal yet.
   stem rises, its bowl sweeps round, its dot lights up), then the ring
   fades in under it; the ring fills with the boot's progress when the
   boot reports one; for a passphrase the mark glides up and the prompt
-  slides in; at the end the screen fades. Escape switches between the
+  slides in; at the end the screen fades. On a device whose TPM unlocks
+  the disk (ADR-0070) there is no prompt; when the TPM refuses (a
+  firmware or Secure Boot change, the disk in another computer) the
+  prompt asks for the 48-digit recovery key and shows its ID, so that the
+  IT department can find it; after such a start the desktop says so, and
+  Settings > Privacy & security > Device encryption seals the TPM again. Escape switches between the
   boot screen and the text console. `nosplash` on the kernel command line
   turns it off, `boswas.splash=static` keeps it without motion
   ([packages/boswas-bootsplash](../../packages/boswas-bootsplash/README.md)).
@@ -608,15 +623,15 @@ page.
 | Category | What it holds |
 |----------|---------------|
 | Home | The device (name, with Rename; maker and model), the account, the network, Boswas Update, dark mode and night light, Bluetooth devices, the background and theme, storage |
-| System | Display (monitors arranged by dragging; resolution, refresh rate, the fastest by default; variable refresh rate; scale, with the one recommended for the monitor marked; orientation; on or off; brightness; night light), Sound, Notifications (do not disturb and its schedule, banners per application), Power & battery (brightness, the time until the screens turn off), Storage (cleanup recommendations: temporary files, the Trash, old downloads), Multitasking, Troubleshoot (internet, sound, Bluetooth, display), Recovery (restart into the firmware settings or the boot menu), Clipboard (the clipboard history on or off, Clear clipboard data), About (rename the device); in a live session Install Boswas OS. A display change that could leave you without a picture asks "Keep these display settings?" and goes back after fifteen seconds |
+| System | Display (monitors arranged by dragging; resolution, refresh rate, the fastest by default; variable refresh rate; scale, with the one recommended for the monitor marked; orientation; on or off; brightness; night light; Older apps: X11 apps sharp, or enlarged as before), Sound, Notifications (do not disturb and its schedule, banners per application), Power & battery (brightness, the time until the screens turn off), Storage (cleanup recommendations: temporary files, the Trash, old downloads), Multitasking, Troubleshoot (internet, sound, Bluetooth, display), Recovery (restart into the firmware settings or the boot menu), Clipboard (the clipboard history on or off, Clear clipboard data), About (rename the device); in a live session Install Boswas OS. A display change that could leave you without a picture asks "Keep these display settings?" and goes back after fifteen seconds |
 | Bluetooth & devices | Bluetooth (add, pair with a PIN or passkey, connect, remove, battery), Printers & scanners (add a printer found on the network or USB, driverless or with a driver; the queue; your default printer; a test page; the scanners and Scanner), Security keys & smart cards (readers, tokens, a maker's module), Cameras, Mouse, Touchpad, Keyboard (layouts and repeat; Num Lock at sign-in, which the compositor applies at the start of the session and when it changes, ADR-0062), USB (the devices connected; a drive opens in Files or is ejected), Hardware & Drivers |
 | Network & internet | Wi-Fi (networks, passphrase, forget, enterprise 802.1X sign-in), Ethernet (automatic or manual IP address, DNS servers, metered connection, 802.1X, the adapter's properties), VPN (OpenConnect, L2TP/IPsec, Cisco IPsec and OpenVPN typed in; WireGuard and OpenVPN files; connect, disconnect, edit, remove), Airplane mode, Proxy (read-only), Advanced network settings (adapters on and off, data used, connection details) |
 | Personalization | Background, Colours (dark or light, the accent colour, transparency), Themes (the ten presets: light or dark, the wallpaper and the colours of KDE applications, `boswas-preset apply <id>` does the same; desktop icons), Start, Taskbar (widgets, Task View, alignment, hiding, badges, seconds), Fonts (install and remove fonts for your account) |
 | Apps | Installed apps (uninstall each the way it was installed), the Software Center, Web apps (websites as applications of their own, with Chromium), Default apps, Startup, Optional features (codecs, printing, fonts, Firefox in your languages, ...), Windows Compatibility, Android |
 | Accounts | Your account (picture, name, password), other users, adding and removing users (changes to other accounts ask for an administrator's password); Access work or school (join a domain: Active Directory, Samba AD, Microsoft Entra Domain Services, FreeIPA; who may sign in; disconnect) |
 | Time & language | Date and time, time zone; system language and regional format |
-| Accessibility | Text size, Visual effects (scroll bars, how long notifications stay, transparency, animations), Mouse pointer (size), Magnifier, Colour filters, Contrast themes (Lagoon, Dune, Dusk, Starlight), Narrator (the screen reader: on or off, at sign-in, the shortcut, its settings), Keyboard (sticky keys, filter keys) |
-| Privacy & security | Boswas Security Center, Lock screen (the timeout ends at the limit the organisation set, which the page shows; the weather on the lock screen), App permissions of sandboxed applications, Activity history (clears the shared list of recent files and the recent lists of Text Editor, Document Viewer, Media Player and Archive Manager), Diagnostics & feedback |
+| Accessibility | Text size, Visual effects (scroll bars, how long notifications stay, transparency, animations), Mouse pointer (size), Magnifier, Colour filters, Contrast themes (Lagoon, Dune, Dusk, Starlight), Narrator (the screen reader: on or off, at sign-in, the shortcut, its settings), Keyboard (sticky keys, filter keys), Keyboard shortcuts (every shortcut of the desktop, changed by pressing the new keys) |
+| Privacy & security | Boswas Security Center, Device encryption (TPM unlock, the recovery key's ID and where it is backed up, Seal again, Back up recovery key, Replace recovery key), Lock screen (the timeout ends at the limit the organisation set, which the page shows; the weather on the lock screen), App permissions of sandboxed applications, Activity history (clears the shared list of recent files and the recent lists of Text Editor, Document Viewer, Media Player and Archive Manager), Diagnostics & feedback |
 | Boswas Update | Automatic updates, pending updates, checking and installing; Update history; Advanced options (read-only) |
 
 Wi-Fi, Bluetooth, airplane mode, night light, the power mode, do not
@@ -686,10 +701,12 @@ The native desktop does not have, or has not shown yet:
   machines, computers without a GPU) it is the blurred wallpaper. The
   applications' glass is always a blurred copy of the desktop background:
   the toolkit does not ask for live blur yet (ADR-0063).
-- **Sharp X11 windows on scaled monitors.** X11 applications are drawn at
-  scale 1 and enlarged, so they look soft on the many laptops that now
-  start above 100 %. They can also observe each other, as on any X
-  server; they cannot observe Wayland applications.
+- **X11 applications that ignore scaling.** Since ADR-0071 X11
+  applications draw at the screen's own resolution and are sharp; the few
+  that ignore every hint (xclock, xeyes) come out small, and Settings >
+  System > Display > Older apps enlarges all X11 applications again, soft.
+  They can also observe each other, as on any X server; they cannot
+  observe Wayland applications.
 - **Tested screen sharing.** The portal for it is installed and asks
   which monitor to share (ADR-0066); it has not been run, and one window
   cannot be shared with the portal back end of Debian 13.
@@ -712,18 +729,26 @@ The native desktop does not have, or has not shown yet:
   Japanese or Korean text entry) and an on-screen keyboard. The
   compositor supports an input method that the administrator configures;
   none has been run.
-- **More than one GPU** and HDR.
+- **HDR** (the compositor reports what a monitor offers and shows SDR),
+  and a fast path for monitors on a second graphics device, which get a
+  copy of every frame through memory (ADR-0071); NVIDIA's own driver is
+  not on the image and has not been tried.
+- **A PIN with the TPM** for the encrypted disk, and encryption of other
+  disks than the system disk (ADR-0070).
 - **The screen reader on real hardware**, speech on the login screen,
   braille, and contrast themes in GTK programs and Firefox. See
   [Accessibility](#accessibility).
 - **Per-preset accents in the shell.** The taskbar, Start and the lock
   screen follow a preset's light or dark variant, not its accent colour;
   the accent is chosen in Settings, from eight hues of the palette.
-- **A shortcut editor,** a taskbar at another edge, desktop icons on
-  other monitors and dragged into other programs, and online feeds on the
-  widgets board.
-- **Super+K** (Cast), **Switch user** on the Ctrl+Alt+Del screen, and an
-  Uninstall in Start that goes straight to the application (ADR-0062).
+- **A taskbar at another edge,** desktop icons on other monitors and
+  dragged into other programs, and online feeds on the widgets board.
+- **Super+K** (Cast to a wireless display; ADR-0071 says what it would
+  take), and an Uninstall in Start that goes straight to the application
+  (ADR-0062).
+- **Switch user on real hardware:** it ran on the headless compositor up
+  to the lock screen only; the second login screen on a real virtual
+  terminal has not been tried.
 
 ## Boswas applications
 

@@ -101,8 +101,8 @@ the shell passes exists in the catalogue.
 | Apps (`apps`) | `installed-apps`, `applications` (the Software Center), `web-apps`, `default-apps`, `startup`, `optional-features`, `windows`, `android` |
 | Accounts (`accounts`) | `users`, `work` |
 | Time & language (`time-language`) | `date-time`, `region` |
-| Accessibility (`accessibility`) | `text-size`, `visual-effects`, `mouse-pointer`, `magnifier`, `color-filters`, `contrast-themes`, `narrator`, `accessibility-keyboard` |
-| Privacy & security (`privacy-security`) | `security`, `lock-screen`, `app-permissions`, `recent-files`, `privacy` (Diagnostics & feedback) |
+| Accessibility (`accessibility`) | `text-size`, `visual-effects`, `mouse-pointer`, `magnifier`, `color-filters`, `contrast-themes`, `narrator`, `accessibility-keyboard`, `keyboard-shortcuts` |
+| Privacy & security (`privacy-security`) | `security`, `device-encryption`, `lock-screen`, `app-permissions`, `recent-files`, `privacy` (Diagnostics & feedback) |
 | Boswas Update (`updates`) | `update-history`, `update-options` |
 
 **Every key of earlier versions still works.** `system`, `devices`,
@@ -125,7 +125,7 @@ the user's layer of the compositor's settings; both are described under
 
 | Page | What it holds | Backend |
 |------|---------------|---------|
-| Display | **Monitors**: a picture of the arrangement that is changed by dragging or from the keyboard; per monitor use, resolution, refresh rate, variable refresh rate (ADR-0048), scale and orientation. The scale box marks the scale the compositor recommends for the monitor, from its size and resolution as Windows does, "(Recommended)" (ADR-0055), and shows it while no scale is set; choosing it again removes the monitor's own setting, so the monitor stays automatic (where a scale is set for every monitor, the chosen one is written for the monitor instead). The resolution box marks the monitor's native resolution "(Recommended)". **Brightness**: the backlight, where there is one (also on Power & battery; ADR-0061). **Night light**: switch, strength, schedule | The compositor's configuration; `outputs` (with `recommended_scale`); the bridge for the brightness |
+| Display | **Monitors**: a picture of the arrangement that is changed by dragging or from the keyboard; per monitor use, resolution, refresh rate, variable refresh rate (ADR-0048), scale and orientation. The scale box marks the scale the compositor recommends for the monitor, from its size and resolution as Windows does, "(Recommended)" (ADR-0055), and shows it while no scale is set; choosing it again removes the monitor's own setting, so the monitor stays automatic (where a scale is set for every monitor, the chosen one is written for the monitor instead). The resolution box marks the monitor's native resolution "(Recommended)". **Brightness**: the backlight, where there is one (also on Power & battery; ADR-0061). **Night light**: switch, strength, schedule. **Older apps** (ADR-0071): "Make older apps sharp on scaled screens", on by default: apps made for X11 draw at the screen's own resolution; off, they draw at 100 % and are enlarged (soft), for an app that comes out too small; shown while the administrator has not turned X11 apps off | The compositor's configuration (`[xwayland] scaling`); `outputs` (with `recommended_scale`); the bridge for the brightness |
 | Sound | **Output** and **Input**: device, volume, mute, "Allow louder than 100 %" | The bridge |
 | Notifications | **Do not disturb**: the switch the session starts with, and "Turn on do not disturb automatically" during set hours. **Notifications from apps**: every application that has sent notifications, with a switch for its banners (off: it still reaches the notification centre) | `[notifications]` of the compositor's configuration; the list of senders the shell keeps (`~/.local/state/boswas/notification-senders.json`), read only |
 | Power & battery | **Battery**, **Power mode**, **Brightness** (whose home is Display; search leads there); **Screen** ("Turn off the screen after") | The bridge; `[power]` |
@@ -212,12 +212,14 @@ the user's layer of the compositor's settings; both are described under
 | Contrast themes | None, Lagoon, Dune, Dusk or Starlight, shown in a preview drawn in the theme's own colours (text, a link, disabled text, a selected item, a button) and applied with **Apply**. The shell, the compositor's own surfaces and every Boswas Qt application take it; glass is off with it (ADR-0068) | `[accessibility] contrast_theme` |
 | Narrator | **Narrator**: the screen reader (Orca) on or off now, as Super+Ctrl+Enter; **Start Narrator after sign-in**; **Keyboard shortcut** (Super+Ctrl+Enter); **Narrator settings**: voice, speed, pitch and what it reads while typing are Orca's own settings, opened by restarting the screen reader with its preferences window, so that it keeps the keyboard (ADR-0068) | The compositor's `screen-reader` command (`on`, `query`, `preferences`); `[screen_reader] enabled`, `shortcut` |
 | Keyboard | **Sticky keys**: Shift, Ctrl, Alt and AltGr pressed on their own stay down for the next key; pressed twice, they lock. **Filter keys**: slow keys (a key counts only after it was held) and bounce keys (a repeated press soon after its release is ignored) | `[keyboard] sticky_keys`, `sticky_keys_lock`, `filter_keys`, `slow_keys_ms`, `bounce_keys_ms` |
+| Keyboard shortcuts | Every shortcut of the desktop in its group with its keys (ADR-0071). **Change…** records the next combination the person presses (Super+E is recorded, not run); a combination another action has moves here when saved, and the page says which action lost it; a combination that can never be a shortcut (no Super, Ctrl or Alt), Super+L and Ctrl+Alt+Del are refused with the reason. **Reset** and **Reset all**. **Fixed shortcuts**: Super, Super+1 to 9, Alt+Tab, Ctrl+Alt+F1 to F12, Super+L, Ctrl+Alt+Del | `[shortcuts]` in the user's file (both actions written when one takes the other's keys); the compositor's `capture-keys` and `shortcuts` (without a running desktop the dialog reads the keys itself) |
 
 ### Privacy & security
 
 | Page | What it holds | Backend |
 |------|---------------|---------|
 | Boswas Security Center | AppArmor, the Windows-app sandbox, firewall, Secure Boot, disk encryption, screen lock, automatic security updates, device agent, device policy; each Secure, Warning, Attention, Info, Not available or Error, as text and icon | `boswas --json status` (its screen-lock check reads the compositor's lock policy), the device agent |
+| Device encryption | ADR-0070, like Windows' Device encryption: whether the system disk is encrypted and the TPM unlocks it at start-up; the TPM protector and its PCRs; the recovery key's ID and where it is backed up (escrowed with the organisation, or for you to back up); a passphrase that also starts the device; a start that needed the recovery key; a replacement the organisation asked for; Secure Boot that the organisation requires and that is off. **Turn on TPM unlock…**, **Seal again…** (after a firmware or Secure Boot change), **Back up recovery key…** (an administrator's password every time; the key is shown once on two lines, never put on the clipboard, and can be saved as a new `.txt` file on a removable drive, mode 0600, never replacing a file or following a link) and **Replace recovery key…** (then the backup). Without a stored copy of the key a change asks for the disk's passphrase or recovery key | The world-readable `/var/lib/boswas/disk/state.json`, the agent's `recovery-key-escrow.json`, `recovery-key-rotation.json`, `managed-security.conf` and `status.json`; sysops `tpm-enroll`, `tpm-reseal`, `recovery-key-rotate` (a typed key on the helper's standard input) and `recovery-key-show`. `boswas-control-center --security-notices` (started at sign-in) shows the notices "This device started with its recovery key" and, critical and resident, "Secure Boot is off" where the organisation requires it |
 | Lock screen | "Lock automatically after", up to the limit of the device's policy, which the page shows as set by the organisation. "Show weather on the lock screen": the weather of the home place chosen in Weather, with the next hours; the page says that the lock screen itself never goes online (ADR-0051). Search finds the switch under "weather", "forecast" and "temperature" | `[lock] idle_seconds`, `[lock] show_weather` |
 | App permissions | What sandboxed (Flatpak) applications were allowed or denied through the desktop portals (camera, microphone, location, screenshots, running in the background, ...), per application; **Revoke** forgets one decision after a question, so the application asks again. Native applications are not sandboxed and have the permissions of the account; the page says so | `flatpak permission-list`; `flatpak permission-remove TABLE OBJECT APP` (the user's own store) |
 | Activity history | **Clear activity history**, and **What Clear removes**, each list with its count: the recently used files that applications share, Text Editor's recent files, Document Viewer's recent documents with the page and zoom each was left at, Media Player's recently played items and where each video was stopped, Archive Manager's recent archives. The files themselves are not touched; Files and Photos keep no list; an application that is open writes its list again when it next saves it (ADR-0061) | `~/.local/share/recently-used.xbel`; in `~/.local/state`: `com.boswas.TextEditor/recent.json`, `com.boswas.DocumentViewer/documents.json`, `com.boswas.MediaPlayer/recent.json` and `resume.json`, `com.boswas.ArchiveManager/state.json` (each rewritten with its other settings kept) |
@@ -290,7 +292,14 @@ PKCS#12 by structure). A password the person asked to remember is part of
 the profile (NetworkManager keeps it, readable by administrators);
 otherwise it is marked "not saved" and the shell asks for it when the
 connection starts. Editing reads the settings back with `nmcli`'s terse
-output; secrets are never read.
+output; secrets are never read. Since the internal security review of
+round 8: "The system's trusted authorities" needs a domain to match (at
+least two labels; the dialog's Save stays off without it), and editing a profile that
+checks a CA certificate offers **Keep the current certificate**,
+preselected, which sends `{"keep": true}` so that the saved certificate
+stays (NetworkManager does not hand it back to read); only a profile that
+checks nothing reads back as "Do not validate". A TLS client certificate
+and key have to be chosen again when editing.
 
 - Your own password is changed by `passwd` on a pseudo-terminal, so the
   system's password rules apply.
@@ -329,6 +338,12 @@ Never a control that does nothing. Not offered:
   accounts. Also face sign-in and a gaming category.
 - **Web apps from the Control Plane's catalog**, and Chromium with
   signing tokens (ADR-0067).
+- **TPM with a PIN**, FIDO2 tokens and network unlock for the disk, and
+  encryption of volumes other than the system disk (ADR-0070).
+- **HDR** on the Display page (the compositor only reports what a monitor
+  offers) and **Cast** to a wireless display (ADR-0071).
+- **Offline sign-in days** for work and school accounts: set in
+  `/etc/boswas/identity.conf`, not on a page.
 
 ## Safety rules
 
@@ -495,7 +510,17 @@ merged tree of round 8):
   keys and web apps with the real CUPS of the sandbox where it runs
   (`test_office.py`, `RealCupsTest`), Contrast themes and Narrator
   (`test_settings_accessibility.py`), the new fixed command forms
-  (`test_safety.py`).
+  (`test_safety.py`);
+- round 8, second batch (ADR-0070, ADR-0071) and the security review:
+  Device encryption and the desktop's notices (`test_deviceencryption.py`:
+  the states, the sysops words, a typed key only on standard input, the
+  backup file created new, 0600, without following links); Keyboard
+  shortcuts, whose rules are checked against the compositor's source and
+  the shipped file (`test_shortcuts.py`); Older apps (`test_x11apps.py`);
+  the new configuration keys (`test_compositorconfig.py`); the 802.1X
+  domain rule and the kept CA certificate (`test_netprofiles.py`); the
+  realm-join password not kept after the job, PKCS#11 modules registered
+  by their resolved path. 826 tests pass on the merged tree (6 skipped).
 
 **Not verified:** no page has run against a real system service: the
 build environment has no NetworkManager, BlueZ, sound server,
