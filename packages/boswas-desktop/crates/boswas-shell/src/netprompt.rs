@@ -319,8 +319,15 @@ impl EnterpriseDialog {
         shown
     }
 
+    /// Whether Connect works: a user name and a password, and with the
+    /// system's authorities the domain of the network's certificate
+    /// (without it any public certificate would pass, a look-alike
+    /// network's too).
     pub fn ready(&self) -> bool {
-        !self.busy && !self.fields[IDENTITY].text().trim().is_empty() && !self.fields[PASSWORD].is_empty()
+        !self.busy
+            && !self.fields[IDENTITY].text().trim().is_empty()
+            && !self.fields[PASSWORD].is_empty()
+            && (self.ca != CaChoice::System || boswas_services::profile::narrowing_domain(self.fields[DOMAIN].text().trim()))
     }
 
     pub fn choose(&mut self, choice: Choice) {
@@ -426,7 +433,7 @@ pub fn draw_enterprise(f: &mut Frame, dialog: &EnterpriseDialog, panel: Rect) {
         y += 44.0;
     }
     let enabled = !dialog.busy;
-    let placeholders = ["User name", "Password", "Domain the server's certificate is for (radius.example.com)", "Anonymous identity (optional)"];
+    let placeholders = ["User name", "Password", "Domain, such as radius.example.com (required)", "Anonymous identity (optional)"];
     let field = |f: &mut Frame, index: usize, y: f32| {
         field_box(f, Rect::new(x, y, w, 32.0), &dialog.fields[index], placeholders[index], enabled && dialog.active == index, index == PASSWORD, dialog.reveal, index);
     };
@@ -550,6 +557,12 @@ mod tests {
         dialog.field().unwrap().insert("pw");
         assert!(dialog.next_field(false));
         assert_eq!(dialog.active, DOMAIN);
+        // The system's authorities sign certificates for anybody: Connect
+        // waits for the domain the network's certificate must be for.
+        assert!(!dialog.ready(), "no domain");
+        dialog.field().unwrap().insert("com");
+        assert!(!dialog.ready(), "a top-level domain matches every certificate under it");
+        dialog.field().unwrap().clear();
         dialog.field().unwrap().insert("radius.example.com");
         assert!(!dialog.next_field(false), "the anonymous identity is under More options");
         assert!(dialog.ready());

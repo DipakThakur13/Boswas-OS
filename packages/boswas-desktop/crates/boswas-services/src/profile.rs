@@ -9,7 +9,14 @@
 //! are named by file: the file is read here (as the person, at most
 //! [`MAX_CERTIFICATE`] bytes, no symbolic link, a regular file) and must be
 //! PEM, DER or PKCS#12 by its structure; NetworkManager gets its bytes,
-//! keeps them in its own storage and parses them again itself.
+//! keeps them in its own storage and parses them again itself. A change of
+//! a saved profile may name a certificate `{"keep": true}`: the saved one
+//! stays (Settings cannot read it back to send it again).
+//!
+//! The server's certificate is checked against the system's authorities
+//! only together with a domain (`domain-suffix-match`): without one, any
+//! certificate any public authority signed for anybody would pass, and a
+//! look-alike network nearby would receive the password.
 
 use std::{collections::HashMap, io::Read, path::Path};
 
@@ -120,6 +127,13 @@ fn domain(text: &str) -> bool {
             && text.split(';').all(|name| {
                 !name.is_empty() && name.len() <= 253 && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '*'))
             }))
+}
+
+/// A domain that narrows the system's authorities to one organisation's
+/// server: present, and every name at least two labels (`example.com`,
+/// not `com`, which any certificate under it would match).
+pub fn narrowing_domain(text: &str) -> bool {
+    domain(text) && !text.is_empty() && text.split(';').all(|name| name.trim_matches(['.', '*']).split('.').filter(|label| !label.is_empty()).count() >= 2)
 }
 
 fn interface_name(text: &str) -> bool {
@@ -237,6 +251,8 @@ fn value_of(setting: &str, key: &str, kind: Kind, value: &Json) -> Result<Profil
             }
             ProfileValue::Bytes(text.as_bytes().to_vec())
         }
+        // `{"keep": true}`: the saved certificate stays (save_profile).
+        Kind::Certificate(_) if value.as_object().is_some_and(|object| object.len() == 1 && object.get("keep") == Some(&Json::Bool(true))) => ProfileValue::Keep,
         Kind::Certificate(cert) => ProfileValue::Bytes(read_certificate(Path::new(text()?), cert)?),
         Kind::Map => {
             let map = value.as_object().filter(|map| map.len() <= MAX_MAP).ok_or_else(bad)?;
@@ -282,6 +298,25 @@ fn has(profile: &Profile, setting: &str) -> bool {
     profile.settings.iter().any(|(s, _)| s == setting)
 }
 
+fn flag(profile: &Profile, setting: &str, key: &str) -> Option<bool> {
+    profile.settings.iter().find(|(s, _)| s == setting)?.1.iter().find(|(k, _)| k == key).and_then(|(_, value)| match value {
+        ProfileValue::Bool(on) => Some(*on),
+        _ => None,
+    })
+}
+
+/// The keys whose saved value a change of a profile keeps, by setting.
+pub fn kept(profile: &Profile) -> Vec<(String, String)> {
+    profile
+        .settings
+        .iter()
+        .flat_map(|(setting, keys)| keys.iter().filter(|(_, value)| *value == ProfileValue::Keep).map(move |(key, _)| (setting.clone(), key.clone())))
+        .collect()
+}
+
+/// The system's authorities without a domain to match: refused.
+const NO_DOMAIN: &str = "Type the domain of the network's certificate, such as radius.example.com.";
+
 /// What only makes sense as a whole: a type, and the settings it needs.
 fn check_whole(profile: &Profile) -> Result<(), String> {
     let kind = text(profile, "connection", "type").ok_or("The profile has no connection type.")?;
@@ -310,6 +345,10 @@ fn check_whole(profile: &Profile) -> Result<(), String> {
     };
     if let Some((setting, _)) = profile.settings.iter().find(|(s, _)| !allowed.contains(&s.as_str())) {
         return Err(format!("A {kind} profile cannot have the setting {setting}."));
+    }
+    // Any public authority's certificate for any name would do.
+    if flag(profile, "802-1x", "system-ca-certs") == Some(true) && !text(profile, "802-1x", "domain-suffix-match").is_some_and(narrowing_domain) {
+        return Err(NO_DOMAIN.into());
     }
     Ok(())
 }
@@ -359,6 +398,11 @@ pub enum CertFormat {
 /// Recognises PEM certificates and keys, DER certificates and keys, and
 /// PKCS#12 bundles. Anything else is refused.
 pub fn certificate_format(bytes: &[u8]) -> Option<CertFormat> {
+    // NetworkManager takes bytes that start so as a file path or a token's
+    // URI, whatever follows.
+    if bytes.starts_with(b"file://") || bytes.starts_with(b"pkcs11:") {
+        return None;
+    }
     if let Some(text) = std::str::from_utf8(bytes).ok().filter(|text| text.contains("-----BEGIN ")) {
         return pem_format(text);
     }
@@ -460,13 +504,15 @@ pub fn check_certificate(bytes: &[u8], kind: CertKind) -> Result<CertFormat, Str
 /// into the message; zbus's buffers are not wiped.
 pub(crate) type NmSettings<'a> = HashMap<String, HashMap<String, Value<'a>>>;
 
-/// The profile as NetworkManager's settings.
+/// The profile as NetworkManager's settings. A kept value is left out:
+/// the saved profile's goes in its place ([`kept`]).
 pub(crate) fn to_settings(profile: &Profile) -> NmSettings<'_> {
     let mut settings: NmSettings<'_> = HashMap::new();
     for (setting, keys) in &profile.settings {
         let section = settings.entry(setting.clone()).or_default();
         for (key, value) in keys {
             let value = match value {
+                ProfileValue::Keep => continue,
                 ProfileValue::Text(text) => Value::from(text.as_str()),
                 ProfileValue::Secret(secret) => Value::from(secret.expose()),
                 ProfileValue::U32(number) => Value::from(*number),
@@ -549,6 +595,9 @@ pub fn enterprise_problem(login: &EnterpriseLogin) -> Option<&'static str> {
     if !domain(&login.domain) {
         return Some("The domain is a name such as radius.example.com.");
     }
+    if login.ca == CaChoice::System && !narrowing_domain(&login.domain) {
+        return Some(NO_DOMAIN);
+    }
     None
 }
 
@@ -629,9 +678,51 @@ mod tests {
         let mut bad = good.clone();
         bad.domain = "radius example com".into();
         assert!(enterprise_problem(&bad).is_some());
-        let mut bad = good;
+        let mut bad = good.clone();
         bad.identity = "a\nb".into();
         assert!(enterprise_problem(&bad).is_some());
+        // The system's authorities sign certificates for anybody: without
+        // a domain (or with a top-level one) a look-alike network passes.
+        for domain in ["", "com", ".com", "*.org"] {
+            let mut bare = good.clone();
+            bare.domain = domain.into();
+            assert_eq!(enterprise_problem(&bare), Some(NO_DOMAIN), "{domain:?}");
+            assert_eq!(check_whole(&enterprise_wifi("Office", false, &bare)), Err(NO_DOMAIN.into()), "{domain:?}");
+        }
+        let mut several = good.clone();
+        several.domain = "radius.example.com;nps.example.org".into();
+        assert_eq!(enterprise_problem(&several), None);
+        // Not checking at all is the person's own choice, with a warning.
+        let mut unchecked = good;
+        unchecked.ca = CaChoice::DoNotValidate;
+        unchecked.domain = String::new();
+        assert_eq!(enterprise_problem(&unchecked), None);
+        assert!(check_whole(&enterprise_wifi("Office", false, &unchecked)).is_ok());
+    }
+
+    #[test]
+    fn settings_trust_the_system_authorities_only_for_a_domain_and_may_keep_a_saved_certificate() {
+        let wired = |eap: Json| json!({"connection": {"id": "Office wired", "type": "802-3-ethernet"}, "802-1x": eap});
+        let base = json!({"eap": ["peap"], "identity": "asha", "phase2-auth": "mschapv2", "password-flags": 2});
+        let with = |extra: Json| {
+            let mut eap = base.clone();
+            eap.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            wired(eap)
+        };
+        assert_eq!(parse(&with(json!({"system-ca-certs": true}))), Err(NO_DOMAIN.into()));
+        assert_eq!(parse(&with(json!({"system-ca-certs": true, "domain-suffix-match": ""}))), Err(NO_DOMAIN.into()));
+        assert_eq!(parse(&with(json!({"system-ca-certs": true, "domain-suffix-match": "com"}))), Err(NO_DOMAIN.into()));
+        assert!(parse(&with(json!({"system-ca-certs": true, "domain-suffix-match": "radius.example.com"}))).is_ok());
+        assert!(parse(&with(json!({"system-ca-certs": false}))).is_ok(), "not checking is a choice");
+        // A certificate kept as saved: no file is read, and nothing of it
+        // goes to NetworkManager from here (save_profile puts the saved one in).
+        let keep = parse(&with(json!({"system-ca-certs": false, "ca-cert": {"keep": true}, "domain-suffix-match": "radius.example.com"}))).unwrap();
+        assert_eq!(kept(&keep), [("802-1x".to_owned(), "ca-cert".to_owned())]);
+        assert!(!to_settings(&keep)["802-1x"].contains_key("ca-cert"));
+        for odd in [json!({"keep": false}), json!({"keep": true, "path": "/etc/passwd"}), json!({}), json!(true)] {
+            assert!(parse(&with(json!({"ca-cert": odd}))).is_err(), "{odd}");
+        }
+        assert!(parse(&with(json!({"identity": {"keep": true}}))).is_err(), "only a certificate is kept");
     }
 
     #[test]
@@ -727,6 +818,11 @@ mod tests {
         assert_eq!(certificate_format(&[0x30, 0x02, 0x05, 0x00, 0xff]), None);
         assert_eq!(certificate_format(b"\x7fELF\x02\x01"), None);
         assert_eq!(certificate_format(b""), None);
+        // NetworkManager reads these as a path or a token's URI, whatever
+        // follows (a certificate's markers included).
+        assert_eq!(certificate_format(format!("file:///home/asha/x{CERT_PEM}\0").as_bytes()), None);
+        assert_eq!(certificate_format(format!("pkcs11:token=x;{CERT_PEM}\0").as_bytes()), None);
+        assert_eq!(certificate_format(format!("{CERT_PEM}file://").as_bytes()), Some(CertFormat::PemCertificate));
         // The right kind for the key.
         assert!(check_certificate(CERT_PEM.as_bytes(), CertKind::Certificate).is_ok());
         assert!(check_certificate(KEY_PEM.as_bytes(), CertKind::Certificate).is_err());

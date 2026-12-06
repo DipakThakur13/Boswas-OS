@@ -2,8 +2,9 @@
 
 EnterpriseDialog   how a Wi-Fi or wired network signs the person in: PEAP or TTLS (with MSCHAPv2, GTC, PAP,
                    ...) with a user name and password, or TLS with a certificate and key; how the network's
-                   certificate is checked (the system's authorities, a file, or not at all, with a warning);
-                   the domain the certificate must be for; an anonymous identity; whether the password is
+                   certificate is checked (the system's authorities, a file, the saved one kept when editing,
+                   or not at all, with a warning); the domain the certificate must be for (required with the
+                   system's authorities); an anonymous identity; whether the password is
                    remembered (by NetworkManager) or asked each time (by the desktop's secret agent).
 VpnDialog          a VPN typed in by hand: OpenConnect (AnyConnect, GlobalProtect, ...), L2TP/IPsec with a
                    pre-shared key, Cisco IPsec (vpnc), OpenVPN with a user name and password.
@@ -134,9 +135,13 @@ class EnterpriseDialog(_Form):
         self.row("", self.remember)
         self.anonymous = self.row("Anonymous identity", _line(self, "Anonymous identity", eap.anonymous,
                                                                "Optional, such as anonymous@example.com"))
-        self.ca = self.row("CA certificate", _combo(self, "CA certificate", nmp.CA_CHOICES, eap.ca))
+        # An edited profile's certificate cannot be read back: it is kept unless another choice is made.
+        choices = {"keep": nmp.CA_KEEP, **nmp.CA_CHOICES} if eap.ca == "keep" else nmp.CA_CHOICES
+        self.ca = self.row("CA certificate", _combo(self, "CA certificate", choices, eap.ca))
         self.ca_file = self.row("CA certificate file", _FileRow(self, "CA certificate file", eap.ca_file, choose))
         self.domain = self.row("Domain", _line(self, "Domain", eap.domain, "radius.example.com"))
+        self.domain.setToolTip("The name in the network's certificate, or the domain it ends with. Your "
+                               "organisation's IT department has it. Required with the system certificates.")
         self.warning = fluent.InfoBar("warning", parent=self, closable=False)
         self.warning.show_message("warning", "Without checking the certificate, anybody nearby who names a network "
                                   "the same can read your password.")

@@ -502,6 +502,9 @@ pub enum ProfileValue {
     Map(Vec<(String, String)>),
     /// A dictionary of secrets (a VPN's `secrets`).
     SecretMap(Vec<(String, Secret)>),
+    /// The value the saved profile has (a certificate the person keeps
+    /// while changing other settings): only for a change of a profile.
+    Keep,
 }
 
 /// What Bluetooth pairing asks the person.
