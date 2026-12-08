@@ -1,17 +1,32 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: boswas-os
 Upstream-Contact: Boswas OS Platform Team <os-platform@boswas.invalid>
-Source: Boswas OS source repository (Boswas Group internal)
+Source: https://github.com/DipakThakur13/Boswas-OS
 
 Files: *
 Copyright: 2026 Boswas Group
-License: LicenseRef-Boswas-Internal
+License: Expat
 
-License: LicenseRef-Boswas-Internal
- Copyright Boswas Group. All rights reserved. Internal use by Boswas Group on
- company-managed devices. See LICENSES/LicenseRef-Boswas-Internal.txt in the
- Boswas OS source repository.
+License: Expat
+ Permission is hereby granted, free of charge, to any person obtaining a
+ copy of this software and associated documentation files (the "Software"),
+ to deal in the Software without restriction, including without limitation
+ the rights to use, copy, modify, merge, publish, distribute, sublicense,
+ and/or sell copies of the Software, and to permit persons to whom the
+ Software is furnished to do so, subject to the following conditions:
  .
- This licence covers Boswas-authored files only. Debian packages installed
- alongside Boswas OS keep their own licences, documented in
- /usr/share/doc/<package>/copyright.
+ The above copyright notice and this permission notice shall be included in
+ all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ DEALINGS IN THE SOFTWARE.
+ .
+ The Expat (MIT) licence covers Boswas-authored files only; it grants no
+ right to the Boswas OS and Boswas Group names and logos, which are
+ trademarks of Boswas Group. Debian packages installed alongside Boswas OS
+ keep their own licences, documented in /usr/share/doc/<package>/copyright.

@@ -6,7 +6,7 @@
             }
         ],
         "Id": "Boswas-Ocean",
-        "License": "LicenseRef-Boswas-Internal",
+        "License": "MIT",
         "Name": "Boswas Ocean"
     }
 }

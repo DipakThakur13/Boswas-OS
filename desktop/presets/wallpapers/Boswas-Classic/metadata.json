@@ -6,7 +6,7 @@
             }
         ],
         "Id": "Boswas-Classic",
-        "License": "LicenseRef-Boswas-Internal",
+        "License": "MIT",
         "Name": "Boswas Classic"
     }
 }

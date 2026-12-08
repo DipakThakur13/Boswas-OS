@@ -31,12 +31,20 @@ the full list of packages and versions of an image is in its build manifest.
 Everything in this repository (packaging, configuration, scripts, artwork,
 tests and documentation), and the `boswas-*` packages built from it:
 
-- **Licence:** `LicenseRef-Boswas-Internal`, see
-  [LicenseRef-Boswas-Internal.txt](LicenseRef-Boswas-Internal.txt).
+- **Licence:** the **MIT License** (SPDX `MIT`; `Expat` in the packages'
+  `debian/copyright`), see [MIT.txt](MIT.txt) and the repository's
+  [LICENSE](../LICENSE). Copyright 2026 Boswas Group. Anyone may use, copy,
+  modify, distribute and sell it, keeping the copyright and licence notice
+  (ADR-0079).
 - **Boswas OS logo** (`desktop/branding/source/boswas-os-logo.png`, and the
   mark traced from it) and the **Boswas Group logo** (also in
   `desktop/branding/source/`, no longer used in artwork): trademarks and
-  property of Boswas Group.
+  property of Boswas Group, not covered by the MIT License, see
+  [LicenseRef-Boswas-Trademark.txt](LicenseRef-Boswas-Trademark.txt): they
+  may be redistributed unmodified as part of Boswas OS and of works that
+  say they are based on it; other uses need Boswas Group's permission. The
+  MIT License grants no right to the Boswas names and logos wherever they
+  appear.
 
 ## Third-party material used at build time
 
@@ -49,7 +57,9 @@ tests and documentation), and the `boswas-*` packages built from it:
 | fontTools (Debian `python3-fonttools`) | MIT | One-time tool that outlines the Orbitron wordmarks (not shipped) |
 | Rust crates named in `packages/boswas-desktop/Cargo.lock` and `packages/boswas-bootsplash/Cargo.lock` | Their own licences (from crates.io) | Compiled into the desktop programs and the boot screen at package build time (ADR-0032). The `debian/copyright` files of the two packages name the main crates and their licences; there is no SBOM yet |
 
-> The choice of `LicenseRef-Boswas-Internal` for Boswas-authored files is a
-> placeholder pending confirmation by Boswas Group Legal. Choosing an open
-> source licence for some components (e.g. the CLI) would not affect the
-> Debian components.
+> Until 2026-12-08 Boswas-authored files were under the placeholder
+> `LicenseRef-Boswas-Internal` (internal use by Boswas Group only). Since
+> Boswas OS is for public use, the owner chose the MIT License for them
+> (ADR-0079). This does not change the Debian components, which keep their
+> own licences; distributing an image publicly still means offering their
+> corresponding sources (above).

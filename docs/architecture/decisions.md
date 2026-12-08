@@ -9134,3 +9134,38 @@ desktop; Claude Code, Gemini CLI or Codex connecting on the laptop.
 
 **Revisit when** phase 2 is built, an agent needs a tool the connector
 lacks, or the Control Plane manages `agents.conf`.
+
+## ADR-0079 The MIT License for Boswas code
+
+2026-12-08, the owner's decision, after Boswas OS became meant for public
+use (the README of that day).
+
+**Context.** Boswas-authored files (packaging, configuration, scripts,
+artwork, tests, documentation and the `boswas-*` packages) were under
+`LicenseRef-Boswas-Internal`, a placeholder that allowed use only by
+Boswas Group on its own devices and needed written permission for any
+redistribution: a public Boswas OS could not be given to anyone under it.
+
+**Decision.** Boswas-authored files are under the **MIT License**,
+copyright 2026 Boswas Group: `LICENSE` at the top of the repository (where
+GitHub and other tools look), `LICENSES/MIT.txt`, SPDX `MIT` in the Rust
+crates' `Cargo.toml`, the wallpapers' metadata and the SBOM, and `Expat`
+(Debian's name for it) in every package's `debian/copyright`, whose
+`Source:` is now the public repository. The names and logos stay
+trademarks of Boswas Group, which the MIT License does not cover:
+`desktop/branding/source/*` has its own stanza in `boswas-branding`'s
+copyright file, `LicenseRef-Boswas-Trademark` (redistribution unmodified as
+part of Boswas OS and of works that say they are based on it; other use
+needs permission). `LICENSES/LicenseRef-Boswas-Internal.txt` is gone.
+
+**Consequences.** Anyone may use, copy, change, distribute and sell
+Boswas's code, keeping the notice; Boswas Group gives no warranty. The
+Debian components are unchanged and keep their own licences, and a public
+image must still come with their corresponding sources (the GPL), which
+the build does not produce yet (live-build's `--source true`). The
+trademark text is the project's own wording, for Boswas Group to have
+reviewed. All 15 copyright files parse with python-debian's strict
+parser; the preset and SBOM tests and the static stage pass.
+
+**Revisit when** a component needs another licence (a dependency's terms,
+a contributor agreement), or Boswas Group writes its trademark policy.

@@ -1114,6 +1114,13 @@ Verification status of the native desktop
   instead of being deleted.
 
 ### Changed
+- **Boswas code under the MIT License** ([ADR-0079](docs/architecture/decisions.md#adr-0079-the-mit-license-for-boswas-code)):
+  Boswas-authored files and the `boswas-*` packages are under the MIT
+  License (`LICENSE`; `Expat` in `debian/copyright`) in place of the
+  internal-use placeholder `LicenseRef-Boswas-Internal`, now that Boswas OS
+  is for public use. The Boswas OS and Boswas Group names and logos remain
+  trademarks (`LicenseRef-Boswas-Trademark`), which the MIT License does not
+  cover. Debian components keep their own licences.
 - **No squares under the pointer: icons grow instead** ([ADR-0076](docs/architecture/decisions.md#adr-0076-no-squares-under-the-pointer-icons-grow-instead)):
   Start's pinned applications, rows, search results and footer buttons,
   every taskbar button (Start, Task View, applications, tray, status,

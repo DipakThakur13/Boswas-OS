@@ -4,7 +4,7 @@ version = "3.0.0-alpha.1"
 edition = "2021"
 rust-version = "1.85"
 description = "Boswas OS boot, disk-unlock and shutdown screen"
-license = "LicenseRef-Boswas-Internal"
+license = "MIT"
 publish = false
 build = "build.rs"
 

@@ -6,7 +6,7 @@
             }
         ],
         "Id": "Boswas-Slate",
-        "License": "LicenseRef-Boswas-Internal",
+        "License": "MIT",
         "Name": "Boswas Slate"
     }
 }

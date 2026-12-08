@@ -25,7 +25,7 @@ members = [
 version = "3.0.0-alpha.1"
 edition = "2021"
 rust-version = "1.85"
-license = "LicenseRef-Boswas-Internal"
+license = "MIT"
 authors = ["Boswas OS Platform Team"]
 publish = false
 

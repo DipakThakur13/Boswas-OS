@@ -6,7 +6,7 @@
             }
         ],
         "Id": "Boswas-Nebula",
-        "License": "LicenseRef-Boswas-Internal",
+        "License": "MIT",
         "Name": "Boswas Nebula"
     }
 }

@@ -6,7 +6,7 @@
             }
         ],
         "Id": "Boswas-Pearl",
-        "License": "LicenseRef-Boswas-Internal",
+        "License": "MIT",
         "Name": "Boswas Pearl"
     }
 }

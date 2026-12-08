@@ -1,0 +1,15 @@
+Boswas trademarks (LicenseRef-Boswas-Trademark)
+
+The Boswas OS name and logo, the mark traced from the logo, and the Boswas
+Group name, logo and lettering are trademarks of Boswas Group. The logo
+source files are in desktop/branding/source/.
+
+The MIT License of the Boswas OS source (LICENSE) covers copyright only and
+grants no right to these trademarks.
+
+These files, and the artwork that shows the marks (the boot screen, the icon
+pack, the wallpapers), may be copied and redistributed unmodified as part of
+Boswas OS, and as part of works that say they are based on Boswas OS. Any
+other use of the names or logos, including in a modified system that does
+not say it is based on Boswas OS, or in a way that suggests Boswas Group's
+endorsement, needs Boswas Group's written permission.

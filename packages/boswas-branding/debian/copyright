@@ -1,11 +1,17 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: boswas-branding
 Upstream-Contact: Boswas OS Platform Team <os-platform@boswas.invalid>
-Source: Boswas OS source repository (Boswas Group internal)
+Source: https://github.com/DipakThakur13/Boswas-OS
 
 Files: *
 Copyright: 2026 Boswas Group
-License: LicenseRef-Boswas-Internal
+License: Expat
+
+Files: desktop/branding/source/*
+Copyright: 2026 Boswas Group
+License: LicenseRef-Boswas-Trademark
+Comment: The Boswas OS logo and the Boswas Group logo and wordmark, from
+ which the Boswas mark and the brand artwork are traced.
 
 Files: desktop/fonts/orbitron/*
 Copyright: 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron)
@@ -13,14 +19,29 @@ License: OFL-1.1
 Comment: Orbitron, the Boswas OS brand typeface, installed unmodified in
  /usr/share/fonts/truetype/orbitron/. Reserved Font Name: "Orbitron".
 
-License: LicenseRef-Boswas-Internal
- Copyright Boswas Group. All rights reserved. Internal use by Boswas Group on
- company-managed devices. See LICENSES/LicenseRef-Boswas-Internal.txt in the
- Boswas OS source repository.
+License: Expat
+ Permission is hereby granted, free of charge, to any person obtaining a
+ copy of this software and associated documentation files (the "Software"),
+ to deal in the Software without restriction, including without limitation
+ the rights to use, copy, modify, merge, publish, distribute, sublicense,
+ and/or sell copies of the Software, and to permit persons to whom the
+ Software is furnished to do so, subject to the following conditions:
  .
- This licence covers Boswas-authored files only. Debian packages installed
- alongside Boswas OS keep their own licences, documented in
- /usr/share/doc/<package>/copyright.
+ The above copyright notice and this permission notice shall be included in
+ all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ DEALINGS IN THE SOFTWARE.
+ .
+ The Expat (MIT) licence covers Boswas-authored files only; it grants no
+ right to the Boswas OS and Boswas Group names and logos, which are
+ trademarks of Boswas Group. Debian packages installed alongside Boswas OS
+ keep their own licences, documented in /usr/share/doc/<package>/copyright.
 
 License: OFL-1.1
  -----------------------------------------------------------
@@ -109,3 +130,11 @@ License: OFL-1.1
  DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
  FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
  OTHER DEALINGS IN THE FONT SOFTWARE.
+
+License: LicenseRef-Boswas-Trademark
+ The Boswas OS logo, the mark traced from it, and the Boswas Group logo and
+ lettering are trademarks of Boswas Group. These files may be copied and
+ redistributed unmodified as part of Boswas OS and of works that say they
+ are based on it. Any other use of the names or logos, including in a
+ modified system that does not say it is based on Boswas OS, needs Boswas
+ Group's permission. See LICENSES/README.md in the Boswas OS source.

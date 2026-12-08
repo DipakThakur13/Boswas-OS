@@ -270,12 +270,10 @@ default, and a test plan for certifying a laptop model
 - **One laptop so far:** the Live USB ran on a Dell G15 5520; no model is
   certified yet, and the fixes made after the image's boots and after the
   laptop run (ADR-0073 to ADR-0078) need a rebuilt image.
-- **Before public downloads:** Boswas's own components are still under the
-  placeholder licence `LicenseRef-Boswas-Internal` (an internal-use
-  licence; [LICENSES/](LICENSES/README.md)), which Boswas Group Legal must
-  replace with one that allows public use; a public image must come with
-  the corresponding Debian sources, as the GPL requires (live-build's
-  `--source true`); and releases are not signed yet.
+- **Before public downloads:** a public image must come with the
+  corresponding Debian sources, as the GPL requires (live-build's
+  `--source true`), and releases are not signed yet. Boswas's own code is
+  under the MIT License since ADR-0079.
 - **No external security review or penetration test** (the review of
   round 8 was internal), no service agreement (the support terms are
   placeholders), no CIS certification.
@@ -462,6 +460,9 @@ claude mcp add boswas -- boswas mcp              # connect Claude Code (Gemini C
 Boswas OS is based on Debian. Debian components keep their own licences
 (`/usr/share/doc/*/copyright` on every device). The system presents itself
 as Boswas OS (`ID=boswas`), while `ID_LIKE=debian`, `/etc/debian_version`
-and the package archive keep Debian tooling working (ADR-0005). Boswas-authored files: see
-[LICENSES/](LICENSES/README.md). Security reports: [SECURITY.md](SECURITY.md).
+and the package archive keep Debian tooling working (ADR-0005).
+Boswas-authored files are under the **MIT License** ([LICENSE](LICENSE),
+ADR-0079); the Boswas OS and Boswas Group names and logos are trademarks of
+Boswas Group, which the MIT License does not cover
+([LICENSES/](LICENSES/README.md)). Security reports: [SECURITY.md](SECURITY.md).
 Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).

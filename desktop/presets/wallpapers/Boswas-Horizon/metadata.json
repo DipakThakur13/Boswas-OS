@@ -6,7 +6,7 @@
             }
         ],
         "Id": "Boswas-Horizon",
-        "License": "LicenseRef-Boswas-Internal",
+        "License": "MIT",
         "Name": "Boswas Horizon"
     }
 }

@@ -6,7 +6,7 @@
             }
         ],
         "Id": "Boswas-Carbon",
-        "License": "LicenseRef-Boswas-Internal",
+        "License": "MIT",
         "Name": "Boswas Carbon"
     }
 }

@@ -32,7 +32,7 @@ class WallpaperPackageTest(unittest.TestCase):
                 self.assertEqual(data, {"KPlugin": {
                     "Authors": [{"Name": "Boswas Group"}],
                     "Id": f"Boswas-{p['label']}",
-                    "License": "LicenseRef-Boswas-Internal",
+                    "License": "MIT",
                     "Name": p["name"],
                 }})
 

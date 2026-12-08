@@ -45,7 +45,7 @@ MARK_RING = 86.0                          # outer radius of the bowl
 MARK_STEM = (42.0, 10.0, 42.0, 236.0)     # stem bounding box (x, y, w, h)
 
 AUTHOR = "Boswas Group"
-LICENSE = "LicenseRef-Boswas-Internal"
+LICENSE = "MIT"
 
 
 # --------------------------------------------------------------------------

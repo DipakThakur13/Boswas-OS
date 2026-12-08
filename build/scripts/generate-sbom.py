@@ -54,7 +54,7 @@ HERE = Path(__file__).resolve()
 REPO = HERE.parents[2]
 SPEC = "1.5"
 MAX_COPYRIGHT = 2 * 1024 * 1024
-BOSWAS_LICENSE = "LicenseRef-Boswas-Internal"
+BOSWAS_LICENSE = "MIT"
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 
 # Debian copyright (DEP-5) short names -> SPDX identifiers.

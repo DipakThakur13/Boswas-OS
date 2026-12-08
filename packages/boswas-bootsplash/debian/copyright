@@ -1,15 +1,15 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: boswas-bootsplash
 Upstream-Contact: Boswas OS Platform Team <os-platform@boswas.invalid>
-Source: Boswas OS source repository (Boswas Group internal)
+Source: https://github.com/DipakThakur13/Boswas-OS
 
 Files: *
 Copyright: 2026 Boswas Group
-License: LicenseRef-Boswas-Internal
+License: Expat
 
 Files: Cargo.lock
 Copyright: 2026 Boswas Group
-License: LicenseRef-Boswas-Internal
+License: Expat
 Comment: This file pins the Rust crates the build downloads from crates.io.
  The programs are linked statically with the following crates and with the
  Rust standard library; each is copyright its authors (The Rust Project
@@ -28,7 +28,7 @@ Comment: This file pins the Rust crates the build downloads from crates.io.
 Files: build.rs
 Copyright: 2026 Boswas Group
  2016 The Inter Project Authors (https://github.com/rsms/inter)
-License: LicenseRef-Boswas-Internal and Expat and OFL-1.1
+License: Expat and OFL-1.1
 Comment: build.rs itself is a Boswas file. It is listed here because it
  puts third-party material into the programs: the Rust crates described
  under Cargo.lock (Expat), and the outlines (flattened to polygons), advance
@@ -52,15 +52,6 @@ Comment: Orbitron, the Boswas OS brand typeface, in the Boswas OS source
  refuses to do that (debian/rules), so the packaged programs contain no
  Orbitron glyphs; the paragraph is here for builds made by other means.
  Reserved Font Name: "Orbitron".
-
-License: LicenseRef-Boswas-Internal
- Copyright Boswas Group. All rights reserved. Internal use by Boswas Group on
- company-managed devices. See LICENSES/LicenseRef-Boswas-Internal.txt in the
- Boswas OS source repository.
- .
- This licence covers Boswas-authored files only. Debian packages installed
- alongside Boswas OS keep their own licences, documented in
- /usr/share/doc/<package>/copyright.
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy

@@ -280,7 +280,7 @@ class SbomTests(unittest.TestCase):
         doc = self.generate("--debs", str(debs))
         cli = self.component(doc, "boswas-cli")
         self.assertEqual(cli["purl"], "pkg:deb/boswas/boswas-cli@3.0~alpha1?arch=all&distro=debian-13")
-        self.assertEqual(cli["licenses"], [{"expression": "LicenseRef-Boswas-Internal"}])
+        self.assertEqual(cli["licenses"], [{"expression": "MIT"}])
         self.assertEqual(cli["hashes"], [{"alg": "SHA-256", "content": gs.sha256_file(deb)}])
         deps = {d["ref"]: d["dependsOn"] for d in doc["dependencies"]}
         targets = deps[cli["bom-ref"]]
