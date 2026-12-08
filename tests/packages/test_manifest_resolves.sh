@@ -47,9 +47,12 @@ if out="$(apt-get "${apt_opts[@]}" install -s -qq linux-image-amd64 live-boot li
 else
 	fail "manifest does not resolve: $(grep -E '^E:|Depends:' <<<"$out" | head -5 | tr '\n' ';')"
 fi
-for p in kdeconnect plasma-discover packagekit libpam-fprintd openssh-server cups-browsed plasma-welcome \
-	plasma-workspace plasma-desktop kwin-wayland kwin-x11 sddm plymouth; do
-	check_not "excluded package '$p' is not pulled in" grep -q "^Inst $p " <<<"$out"
+# Every pinned package, in either architecture: an i386 package that is
+# Multi-Arch: foreign satisfies an amd64 dependency (mako-notifier:i386 once
+# came in for chromium-common's Recommends: notification-daemon).
+for p in $(sed -n 's/^Package: //p' "$BOSWAS_REPO_ROOT/config/live-build/config/archives/boswas-exclude.pref.chroot" \
+	| tr ' ' '\n' | sed 's/:any$//'); do
+	check_not "excluded package '$p' is not pulled in (amd64 or i386)" grep -qE "^Inst $p[: ]" <<<"$out"
 done
 check "wine32 resolves from the i386 architecture" grep -qE '^Inst wine32:i386 ' <<<"$out"
 check_not "no Android runtime or Google component is pulled in" grep -qE '^Inst (waydroid|lxc|python3-gbinder)[: ]' <<<"$out"
