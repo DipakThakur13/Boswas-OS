@@ -1,26 +1,29 @@
 <p align="center">
-  <img src="docs/readme/header.png" alt="Boswas Group presents Boswas OS: a desktop operating system for everyone, v3 Alpha (3.0~alpha1), built on Debian 13" width="100%">
+  <img src="docs/readme/header.png" alt="Boswas Group presents Boswas OS: the desktop OS for developers, students, security people and everyone else. v3 Alpha (3.0~alpha1), Debian 13, a Wayland desktop in Rust, AI agents built in, MIT License" width="100%">
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v3%20Alpha%20%C2%B7%203.0~alpha1-2F7FF0" alt="Version v3 Alpha, 3.0~alpha1">
-  <img src="https://img.shields.io/badge/base-Debian%2013%20trixie-A81D33?logo=debian&logoColor=white" alt="Base: Debian 13 trixie">
-  <img src="https://img.shields.io/badge/desktop-Rust%20%C2%B7%20Wayland-7C5CFF?logo=rust&logoColor=white" alt="Desktop: Rust and Wayland">
-  <img src="https://img.shields.io/badge/license-MIT-2EA043" alt="License: MIT">
-  <img src="https://img.shields.io/badge/status-alpha-FFA91F" alt="Status: alpha">
+  <img src="https://img.shields.io/badge/version-v3%20Alpha%20%C2%B7%203.0~alpha1-4ADE80?labelColor=0A0A0A" alt="Version v3 Alpha, 3.0~alpha1">
+  <img src="https://img.shields.io/badge/base-Debian%2013%20trixie-A81D33?logo=debian&logoColor=white&labelColor=0A0A0A" alt="Base: Debian 13 trixie">
+  <img src="https://img.shields.io/badge/desktop-Rust%20%C2%B7%20Wayland-4ADE80?logo=rust&logoColor=white&labelColor=0A0A0A" alt="Desktop: Rust and Wayland">
+  <img src="https://img.shields.io/badge/AI%20agents-built%20in-4ADE80?labelColor=0A0A0A" alt="AI agents built in">
+  <img src="https://img.shields.io/badge/license-MIT-A8A8A8?labelColor=0A0A0A" alt="License: MIT">
+  <img src="https://img.shields.io/badge/status-alpha-FFC24F?labelColor=0A0A0A" alt="Status: alpha">
 </p>
 
 <p align="center">
-  <b>Familiar like Windows 11. Private by default. Built on Debian 13.</b><br>
-  Its own desktop, apps and settings, written for it, and free for anyone to use.
+  <b>Familiar like Windows 11. Built for the terminal. Private by default.</b><br>
+  A complete desktop OS on Debian 13, with its own desktop, apps, app store and AI agent support,
+  free for anyone to use.
 </p>
 
 <p align="center">
+  <a href="#-made-for-how-you-work">Who it's for</a> ·
+  <a href="#%EF%B8%8F-boswas-store">Boswas Store</a> ·
+  <a href="#-ai-agents-on-your-desktop">AI agents</a> ·
   <a href="#-try-it">Try it</a> ·
-  <a href="#-whats-inside">What's inside</a> ·
   <a href="#%EF%B8%8F-build-it">Build it</a> ·
-  <a href="#-status">Status</a> ·
-  <a href="#-documentation">Documentation</a>
+  <a href="#-status">Status</a>
 </p>
 
 > [!WARNING]
@@ -29,163 +32,174 @@
 > update server is not set up. See [Status](#-status).
 
 <p align="center">
-  <img src="docs/screenshots/3.0-alpha1/start-and-taskbar-search.png" alt="The Boswas OS desktop with Start open and the search box on the taskbar, version 3.0~alpha1" width="100%">
-  <br><sub><b>Boswas OS 3.0~alpha1</b>: Start, and the search box beside it on the taskbar.</sub>
+  <img src="docs/screenshots/3.0-alpha1/desktop-start.png" alt="The Boswas OS desktop: Start open on the floating glass taskbar, the Prompt wallpaper" width="100%">
+  <br><sub><b>3.0~alpha1</b> · The NEW ERA desktop: rounded glass, terminal green, the Start button is the Boswas mark</sub>
 </p>
 
-<sub>Every picture in this README is drawn by Boswas OS's own code in this repository (the
-desktop's, the settings' and the apps' picture tests) at version 3.0~alpha1. The person, the
+<sub>Every picture here is drawn by Boswas OS's own code in this repository (the desktop's, the
+boot screen's, Boswas Store's and Settings' picture tests) at version 3.0~alpha1. The person, the
 apps and the times in them are sample data, not a real device.</sub>
 
 ---
 
-## ✨ Highlights
+## 🧭 Made for how you work
 
-| | |
-|---|---|
-| 🖥️ **A desktop of its own** | Its own Wayland compositor, taskbar, Start, quick settings, lock and sign-in screens and boot screen, written in Rust. Fluent design with Boswas's own colours, icons and typeface. |
-| 🪟 **Feels like Windows 11** | Start, the taskbar with search, snap layouts, Task View, Alt+Tab, the Windows shortcuts, and Settings laid out like Windows 11's. |
-| 🔒 **Private by default** | Search stays on the computer until you choose the web, and then it's DuckDuckGo. Nothing is sent to Boswas Group from a device nobody enrolled. |
-| 🛡️ **Secure** | Disk encryption that the TPM unlocks, with a 48-digit recovery key (like BitLocker). Secure Boot, AppArmor, a firewall, and signed updates. |
-| 🧩 **Runs your apps** | Linux apps, Windows apps in sandboxes (Wine), Android apps on request (Waydroid), and websites as apps. |
-| 🤖 **Ready for AI agents** | Claude Code, Gemini CLI, Codex and other agents can work with the device. It's off until you turn it on, and every admin change needs your password. |
+| You are | What Boswas OS gives you |
+|---------|--------------------------|
+| 👩‍💻 **A developer** | A terminal-first desktop. Compilers, Python environments, Node.js, git-lfs, ripgrep, tmux and shellcheck are in the image. Go, Rust, Java, Podman, Neovim and more are one click away in Boswas Store. Wayland, Xwayland, containers and Windows programs all run side by side |
+| 🤖 **Working with AI** | Claude Code, Gemini CLI and Codex install from Boswas Store with their makers' installers. The **Boswas Agent Connector** (`boswas mcp`) lets them read the device and, if you allow it, change it, each change behind your password |
+| 🎓 **A student** | GeoGebra, Octave, Jupyter, R, TeXstudio, Stellarium and more in one collection. LibreOffice opens Microsoft Office files by default. Web apps cover Outlook, Teams and Google Workspace |
+| 🛡️ **In security** | Nmap, Wireshark, John, hashcat, sqlmap, Gobuster, YARA and more in a collection. The OS itself has AppArmor, nftables, auditd, TPM disk encryption and Secure Boot, and `boswas status` checks it |
+| 🙂 **Everyone else** | It looks and works like Windows 11: Start, a taskbar with search, quick settings and Settings in familiar places. VLC, GIMP, OBS and KeePassXC are a click away, and nothing is sent anywhere without you |
 
----
+## 🖥️ The NEW ERA desktop
 
-## 🖥️ The desktop
-
-A taskbar that centres its apps or lines them up on the left. Start, with pinned, recommended and
-all apps. Quick settings for Wi-Fi, Bluetooth, sound, brightness, night light and the power mode.
-Notifications with a calendar and do-not-disturb. Glass that blurs what lies behind it. Icons
-that grow under the pointer, with no square behind them. Every window has minimize, maximize and
-close.
+Boswas OS's own Wayland desktop, written in Rust, now speaks the brand. Everything is boot black
+with terminal green, and there are no squares anywhere: the taskbar floats as rounded glass,
+panels are rounded glass, buttons are pills and icon buttons are round. Quick settings use
+Android-like pill tiles. The lock screen's clock is set in Orbitron. Windows have rounded frames,
+and the focused one gets a green edge. The Start button is the Boswas mark itself. The layout
+follows Windows 11, with ideas from macOS, ChromeOS and Android.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/3.0-alpha1/quick-settings.png" alt="Quick settings, Boswas OS 3.0~alpha1"></td>
-    <td width="50%"><img src="docs/screenshots/3.0-alpha1/lock-screen.png" alt="Lock screen, Boswas OS 3.0~alpha1"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/quick-settings.png" alt="Quick settings with pill tiles"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/notification-centre.png" alt="The notification centre"></td>
   </tr>
   <tr>
-    <td><sub><b>3.0~alpha1</b> · Quick settings: Wi-Fi, Bluetooth, night light, the power mode, brightness, volume, what's playing</sub></td>
-    <td><sub><b>3.0~alpha1</b> · The lock screen</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Quick settings: Android-like pill tiles, split pills for Wi-Fi and Bluetooth, glass sliders</sub></td>
+    <td><sub><b>3.0~alpha1</b> · The notification centre and calendar, on rounded glass</sub></td>
   </tr>
 </table>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/desktop-light.png" alt="The light theme"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/window-frames.png" alt="Window frames"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · The light theme: deep green on white glass</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Window frames: round corners, pill buttons (red to close), a green edge on the focused window</sub></td>
+  </tr>
+</table>
+
+
+## ⚡ A boot screen drawn in code
+
+There's no picture file: the boot screen draws the Boswas mark from its geometry, at your
+display's own size. The gear settles in, the arc sweeps round, the prompt slides in, and the
+cursor blinks like a terminal's while the system starts. At shutdown the mark signs off. The
+disk unlock prompt keeps the same look.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/boot-animation.gif" alt="The boot animation: the gear, the arc, the prompt and the blinking cursor, then the sign-off"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/boot-unlock.png" alt="The disk unlock prompt"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · Start-up and shutdown, frames from the boot screen's own renderer</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Unlocking an encrypted disk when the TPM can't</sub></td>
+  </tr>
+</table>
+
+## 🛍️ Boswas Store
+
+The app store is an app of its own. **Discover** has collections for AI agents, developers,
+security, students and everyday use. **Web** is a private browser inside the Store, starting at
+DuckDuckGo: find an app on its maker's site, download it, and the Store installs it the safe way
+for its kind. **Downloads** keeps what you got.
+
+<p align="center">
+  <img src="docs/screenshots/3.0-alpha1/store-discover.png" alt="Boswas Store: Discover" width="100%">
+  <br><sub><b>3.0~alpha1</b> · Discover: AI agents first, then collections for developers, security, students and everyday use</sub>
+</p>
+
+| You download | Boswas Store installs it with |
+|--------------|-------------------------------|
+| A Debian package (`.deb`) | The package manager, after a warning that its origin isn't verified, with the administrator's password |
+| A Windows program (`.exe`, `.msi`) | The Compatibility Manager, in a sandbox of its own (Wine, bubblewrap, AppArmor) |
+| An Android app (`.apk`) | Waydroid, after the app is checked |
+| An AppImage | Your Applications folder and Start |
+| From a collection | Debian's signed repositories (packages) or the maker's installer in Boswas Terminal (AI agents) |
+
+## 🤖 AI agents on your desktop
+
+Claude Code, Gemini CLI and Codex work in Boswas Terminal like anywhere else. With the **Boswas
+Agent Connector** they can also work with the device. **Off** until you turn it on; then
+**Read** (the device's state, hardware, apps and logs; opening apps and Settings) or **Admin**
+(also changes, each with the administrator's password, the command shown). An agent never gets a
+password or a recovery key, and everything it asks for is logged.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/settings-ai-agents.png" alt="Settings: AI agents"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/ai-agents.png" alt="boswas agents and boswas mcp in Terminal"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · Settings › Privacy & security › AI agents</sub></td>
+    <td><sub><b>3.0~alpha1</b> · The same from the terminal (real output)</sub></td>
+  </tr>
+</table>
+
+```sh
+boswas agents admin                     # or: read, off
+claude mcp add boswas -- boswas mcp     # Claude Code; Boswas Store's Connect button does this
+```
 
 ## 🔍 Search, private by default
 
 The search box on the taskbar, or **Super+S**, searches apps, Settings pages and commands on the
-computer. Nothing you type leaves it. The web is one choice in the results: **Search DuckDuckGo
-for “…”** opens your browser on DuckDuckGo's results. DuckDuckGo is also the default search
-engine in Firefox ESR and Chromium, and each person can change it.
+computer. Nothing you type leaves it. The web is one choice in the results, and it's
+DuckDuckGo, which is also the default in Firefox ESR and Chromium.
 
 <p align="center">
-  <img src="docs/screenshots/3.0-alpha1/start-search.png" alt="Start searching for 'fire': Firefox ESR, Security, and Search DuckDuckGo for 'fire', Boswas OS 3.0~alpha1" width="85%">
+  <img src="docs/screenshots/3.0-alpha1/start-search.png" alt="Start search" width="100%">
   <br><sub><b>3.0~alpha1</b> · Start search: apps, Settings, the web through DuckDuckGo, and running a command</sub>
 </p>
 
-## 🔐 Sign-in, start-up and disk encryption
+## 🔐 Sign-in and disk encryption
 
-The boot screen draws the Boswas mark from vector outlines at your display's own size. The
-installer encrypts the disk, and from then on the **TPM unlocks it** at start-up. A **48-digit
-recovery key**, shown once, opens it if the TPM refuses (after a firmware change, for example).
-Managed devices can back the key up to the organisation's Control Plane. Sign-in supports
-work and school accounts (Active Directory, Samba AD, Entra Domain Services, FreeIPA), and the
-screen reader works on the sign-in screen too.
+The installer encrypts the disk, and the **TPM unlocks it** at start-up. A **48-digit recovery
+key**, shown once, opens it if the TPM refuses. Sign-in supports work and school accounts (Active
+Directory, Samba AD, Entra Domain Services, FreeIPA), and the screen reader works on the sign-in
+screen too.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/3.0-alpha1/boot.png" alt="Boot screen, Boswas OS 3.0~alpha1"></td>
-    <td width="50%"><img src="docs/screenshots/3.0-alpha1/boot-recovery-key.png" alt="Recovery key prompt, Boswas OS 3.0~alpha1"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/lock-screen.png" alt="The lock screen"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/sign-in.png" alt="The sign-in screen"></td>
   </tr>
   <tr>
-    <td><sub><b>3.0~alpha1</b> · Starting up</sub></td>
-    <td><sub><b>3.0~alpha1</b> · The recovery key, when the TPM refuses</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/3.0-alpha1/sign-in.png" alt="Sign-in screen, Boswas OS 3.0~alpha1"></td>
-  </tr>
-  <tr>
-    <td colspan="2"><sub><b>3.0~alpha1</b> · Signing in, with the other accounts and "Other user" for a domain account</sub></td>
+    <td><sub><b>3.0~alpha1</b> · The lock screen: an Orbitron clock on the Prompt wallpaper</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Signing in, with the other accounts</sub></td>
   </tr>
 </table>
 
 ## ⚙️ Settings: Boswas Control Center
 
-Laid out like Windows 11's Settings: eleven categories, search, and Home. It covers networks
-(Wi-Fi, 802.1X, VPNs), Bluetooth, printers and scanners, displays, sound, power, personalization,
-the taskbar and Start, apps and web apps, accounts, privacy and security, accessibility, and
-Boswas Update. Software, security and update centers sit alongside.
+Laid out like Windows 11's Settings: networks, Bluetooth, printers and scanners, displays, sound,
+power, personalization, the taskbar and Start, apps and web apps, accounts, privacy and security,
+AI agents, accessibility and Boswas Update. Green is the default accent, and eight others are a
+click away.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/3.0-alpha1/control-center-colours.png" alt="Control Center, Personalization > Colours, Boswas OS 3.0~alpha1"></td>
-    <td width="50%"><img src="docs/screenshots/3.0-alpha1/control-center-taskbar.png" alt="Control Center, Personalization > Taskbar, Boswas OS 3.0~alpha1"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/control-center-colours.png" alt="Settings: Colours"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/control-center-taskbar.png" alt="Settings: Taskbar"></td>
   </tr>
   <tr>
-    <td><sub><b>3.0~alpha1</b> · Personalization: dark or light, the accent colour, transparency</sub></td>
-    <td><sub><b>3.0~alpha1</b> · The taskbar: search box, widgets, Task View, alignment</sub></td>
-  </tr>
-</table>
-
-## 📁 Apps
-
-Boswas's own apps: **Files, Terminal, Text Editor, Calculator, Photos, Document Viewer, Archive
-Manager, Media Player, Camera, Clock, Calendar, Snipping Tool, Weather, Scanner and Task
-Manager**. Alongside them: Firefox ESR, LibreOffice (Office formats by default), Thunderbird and
-Chromium. Any website can become an app of its own, with its own window, its own place in Start
-and its own sign-in, and it shows the icon its website publishes.
-
-<table>
-  <tr>
-    <td width="33%"><img src="docs/screenshots/3.0-alpha1/files.png" alt="Files, Boswas OS 3.0~alpha1"></td>
-    <td width="33%"><img src="docs/screenshots/3.0-alpha1/calendar.png" alt="Calendar, Boswas OS 3.0~alpha1"></td>
-    <td width="33%"><img src="docs/screenshots/3.0-alpha1/task-manager.png" alt="Task Manager, Boswas OS 3.0~alpha1"></td>
-  </tr>
-  <tr>
-    <td><sub><b>3.0~alpha1</b> · Files</sub></td>
-    <td><sub><b>3.0~alpha1</b> · Calendar</sub></td>
-    <td><sub><b>3.0~alpha1</b> · Task Manager</sub></td>
-  </tr>
-  <tr>
-    <td colspan="3"><img src="docs/screenshots/3.0-alpha1/control-center-web-apps.png" alt="Web apps in Control Center, Boswas OS 3.0~alpha1"></td>
-  </tr>
-  <tr>
-    <td colspan="3"><sub><b>3.0~alpha1</b> · Web apps: Outlook, Teams, Word, Excel, PowerPoint, OneDrive, Gmail, Google Docs, Meet, Zoho or any secure website</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Personalization › Colours: dark or light, the accent, transparency</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Personalization › Taskbar: search box, widgets, Task View, alignment</sub></td>
   </tr>
 </table>
 
 ## 🧩 Windows and Android apps
 
-**Windows apps** (64-bit and 32-bit) run under Wine, each in its own sandbox: its own prefix, a
-bubblewrap sandbox and an AppArmor profile. You can install them with "Run with Boswas" or with
-Compatibility Manager, which also tests an installer and writes a compatibility report.
-**Android apps** run in Waydroid once you turn it on; Google Play is not offered.
-
-<p align="center">
-  <img src="docs/screenshots/3.0-alpha1/compatibility-manager.png" alt="Compatibility Manager dashboard, Boswas OS 3.0~alpha1" width="85%">
-  <br><sub><b>3.0~alpha1</b> · Compatibility Manager: the Windows apps, the sandbox's health and recent activity</sub>
-</p>
-
-## 🤖 AI agents (opt-in)
-
-The **Boswas Agent Connector** (`boswas mcp`) lets any MCP agent work with the device: Claude
-Code, Gemini CLI, Codex and others. It's **off until you turn it on**:
-
-- `boswas agents read`: agents may read the device's state, hardware, apps and logs, and open apps and Settings.
-- `boswas agents admin`: agents may also ask to change the system. Each change asks for the administrator's password and shows what will run.
-
-The connector never hands an agent a recovery key or a password. Every call is logged so you can
-see it. An organisation can limit or forbid it per device.
-
-<p align="center">
-  <img src="docs/screenshots/3.0-alpha1/ai-agents.png" alt="boswas agents admin and the connector's tools, in Terminal" width="90%">
-  <br><sub><b>3.0~alpha1</b> · Real output of these two commands, drawn as Boswas Terminal</sub>
-</p>
-
-```sh
-boswas agents admin                     # or: read, off
-claude mcp add boswas -- boswas mcp     # Claude Code; Gemini CLI and Codex: docs/administration/cli.md
-```
+**Windows programs** (64-bit and 32-bit) run under Wine 10, each in its own sandbox with its own
+prefix, a bubblewrap sandbox and an AppArmor profile. Install them from Boswas Store, with "Run
+with Boswas", or in the Compatibility Manager, which also tests an installer and writes a
+compatibility report. **Android apps** run in Waydroid once you turn it on; an APK from the
+Store's browser is checked before it's installed. Google Play isn't offered.
 
 ## 🔄 Updates, like Windows Update
 
@@ -230,6 +244,7 @@ Certifying a laptop model: [docs/deployment/certification.md](docs/deployment/ce
      it shows once. From the second start on, the TPM unlocks the disk.
 
 ```sh
+boswas agents read               # let AI agents read this device (off until you choose)
 boswas-info                      # the OS, its build and a compliance summary
 boswas-status                    # posture checks: firewall, AppArmor, encryption, updates...
 boswas hwreport -o ~/hwreport    # a hardware report for certification
@@ -270,31 +285,35 @@ sources for quick test builds that stay with you. Details:
 | Area | What it is |
 |------|------------|
 | Base | Debian 13 "trixie", amd64, Linux 6.12, systemd. Every package that isn't Boswas's is unmodified Debian |
-| Desktop | `boswas-desktop`: `boswas-compositor` (Wayland, Rust on Smithay, Xwayland for X11 apps), `boswas-shell` (taskbar, Start, quick settings, notifications, lock and sign-in screens), ten presets |
-| Boot | GRUB for BIOS and UEFI, Debian's signed shim and kernel for Secure Boot, the Boswas boot screen (`boswas-bootsplash`, Rust) |
-| Apps | `boswas-apps` (PySide6, on the Boswas Qt toolkit), Firefox ESR, LibreOffice, Thunderbird, Chromium, CUPS, SANE, Orca |
-| Settings | `boswas-control-center`, with the Software, Security and Update Centers; `boswas-sysops`, the one privileged helper, with a fixed list of operations, each needing the administrator's password and each logged |
+| Desktop | `boswas-desktop`: `boswas-compositor` (Wayland, Rust on Smithay, Xwayland for X11 apps), `boswas-shell` (taskbar, Start, quick settings, notifications, lock and sign-in screens), eleven presets |
+| Boot | GRUB for BIOS and UEFI, Debian's signed shim and kernel for Secure Boot, the Boswas boot screen (`boswas-bootsplash`, Rust, the mark drawn and animated from its geometry) |
+| Apps | `boswas-apps` (PySide6, on the Boswas Qt toolkit), Firefox ESR, LibreOffice, Thunderbird, Chromium (on Wayland), CUPS, SANE, Orca |
+| App store | **Boswas Store** (`boswas-store`): collections, AI agents, a private browser that installs what it downloads |
+| Settings | `boswas-control-center`, with Security and Update Centers; `boswas-sysops`, the one privileged helper, with a fixed list of operations, each needing the administrator's password and each logged |
+| Developer | build-essential, Python venv and pip, pipx, Node.js and npm, git and git-lfs, jq, ripgrep, fd, tmux, shellcheck |
 | Security | nftables, AppArmor, auditd, kernel hardening, automatic updates, TPM disk unlock with a recovery key, a hardening benchmark mapped to the CIS sections |
 | Compatibility | Wine 10 (64- and 32-bit) in sandboxes, Flatpak from approved remotes, AppImage, Waydroid |
 | Management (optional) | `boswas-device-agent` and the Boswas Control Plane: enrollment, signed policies, inventory, typed remote commands, audit, a web dashboard with single sign-on |
 | AI | `boswas mcp`, the Boswas Agent Connector (MCP), off by default |
-| Design | Boswas UI v3: Fluent, the Prism colours, the Boswas Prism icons and cursors, Inter and Orbitron, all from one token file |
+| Design | NEW ERA: the Boswas mark (gear, arc and prompt), boot black and terminal green, rounded glass, Inter and Orbitron, the Boswas Prism icons and cursors, all from one token file |
 
 Every decision, from the base to the last fix, is recorded in
-[docs/architecture/decisions.md](docs/architecture/decisions.md) (ADR-0001 to ADR-0081).
+[docs/architecture/decisions.md](docs/architecture/decisions.md) (ADR-0001 to ADR-0085).
 
 ## 🧭 Status
 
 **Works today:** the image builds from Debian 13's own mirrors. It has started in QEMU with
 Secure Boot and a TPM, and installed there encrypted. Its Live USB has run on a Dell G15 5520
 with Secure Boot on. The desktop, the apps and Settings pass thousands of automated tests: the
-compositor 245, the shell 297, Control Center 853, the apps 2,362, and others.
+compositor 248, the shell 305, the boot screen 202, Control Center 870, the Qt toolkit 194, the
+apps 2,298 (the Document Viewer's need Qt PDF, missing where these ran), and others.
 
 **Still open:**
 
 - **Hardware:** one laptop tried, from the Live USB only; installation, sound, the camera,
-  external monitors, sleep and battery on real hardware are not tried yet. The fixes made since
-  that run need a rebuilt image.
+  external monitors, sleep and battery on real hardware are not tried yet. The NEW ERA look,
+  Boswas Store and the fixes since that run need a rebuilt image, and haven't been seen on the
+  laptop yet.
 - **Releases:** the signing key ceremony and the update server are the owner's next steps.
 - **Reviews:** no external security review or penetration test yet (an internal one was
   done); no CIS certification.
@@ -316,11 +335,13 @@ The full account: [verification.md](docs/architecture/verification.md) and
 | Architecture · decisions · roadmap | [overview.md](docs/architecture/overview.md) · [decisions.md](docs/architecture/decisions.md) · [roadmap.md](docs/architecture/roadmap.md) |
 | What has been verified | [docs/architecture/verification.md](docs/architecture/verification.md) |
 | Security · privacy · release signing | [baseline.md](docs/security/baseline.md) · [privacy.md](docs/security/privacy.md) · [release-signing.md](docs/security/release-signing.md) |
-| The `boswas` command, AI agents | [docs/administration/cli.md](docs/administration/cli.md) |
+| The `boswas` command, AI agents | [docs/administration/cli.md](docs/administration/cli.md) · [ADR-0078](docs/architecture/decisions.md#adr-0078-ai-agents-on-boswas-os-the-boswas-agent-connector) |
+| Boswas Store | [ADR-0084](docs/architecture/decisions.md#adr-0084-boswas-store-an-app-store-of-its-own-with-a-browser) · [boswas-store(1)](packages/boswas-control-center/man/boswas-store.1) |
+| The brand: logo, colours, type | [desktop/branding/README.md](desktop/branding/README.md) |
 | The privileged helper | [docs/administration/sysops.md](docs/administration/sysops.md) |
 | Windows and Android apps | [docs/compatibility/README.md](docs/compatibility/README.md) · [docs/android/README.md](docs/android/README.md) |
 | Device management | [device-management/README.md](docs/device-management/README.md) · [control-plane.md](docs/device-management/control-plane.md) |
-| Design system | [desktop/ui/README.md](desktop/ui/README.md) · [the Qt toolkit](desktop/ui/qt/README.md) · [the boot screen](packages/boswas-bootsplash/README.md) |
+| Design system (NEW ERA) | [desktop/ui/README.md](desktop/ui/README.md) · [the Qt toolkit](desktop/ui/qt/README.md) · [the boot screen](packages/boswas-bootsplash/README.md) |
 | Changes | [CHANGELOG.md](CHANGELOG.md) |
 
 ## ⚖️ License
