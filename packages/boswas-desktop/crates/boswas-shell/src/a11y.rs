@@ -298,6 +298,7 @@ fn fallback_name(action: &Action) -> Option<&'static str> {
     use crate::{lock, notify, quick, start, taskbar};
     Some(match action {
         Action::Taskbar(taskbar::Act::Start) => "Start",
+        Action::Taskbar(taskbar::Act::Search) => "Search",
         Action::Taskbar(taskbar::Act::TaskView) => "Task View",
         Action::Taskbar(taskbar::Act::Widgets) => "Widgets",
         Action::Taskbar(taskbar::Act::TrayOverflow) => "Show hidden icons",

@@ -96,12 +96,17 @@ override_dh_auto_install:
 	# Defaults for KDE applications (an XDG config dir that boswas-session
 	# appends, so /etc/xdg and the user's own settings keep precedence)
 	install -D -m 0644 $(B)/kdeglobals $(KDEDEF)/kdeglobals
-	# Firefox ESR: no Debian package search among the user's search engines;
+	# Firefox ESR: DuckDuckGo as the default search engine (ADR-0077), no
+	# Debian package search among the user's search engines;
 	# smart cards and USB signing tokens through p11-kit's proxy module
 	install -D -m 0644 $(DESK)/defaults/firefox/policies.json $(PKG)/usr/lib/firefox-esr/distribution/policies.json
 	# Chromium (web apps): no background mode, no default-browser question,
 	# no browser sign-in or sync, no usage statistics
 	install -D -m 0644 $(DESK)/defaults/chromium/boswas.json $(PKG)/etc/chromium/policies/managed/boswas.json
+	# DuckDuckGo as the default search engine (ADR-0077): recommended, so
+	# that each person can choose another one in Chromium's settings
+	install -D -m 0644 $(DESK)/defaults/chromium/boswas-search.json \
+		$(PKG)/etc/chromium/policies/recommended/boswas-search.json
 	# LibreOffice: Microsoft Office formats as the default formats, Colibre icons
 	install -D -m 0644 $(DESK)/defaults/libreoffice/boswas-defaults.xcd \
 		$(PKG)/usr/lib/libreoffice/share/registry/boswas-defaults.xcd

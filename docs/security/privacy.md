@@ -179,6 +179,15 @@ it when it starts.
   "unknown") and sends nothing anywhere; the default printer is the
   user's own choice (`~/.cups/lpoptions`). Scanner saves where the user
   saves. Security keys and smart cards are listed without serial numbers.
+- **Search** (ADR-0077): Start's search, also from the taskbar's search
+  box, is local; nothing typed leaves the computer while typing, unlike
+  Windows' search, which sends it to Bing. Only when the person chooses
+  "Search DuckDuckGo for …" does the default browser open DuckDuckGo with
+  that text. DuckDuckGo is also the default search engine of Firefox ESR
+  (policy) and of Chromium (a recommended policy, which each person may
+  change): it keeps no search history tied to the person and builds no
+  profile of them. What the browser sends while typing in its address bar
+  (search suggestions) goes to DuckDuckGo too.
 - **Web apps** (ADR-0067): each installed web app has its own Chromium
   profile (`~/.local/share/boswas/web-apps/ID`), with its own cookies
   and sign-in, removed with the app. The managed Chromium policy turns

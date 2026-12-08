@@ -467,6 +467,15 @@ impl Shell {
         use taskbar::Act;
         match act {
             Act::Start => self.toggle_flyout(Flyout::Start, output),
+            // As Super+S: Start with the typing in its search box; a second
+            // click closes it (ADR-0077).
+            Act::Search => {
+                if self.open_kind() == Some(Flyout::Start) {
+                    self.toggle_flyout(Flyout::Start, output);
+                } else {
+                    self.open_search();
+                }
+            }
             Act::Status => self.toggle_flyout(Flyout::Quick, output),
             Act::Clock => self.toggle_flyout(Flyout::Notifications, output),
             Act::TrayOverflow => self.toggle_flyout(Flyout::TrayOverflow, output),

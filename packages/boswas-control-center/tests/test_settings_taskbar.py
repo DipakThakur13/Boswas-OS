@@ -72,6 +72,20 @@ if shared.HAVE_QT:
             self.assertEqual(self.written(), {"taskbar": {"task_view": False}})
             self.assertGreaterEqual(self.compositor.reloads, 1, "the running desktop takes it at once")
 
+        def test_search(self):
+            # ADR-0077: a search box beside Start unless someone chooses otherwise.
+            section = self.open(taskbar.TaskbarItemsSection(config=self.settings))
+            self.assertEqual(section.search.currentText(), "Search box")
+            shared.choose(section.search, "icon")
+            shared.settle(section)
+            self.assertEqual(self.get("taskbar", "search"), "icon")
+            self.assertEqual(self.written(), {"taskbar": {"search": "icon"}})
+            shared.choose(section.search, "hidden")
+            shared.settle(section)
+            self.assertEqual(self.get("taskbar", "search"), "hidden")
+            self.assertEqual(section.search.currentText(), "Hidden")
+            self.assertGreaterEqual(self.compositor.reloads, 1, "the running desktop takes it at once")
+
         def test_widgets_button(self):
             section = self.open(taskbar.TaskbarItemsSection(config=self.settings))
             self.assertTrue(section.widgets.isChecked(), "on unless someone turns it off")

@@ -464,6 +464,14 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **A search box on the taskbar, and DuckDuckGo for the web** ([ADR-0077](docs/architecture/decisions.md#adr-0077-a-search-box-on-the-taskbar-and-duckduckgo-for-the-web)):
+  a search box beside Start, as Windows 11 has (a search button on small
+  screens; Personalization > Taskbar > Search: box, icon only or hidden),
+  opens Start's search. Start's search offers "Search DuckDuckGo for …",
+  which opens the default browser on DuckDuckGo; nothing typed leaves the
+  computer before it is chosen. DuckDuckGo is the default search engine
+  of Firefox ESR (policy) and of Chromium (a recommended policy, which
+  each person may change).
 - **Notifications with urgency and actions from Qt programs** ([ADR-0073](docs/architecture/decisions.md#adr-0073-what-the-images-boots-found-fixed-typed-notification-calls-glass-inside-its-buffer-this-machines-graphics-drivers-in-the-initramfs-no-live-packages-one-notification-server)):
   `boswas_fluent.notifications` (`proxy`, `notify`, `close`,
   `urgency_byte`) calls `org.freedesktop.Notifications` with exactly the

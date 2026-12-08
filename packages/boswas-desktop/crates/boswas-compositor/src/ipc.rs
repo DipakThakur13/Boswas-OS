@@ -342,6 +342,7 @@ impl Boswas {
                 "badges": c.taskbar.badges,
                 "windows": c.multitasking.taskbar_windows,
                 "widgets": c.taskbar.widgets,
+                "search": c.taskbar.search,
             },
             "desktop": {
                 "icons": c.desktop.icons,

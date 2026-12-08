@@ -1,9 +1,12 @@
 """Personalization > Taskbar, Start and Themes: how the shell's taskbar, Start and desktop icons behave.
 
 Page "taskbar":
-  Taskbar items       Widgets (the weather at the left end of the taskbar,
-                      which opens the widgets board) and Task View:
-                      [taskbar] widgets, task_view.
+  Taskbar items       Search (a search box, a search icon, or hidden; it
+                      opens Start's search, which searches apps, settings
+                      and, when chosen, the web with DuckDuckGo), Widgets
+                      (the weather at the left end of the taskbar, which
+                      opens the widgets board) and Task View: [taskbar]
+                      search, widgets, task_view.
   Taskbar behaviours  alignment (centre or left), automatically hide the
                       taskbar, badges on taskbar buttons, seconds in the
                       clock: [taskbar] alignment, auto_hide, badges,
@@ -33,6 +36,7 @@ from ... import compositorconfig as cc
 from .display import ConfigSection, combo, select
 
 ALIGNMENTS = (("Center", "center"), ("Left", "left"))
+SEARCH = (("Search box", "box"), ("Search icon only", "icon"), ("Hidden", "hidden"))
 LAYOUTS = (("More pins", "more_pins"), ("Default", "default"), ("More recommendations", "more_recommendations"))
 # The system icons the desktop can show, in the order Settings lists them, with their words and icons.
 SYSTEM_ICONS = (("home", "Home", "user-home"),
@@ -53,16 +57,23 @@ class TaskbarItemsSection(ConfigSection):
     page = "taskbar"
     title = "Taskbar items"
     order = 10
-    keywords = ("task view", "taskbar buttons", "taskbar items", "desktops button", "widgets", "weather")
+    keywords = ("task view", "taskbar buttons", "taskbar items", "desktops button", "widgets", "weather", "search",
+                "search box", "search icon", "duckduckgo")
     reports_files = True
 
     def build(self) -> None:
+        self.search = combo(SEARCH, width=180)
+        self.search.setAccessibleName("Search on the taskbar")
+        self.card("Search", "Beside Start; it opens Start's search (Super+S does too). The web is searched with "
+                  "DuckDuckGo, and only when you choose it", "system-search-symbolic", self.search)
+        self.search.activated.connect(lambda _i: self.change({("taskbar", "search"): self.search.currentData()}))
         self.widgets = self.toggle("Widgets", "The weather at the left end of the taskbar; it opens the widgets board "
                                    "(Super+W opens it too)", "weather-few-clouds-symbolic", "taskbar", "widgets")
         self.task_view = self.toggle("Task view", "The button next to Start that shows every window and the desktops",
                                      "view-grid-symbolic", "taskbar", "task_view")
 
     def show_state(self, snapshot: cc.Snapshot) -> None:
+        select(self.search, snapshot.get("taskbar", "search"))
         self.widgets.setChecked(snapshot.get("taskbar", "widgets"))
         self.task_view.setChecked(snapshot.get("taskbar", "task_view"))
 

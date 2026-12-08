@@ -146,6 +146,29 @@ pub struct Taskbar {
     pub all_desktops: bool,
     /// The widgets button (the weather) at the left end.
     pub widgets: bool,
+    /// Search beside Start (Personalization > Taskbar > Search, ADR-0077).
+    pub search: SearchButton,
+}
+
+/// Search on the taskbar, as Windows offers it: a search box, a search
+/// button, or nothing (Super+S and Start's own box search all the same).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SearchButton {
+    #[default]
+    Box,
+    Icon,
+    Hidden,
+}
+
+impl SearchButton {
+    /// From the compositor's `taskbar.search`: `box`, `icon` or `hidden`.
+    pub fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("icon") => Self::Icon,
+            Some("hidden") => Self::Hidden,
+            _ => Self::Box,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -276,6 +299,7 @@ impl Default for Taskbar {
             badges: true,
             all_desktops: false,
             widgets: true,
+            search: SearchButton::Box,
         }
     }
 }
@@ -390,6 +414,7 @@ impl Desktop {
                 badges: flag(&taskbar["badges"], d.taskbar.badges),
                 all_desktops: taskbar["windows"].as_str() == Some("all"),
                 widgets: flag(&taskbar["widgets"], d.taskbar.widgets),
+                search: SearchButton::parse(taskbar["search"].as_str()),
             },
             start: Start {
                 layout,
@@ -454,7 +479,7 @@ mod tests {
         let value = json!({
             "scheme": "light", "wallpaper": "/usr/share/w.png", "reduced_motion": true, "accent": "coral",
             "transparency": false, "text_scale": 150,
-            "taskbar": {"alignment": "left", "auto_hide": true, "task_view": false, "clock_seconds": true, "badges": false, "windows": "all"},
+            "taskbar": {"alignment": "left", "auto_hide": true, "task_view": false, "clock_seconds": true, "badges": false, "windows": "all", "search": "icon"},
             "start": {"layout": "more_pins", "recently_added": false, "most_used": false, "folders": ["music", "settings", "music", "nope"]},
             "notifications": {"do_not_disturb": true, "scheduled": true, "from": "21:30", "to": "06:00", "banners_off": ["Mail"], "toast_seconds": 30},
             "lock": {"show_weather": false},
@@ -463,10 +488,14 @@ mod tests {
         let d = Desktop::parse(&value).unwrap();
         assert!(d.light && d.reduced_motion && !d.transparency && !d.high_contrast);
         assert_eq!((d.wallpaper.as_str(), d.accent.as_str(), d.text_scale), ("/usr/share/w.png", "coral", 150));
-        assert_eq!(d.taskbar, Taskbar { left: true, auto_hide: true, task_view: false, clock_seconds: true, badges: false, all_desktops: true, widgets: true });
+        assert_eq!(d.taskbar, Taskbar { left: true, auto_hide: true, task_view: false, clock_seconds: true, badges: false, all_desktops: true, widgets: true, search: SearchButton::Icon });
         assert_eq!(d.icons, DesktopIcons { icons: false, system_icons: vec![SystemIcon::Computer, SystemIcon::Home], size: IconSize::Large, auto_arrange: true, align_to_grid: false });
-        let off = Desktop::parse(&json!({"scheme": "dark", "taskbar": {"widgets": false}})).unwrap();
+        let off = Desktop::parse(&json!({"scheme": "dark", "taskbar": {"widgets": false, "search": "hidden"}})).unwrap();
         assert!(!off.taskbar.widgets);
+        assert_eq!(off.taskbar.search, SearchButton::Hidden);
+        let plain = Desktop::parse(&json!({"scheme": "dark"})).unwrap();
+        assert_eq!(plain.taskbar.search, SearchButton::Box, "a search box unless the settings say otherwise");
+        assert_eq!(SearchButton::parse(Some("sideways")), SearchButton::Box);
         assert_eq!(d.contrast, "none");
         let dusk = Desktop::parse(&json!({"scheme": "dark", "contrast": "dusk", "high_contrast": true})).unwrap();
         assert_eq!((dusk.contrast.as_str(), dusk.high_contrast), ("dusk", true));

@@ -385,6 +385,9 @@ pub struct Taskbar {
     /// The widgets button at the left end (the weather), which opens the
     /// widgets board.
     pub widgets: bool,
+    /// Search beside Start: `box` (a search box), `icon` (a button) or
+    /// `hidden`; it opens Start's search (ADR-0077).
+    pub search: String,
 }
 
 /// The system icons the desktop can show besides the desktop folder.
@@ -578,6 +581,7 @@ impl Default for Taskbar {
             clock_seconds: false,
             badges: true,
             widgets: true,
+            search: "box".into(),
         }
     }
 }
@@ -915,6 +919,7 @@ impl Config {
         choice("color_filter", "filter", &mut self.color_filter.filter, &COLOR_FILTERS);
         choice("accessibility", "contrast_theme", &mut self.accessibility.contrast_theme, &CONTRAST_THEMES);
         choice("taskbar", "alignment", &mut self.taskbar.alignment, &["center", "left"]);
+        choice("taskbar", "search", &mut self.taskbar.search, &["box", "icon", "hidden"]);
         choice("start", "layout", &mut self.start.layout, &["default", "more_pins", "more_recommendations"]);
         // The first is what an unknown size becomes: medium.
         choice("desktop", "icon_size", &mut self.desktop.icon_size, &[DESKTOP_ICON_SIZES[1], DESKTOP_ICON_SIZES[0], DESKTOP_ICON_SIZES[2]]);
@@ -1647,7 +1652,7 @@ mod tests {
         let mut warnings = Vec::new();
         let mut c: Config = toml::from_str(
             "[appearance]\naccent = \"teal\"\n[accessibility]\ntext_scale = 400\n[color_filter]\nfilter = \"sepia\"\n\
-             [magnifier]\nzoom = 5000\nstep = 30\n[taskbar]\nalignment = \"right\"\n[start]\nlayout = \"huge\"\n\
+             [magnifier]\nzoom = 5000\nstep = 30\n[taskbar]\nalignment = \"right\"\nsearch = \"bar\"\n[start]\nlayout = \"huge\"\n\
              folders = [\"music\", \"/etc\", \"music\", \"videos\"]\n[multitasking]\ntaskbar_windows = \"some\"\n\
              [notifications]\ndo_not_disturb_from = \"9pm\"\nbanners_off = [\"Mail\", \"Mail\", \"\", \"a\\u0007b\", \"Chat\"]\n\
              toast_seconds = 8\n[keyboard]\nslow_keys_ms = 5\nbounce_keys_ms = 0\n",
@@ -1659,6 +1664,7 @@ mod tests {
         assert_eq!(c.color_filter.filter, "grayscale");
         assert_eq!((c.magnifier.zoom, c.magnifier.step), (1600, 100));
         assert_eq!(c.taskbar.alignment, "center");
+        assert_eq!(c.taskbar.search, "box", "an unknown search look is the box");
         assert_eq!(c.start.layout, "default");
         assert_eq!(c.start.folders, ["music", "videos"]);
         assert_eq!(c.multitasking.taskbar_windows, "desktop");
@@ -1666,7 +1672,7 @@ mod tests {
         assert_eq!(c.notifications.banners_off, ["Mail", "Chat"]);
         assert_eq!(c.notifications.toast_seconds, 7, "the nearest time offered");
         assert_eq!((c.keyboard.slow_keys_ms, c.keyboard.bounce_keys_ms), (100, 0));
-        assert_eq!(warnings.len(), 9, "{warnings:?}");
+        assert_eq!(warnings.len(), 10, "{warnings:?}");
         // An unknown key in one of the new tables rejects the file, as anywhere.
         assert!(Config::from_toml("[taskbar]\nposition = \"top\"\n").is_err());
         assert!(Config::from_toml("[accessibility]\ntext_scale = \"big\"\n").is_err());

@@ -8976,3 +8976,76 @@ ignored). Not seen on the laptop or in an image.
 **Revisit when** a control turns out hard to find without the square (a
 row without an icon, a control on a busy wallpaper), or the tester wants
 the text controls changed too.
+
+## ADR-0077 A search box on the taskbar, and DuckDuckGo for the web
+
+Changes ADR-0053 (Start's search), ADR-0059 (the taskbar's items) and
+ADR-0067 (the browsers' defaults). 2026-12-08, asked for by the tester of
+ADR-0074: "a search bar as Windows has, with DuckDuckGo as the default
+search engine for privacy and security". **No image has been built with
+this change.**
+
+**Context.** Start searched applications, settings pages and commands
+(Super+S opened it with the search box), but the taskbar had no search box,
+nothing searched the web, and the browsers kept their own default engines
+(Firefox ESR's is Google in most regions, Chromium's Google).
+
+**Decision.**
+
+- **Search beside Start** (`taskbar.rs`): a search box, 200 pixels wide,
+  as Windows 11 has, between Start and Task View; a search button where
+  the taskbar has no room for the box and six more buttons (as Windows
+  does on small screens), or by choice; or nothing. A click opens Start
+  with the typing in its search box, as Super+S; a second click closes
+  it. The box is a text field: its rounded outline stays, its magnifier
+  grows under the pointer (ADR-0076). Setting: `[taskbar] search` =
+  `"box"` (default), `"icon"` or `"hidden"`, checked by the compositor
+  (an unknown value is the box), passed to the shell, and offered in
+  Control Center's Personalization > Taskbar > Taskbar items.
+- **The web in Start's search** (`start.rs`): after applications and
+  settings, "Search DuckDuckGo for “…”" (before running the text as a
+  command), for texts up to 400 characters. Choosing it opens the default
+  browser through `xdg-open` on `https://duckduckgo.com/?q=` with the
+  text percent-encoded byte by byte (only RFC 3986's unreserved characters
+  stay), so nothing typed can end the query or reach another address.
+  Nothing typed leaves the computer before that choice: unlike Windows,
+  the search does not send each key to a web service. The empty box says
+  "Search apps, settings and the web".
+- **DuckDuckGo in the browsers** (`boswas-branding`): Firefox ESR's
+  policy `SearchEngines.Default` is `DuckDuckGo` (a built-in engine);
+  Chromium gets a *recommended* policy,
+  `/etc/chromium/policies/recommended/boswas-search.json`
+  (`DefaultSearchProvider*`: DuckDuckGo's search, suggestion and icon
+  addresses), so that it is the default and each person can still choose
+  another engine in Chromium's settings, as in Firefox.
+
+**Alternatives rejected.**
+
+- Sending what is typed to DuckDuckGo as the person types, for web
+  results inside Start (as Windows does with Bing): every key would leave
+  the computer, which is what the tester wanted to avoid.
+- A mandatory Chromium policy: it would lock the choice for everyone. An
+  organisation that wants that moves the file to
+  `/etc/chromium/policies/managed/` (or later sets it from the Control
+  Plane); Firefox's `SearchEngines.PreventInstalls` and a locked default
+  are the same decision there.
+- Another engine (Startpage, Brave Search, Qwant): the tester named
+  DuckDuckGo; the address is one constant (`start::WEB_SEARCH`) and two
+  policy files.
+
+**Consequences.** Search suggestions in the browsers' address bars go to
+DuckDuckGo while typing (both browsers' default behaviour with any
+engine); `SearchSuggestEnabled` can turn that off in Chromium. The
+shell's suite 297 (9 ignored; new: the box beside Start or a button on
+small screens, hidden by choice, drawn and focusable; the web result and
+its address, which cannot escape the query), the compositor's 245 (an
+unknown `search` is the box), Control Center's Taskbar page 10 (the
+choice written and read) and its schema tests 88; the package stage
+checks both browsers' files. A picture of the taskbar (the shell's
+picture test) shows the box between Start and Task View in both schemes.
+Not seen on the laptop or in an image; DuckDuckGo was not reached from
+the build environment.
+
+**Revisit when** an organisation wants web search off (a `[start]`
+setting or a Control Plane policy to drop the web result), or the
+person asks for web results inside Start.

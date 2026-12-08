@@ -214,6 +214,9 @@ impl Shell {
                 let (key, _, icon, _) = PAGES[*index];
                 vec![Item::new("Open", icon, Cmd::Spawn(settings_command(key)))]
             }
+            ResultItem::Web(query) => {
+                vec![Item::new("Search the web", "web-browser", Cmd::Spawn(vec!["xdg-open".to_owned(), crate::start::web_search_url(query)]))]
+            }
             ResultItem::Run(command) => match crate::dialogs::split_command(command).filter(|argv| installed(&argv[0])) {
                 Some(argv) => vec![Item::new("Run", "utilities-terminal", Cmd::Spawn(argv))],
                 None => Vec::new(),

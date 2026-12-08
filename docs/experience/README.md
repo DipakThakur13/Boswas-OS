@@ -200,11 +200,16 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
 - **Start:** opens with the Super key (tap it) or its button. It is laid
   out like the Start of Windows 11 since 2025 (ADR-0053): one page that
   scrolls under the search box.
-  - Search (Super+S opens Start with the search box) finds applications,
-    pages of Boswas Control Center (Clipboard among them, ADR-0062), and
-    runs a command. It ranks applications by how often they were started
-    and is local: nothing is sent anywhere. While you type, the results
-    take the page's place.
+  - Search (Super+S, or the search box beside Start on the taskbar,
+    ADR-0077, open Start with the search box) finds applications, pages of
+    Boswas Control Center (Clipboard among them, ADR-0062), offers to
+    search the web with DuckDuckGo, and runs a command. It ranks
+    applications by how often they were started and is local: nothing
+    typed leaves the computer unless "Search DuckDuckGo for …" is chosen,
+    which opens the default browser on DuckDuckGo's results. While you
+    type, the results take the page's place. The taskbar shows a search
+    box, a search button on small screens or by choice, or nothing
+    (Personalization > Taskbar > Search).
   - **Pinned:** the first rows of pins; "Show all" shows the rest, "Show
     less" folds them again. A new user's Start begins with Firefox ESR,
     Files, the Software Center, Settings, Photos, Calendar, Weather and

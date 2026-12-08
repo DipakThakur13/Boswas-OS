@@ -19,10 +19,16 @@ use crate::{
 pub const TRAY_INLINE: usize = 3;
 const TRAY_SLOT: f32 = 28.0;
 const GAP: f32 = 4.0;
+/// The search box's width beside Start (ADR-0077), about Windows' own.
+pub const SEARCH_BOX_W: f32 = 200.0;
+/// The buttons a search box must leave room for, else it is a button.
+const SEARCH_BOX_ROOM: usize = 6;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     Start,
+    /// The search box or button beside Start: Start's search (ADR-0077).
+    Search,
     TaskView,
     /// The nth entry of [`tasks`].
     Task(usize),
@@ -134,6 +140,10 @@ pub fn click_target(task: &Task, windows: &[WindowInfo]) -> Option<u64> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub start: Rect,
+    /// Search beside Start, when it is shown; a box or a button
+    /// (`search_box`).
+    pub search: Option<Rect>,
+    pub search_box: bool,
     /// `None` when the Task View button is turned off.
     pub task_view: Option<Rect>,
     /// One rectangle per task that fits.
@@ -177,6 +187,7 @@ pub struct Arrangement {
     pub left: bool,
     pub task_view: bool,
     pub widgets: WidgetsButton,
+    pub search: crate::settings::SearchButton,
 }
 
 impl Arrangement {
@@ -185,6 +196,7 @@ impl Arrangement {
             left: st.desktop.taskbar.left,
             task_view: st.desktop.taskbar.task_view,
             widgets: crate::widgets::button_kind(st),
+            search: st.desktop.taskbar.search,
         }
     }
 }
@@ -246,16 +258,27 @@ pub fn layout(
         _ => 8.0,
     };
     let right_edge = x - 8.0;
-    // The group: Start, Task View, then the applications that fit; centred,
-    // or at the left edge.
+    // The group: Start, search, Task View, then the applications that fit;
+    // centred, or at the left edge. Search is a box where it leaves room
+    // for some buttons, else a button (as Windows does on small screens).
     let slot = button + GAP;
     let fixed = if arrangement.task_view { 2 } else { 1 };
     let available = (right_edge - left_limit).max(0.0);
-    let fit = ((available / slot).floor() as usize).saturating_sub(fixed).min(task_count);
-    let group = (fit + fixed) as f32 * slot - GAP;
+    let (search_w, search_box) = match arrangement.search {
+        crate::settings::SearchButton::Hidden => (0.0, false),
+        crate::settings::SearchButton::Box if available >= SEARCH_BOX_W + GAP + (fixed + SEARCH_BOX_ROOM) as f32 * slot => (SEARCH_BOX_W + GAP, true),
+        _ => (slot, false),
+    };
+    let fit = (((available - search_w) / slot).floor().max(0.0) as usize).saturating_sub(fixed).min(task_count);
+    let group = (fit + fixed) as f32 * slot - GAP + search_w;
     let mut gx = if arrangement.left { 12.0 } else { ((width - group) / 2.0).min(right_edge - group).max(left_limit).round() };
     let start = Rect::new(gx, y, button, button);
     gx += slot;
+    let search = (search_w > 0.0).then(|| {
+        let rect = Rect::new(gx, y, search_w - GAP, button);
+        gx += search_w;
+        rect
+    });
     let task_view = arrangement.task_view.then(|| {
         let rect = Rect::new(gx, y, button, button);
         gx += slot;
@@ -264,6 +287,8 @@ pub fn layout(
     let tasks = (0..fit).map(|i| Rect::new(gx + i as f32 * slot, y, button, button)).collect();
     Layout {
         start,
+        search,
+        search_box,
         task_view,
         tasks,
         overflow,
@@ -417,6 +442,37 @@ pub fn draw(f: &mut Frame, st: &State) {
     if !f.scaled_icon(&["boswas-logo"], cx, cy, size, factor, most, moving) {
         let side = 20.0 * factor;
         f.canvas.fill_rounded_rect(cx - side / 2.0, cy - side / 2.0, side, side, 4.0, theme.accent);
+    }
+
+    // Search (ADR-0077): a box, as Windows has, or a button. It opens Start's
+    // search; nothing typed leaves the computer unless the web search is
+    // chosen there.
+    if let Some(rect) = lay.search {
+        let touch = f.hit(rect, Action::Taskbar(Act::Search));
+        f.tip("Search (Super+S)");
+        let key = crate::magnify::Key("taskbar-search", 0);
+        if lay.search_box {
+            // A text box: its rounded outline is what it is, and the
+            // magnifier grows under the pointer.
+            let field = Rect::new(rect.x, rect.y + 4.0, rect.w, rect.h - 8.0);
+            let round = field.h / 2.0;
+            let fill = f.res.fill(if touch.hovered { "control-hover" } else { "control" });
+            let stroke = f.res.stroke("control");
+            f.canvas.fill_rounded_rect(field.x, field.y, field.w, field.h, round, fill);
+            f.canvas.stroke_rounded_rect(field.x, field.y, field.w, field.h, round, 1.0, stroke);
+            if touch.focused {
+                f.focus_ring(field, round);
+            }
+            let icon = Rect::new(field.x + 12.0, field.center().1 - 8.0, 16.0, 16.0);
+            f.grow_icon(key, &["system-search-symbolic"], icon, field, touch.focused, crate::magnify::Axis::Alone);
+            f.text_left("Search", Rect::new(field.x + 38.0, field.y, field.w - 46.0, field.h), &ramp("body", theme.text_secondary));
+        } else {
+            f.icon_look(rect, radius, touch);
+            let (cx, cy) = rect.center();
+            let side = if touch.pressed { 16.0 } else { 18.0 };
+            let icon = Rect::new(cx - side / 2.0, cy - side / 2.0, side, side);
+            f.grow_icon(key, &["system-search-symbolic"], icon, rect, touch.focused, crate::magnify::Axis::Row);
+        }
     }
 
     if let Some(rect) = lay.widgets {
@@ -877,34 +933,74 @@ mod tests {
 
     #[test]
     fn the_group_can_sit_at_the_left_without_task_view() {
-        let left = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { left: true, task_view: true, ..Default::default() });
+        let left = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { left: true, task_view: true, search: crate::settings::SearchButton::Hidden, ..Default::default() });
         assert_eq!(left.start.x, 12.0, "Start at the left edge");
         assert_eq!(left.task_view.unwrap().x, left.start.right() + GAP);
         assert_eq!(left.tasks[0].x, left.task_view.unwrap().right() + GAP);
-        let without = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { left: false, task_view: false, ..Default::default() });
+        let without = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { left: false, task_view: false, search: crate::settings::SearchButton::Hidden, ..Default::default() });
         assert!(without.task_view.is_none());
         assert_eq!(without.tasks[0].x, without.start.right() + GAP, "the applications follow Start");
         let right = without.tasks.last().unwrap().right();
         assert!(((without.start.x + right) / 2.0 - 960.0).abs() <= 1.0, "still centred");
-        let narrow = layout(640.0, 30, 3, true, true, 3, 80.0, Arrangement { left: true, task_view: false, ..Default::default() });
+        let narrow = layout(640.0, 30, 3, true, true, 3, 80.0, Arrangement { left: true, task_view: false, search: crate::settings::SearchButton::Hidden, ..Default::default() });
         assert!(narrow.tasks.last().unwrap().right() <= narrow.overflow.unwrap().x - 7.9);
+    }
+
+    #[test]
+    fn search_sits_beside_start_as_a_box_or_a_button() {
+        use crate::settings::SearchButton;
+        // ADR-0077: a box beside Start where there is room, as Windows has.
+        let wide = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { task_view: true, ..Default::default() });
+        let search = wide.search.expect("search is shown by default");
+        assert!(wide.search_box);
+        assert_eq!((search.x, search.w), (wide.start.right() + GAP, SEARCH_BOX_W));
+        assert_eq!(wide.task_view.unwrap().x, search.right() + GAP, "then Task View and the applications");
+        assert_eq!(wide.tasks.len(), 6);
+        let right = wide.tasks.last().unwrap().right();
+        assert!(((wide.start.x + right) / 2.0 - 960.0).abs() <= 1.0, "the group with the box is centred");
+        // A small screen: a button, as Windows does.
+        let small = layout(800.0, 10, 2, true, false, 3, 80.0, Arrangement { task_view: true, ..Default::default() });
+        assert!(!small.search_box);
+        assert_eq!(small.search.unwrap().w, small.start.w);
+        let last = small.tasks.last().unwrap();
+        assert!(last.right() <= small.overflow.unwrap().x, "{last:?}");
+        // Chosen as a button, or hidden.
+        let icon = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { search: SearchButton::Icon, ..Default::default() });
+        assert!(!icon.search_box && icon.search.unwrap().w == icon.start.w);
+        let hidden = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { search: SearchButton::Hidden, ..Default::default() });
+        assert!(hidden.search.is_none());
+        assert_eq!(hidden.tasks[0].x, hidden.start.right() + GAP);
+    }
+
+    /// The search box on the drawn taskbar: it is there, says Search, and a
+    /// click on it is Start's search.
+    #[test]
+    fn the_search_box_is_drawn_and_opens_search() {
+        let st = State::for_tests();
+        let (_, hits) = crate::ui::testing::render(1920.0, 48.0, 1.0, boswas_ui::Scheme::Dark, None, None, |f| draw(f, &st));
+        let search: Vec<_> = hits.iter().filter(|hit| hit.action == Action::Taskbar(Act::Search)).collect();
+        assert_eq!(search.len(), 1);
+        assert_eq!(search[0].rect.w, SEARCH_BOX_W);
+        assert!(search[0].focusable, "reachable with the keyboard");
+        let start = hits.iter().find(|hit| hit.action == Action::Taskbar(Act::Start)).unwrap();
+        assert_eq!(search[0].rect.x, start.rect.right() + GAP);
     }
 
     #[test]
     fn the_widgets_button_sits_at_the_left_end_or_beside_the_tray() {
         for kind in [WidgetsButton::Plain, WidgetsButton::Weather] {
-            let centred = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { left: false, task_view: true, widgets: kind });
+            let centred = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { left: false, task_view: true, widgets: kind, ..Default::default() });
             let widgets = centred.widgets.unwrap();
             assert_eq!(widgets.x, 12.0, "at the left end");
             assert!(widgets.right() < centred.start.x, "before the group");
             let right = centred.tasks.last().unwrap().right();
             assert!(((centred.start.x + right) / 2.0 - 960.0).abs() <= 1.0, "the group stays centred");
-            let left = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { left: true, task_view: true, widgets: kind });
+            let left = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { left: true, task_view: true, widgets: kind, ..Default::default() });
             let widgets = left.widgets.unwrap();
             assert_eq!(left.start.x, 12.0);
             assert!(widgets.right() <= left.overflow.unwrap().x + 0.1 && widgets.x > left.tasks.last().unwrap().right(), "beside the tray: {widgets:?}");
             // A narrow taskbar never lets the group run into the button.
-            let narrow = layout(640.0, 30, 3, true, true, 3, 80.0, Arrangement { left: false, task_view: true, widgets: kind });
+            let narrow = layout(640.0, 30, 3, true, true, 3, 80.0, Arrangement { left: false, task_view: true, widgets: kind, ..Default::default() });
             assert!(narrow.start.x >= narrow.widgets.unwrap().right() + 7.9);
             assert!(narrow.tasks.last().unwrap().right() <= narrow.overflow.unwrap().x - 7.9);
         }

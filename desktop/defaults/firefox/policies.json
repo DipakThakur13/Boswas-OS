@@ -1,7 +1,10 @@
 {
   "policies": {
     "SearchEngines": {
-      "Remove": ["Debian packages"]
+      "Remove": [
+        "Debian packages"
+      ],
+      "Default": "DuckDuckGo"
     },
     "SecurityDevices": {
       "Add": {

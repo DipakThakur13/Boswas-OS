@@ -1812,6 +1812,15 @@ impl Shell {
                 self.spawn(&start::settings_command(start::SETTINGS[index].0));
                 self.close_transients();
             }
+            ResultItem::Web(query) => {
+                // The default browser (xdg-open; Firefox ESR unless the person
+                // chose another) on DuckDuckGo's results.
+                let url = start::web_search_url(&query);
+                if !(apps::program_exists("xdg-open") && self.spawn(&["xdg-open".to_owned(), url])) {
+                    self.notice("The web search could not be opened", &query, None);
+                }
+                self.close_transients();
+            }
             ResultItem::Run(command) => {
                 let started = dialogs::split_command(&command).filter(|argv| apps::program_exists(&argv[0])).is_some_and(|argv| self.spawn(&argv));
                 if started {

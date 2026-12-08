@@ -83,6 +83,34 @@ pub enum ResultItem {
     Setting(usize),
     /// Run what was typed as a command.
     Run(String),
+    /// Search the web for what was typed, with DuckDuckGo in the default
+    /// browser (ADR-0077). Nothing typed leaves the computer before this is
+    /// chosen.
+    Web(String),
+}
+
+/// What Start's search box says while it is empty.
+pub const SEARCH_HINT: &str = "Search apps, settings and the web";
+
+/// The web search Start offers: DuckDuckGo, which keeps no search history
+/// and no profile of the person (ADR-0077).
+pub const WEB_SEARCH: &str = "https://duckduckgo.com/?q=";
+/// The longest text offered to the web search.
+pub const WEB_QUERY_MAX: usize = 400;
+
+/// The address of a web search for `query`: every byte other than
+/// RFC 3986's unreserved characters percent-encoded, so that nothing typed
+/// can end the query or reach another address.
+pub fn web_search_url(query: &str) -> String {
+    let mut url = String::from(WEB_SEARCH);
+    for byte in query.trim().bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            url.push(byte as char);
+        } else {
+            url.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    url
 }
 
 /// The pages of Boswas Control Center that search offers: key, label, icon
@@ -291,7 +319,8 @@ fn setting_matches(index: usize, query: &str) -> Option<u8> {
 }
 
 /// What a search for `query` offers: applications, then settings pages,
-/// then running the text as a command. Everything is local.
+/// then the web (DuckDuckGo, only when chosen), then running the text as a
+/// command. Searching is local: nothing is sent while typing.
 pub fn search(apps: &[App], usage: &HashMap<String, u32>, query: &str) -> Vec<ResultItem> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
@@ -312,6 +341,9 @@ pub fn search(apps: &[App], usage: &HashMap<String, u32>, query: &str) -> Vec<Re
     }
     results.extend(found.into_iter().map(ResultItem::App));
     results.extend(settings.into_iter().map(|(_, i)| ResultItem::Setting(i)));
+    if trimmed.chars().count() <= WEB_QUERY_MAX {
+        results.push(ResultItem::Web(trimmed.to_owned()));
+    }
     results.push(ResultItem::Run(trimmed.to_owned()));
     results
 }
@@ -830,7 +862,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
 
     // Search box: always has the caret, whatever else is focused.
     let touch = f.area(geo.search, Action::Start(Act::SearchBox));
-    f.field(geo.search, &st.start.query, "Search for apps, settings, and commands", true, crate::ui::Echo::Plain);
+    f.field(geo.search, &st.start.query, SEARCH_HINT, true, crate::ui::Echo::Plain);
     let fill = if touch.hovered { f.res.fill("control-hover") } else { f.res.fill("control") };
     let stroke = f.res.stroke("control");
     let round = geo.search.h / 2.0;
@@ -842,7 +874,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
     let text_y = geo.search.y + (geo.search.h - style.line_height()) / 2.0;
     let caret_y = geo.search.y + (geo.search.h - 18.0) / 2.0;
     if st.start.query.is_empty() {
-        f.text("Search for apps, settings, and commands", text_x, text_y, Some(geo.search.w - 56.0), &ramp("body", theme.text_muted));
+        f.text(SEARCH_HINT, text_x, text_y, Some(geo.search.w - 56.0), &ramp("body", theme.text_muted));
         f.canvas.fill_rect(text_x, caret_y, 1.0, 18.0, theme.text);
     } else {
         let before: String = st.start.query.text().chars().take(st.start.query.cursor()).collect();
@@ -1078,7 +1110,8 @@ fn draw_results(f: &mut Frame, st: &State, geo: &Geometry) {
             _ if position == 0 => (1, "Best match"),
             ResultItem::App(_) => (2, "Apps"),
             ResultItem::Setting(_) => (3, "Settings"),
-            ResultItem::Run(_) => (4, "Command"),
+            ResultItem::Web(_) => (4, "Search the web"),
+            ResultItem::Run(_) => (5, "Command"),
         };
         let height = if position == 0 { (row_h + 24.0).max(64.0) } else { row_h };
         let heading_height = if kind != last_kind { heading_h } else { 0.0 };
@@ -1119,6 +1152,10 @@ fn draw_results(f: &mut Frame, st: &State, geo: &Geometry) {
                 let (_, label, icon, _) = SETTINGS[*index];
                 f.grow_icon(key, &[icon, "preferences-system"], square, row, selected, crate::magnify::Axis::Column);
                 (label.to_owned(), "Settings")
+            }
+            ResultItem::Web(query) => {
+                f.grow_icon(key, &["web-browser", "applications-internet", "system-search"], square, row, selected, crate::magnify::Axis::Column);
+                (format!("Search DuckDuckGo for “{query}”"), "Opens your browser")
             }
             ResultItem::Run(command) => {
                 f.grow_icon(key, &["utilities-terminal"], square, row, selected, crate::magnify::Axis::Column);
@@ -1251,6 +1288,17 @@ mod tests {
     }
 
     #[test]
+    fn the_web_search_is_duckduckgo_and_its_query_cannot_escape() {
+        // ADR-0077.
+        assert_eq!(web_search_url("boswas os"), "https://duckduckgo.com/?q=boswas%20os");
+        assert_eq!(web_search_url("  a&b=c#d?e/f+g  "), "https://duckduckgo.com/?q=a%26b%3Dc%23d%3Fe%2Ff%2Bg");
+        assert_eq!(web_search_url("ünï \"x\" <y> %"), "https://duckduckgo.com/?q=%C3%BCn%C3%AF%20%22x%22%20%3Cy%3E%20%25");
+        assert_eq!(web_search_url("a-b_c.d~e"), "https://duckduckgo.com/?q=a-b_c.d~e");
+        let url = web_search_url("x\ny https://evil.example/ $(reboot)");
+        assert!(url.starts_with(WEB_SEARCH) && url[WEB_SEARCH.len()..].chars().all(|c| c.is_ascii_alphanumeric() || "-._~%".contains(c)), "{url}");
+    }
+
+    #[test]
     fn search_offers_apps_settings_and_a_command() {
         let apps = apps();
         let usage = HashMap::new();
@@ -1259,6 +1307,7 @@ mod tests {
         assert_eq!(results[0], ResultItem::App(2), "Files starts with the query");
         assert_eq!(results[1], ResultItem::App(3));
         assert_eq!(results.last(), Some(&ResultItem::Run("fi".into())));
+        assert_eq!(results[results.len() - 2], ResultItem::Web("fi".into()), "the web before the command");
         let wifi = search(&apps, &usage, "wifi");
         assert!(wifi.iter().any(|r| matches!(r, ResultItem::Setting(i) if SETTINGS[*i].0 == "network")), "{wifi:?}");
         let display = search(&apps, &usage, "Disp");
@@ -1272,7 +1321,9 @@ mod tests {
         assert!(matches!(display[0], ResultItem::Setting(i) if SETTINGS[i].0 == "display"), "{display:?}");
         assert!(display.contains(&ResultItem::App(more.len() - 1)));
         assert_eq!(display.iter().filter(|r| matches!(r, ResultItem::Setting(_))).count(), 1);
-        assert_eq!(search(&apps, &usage, "xyzzy"), [ResultItem::Run("xyzzy".into())]);
+        assert_eq!(search(&apps, &usage, "xyzzy"), [ResultItem::Web("xyzzy".into()), ResultItem::Run("xyzzy".into())]);
+        let long = "x".repeat(WEB_QUERY_MAX + 1);
+        assert!(!search(&apps, &usage, &long).iter().any(|r| matches!(r, ResultItem::Web(_))), "not too long a text");
         assert_eq!(settings_command("display"), ["boswas-control-center", "--page", "display"]);
     }
 

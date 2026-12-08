@@ -556,6 +556,12 @@ assert \"/usr/lib/x86_64-linux-gnu/p11-kit-proxy.so\" in p[\"SecurityDevices\"][
 		grep -q '<value>Calc MS Excel 2007 XML</value>' \"\$b/usr/lib/libreoffice/share/registry/boswas-defaults.xcd\" &&
 		grep -q '<value>Impress MS PowerPoint 2007 XML</value>' \"\$b/usr/lib/libreoffice/share/registry/boswas-defaults.xcd\";
 		r=\$?; rm -rf \"\$b\"; exit \$r"
+check "branding: DuckDuckGo is the default search engine of Firefox ESR and, recommended (each person may change it), of Chromium" \
+	bash -c "b=\$(mktemp -d) && dpkg-deb -x '$debs/boswas-branding_${BOSWAS_VERSION_ID}_all.deb' \"\$b\" &&
+		python3 -c 'import json, sys; p = json.load(open(sys.argv[1]))[\"policies\"]; assert p[\"SearchEngines\"][\"Default\"] == \"DuckDuckGo\"' \"\$b/usr/lib/firefox-esr/distribution/policies.json\" &&
+		python3 -c 'import json, sys; p = json.load(open(sys.argv[1])); assert p[\"DefaultSearchProviderEnabled\"] is True and p[\"DefaultSearchProviderSearchURL\"] == \"https://duckduckgo.com/?q={searchTerms}\"' \"\$b/etc/chromium/policies/recommended/boswas-search.json\" &&
+		test ! -e \"\$b/etc/chromium/policies/managed/boswas-search.json\";
+		r=\$?; rm -rf \"\$b\"; exit \$r"
 check "apps: the toolkit is installed by boswas-branding next to the applications' modules" \
 	bash -c "test -s '$extract/usr/lib/boswas/python/boswas_fluent/__init__.py' &&
 		test -s '$extract/usr/lib/boswas/python/boswas_fluent/widgets/navigation.py' &&

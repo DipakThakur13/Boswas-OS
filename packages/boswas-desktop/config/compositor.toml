@@ -129,6 +129,8 @@ clock_seconds = false
 badges = true
 # The widgets button at the left end of the taskbar (Super+W opens the board too).
 widgets = true
+# Search beside Start: "box", "icon" or "hidden" (Super+S searches all the same).
+search = "box"
 
 [start]
 layout = "default"

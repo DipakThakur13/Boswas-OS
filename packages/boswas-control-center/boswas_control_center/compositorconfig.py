@@ -102,6 +102,8 @@ MAGNIFIER_STEPS = (25, 50, 100, 150, 200, 400)  # percent
 CONTRAST_THEMES = ("none", "lagoon", "dune", "dusk", "starlight")
 KEY_DELAY = (100, 5000)                         # slow and bounce keys, milliseconds; 0 means off
 TASKBAR_ALIGNMENTS = ("center", "left")
+# Search beside Start (ADR-0077): a search box, a search button, or none.
+TASKBAR_SEARCH = ("box", "icon", "hidden")
 START_LAYOUTS = ("default", "more_pins", "more_recommendations")
 START_FOLDERS = ("settings", "files", "documents", "downloads", "music", "pictures", "videos")
 DESKTOP_SYSTEM_ICONS = ("home", "trash", "computer")    # the system icons the desktop can show, in this order
@@ -483,6 +485,7 @@ SCHEMA: dict[str, dict[str, Key]] = {
         "clock_seconds": _boolean(False),
         "badges": _boolean(True),
         "widgets": _boolean(True),
+        "search": _choice("box", TASKBAR_SEARCH, "search on the taskbar", "box"),
     },
     "start": {
         "layout": _choice("default", START_LAYOUTS, "layout of Start", "default"),
