@@ -1,0 +1,27 @@
+# Boswas OS - developer: what serious coding and the AI agents need from the
+# first start (ADR-0085). More tools are one click away in Boswas Store
+# (For developers, Security and forensics); these are the basics a terminal
+# session expects.
+#
+# Every name was checked against Debian 13 (trixie, main).
+
+# Compilers and build tools: gcc, g++, make and the C library headers
+build-essential
+
+# Python: environments for projects, and applications in their own
+python3-venv
+python3-pip
+pipx
+
+# Node.js and npm: JavaScript, and the AI agents installed from npm (Gemini
+# CLI, Codex) into ~/.local, never system-wide
+nodejs
+npm
+
+# The terminal's companions
+git-lfs
+jq
+ripgrep
+fd-find
+tmux
+shellcheck

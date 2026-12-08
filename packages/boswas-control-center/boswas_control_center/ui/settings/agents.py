@@ -18,7 +18,7 @@ from ...errors import Failed
 from . import context
 from .system import ToolSection
 
-LEVELS = (("off", "Off"), ("read", "Read only"), ("admin", "Admin, with your password each time"))
+LEVELS = (("off", "Off"), ("read", "Read only"), ("admin", "Admin"))
 AGENTS_TIMEOUT = 30.0
 CALLS = "~/.local/state/boswas/agent-calls.jsonl"
 
