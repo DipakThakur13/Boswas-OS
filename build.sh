@@ -241,6 +241,11 @@ if $with_source; then
 	lb_name="Boswas-OS-${BOSWAS_IMAGE_TAG}"
 	[ -s "$lbdir/${lb_name}-source.debian.tar" ] || die "live-build made no source tar ($lbdir/${lb_name}-source.debian.tar)"
 	mv "$lbdir/${lb_name}-source.debian.tar" "$OUT/${BOSWAS_IMAGE_BASENAME}.source-debian.tar"
+	# What live-build's source stage leaves out: the boot loaders and the other
+	# tools its binary stage put on the medium (it asks for them by binary name),
+	# and every source named in Built-Using (the signed kernel's is linux).
+	python3 "$BOSWAS_REPO_ROOT/build/scripts/extra-sources.py" "$lbdir" "$OUT/${BOSWAS_IMAGE_BASENAME}.source-debian.tar" \
+		|| die "the sources of the boot loaders or of a Built-Using package could not be added (see above)"
 	source_files+=("${BOSWAS_IMAGE_BASENAME}.source-debian.tar")
 	if [ -s "$lbdir/${lb_name}-source.live.tar" ]; then
 		mv "$lbdir/${lb_name}-source.live.tar" "$OUT/${BOSWAS_IMAGE_BASENAME}.source-live-build.tar"

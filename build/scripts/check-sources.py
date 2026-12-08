@@ -6,6 +6,10 @@ of the image whose source package it could not fetch. The Boswas packages (boswa
 source is the repository, shipped as the source-boswas tar. Any other package there means the image cannot be
 given to anyone, so this prints those lines and exits 1; with none, it prints nothing and exits 0.
 
+A line in package state n (not installed, version <none>) is no package of the image. live-build writes
+one when it asks for a boot loader by its binary name (`un grub-pc <none>`): grub-pc is not a source
+package. The boot loaders' sources are added by extra-sources.py, from what the binary stage installed.
+
     check-sources.py MISSING-SOURCE.TXT
 """
 
@@ -15,7 +19,7 @@ import re
 import sys
 
 # dpkg -l: the wanted state (u i r p h), the package state (n c H U F W t i), an optional error flag.
-LINE = re.compile(r"^[uirph][ncHUFWti][R ]?\s+(\S+)\s+(\S+)")
+LINE = re.compile(r"^[uirph]([ncHUFWti])[R ]?\s+(\S+)\s+(\S+)")
 
 
 def not_ours(text: str) -> list[str]:
@@ -25,7 +29,9 @@ def not_ours(text: str) -> list[str]:
         match = LINE.match(line)
         if not match:
             continue                      # the header and blank lines
-        name = match.group(1).split(":")[0]
+        if match.group(1) == "n":
+            continue                      # not installed: nothing of it is in the image
+        name = match.group(2).split(":")[0]
         if not name.startswith("boswas-"):
             found.append(line.strip())
     return found

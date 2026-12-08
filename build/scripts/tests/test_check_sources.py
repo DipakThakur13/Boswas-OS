@@ -38,6 +38,14 @@ class CheckSourcesTest(unittest.TestCase):
         code, found = self.run_on(HEADER + "ii  boswas-apps  3.0~alpha1 all  apps\n" + line + "\n")
         self.assertEqual((code, found), (1, [line]))
 
+    def test_a_package_that_is_not_installed_is_not_in_the_image(self):
+        # live-build asks apt-get --only-source for the boot loader by its binary name; dpkg knows it
+        # only as not installed. Its source comes from extra-sources.py.
+        text = HEADER + "un  grub-pc        <none>       <none>       (no description available)\n"
+        self.assertEqual(self.run_on(text), (0, []))
+        removed = "rc  libbar2:amd64  2.0-1  amd64  bar library"
+        self.assertEqual(self.run_on(HEADER + removed + "\n"), (1, [removed]), "config files left: still checked")
+
     def test_an_empty_or_absent_list_passes(self):
         self.assertEqual(self.run_on(""), (0, []))
         self.assertEqual(self.run_on(HEADER), (0, []), "the header alone")
