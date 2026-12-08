@@ -206,9 +206,11 @@ def colour(ref: str) -> str:
 
 
 def token_palette() -> set[str]:
+    """The palette (`color`) and the brand colours (`brand`)."""
     out = set()
     for value in TOKENS["color"].values():
         out |= {value.upper()} if isinstance(value, str) else {v.upper() for v in value.values()}
+    out |= {v.upper() for k, v in TOKENS["brand"].items() if k != "comment"}
     return out
 
 
@@ -439,7 +441,7 @@ class SvgFiles(unittest.TestCase):
 
     def test_logo_icons_copy_the_mark(self):
         """The mark's paths and gradients are copied, never redrawn; the Start
-        button (boswas-logo and its aliases) is the mark alone."""
+        button (boswas-logo and its aliases) is the mark on its boot-black tile."""
         mark = ET.parse(REPO / "desktop/branding/boswas-os-mark.svg").getroot()
         paths = [(p.get("fill"), p.get("d")) for p in mark.iter(f"{SVG_NS}path")]
         self.assertGreaterEqual(len(paths), 2)
@@ -462,9 +464,12 @@ class SvgFiles(unittest.TestCase):
                     for attr in ("x1", "y1", "x2", "y2", "cx", "cy", "r", "fx", "fy"):
                         self.assertEqual(mine.get(attr), grad.get(attr), attr)
                 if name in MARK_ALONE:
-                    # No tile, no shadow, no placement: exactly the mark.
-                    self.assertEqual(drawn, copied)
-                    self.assertIsNone(root.find(f"{SVG_NS}g"))
+                    # The application icon of the usage guide: the boot-black tile, its faint edge, then
+                    # the mark, placed and scaled in one group.
+                    boot_black = TOKENS["brand"]["boot-black"].upper()
+                    self.assertEqual(drawn[0][0], boot_black)
+                    self.assertEqual(drawn[2:], copied)
+                    self.assertIsNotNone(root.find(f"{SVG_NS}g"))
 
     def test_aliases_repeat_their_design(self):
         # Files with the same title are one design; apart from the id prefix

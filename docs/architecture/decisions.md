@@ -9271,3 +9271,139 @@ unattended-upgrades installing from it on a device.
 
 **Revisit when** the server exists and the first update has reached the
 laptop, or a "restart to finish updating" prompt is written.
+
+## ADR-0082 The second laptop round: what the Dell G15 5520 showed
+
+2026-12-08, from the owner's live session on the Dell G15 5520
+(3.0~alpha1, the build with the AI agents).
+
+**Context.** On the laptop: the focused application's taskbar button moved
+to the end; Settings > Display switched the 120 Hz panel to 60 Hz "by
+itself"; a click on Terminal's button did not bring it above Chromium;
+Word (web) kept the Boswas icon; a picture dragged from Photos into a
+chat in Chromium, or copied and pasted, did not arrive; `claude` landed
+in `~/.local/bin`, which was not on PATH.
+
+**Decision.**
+
+- **Taskbar order** (boswas-shell): the buttons of running, unpinned
+  applications keep the order in which each first got a window
+  (`taskbar::task_order`, kept in the shell's state across window lists
+  and desktops); the compositor's list is in stacking order and is put in
+  opening order (window ids grow) before grouping.
+- **The wheel never changes a choice** (the Qt toolkit's application
+  event filter, `polish.scrolls_page`): over a combo box, or a spin box or
+  slider without the keyboard focus, the wheel scrolls the page, as in
+  WinUI. Qt changed the combo box under the pointer and reported it as
+  the user's choice, so scrolling past "Refresh rate" applied 60 Hz.
+- **Moving a window never raises it** (boswas-compositor,
+  `relocate_in_space`): Smithay's `map_element` puts the element it moves
+  on top; every placement (a client asking to be maximized, X11 state,
+  refitting after a panel changed) went through it, so a window came in
+  front while another kept the keyboard, and the taskbar then minimized
+  the "active" one. The windows that were above are raised again in
+  their order. An end-to-end test maximizes a window behind the focused
+  one and checks the screenshot.
+- **Web app icons** (`webicon.py`): requests say they come from Firefox;
+  8-, 4- and 1-bit ICO bitmaps are read (checked against Pillow); a 16 to
+  31 pixel icon is kept when no larger one can be used; the host's
+  `/favicon.ico` is always tried; and only when nothing the site gives
+  can be used, DuckDuckGo's icon service is asked for the host (the host
+  name, no cookie).
+- **Chromium as a Wayland application** (`/etc/chromium.d/boswas-wayland`,
+  `--ozone-platform-hint=auto`): Smithay's X11 window manager has no drag
+  and drop, so an X11 Chromium could not take part in a drag with the
+  desktop's applications, and its clipboard passed through the bridge. A
+  new end-to-end test drags data from one Wayland application to another.
+- **`~/.local/bin` on PATH in Boswas Terminal**, once, even when it did not
+  exist at login (Debian's `~/.profile` adds it only if it did).
+
+**Consequences.** All need a rebuilt image. Not verified on the laptop:
+the drag from Photos into Chromium (needs Chromium on Wayland, which the
+Debian 13 Chromium supports), Word's icon (the build sandbox cannot reach
+Microsoft), and the lag the owner saw when the buttons moved (expected to
+go with the stable order).
+
+## ADR-0083 The final logo: gear, arc and prompt; boot black and terminal green
+
+Changes ADR-0033's mark and its palette. 2026-12-08, the owner supplied the
+final logo's usage guide (concept B4).
+
+**Context.** The second mark (a blue "b" with a sun dot) was drawn in the
+interface's palette. The owner's final logo is the Boswas Group gear and
+arc with a command prompt whose cursor is terminal green, with rules:
+colours (boot black #0A0A0A, white, terminal green #4ADE80 on dark, deep
+green #15803D on light, signal grey #A8A8A8), Orbitron SemiBold and
+Regular tracked +8 % for the wordmark and headings, Inter for the
+interface, a simplified mark below 48 pixels (the arc drops out, the
+prompt grows), clear space of one gear tooth, never rotated, stretched or
+with a green gear.
+
+**Decision.**
+
+- `tools/build_mark.py` draws the four parts as exact filled outlines
+  (polygon offsets with mitred corners, arcs as cubic curves, round ends)
+  and writes the dark, light, mono and simplified marks, the application
+  icon (the mark on a boot-black tile) and the dashboard favicon; the
+  brand colours live in `tokens.json` (`brand`). The file format stays
+  paths only (now with `fill-rule` for the gear's ring, and no gradients).
+- `tools/build_wordmarks.py` sets the wordmarks in the repository's
+  Orbitron (no build machine font needed): "BOSWAS" white, "OS" signal
+  grey, and a variant with the cursor.
+- The composed artwork (boot menu, installer banner, login lockup, About
+  tile) and the GRUB theme move to boot black, the new mark and wordmark,
+  and terminal-green accents. The icon pack's logo icons are the
+  application icon (the mark on its tile), which reads on light and dark
+  panels; wallpapers orbit the gear.
+- The boot screen draws the new mark from its geometry and animates it
+  (ADR-0085).
+
+**Consequences.** The tests hold the guide's rules (parts and colours per
+variant, the gear never green, clearances, margins, palette).
+
+## ADR-0084 Boswas Store: an app store of its own, with a browser
+
+2026-12-08, the owner: "Boswas Software Center and Boswas Control Center
+open the same app. Build a separate App Store named Boswas Store and add a
+browser in it where user can search the app and download the app file;
+the app will be downloaded using that Boswas Store."
+
+**Context.** The Software Center was Control Center's Apps page
+(`boswas-control-center --page applications`): the same window. Its tabs
+already install Debian packages (sysops `apt-install`), Flatpak apps (the
+user's installation), AppImages and a chosen file by its content
+(`filetypes.detect`: a `.deb` through `apt-install-local` after a warning,
+a Windows program in the Compatibility Manager's sandbox, an APK on the
+Android page after it is checked).
+
+**Decision.**
+
+- **An application of its own**: `boswas-store` (`ui/store_window.py`),
+  its own window, process and single instance; the desktop entry keeps
+  the id `com.boswas.SoftwareCenter` (pins carry over) and is named Boswas
+  Store. It reuses Control Center's software pages and jobs; settings
+  stay in Control Center (`--page` of a setting opens Control Center).
+- **Discover** (`storefront.py`): collections for developers, AI agents,
+  students, security work and everyday use. Debian items are installed
+  from Debian's signed repositories through sysops (every name was checked
+  against Debian 13's index; the test does it again given the index).
+- **AI agents**: their makers' installers (Claude Code's own; Gemini CLI
+  and Codex from npm into `~/.local`) run in Boswas Terminal as the user,
+  in plain view, never as root; Connect runs `claude mcp add boswas --
+  boswas mcp` the same way; what agents may do is chosen there and in
+  Control Center > Privacy & security > AI agents (`boswas agents`).
+- **Web**: a private Qt WebEngine browser (python3-pyside6.qtwebenginewidgets,
+  recommended) that starts at DuckDuckGo; only https downloads are kept,
+  in `~/Downloads/Boswas Store` (made and cleaned by `userfiles.py`), and
+  each is offered for installation through the same routing as "Install a
+  file". Without WebEngine the page says so.
+
+**Alternatives rejected.** A Store window inside Control Center's process
+(the same app again); running installers as root from the Store; running
+`~/.local/bin/claude` directly from the Store (Control Center starts only
+allow-listed programs: the terminal is, and shows what runs).
+
+**Consequences.** Control Center still has its Apps > Software page (the
+Store uses it); taking it out of Control Center's pane is left for later.
+Not verified: the browser and its downloads (WebEngine is not in the build
+sandbox's Python), and installs on a device.

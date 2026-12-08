@@ -84,7 +84,10 @@ def tokens() -> dict:
 
 
 def colour(ref: str) -> str:
-    """Resolve a palette reference ("iris.500", "white") to its hex value."""
+    """Resolve a palette reference ("iris.500", "white") or a brand colour ("brand:boot-black") to its hex
+    value."""
+    if ref.startswith("brand:"):
+        return tokens()["brand"][ref.removeprefix("brand:")].upper()
     scale, _, shade = ref.partition(".")
     value = tokens()["color"][scale]
     return (value[shade] if shade else value).upper()
@@ -1622,8 +1625,12 @@ def g_camera():
 
 
 def g_logo():
-    """The Boswas OS mark (copied from desktop/branding/boswas-os-mark.svg), alone."""
-    return [mark()]
+    """The Boswas OS application icon of the brand's usage guide: the mark (copied from
+    desktop/branding/boswas-os-mark.svg, white with the terminal-green cursor) on a boot-black tile with
+    round corners and a faint light edge. It reads on light and dark panels alike (the Start button, Start,
+    About)."""
+    return [F(rrect(8, 8, 240, 240, 60, 60), "brand:boot-black"),
+            S(rrect(9, 9, 238, 238, 59, 59), "white", 2, 0.12), mark(40, 40, 176)]
 
 
 def g_store():
@@ -1669,10 +1676,12 @@ def g_software():
 
 
 def g_install():
-    """The Boswas OS mark with an azure download badge."""
+    """The Boswas OS application icon (the mark on its boot-black tile) with a mint download badge."""
     cx, cy = 186, 190
     arrow = line((cx, cy - 22), (cx, cy + 18)) + line((cx - 17, cy + 2), (cx, cy + 19), (cx + 17, cy + 2))
-    return [shadow(100, 190, 62, 9), mark(0, 0, 200)] + badge(cx, cy, 44, "azure", [S(arrow, white("azure"), 12)])
+    return ([shadow(100, 196, 70, 9), F(rrect(8, 8, 184, 184, 46, 46), "brand:boot-black"),
+             S(rrect(9, 9, 182, 182, 45, 45), "white", 2, 0.12), mark(31, 31, 138)] +
+            badge(cx, cy, 44, "mint", [S(arrow, white("mint"), 12)]))
 
 
 def app_window(badge_: list[P]) -> list[P]:

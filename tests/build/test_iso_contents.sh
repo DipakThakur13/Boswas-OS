@@ -86,7 +86,7 @@ contains "boot menu: Boswas installer entry" "$isodir/boot/grub/install_start.cf
 contains "boot menu: live session sets hostname boswas-device" "$grubcfg" "hostname=boswas-device"
 check_not "boot menu: AppArmor not disabled on the kernel command line" grep -q 'apparmor=0' "$grubcfg"
 check "boot menu: Boswas splash (800x600 PNG)" bash -c "file -b '$isodir/boot/grub/splash.png' | grep -q '800 x 600'"
-contains "boot menu: Boswas theme colours (logo gold accent)" "$isodir/boot/grub/live-theme/theme.txt" "#EBC786"
+contains "boot menu: Boswas theme colours (terminal-green selection)" "$isodir/boot/grub/live-theme/theme.txt" "#4ADE80"
 
 # Live USB behaviour (release blocker): the default entry is the live session
 # with the boot splash; the installer is a separate, explicitly chosen entry.

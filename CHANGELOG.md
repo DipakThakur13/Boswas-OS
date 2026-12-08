@@ -110,6 +110,26 @@ Verification status of the native desktop
   with real devices; screen sharing through the portal.
 
 ### Fixed
+- **The second laptop round** ([ADR-0082](docs/architecture/decisions.md#adr-0082-the-second-laptop-round-what-the-dell-g15-5520-showed)),
+  from the Dell G15 5520's live session:
+  - **Taskbar buttons keep their places**: the focused application's
+    button no longer moves to the end (the compositor lists windows in
+    stacking order; the shell now keeps the order in which each
+    application first got a window).
+  - **The refresh rate no longer changes by itself**: scrolling Settings >
+    Display over "Refresh rate" switched the 120 Hz panel to 60 Hz. In
+    every Boswas application the wheel over a combo box (and over a spin
+    box or slider without the keyboard focus) now scrolls the page.
+  - **A click on a taskbar button brings its window to the front**: a
+    window that moved (asked to be maximized, refitted after a panel
+    changed) came in front of the focused one, which the next click then
+    minimized. Moving a window no longer raises it.
+  - **Web apps get their icon more often**: browser-like requests,
+    palette (8-, 4-, 1-bit) favicons, small icons as a last resort, and
+    DuckDuckGo's icon service when the site gives nothing usable.
+  - **Drag and drop with Chromium**: Chromium runs as a Wayland
+    application in the Wayland session (`/etc/chromium.d/boswas-wayland`);
+    the compositor's bridge to X11 has no drag and drop.
 - **Commands installed in `~/.local/bin` work at once in Boswas Terminal:**
   on the Dell G15 5520's live session, Claude Code's installer put
   `claude` in `~/.local/bin` and said it was not on PATH (Debian's
@@ -470,6 +490,16 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **Boswas Store** ([ADR-0084](docs/architecture/decisions.md#adr-0084-boswas-store-an-app-store-of-its-own-with-a-browser)):
+  the app store as an application of its own (`boswas-store`), no longer
+  a page of Control Center's window. Discover has collections for
+  developers, AI agents, students, security and everyday use; AI agents
+  (Claude Code, Gemini CLI, Codex) install with their makers' installers
+  in Boswas Terminal as the user and connect to Boswas OS; a private
+  browser starts at DuckDuckGo and offers what it downloads for
+  installation with the matching tool (Debian package, Windows program,
+  Android app, AppImage). Control Center > Privacy & security > **AI
+  agents** chooses what agents may do on the device.
 - **Updates from one server, installed by themselves** ([ADR-0081](docs/architecture/decisions.md#adr-0081-one-update-server-and-updates-installed-by-themselves)):
   devices now install every Boswas update of their channel in the
   background daily, besides Debian's security updates (never restarting
@@ -1136,6 +1166,13 @@ Verification status of the native desktop
   instead of being deleted.
 
 ### Changed
+- **The final Boswas OS logo** ([ADR-0083](docs/architecture/decisions.md#adr-0083-the-final-logo-gear-arc-and-prompt-boot-black-and-terminal-green)):
+  the Boswas Group gear and arc with a command prompt whose cursor is
+  terminal green, drawn from geometry (`desktop/branding/tools/build_mark.py`:
+  dark, light, one-colour, simplified and app-icon versions), the
+  wordmark in Orbitron ("BOSWAS" white, "OS" signal grey), boot black and
+  terminal green across the boot menu, installer banner, login lockup,
+  About tile, icon pack and wallpapers.
 - **Boswas code under the MIT License** ([ADR-0079](docs/architecture/decisions.md#adr-0079-the-mit-license-for-boswas-code)):
   Boswas-authored files and the `boswas-*` packages are under the MIT
   License (`LICENSE`; `Expat` in `debian/copyright`) in place of the

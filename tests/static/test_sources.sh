@@ -187,8 +187,8 @@ check "brand mark is drawn by build_mark.py and current (mark, mono, flat, dashb
 	bash -c "python3 -B desktop/branding/tools/build_mark.py --check && test ! -e desktop/branding/tools/trace_mark.py &&
 		for f in boswas-os-mark boswas-os-mark-mono boswas-os-mark-flat; do grep -q 'build_mark.py' desktop/branding/\$f.svg || exit 1; done &&
 		grep -q 'build_mark.py' control-plane/dashboard/favicon.svg"
-check "brand wordmarks are Inter SemiBold outlines (build_wordmarks.py)" \
-	bash -c "for w in boswas-os boswas os; do grep -q 'Inter SemiBold' desktop/branding/wordmark-\$w.svg &&
+check "brand wordmarks are Orbitron outlines (build_wordmarks.py, the final logo's usage guide)" \
+	bash -c "for w in boswas-os boswas-os-cursor boswas os; do grep -q 'Orbitron SemiBold and Regular' desktop/branding/wordmark-\$w.svg &&
 		grep -q 'build_wordmarks.py' desktop/branding/wordmark-\$w.svg && ! grep -q '<text' desktop/branding/wordmark-\$w.svg || exit 1; done"
 check "user-facing Boswas sources do not brand the system as Debian (ADR-0005)" python3 -B -c '
 import glob, json, re, sys

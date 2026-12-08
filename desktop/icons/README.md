@@ -205,7 +205,10 @@ with the same drawing and their own id prefix. This table is printed by
 | apps | Clock | iris | Clock: white face in an iris rim, dark hands and a coral second hand. | `preferences-system-time` |
 | apps | Media Player | coral | Coral disc with a white play triangle. | `multimedia-player`, `applications-multimedia` |
 | apps | Camera | slate | Slate camera with a glass lens in a metal ring, a coral shutter button. | `camera-photo` |
-| apps | Boswas OS | mark | The Boswas OS mark (copied from desktop/branding/boswas-os-mark.svg), alone. | `boswas-logo`, `boswas-os`, `start-here`, `start-here-kde`, `start-here-kde-plasma`, `distributor-logo` |
+| apps | Boswas OS | mark | The Boswas OS application icon of the brand's usage guide: the mark (copied from
+desktop/branding/boswas-os-mark.svg, white with the terminal-green cursor) on a boot-black tile with
+round corners and a faint light edge. It reads on light and dark panels alike (the Start button, Start,
+About). | `boswas-logo`, `boswas-os`, `start-here`, `start-here-kde`, `start-here-kde-plasma`, `distributor-logo` |
 | apps | Boswas Store | azure | Azure shopping bag with an iris handle and a sun tag. | `boswas-store` |
 | apps | Compatibility Manager | sky | Application window with a sky title bar, a slate gear in front. | `boswas-compat-manager` |
 | apps | Device Agent | iris | Laptop whose iris display shows a white heartbeat. | `boswas-device-agent` |
@@ -213,7 +216,7 @@ with the same drawing and their own id prefix. This table is printed by
 | apps | Control Center | iris | Iris gear with a toggle switch in front of it. | `boswas-control-center` |
 | apps | Update Center | mint | Mint arrow circling a sun dot (a ring and a dot). | `boswas-update-center` |
 | apps | Software Center | iris | Iris box with an azure tile and a coral disc rising out of it. | `boswas-software-center` |
-| apps | Install Boswas OS | mark | The Boswas OS mark with an azure download badge. | `boswas-install` |
+| apps | Install Boswas OS | mark | The Boswas OS application icon (the mark on its boot-black tile) with a mint download badge. | `boswas-install` |
 | apps | Windows Application | sky | Application window with a sky title bar, a sun sandbox shield. | `boswas-windows-application` |
 | apps | Windows Installer | sky | Application window with a sky title bar, a sun badge with a download arrow. | `boswas-windows-installer` |
 | apps | Compatibility Status | sky | Application window with a sky title bar, a mint badge with a check mark. | `boswas-compat-status` |

@@ -1,11 +1,13 @@
 """Tests of the Boswas OS brand assets and their generators (desktop/branding).
 
   * tools/build_mark.py: the committed files are current, the output is
-    deterministic, boswas-os-mark.svg keeps its format contract (the icon
-    generator reads it), the mark keeps its margins, the variants share its
-    shapes, and no colour comes from outside the token palette;
-  * tools/build_wordmarks.py: Inter SemiBold outlines, white, cropped to the
-    ink (the freshness check runs when fontTools and fonts-inter are there);
+    deterministic, the marks keep their format contract (the icon generator
+    and the boot screen read them), the parts and colours of the usage guide
+    (the gear never green, the cursor through the arc's opening, the
+    simplified mark without the arc), the margins, and no colour from outside
+    the token palette and the brand colours;
+  * tools/build_wordmarks.py: Orbitron outlines, "OS" in signal grey, cropped
+    to the ink (the freshness check runs when fontTools is there);
   * the composed artwork: every reference resolves, inlining makes it
     self-contained, every colour is a token colour, and the boot menu keeps
     the panel that the GRUB theme draws its menu in.
@@ -18,6 +20,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import math
 import re
 import subprocess
 import sys
@@ -30,8 +33,10 @@ BRANDING = Path(__file__).resolve().parents[1]
 REPO = BRANDING.parents[1]
 SVG = "{http://www.w3.org/2000/svg}"
 HEX = re.compile(r"#[0-9A-Fa-f]{6}\b")
-MARKS = ("boswas-os-mark.svg", "boswas-os-mark-mono.svg", "boswas-os-mark-flat.svg")
+MARKS = ("boswas-os-mark.svg", "boswas-os-mark-light.svg", "boswas-os-mark-mono.svg", "boswas-os-mark-flat.svg",
+         "boswas-os-mark-flat-light.svg")
 FAVICON = REPO / "control-plane" / "dashboard" / "favicon.svg"
+APP_ICON = BRANDING / "boswas-app-icon.svg"
 COMPOSED = (BRANDING / "boswas-mark.svg", BRANDING / "boswas-about-logo.svg", BRANDING / "login-logo.svg",
             BRANDING / "boot-splash.svg", REPO / "installer" / "branding" / "installer-banner.svg")
 THEME = REPO / "config" / "live-build" / "config" / "bootloaders" / "grub-pc" / "live-theme" / "theme.txt"
@@ -76,6 +81,8 @@ class MarkGenerator(unittest.TestCase):
     def setUpClass(cls):
         cls.tokens = build_mark.load_tokens()
         cls.palette = build_mark.palette(cls.tokens)
+        cls.brand = {name: build_mark.brand(cls.tokens, name)
+                     for name in ("boot-black", "white", "terminal-green", "deep-green", "signal-grey")}
 
     def test_committed_files_are_current(self):
         self.assertEqual(build_mark.main(["--check"]), 0, "re-run desktop/branding/tools/build_mark.py")
@@ -102,104 +109,87 @@ class MarkGenerator(unittest.TestCase):
                 self.assertEqual(build_mark.main(["--output", tmp, "--check"]), 1)
             self.assertIn("boswas-os-mark-flat.svg", err.getvalue())
 
-    def test_the_full_colour_mark_keeps_its_format_contract(self):
-        """What desktop/icons/tools/build_prism.py relies on (desktop/branding/README.md)."""
-        text = (BRANDING / "boswas-os-mark.svg").read_text(encoding="utf-8")
-        root = ET.fromstring(text)
-        self.assertEqual((root.tag, root.get("viewBox"), root.get("width"), root.get("height")),
-                         (SVG + "svg", "0 0 256 256", "256", "256"))
-        children = list(root)
-        self.assertEqual(children[0].tag, SVG + "defs")
-        self.assertTrue(children[1:] and all(c.tag == SVG + "path" for c in children[1:]), "defs, then paths only")
-        gradients = {}
-        for gradient in children[0]:
-            kind = gradient.tag.removeprefix(SVG)
-            self.assertIn(kind, ("linearGradient", "radialGradient"))
-            self.assertEqual(gradient.get("gradientUnits"), "userSpaceOnUse")
-            coordinates = ("x1", "y1", "x2", "y2") if kind == "linearGradient" else ("cx", "cy", "r")
-            self.assertEqual(set(gradient.attrib), {"id", "gradientUnits", *coordinates}, gradient.get("id"))
-            for name in coordinates:
-                float(gradient.get(name))
-            self.assertTrue(gradient.get("id").startswith("boswas-mark-"))
-            stops = list(gradient)
-            self.assertGreaterEqual(len(stops), 2)
-            for stop in stops:
-                self.assertEqual(stop.tag, SVG + "stop")
-                self.assertLessEqual(set(stop.attrib), {"offset", "stop-color", "stop-opacity"})
-                self.assertRegex(stop.get("stop-color"), r"^#[0-9A-F]{6}$")
-                self.assertTrue(0 <= float(stop.get("offset")) <= 1)
-                self.assertTrue(0 <= float(stop.get("stop-opacity", "1")) <= 1)
-            gradients[gradient.get("id")] = gradient
-        used = set()
-        for path in children[1:]:
-            self.assertLessEqual(set(path.attrib), {"d", "fill", "fill-opacity", "fill-rule"})
-            self.assertRegex(path.get("d"), r"^M[-0-9. MLCZ]+Z$", "absolute M, L, C, Z only")
-            fill = path.get("fill")
-            reference = re.fullmatch(r"url\(#([^)]+)\)", fill)
-            if reference:
-                self.assertIn(reference.group(1), gradients)
-                used.add(reference.group(1))
-            else:
-                self.assertRegex(fill, r"^#[0-9A-F]{6}$")
-        self.assertEqual(used, set(gradients), "every gradient is used")
-        for forbidden in ("transform", "style=", "stroke", "<image", "<text", "href", "class="):
-            self.assertNotIn(forbidden, text)
+    def test_the_marks_keep_their_format_contract(self):
+        """What desktop/icons/tools/build_prism.py and the boot screen's build rely on (README.md)."""
+        for name in MARKS:
+            with self.subTest(file=name):
+                text = (BRANDING / name).read_text(encoding="utf-8")
+                root = ET.fromstring(text)
+                self.assertEqual((root.tag, root.get("viewBox"), root.get("width"), root.get("height")),
+                                 (SVG + "svg", "0 0 256 256", "256", "256"))
+                paths = list(root)
+                self.assertTrue(paths and all(c.tag == SVG + "path" for c in paths), "paths only")
+                for path in paths:
+                    self.assertLessEqual(set(path.attrib), {"d", "fill", "fill-rule"})
+                    self.assertRegex(path.get("d"), r"^M[-0-9. MLCZ]+Z$", "absolute M, L, C, Z only")
+                    self.assertRegex(path.get("fill"), r"^#[0-9A-F]{6}$")
+                for forbidden in ("transform", "style=", "stroke", "<image", "<text", "href", "class=", "url("):
+                    self.assertNotIn(forbidden, text)
+
+    def test_the_parts_and_their_colours(self):
+        """Gear, arc, prompt, cursor; white with a terminal-green cursor on dark, boot black with a deep-green
+        cursor on light; the simplified mark drops the arc."""
+        white, black = self.brand["white"], self.brand["boot-black"]
+        green, deep = self.brand["terminal-green"], self.brand["deep-green"]
+        expected = {
+            "boswas-os-mark.svg": [white, white, white, green],
+            "boswas-os-mark-light.svg": [black, black, black, deep],
+            "boswas-os-mark-mono.svg": ["#FFFFFF"] * 4,
+            "boswas-os-mark-flat.svg": [white, white, green],
+            "boswas-os-mark-flat-light.svg": [black, black, deep],
+        }
+        full = [p.get("d") for p in ET.parse(BRANDING / "boswas-os-mark.svg").getroot()]
+        for name, fills in expected.items():
+            with self.subTest(file=name):
+                root = ET.parse(BRANDING / name).getroot()
+                self.assertEqual([p.get("fill") for p in root], fills)
+                self.assertEqual(root[0].get("fill-rule"), "evenodd", "the gear is a ring")
+                if "flat" not in name:
+                    self.assertEqual([p.get("d") for p in root], full, "the same shapes in every colour")
+
+    def test_the_gear_is_never_green(self):
+        greens = {self.brand["terminal-green"], self.brand["deep-green"]}
+        for name in MARKS:
+            gear = ET.parse(BRANDING / name).getroot()[0]
+            self.assertNotIn(gear.get("fill"), greens, name)
 
     def test_the_mark_fills_the_view_box_with_a_balanced_margin(self):
         root = ET.parse(BRANDING / "boswas-os-mark.svg").getroot()
         points = [p for path in root.iter(SVG + "path") for p in path_points(path.get("d"))]
         xs, ys = [p[0] for p in points], [p[1] for p in points]
         top, bottom, left, right = min(ys), max(ys), min(xs), max(xs)
-        for margin in (top, 256 - bottom):
-            self.assertTrue(8 <= margin <= 12, f"vertical margin {margin:.2f}")
+        for margin in (top, 256 - bottom, left, 256 - right):
+            self.assertTrue(8 <= margin <= 12, f"margin {margin:.2f}")
         self.assertAlmostEqual(left, 256 - right, delta=0.5, msg="centred across")
-        self.assertGreaterEqual(left, 8)
-        self.assertEqual((round(left), round(top), round(right), round(bottom)),
-                         tuple(round(v) for v in build_mark.GEOMETRY["ink"]))
+        self.assertAlmostEqual(top, 256 - bottom, delta=0.5, msg="centred down")
 
     def test_the_parts_keep_clear_of_each_other(self):
-        """The stem, the bowl and the dot do not touch: the mark reads in one colour."""
-        stem_x, _, stem_w, _ = build_mark.GEOMETRY["stem"]
-        cx, cy, outer, inner = build_mark.GEOMETRY["bowl"]
-        dot_x, dot_y, dot_r = build_mark.GEOMETRY["dot"]
-        cut = build_mark.GEOMETRY["cut"]
-        self.assertGreaterEqual(cut - (stem_x + stem_w), 8, "gap between the stem and the bowl")
-        self.assertGreaterEqual(inner - (abs(dot_x - cx) + dot_r), 16, "the dot clear of the band")
-        self.assertGreaterEqual(dot_x - dot_r - cut, 16, "the dot clear of the cut")
-        self.assertEqual(dot_y, cy)
-        # At 16 pixels the gap is still half a pixel and the dot two pixels across.
-        self.assertGreaterEqual((cut - stem_x - stem_w) * 16 / 256, 0.5)
-        self.assertGreaterEqual(2 * dot_r * 16 / 256, 2)
-
-    def test_variants_share_the_shapes_of_the_mark(self):
-        colour = ET.parse(BRANDING / "boswas-os-mark.svg").getroot()
-        solid = [build_mark.FLAT.get(paint) for _, paint, flat in build_mark.layers() if flat]
-        shapes = [p.get("d") for p, (_, _, flat) in zip(colour.iter(SVG + "path"), build_mark.layers()) if flat]
-        self.assertEqual(len(shapes), 3)
-        for name in ("boswas-os-mark-mono.svg", "boswas-os-mark-flat.svg"):
-            root = ET.parse(BRANDING / name).getroot()
-            self.assertEqual(root.get("viewBox"), "0 0 256 256")
-            self.assertEqual([c.tag for c in root], [SVG + "path"] * 3, name)
-            self.assertEqual([p.get("d") for p in root], shapes, name)
-            fills = [p.get("fill") for p in root]
-            if "mono" in name:
-                self.assertEqual(fills, ["#FFFFFF"] * 3)
-            else:
-                self.assertEqual(fills, [build_mark.colour(self.tokens, ref) for ref in solid])
-            self.assertNotIn("url(", (BRANDING / name).read_text(encoding="utf-8"))
+        g = build_mark.GEOMETRY
+        cx, cy = g["centre"]
+        arc_r, arc_open = g["arc"]
+        stroke = g["stroke"]
+        full = g["full"]
+        gear_inner = g["body"] - full["gear"] / 2
+        self.assertGreaterEqual(gear_inner - (arc_r + stroke / 2), 16, "the arc clear of the gear")
+        reach = max(math.hypot(x - cx, y - cy) for x, y in full["prompt"]) + stroke / 2
+        self.assertGreaterEqual(arc_r - stroke / 2 - reach, 4, "the prompt inside the arc")
+        x0, x1, y = full["cursor"]
+        # The cursor runs out through the arc's opening, clear of the arc's round ends.
+        self.assertLess(math.degrees(math.asin((y - cy) / arc_r)), arc_open)
+        end = (cx + arc_r * math.cos(math.radians(arc_open)), cy + arc_r * math.sin(math.radians(arc_open)))
+        self.assertGreaterEqual(abs(end[1] - y) - stroke, 6, "clear of the arc's lower end")
+        self.assertGreater(x1 + stroke / 2, cx + arc_r - stroke / 2, "it reaches into the opening")
+        self.assertGreaterEqual(x0 - stroke / 2 - (full["prompt"][1][0] + stroke / 2), 4, "clear of the prompt")
+        # At 16 pixels (simplified mark) the gear's stroke is still a pixel wide.
+        self.assertGreaterEqual(g["simple"]["gear"] * 16 / 256, 1)
+        self.assertFalse(g["simple"]["arc"])
 
     def test_no_colour_outside_the_token_palette(self):
-        files = [BRANDING / name for name in MARKS] + [FAVICON, *COMPOSED, THEME]
+        files = [BRANDING / name for name in MARKS] + [FAVICON, APP_ICON, *COMPOSED, THEME]
         for path in files:
             with self.subTest(file=str(path.relative_to(REPO))):
                 colours = {c.upper() for c in HEX.findall(path.read_text(encoding="utf-8"))}
                 self.assertLessEqual(colours, self.palette, f"not in desktop/ui/tokens.json: {colours - self.palette}")
-
-    def test_the_mark_uses_the_blue_family_and_the_warm_dot(self):
-        refs = {stop[1] for _, stops in build_mark.PAINT.values() for stop in stops} | set(build_mark.FLAT.values())
-        families = {ref.split(".")[0] for ref in refs}
-        self.assertLessEqual(families, {"azure", "sky", "iris", "sun", "white"})
-        self.assertEqual(build_mark.PAINT["dot"][0], "radial")
 
     def test_the_favicon_has_no_references(self):
         text = FAVICON.read_text(encoding="utf-8")
@@ -214,30 +204,40 @@ class MarkGenerator(unittest.TestCase):
         self.assertEqual([(p.get("d"), p.get("fill")) for p in nested],
                          [(p.get("d"), p.get("fill")) for p in mark])
 
+    def test_the_app_icon_is_the_mark_on_a_boot_black_tile(self):
+        root = ET.parse(APP_ICON).getroot()
+        tile = root.find(SVG + "rect")
+        self.assertEqual(tile.get("fill"), self.brand["boot-black"])
+        nested = root.find(SVG + "svg")
+        mark = ET.parse(BRANDING / "boswas-os-mark.svg").getroot()
+        self.assertEqual([p.get("d") for p in nested], [p.get("d") for p in mark])
+
 
 class Wordmarks(unittest.TestCase):
-    FILES = {"wordmark-boswas-os.svg": "Boswas OS", "wordmark-boswas.svg": "Boswas", "wordmark-os.svg": "OS"}
+    FILES = {"wordmark-boswas-os.svg": ("BOSWAS OS", ["#FFFFFF", "#A8A8A8"]),
+             "wordmark-boswas-os-cursor.svg": ("BOSWAS OS_", ["#FFFFFF", "#A8A8A8", "#4ADE80"]),
+             "wordmark-boswas.svg": ("BOSWAS", ["#FFFFFF"]), "wordmark-os.svg": ("OS", ["#FFFFFF"])}
 
-    def test_outlined_inter_white_on_transparent(self):
-        for name, text in self.FILES.items():
+    def test_outlined_orbitron_on_transparent(self):
+        for name, (text, fills) in self.FILES.items():
             with self.subTest(file=name):
                 root = ET.parse(BRANDING / name).getroot()
-                self.assertEqual(root.find(SVG + "title").text.split(" (")[0], text)
-                self.assertIn("Inter SemiBold", root.find(SVG + "title").text)
-                paths = list(root.iter(SVG + "path"))
-                self.assertEqual(len(paths), 1)
-                self.assertEqual(paths[0].get("fill"), "#FFFFFF")
+                title = root.find(SVG + "title").text
+                self.assertEqual(title.split(" (")[0], text)
+                self.assertIn("Orbitron SemiBold and Regular", title)
+                self.assertIn("tracking +8%", title)
+                self.assertEqual([p.get("fill") for p in root.iter(SVG + "path")], fills)
                 self.assertIsNone(root.find(SVG + "text"))
                 x, y, w, h = (float(v) for v in root.get("viewBox").split())
-                # Cropped to the ink: the cap height of Inter (0.727 em) plus overshoot, at 1000 to the em.
-                self.assertTrue(727 <= h <= 760, h)
-                self.assertLess(y, -700)
+                # Cropped to the ink: Orbitron's capitals are 0.72 em high, at 1000 units to the em.
+                self.assertTrue(700 <= h <= 740, h)
                 self.assertAlmostEqual(float(root.get("width")), w, delta=1)
                 self.assertAlmostEqual(float(root.get("height")), h, delta=1)
 
     def test_one_space_and_the_same_letters_across_files(self):
         widths = {name: float(ET.parse(BRANDING / name).getroot().get("viewBox").split()[2]) for name in self.FILES}
         self.assertLess(widths["wordmark-boswas.svg"] + widths["wordmark-os.svg"], widths["wordmark-boswas-os.svg"])
+        self.assertLess(widths["wordmark-boswas-os.svg"], widths["wordmark-boswas-os-cursor.svg"])
 
     def test_committed_wordmarks_are_current(self):
         try:
@@ -245,25 +245,7 @@ class Wordmarks(unittest.TestCase):
         except ImportError:
             self.skipTest("python3-fonttools is not installed")
         module = load("build_wordmarks")
-        try:
-            module.find_font([])
-        except SystemExit:
-            self.skipTest("fonts-inter is not installed")
         self.assertEqual(module.main(["--check"]), 0, "re-run desktop/branding/tools/build_wordmarks.py")
-
-    def test_kerning_reads_the_fonts_pairs(self):
-        try:
-            from fontTools.ttLib import TTFont
-        except ImportError:
-            self.skipTest("python3-fonttools is not installed")
-        module = load("build_wordmarks")
-        try:
-            font = TTFont(module.find_font([]))
-        except SystemExit:
-            self.skipTest("fonts-inter is not installed")
-        cmap = font.getBestCmap()
-        self.assertLess(module.kerning(font, cmap[ord("T")], cmap[ord("o")]), -50)
-        self.assertEqual(module.kerning(font, cmap[ord("o")], cmap[ord("o")]), 0)
 
 
 class ComposedArtwork(unittest.TestCase):
@@ -277,8 +259,8 @@ class ComposedArtwork(unittest.TestCase):
                     target = (path.parent / image.get("href")).resolve()
                     self.assertTrue(target.is_file(), image.get("href"))
                     self.assertTrue(target.name in MARKS or target.name.startswith("wordmark-"), target.name)
-                    if target.name.startswith("wordmark-") or target.name == "boswas-os-mark-mono.svg":
-                        self.assertRegex(image.get("data-fill", ""), r"^#[0-9A-F]{6}$")
+                    if target.name in ("wordmark-boswas.svg", "wordmark-os.svg", "boswas-os-mark-mono.svg"):
+                        self.assertRegex(image.get("data-fill", ""), r"^#[0-9A-F]{6}$", "one-colour art is coloured")
                 with tempfile.TemporaryDirectory() as tmp:
                     out = Path(tmp) / "out.svg"
                     subprocess.run([sys.executable, "-B", str(INLINE), str(path), str(out)], check=True)

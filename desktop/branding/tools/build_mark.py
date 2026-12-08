@@ -1,45 +1,49 @@
 #!/usr/bin/env python3
 """Draw the Boswas OS mark and write its files.
 
-The mark is a lowercase "b" built from three shapes, drawn here from first
-principles (no tracing, no artwork in between):
+The mark (Boswas OS final logo, concept B4) is the Boswas Group gear and arc
+holding a command prompt whose cursor carries the colour of the OS, terminal
+green. It is drawn here from first principles, as filled outlines of four
+parts, in the 256 x 256 view box (y down), centre (128, 128):
 
-  * the stem: a tall pane with fully rounded ends, in front;
-  * the bowl: a round band behind the stem, cut clear of it by a gap, so
-    the stem stands in front of it and casts a soft shadow on it;
-  * the dot: a warm point of light in the counter, the dot of the first
-    Boswas OS logo.
+  gear     an outline of eight teeth: the stroke's centre line runs on the
+           body circle (radius 92) and over each tooth (radius 112), the
+           tooth 28 degrees wide at its foot and 18 at its tip; the stroke
+           is 12 wide, so the ink reaches radius 118, 10 from the edge
+  arc      a circle of radius 56 (stroke 12, round ends), open on the right
+           between -52 and +52 degrees: the "C" of the Boswas Group mark
+  prompt   ">": from (100, 104) to the tip (124, 128) and back to
+           (100, 152), stroke 12 with round ends
+  cursor   "_": a bar from x 140 to 178 on y 150, 12 high, round ends, in
+           terminal green; it runs out through the arc's opening
 
-Light comes from the top left: the stem and the bowl run from light to
-deep blue, the bowl darkens towards the stem's shadow, and both carry a
-soft white sheen at the top. Every colour is a palette colour of
-desktop/ui/tokens.json (azure, sky, iris and sun, and white).
+The simplified mark (for 47 pixels and less, as the usage guide says: "the
+arc drops out and the prompt grows") has the gear with a 16 wide stroke and
+a larger prompt and cursor, and no arc.
 
-Geometry, in the 256 x 256 view box (y down), see GEOMETRY:
-
-  stem   x 42..84, y 10..246, ends rounded by half its width (21)
-  bowl   centre (128, 160), outer radius 86, band 40 (inner radius 46),
-         cut at x = 94, ten units clear of the stem
-  dot    centre (134, 160), radius 18: centred in the open counter
-  ink    x 42..214, y 10..246: a margin of 10 above and below
+Colours are the brand colours of desktop/ui/tokens.json ("brand"): on dark
+backgrounds the gear, arc and prompt are white and the cursor terminal green;
+on light backgrounds they are boot black and the cursor deep green, so it
+stays visible. The gear is never green, never rotated and never stretched.
 
 Outputs (committed; the format of boswas-os-mark.svg is a contract that
-desktop/icons/tools/build_prism.py relies on):
+desktop/icons/tools/build_prism.py and packages/boswas-bootsplash/build.rs
+rely on: viewBox 0 0 256 256, then <path> elements only, with d, fill and
+fill-rule, the path data in absolute M, L, C and Z; the parts in the order
+gear, arc, prompt, cursor):
 
-  desktop/branding/boswas-os-mark.svg        full colour: viewBox 0 0 256 256,
-                                             a <defs> of linear and radial
-                                             gradients in user space, then
-                                             <path> elements only (d, fill,
-                                             path data in absolute M, L, C, Z)
-  desktop/branding/boswas-os-mark-mono.svg   the same shapes in white, for
-                                             recolouring with data-fill
-                                             (build/scripts/inline-svg.py)
-  desktop/branding/boswas-os-mark-flat.svg   the same shapes in solid colours,
-                                             for small sizes
-  control-plane/dashboard/favicon.svg        the flat mark on a dark tile,
-                                             with no references (the
-                                             dashboard's tests forbid href
-                                             and url())
+  desktop/branding/boswas-os-mark.svg             full colour, for dark backgrounds
+  desktop/branding/boswas-os-mark-light.svg       full colour, for light backgrounds
+  desktop/branding/boswas-os-mark-mono.svg        every part white, for recolouring
+                                                  with data-fill (inline-svg.py)
+  desktop/branding/boswas-os-mark-flat.svg        the simplified mark, for dark
+                                                  backgrounds and small sizes
+  desktop/branding/boswas-os-mark-flat-light.svg  the same, for light backgrounds
+  desktop/branding/boswas-app-icon.svg            the mark on a boot-black tile
+                                                  (the application icon, 128)
+  control-plane/dashboard/favicon.svg             the simplified mark on a boot-black
+                                                  tile, with no references (the
+                                                  dashboard's tests forbid href and url())
 
 Usage (from anywhere; Python 3 standard library only, deterministic):
 
@@ -64,166 +68,221 @@ NOTICE = "Generated by desktop/branding/tools/build_mark.py from desktop/ui/toke
 # Construction
 # --------------------------------------------------------------------------
 VIEW = 256.0
-TOP, BASE = 10.0, 246.0            # ink from the top of the stem to the baseline
-RADIUS = 86.0                      # outer radius of the bowl
-BAND = 40.0                        # width of the bowl's band
-STEM = 42.0                        # width of the stem
-GAP = 10.0                         # clear space between the stem and the bowl
-DOT = 18.0                         # radius of the dot
-CX, CY = VIEW / 2, BASE - RADIUS   # centre of the bowl: its bottom sits on the baseline
-STEM_X = CX - RADIUS               # the stem's left edge is the bowl's leftmost point
-CUT = STEM_X + STEM + GAP          # the bowl is cut clear of the stem here
-INNER = RADIUS - BAND
-DOT_X = (CUT + CX + INNER) / 2     # centred in the open counter, from the cut to the band
-GEOMETRY = {
-    "view": VIEW, "top": TOP, "base": BASE, "stem": (STEM_X, TOP, STEM, BASE - TOP),
-    "bowl": (CX, CY, RADIUS, INNER), "cut": CUT, "dot": (DOT_X, CY, DOT),
-    "ink": (STEM_X, TOP, CX + RADIUS, BASE),
+CX = CY = VIEW / 2
+TEETH = 8
+BODY, TIP = 92.0, 112.0            # centre line of the gear's stroke: body circle and tooth tips
+FOOT, CREST = 28.0, 18.0           # a tooth's width at its foot and at its tip, in degrees
+ARC_R, ARC_OPEN = 56.0, 52.0       # the arc's radius and half its opening, in degrees
+STROKE = 12.0
+
+# The parts as centre lines. The simplified mark has a heavier gear, no arc and a larger prompt.
+FULL = {
+    "stroke": STROKE,
+    "gear": STROKE,
+    "arc": True,
+    "prompt": [(100.0, 104.0), (124.0, 128.0), (100.0, 152.0)],
+    "cursor": (140.0, 178.0, 150.0),         # x from, x to, y of the bar's centre line
 }
-
-# Paint: token references. A gradient is a list of (offset, token[, opacity]).
-SHADOW_DEPTH = 24.0                # how far the stem's shadow reaches across the bowl
-PAINT = {
-    "bowl": ("linear", [(0, "azure.400"), (0.5, "azure.500"), (1, "iris.600")]),
-    "bowl-shadow": ("linear", [(0, "iris.700", 0.55), (1, "iris.700", 0)]),
-    "bowl-sheen": ("linear", [(0, "white", 0.24), (1, "white", 0)]),
-    "stem": ("linear", [(0, "sky.400"), (0.5, "azure.400"), (1, "azure.600")]),
-    "stem-sheen": ("linear", [(0, "white", 0.3), (1, "white", 0)]),
-    "dot": ("radial", [(0, "sun.300"), (0.6, "sun.400"), (1, "sun.500")]),
+SIMPLE = {
+    "stroke": 18.0,
+    "gear": 16.0,
+    "arc": False,
+    "prompt": [(92.0, 94.0), (126.0, 128.0), (92.0, 162.0)],
+    "cursor": (138.0, 182.0, 158.0),
 }
-FLAT = {"bowl": "azure.500", "stem": "azure.400", "dot": "sun.400"}
-TILE = "neutral.950"               # the favicon's tile: the boot screen's background
+GEOMETRY = {"view": VIEW, "centre": (CX, CY), "teeth": TEETH, "body": BODY, "tip": TIP, "foot": FOOT,
+            "crest": CREST, "arc": (ARC_R, ARC_OPEN), "stroke": STROKE, "full": FULL, "simple": SIMPLE}
+
+# Brand colours (tokens.json "brand"): parts other than the cursor, and the cursor.
+SCHEMES = {
+    "dark": ("white", "terminal-green"),
+    "light": ("boot-black", "deep-green"),
+    "mono": ("white", "white"),
+}
+TILE = "boot-black"
 
 
-# --------------------------------------------------------------------------
-# Path data: absolute M, L, C and Z only, so that any consumer can read it
-# --------------------------------------------------------------------------
 def num(value: float) -> str:
     text = f"{value:.2f}".rstrip("0").rstrip(".")
-    return "0" if text in ("", "-0") else text
+    return "0" if text in ("-0", "") else text
 
 
-class Path_:
-    def __init__(self, x: float, y: float):
-        self.parts = [f"M{num(x)} {num(y)}"]
-
-    def line(self, x: float, y: float) -> "Path_":
-        self.parts.append(f"L{num(x)} {num(y)}")
-        return self
-
-    def arc(self, cx: float, cy: float, r: float, start: float, end: float) -> "Path_":
-        """A circular arc from angle start to end (radians; y down, so increasing is clockwise),
-        as cubic Bezier segments of at most a quarter turn each."""
-        count = max(1, math.ceil(abs(end - start) / (math.pi / 2) - 1e-9))
-        step = (end - start) / count
-        k = 4 / 3 * math.tan(step / 4)
-        for i in range(count):
-            a0, a1 = start + i * step, start + (i + 1) * step
-            x0, y0 = cx + r * math.cos(a0), cy + r * math.sin(a0)
-            x1, y1 = cx + r * math.cos(a1), cy + r * math.sin(a1)
-            self.parts.append("C" + " ".join(num(v) for v in (
-                x0 - k * r * math.sin(a0), y0 + k * r * math.cos(a0),
-                x1 + k * r * math.sin(a1), y1 - k * r * math.cos(a1), x1, y1)))
-        return self
-
-    def close(self) -> str:
-        return "".join(self.parts) + "Z"
+def pt(p: tuple[float, float]) -> str:
+    return f"{num(p[0])} {num(p[1])}"
 
 
-def angle(cx: float, cy: float, x: float, y: float) -> float:
-    return math.atan2(y - cy, x - cx)
-
-
-def circle(cx: float, cy: float, r: float) -> str:
-    return Path_(cx, cy - r).arc(cx, cy, r, -math.pi / 2, 1.5 * math.pi).close()
-
-
-def stem_path() -> str:
-    r = STEM / 2
-    x0, x1 = STEM_X, STEM_X + STEM
-    return (Path_(x0 + r, TOP).arc(x0 + r, TOP + r, r, -math.pi / 2, 0).line(x1, BASE - r)
-            .arc(x0 + r, BASE - r, r, 0, math.pi).line(x0, TOP + r)
-            .arc(x0 + r, TOP + r, r, math.pi, 1.5 * math.pi).close())
-
-
-def bowl_path() -> str:
-    """The band between the two circles, right of the cut: outer arc clockwise, inner arc back."""
-    outer = math.sqrt(RADIUS ** 2 - (CUT - CX) ** 2)
-    inner = math.sqrt(INNER ** 2 - (CUT - CX) ** 2)
-    return (Path_(CUT, CY - outer)
-            .arc(CX, CY, RADIUS, angle(CX, CY, CUT, CY - outer), angle(CX, CY, CUT, CY + outer))
-            .line(CUT, CY + inner)
-            .arc(CX, CY, INNER, angle(CX, CY, CUT, CY + inner), angle(CX, CY, CUT, CY - inner))
-            .close())
-
-
-# Where each gradient runs: light from the top left.
-def gradient_geometry() -> dict[str, tuple]:
-    reach = RADIUS * 0.7
-    return {
-        "bowl": (CX - reach, CY - reach, CX + reach, CY + reach),
-        "bowl-shadow": (CUT, CY, CUT + SHADOW_DEPTH, CY),
-        "bowl-sheen": (CX, CY - RADIUS, CX, CY),
-        "stem": (STEM_X, TOP, STEM_X + STEM, BASE),
-        "stem-sheen": (STEM_X, TOP, STEM_X, TOP + 110),
-        "dot": (DOT_X - 0.45 * DOT, CY - 0.45 * DOT, 1.55 * DOT),
-    }
-
-
-# The layers, back to front: (shape, paint, flat colour or None for an overlay).
-def layers() -> list[tuple[str, str, str | None]]:
-    bowl, stem = bowl_path(), stem_path()
-    return [(bowl, "bowl", FLAT["bowl"]), (bowl, "bowl-shadow", None), (bowl, "bowl-sheen", None),
-            (stem, "stem", FLAT["stem"]), (stem, "stem-sheen", None),
-            (circle(DOT_X, CY, DOT), "dot", FLAT["dot"])]
+def polar(r: float, degrees: float) -> tuple[float, float]:
+    """A point at radius r and an angle in degrees, counted from the top, clockwise (screen y down)."""
+    a = math.radians(degrees)
+    return CX + r * math.sin(a), CY - r * math.cos(a)
 
 
 # --------------------------------------------------------------------------
-# Tokens
+# Outlines: every stroke becomes a filled shape (the contract has no strokes)
+# --------------------------------------------------------------------------
+def arc_curves(cx: float, cy: float, r: float, start: float, end: float) -> list[str]:
+    """Cubic curves along a circle from angle `start` to `end` (radians, standard orientation in screen
+    coordinates: x = cx + r cos a, y = cy + r sin a), in pieces of at most 45 degrees."""
+    pieces = max(1, math.ceil(abs(end - start) / (math.pi / 4) - 1e-9))
+    step = (end - start) / pieces
+    k = 4 / 3 * math.tan(step / 4)
+    out = []
+    a = start
+    for _ in range(pieces):
+        b = a + step
+        p0 = (cx + r * math.cos(a), cy + r * math.sin(a))
+        p3 = (cx + r * math.cos(b), cy + r * math.sin(b))
+        c1 = (p0[0] - k * r * math.sin(a), p0[1] + k * r * math.cos(a))
+        c2 = (p3[0] + k * r * math.sin(b), p3[1] - k * r * math.cos(b))
+        out.append(f"C {pt(c1)} {pt(c2)} {pt(p3)}")
+        a = b
+    return out
+
+
+def gear_line(points_per_gap: int = 6) -> list[tuple[float, float]]:
+    """The gear's centre line, a closed polygon: over each tooth, then along the body to the next one."""
+    line = []
+    pitch = 360.0 / TEETH
+    for tooth in range(TEETH):
+        centre = tooth * pitch
+        line.append(polar(BODY, centre - FOOT / 2))
+        line.append(polar(TIP, centre - CREST / 2))
+        line.append(polar(TIP, centre + CREST / 2))
+        line.append(polar(BODY, centre + FOOT / 2))
+        start, end = centre + FOOT / 2, centre + pitch - FOOT / 2
+        for step in range(1, points_per_gap):
+            line.append(polar(BODY, start + (end - start) * step / points_per_gap))
+    return line
+
+
+def offset_closed(line: list[tuple[float, float]], d: float) -> list[tuple[float, float]]:
+    """The closed polygon `line` moved `d` to the left of its direction (mitred corners)."""
+    n = len(line)
+    out = []
+    for i in range(n):
+        prev, here, nxt = line[i - 1], line[i], line[(i + 1) % n]
+        out.append(_mitre(prev, here, nxt, d))
+    return out
+
+
+def _normal(a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy)
+    return -dy / length, dx / length
+
+
+def _mitre(prev, here, nxt, d):
+    n1, n2 = _normal(prev, here), _normal(here, nxt)
+    bx, by = n1[0] + n2[0], n1[1] + n2[1]
+    length = math.hypot(bx, by)
+    bx, by = bx / length, by / length
+    scale = d / max(bx * n1[0] + by * n1[1], 0.2)
+    return here[0] + bx * scale, here[1] + by * scale
+
+
+def polygon(points: list[tuple[float, float]]) -> str:
+    return "M " + pt(points[0]) + " " + " ".join("L " + pt(p) for p in points[1:]) + " Z"
+
+
+def gear_path(width: float) -> str:
+    """The gear's stroke as a ring: the outer outline, then the inner one (fill-rule evenodd)."""
+    line = gear_line()
+    # The centre line runs clockwise on screen; its left is the inside.
+    return polygon(offset_closed(line, -width / 2)) + " " + polygon(offset_closed(line, width / 2))
+
+
+def arc_path(width: float) -> str:
+    """The arc's stroke with round ends: outer arc the long way round, end cap, inner arc back, start cap."""
+    h = width / 2
+    # Standard angles in screen coordinates (y down): the opening is centred on angle 0 (the right).
+    a0, a1 = math.radians(ARC_OPEN), math.radians(360 - ARC_OPEN)
+    outer = arc_curves(CX, CY, ARC_R + h, a0, a1)
+    end = (CX + ARC_R * math.cos(a1), CY + ARC_R * math.sin(a1))
+    cap_end = arc_curves(end[0], end[1], h, a1, a1 + math.pi)
+    inner = arc_curves(CX, CY, ARC_R - h, a1, a0)
+    start = (CX + ARC_R * math.cos(a0), CY + ARC_R * math.sin(a0))
+    cap_start = arc_curves(start[0], start[1], h, a0 + math.pi, a0 + 2 * math.pi)
+    first = (CX + (ARC_R + h) * math.cos(a0), CY + (ARC_R + h) * math.sin(a0))
+    return " ".join(["M " + pt(first), *outer, *cap_end, *inner, *cap_start, "Z"])
+
+
+def round_polyline(points: list[tuple[float, float]], width: float) -> str:
+    """An open polyline's stroke with round ends and mitred bends, as one closed outline."""
+    h = width / 2
+    left = [_side(points, i, h) for i in range(len(points))]
+    right = [_side(points, i, -h) for i in range(len(points))]
+    first, last = points[0], points[-1]
+    a_last = math.atan2(last[1] - points[-2][1], last[0] - points[-2][0])
+    a_first = math.atan2(points[1][1] - first[1], points[1][0] - first[0])
+    parts = ["M " + pt(left[0])]
+    parts += ["L " + pt(p) for p in left[1:]]
+    # Round ends. "Left" here is the normal (-dy, dx), at a + 90 degrees in screen coordinates: the end
+    # cap turns from a + 90 over the tip (a) to a - 90; the start cap from a - 90 over the back to a + 90.
+    parts += arc_curves(last[0], last[1], h, a_last + math.pi / 2, a_last - math.pi / 2)
+    parts += ["L " + pt(p) for p in reversed(right[:-1])]
+    parts += arc_curves(first[0], first[1], h, a_first - math.pi / 2, a_first - 3 * math.pi / 2)
+    parts.append("Z")
+    return " ".join(parts)
+
+
+def _side(points, i, d):
+    """Point i moved d to the left of the polyline (mitred at bends)."""
+    if i == 0:
+        n = _normal(points[0], points[1])
+        return points[0][0] + n[0] * d, points[0][1] + n[1] * d
+    if i == len(points) - 1:
+        n = _normal(points[-2], points[-1])
+        return points[-1][0] + n[0] * d, points[-1][1] + n[1] * d
+    return _mitre(points[i - 1], points[i], points[i + 1], d)
+
+
+def capsule(x0: float, x1: float, y: float, height: float) -> str:
+    """A horizontal bar with fully round ends."""
+    r = height / 2
+    return " ".join(["M " + pt((x0, y - r)), "L " + pt((x1, y - r)),
+                     *arc_curves(x1, y, r, -math.pi / 2, math.pi / 2),
+                     "L " + pt((x0, y + r)),
+                     *arc_curves(x0, y, r, math.pi / 2, 3 * math.pi / 2), "Z"])
+
+
+def parts(spec: dict) -> list[tuple[str, str, bool]]:
+    """(part, path data, cursor?) in the contract's order: gear, arc, prompt, cursor."""
+    out = [("gear", gear_path(spec["gear"]), False)]
+    if spec["arc"]:
+        out.append(("arc", arc_path(spec["stroke"]), False))
+    out.append(("prompt", round_polyline(spec["prompt"], spec["stroke"]), False))
+    x0, x1, y = spec["cursor"]
+    out.append(("cursor", capsule(x0, x1, y, spec["stroke"]), True))
+    return out
+
+
+# --------------------------------------------------------------------------
+# Tokens and files
 # --------------------------------------------------------------------------
 def load_tokens(path: Path = TOKENS) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def colour(tokens: dict, ref: str) -> str:
-    family, _, shade = ref.partition(".")
-    value = tokens["color"][family][shade] if shade else tokens["color"][family]
-    if not (isinstance(value, str) and len(value) == 7 and value.startswith("#")):
-        raise SystemExit(f"tokens.json: color {ref} is not #RRGGBB: {value!r}")
-    return value.upper()
-
-
 def palette(tokens: dict) -> set[str]:
-    """Every colour of the token palette (color.*), as #RRGGBB."""
-    out = set()
-    for value in tokens["color"].values():
-        for v in (value.values() if isinstance(value, dict) else [value]):
-            if isinstance(v, str) and v.startswith("#"):
-                out.add(v.upper())
-    return out
+    """Every colour of the token palette (color.*) and of the brand, as #RRGGBB."""
+    found = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, str) and len(node) == 7 and node.startswith("#"):
+            found.add(node.upper())
+    walk(tokens["color"])
+    walk(tokens["brand"])
+    return found
 
 
-# --------------------------------------------------------------------------
-# SVG
-# --------------------------------------------------------------------------
-def gradient(tokens: dict, name: str) -> str:
-    kind, stops = PAINT[name]
-    geo = gradient_geometry()[name]
-    gid = f"boswas-mark-{name}"
-    if kind == "linear":
-        head = (f'<linearGradient id="{gid}" gradientUnits="userSpaceOnUse" x1="{num(geo[0])}" '
-                f'y1="{num(geo[1])}" x2="{num(geo[2])}" y2="{num(geo[3])}">')
-        tail = "</linearGradient>"
-    else:
-        head = (f'<radialGradient id="{gid}" gradientUnits="userSpaceOnUse" cx="{num(geo[0])}" '
-                f'cy="{num(geo[1])}" r="{num(geo[2])}">')
-        tail = "</radialGradient>"
-    lines = [f"    {head}"]
-    for stop in stops:
-        opacity = f' stop-opacity="{num(stop[2])}"' if len(stop) > 2 else ""
-        lines.append(f'      <stop offset="{num(stop[0])}" stop-color="{colour(tokens, stop[1])}"{opacity}/>')
-    lines.append(f"    {tail}")
-    return "\n".join(lines)
+def brand(tokens: dict, name: str) -> str:
+    value = tokens["brand"][name]
+    if not (isinstance(value, str) and len(value) == 7 and value.startswith("#")):
+        raise SystemExit(f"build_mark: brand colour {name} is not #RRGGBB")
+    return value.upper()
 
 
 def svg_open(description: str) -> str:
@@ -231,45 +290,57 @@ def svg_open(description: str) -> str:
             f"  <!-- {description} -->\n  <!-- {NOTICE} -->\n")
 
 
-def mark_svg(tokens: dict, variant: str) -> str:
-    """variant: "colour", "mono" or "flat"."""
-    description = {
-        "colour": "The Boswas OS mark, full colour.",
-        "mono": "The Boswas OS mark in one colour (white), for recolouring.",
-        "flat": "The Boswas OS mark in solid colours, for small sizes.",
-    }[variant]
-    out = [svg_open(description)]
-    if variant == "colour":
-        out.append("  <defs>\n" + "\n".join(gradient(tokens, name) for name in PAINT) + "\n  </defs>\n")
-    for shape, paint, flat in layers():
-        if variant == "colour":
-            fill = f"url(#boswas-mark-{paint})"
-        elif flat is None:
-            continue                    # shading overlays are part of the colour mark only
-        else:
-            fill = "#FFFFFF" if variant == "mono" else colour(tokens, flat)
-        out.append(f'  <path fill="{fill}" d="{shape}"/>\n')
-    out.append("</svg>\n")
+def shapes(tokens: dict, spec: dict, scheme: str, indent: str = "  ") -> str:
+    ink, cursor = (brand(tokens, name) for name in SCHEMES[scheme])
+    out = []
+    for name, d, is_cursor in parts(spec):
+        rule = ' fill-rule="evenodd"' if name == "gear" else ""
+        out.append(f'{indent}<path fill="{cursor if is_cursor else ink}"{rule} d="{d}"/>\n')
     return "".join(out)
 
 
+def mark_svg(tokens: dict, variant: str) -> str:
+    description, spec, scheme = {
+        "dark": ("The Boswas OS mark, full colour, for dark backgrounds.", FULL, "dark"),
+        "light": ("The Boswas OS mark, full colour, for light backgrounds.", FULL, "light"),
+        "mono": ("The Boswas OS mark in one colour (white), for recolouring.", FULL, "mono"),
+        "flat": ("The simplified Boswas OS mark (47 pixels and less), for dark backgrounds.", SIMPLE, "dark"),
+        "flat-light": ("The simplified Boswas OS mark (47 pixels and less), for light backgrounds.", SIMPLE,
+                       "light"),
+    }[variant]
+    return svg_open(description) + shapes(tokens, spec, scheme) + "</svg>\n"
+
+
+def app_icon_svg(tokens: dict) -> str:
+    """The mark on a boot-black tile with round corners, a thin light edge: the application icon."""
+    return ('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">\n'
+            "  <!-- The Boswas OS application icon: the mark on a boot-black tile. -->\n"
+            f"  <!-- {NOTICE} -->\n"
+            f'  <rect x="2" y="2" width="124" height="124" rx="30" fill="{brand(tokens, TILE)}"/>\n'
+            '  <rect x="2.5" y="2.5" width="123" height="123" rx="29.5" fill="none" stroke="#FFFFFF"'
+            ' stroke-opacity="0.12"/>\n'
+            '  <svg x="22" y="22" width="84" height="84" viewBox="0 0 256 256">\n'
+            f"{shapes(tokens, FULL, 'dark', '    ')}  </svg>\n</svg>\n")
+
+
 def favicon_svg(tokens: dict) -> str:
-    """The flat mark on a 64 x 64 tile; no references of any kind."""
-    shapes = "".join(f'    <path fill="{colour(tokens, flat)}" d="{shape}"/>\n'
-                     for shape, _, flat in layers() if flat is not None)
+    """The simplified mark on a 64 x 64 tile; no references of any kind."""
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Boswas">\n'
             f"  <!-- {NOTICE} -->\n"
-            f'  <rect width="64" height="64" rx="14" fill="{colour(tokens, TILE)}"/>\n'
-            '  <svg x="6" y="6" width="52" height="52" viewBox="0 0 256 256">\n'
-            f"{shapes}  </svg>\n</svg>\n")
+            f'  <rect width="64" height="64" rx="14" fill="{brand(tokens, TILE)}"/>\n'
+            '  <svg x="8" y="8" width="48" height="48" viewBox="0 0 256 256">\n'
+            f"{shapes(tokens, SIMPLE, 'dark', '    ')}  </svg>\n</svg>\n")
 
 
 def outputs(tokens: dict) -> dict[str, str]:
     """Relative path (from the repository root) -> content."""
     return {
-        "desktop/branding/boswas-os-mark.svg": mark_svg(tokens, "colour"),
+        "desktop/branding/boswas-os-mark.svg": mark_svg(tokens, "dark"),
+        "desktop/branding/boswas-os-mark-light.svg": mark_svg(tokens, "light"),
         "desktop/branding/boswas-os-mark-mono.svg": mark_svg(tokens, "mono"),
         "desktop/branding/boswas-os-mark-flat.svg": mark_svg(tokens, "flat"),
+        "desktop/branding/boswas-os-mark-flat-light.svg": mark_svg(tokens, "flat-light"),
+        "desktop/branding/boswas-app-icon.svg": app_icon_svg(tokens),
         "control-plane/dashboard/favicon.svg": favicon_svg(tokens),
     }
 

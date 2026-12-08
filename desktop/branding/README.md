@@ -1,74 +1,55 @@
 # Boswas brand assets
 
-The brand: the Boswas OS mark and the "Boswas OS" wordmark in Inter. They
-are used where the product is named: the boot menu, the installer banner,
-About pages and application icons. The mark alone, without lettering, is on
-the boot screen and is the Start button of the taskbar.
-
-The mark and the interface share one palette. The mark's colours are
-palette colours of Boswas UI (azure, sky and iris, with a sun-coloured dot),
-the Fluent design language with the Prism colours, which lives in
-[`../ui/`](../ui/README.md). The interface of the native Boswas desktop
-(taskbar, Start, window frames, lock and login screens, the boot screen's
-text, the colours of applications) keeps its own roles: its accent is
-iris, not the mark's azure.
+The brand (Boswas OS final logo, concept B4): the Boswas Group gear and arc
+holding a command prompt whose cursor carries the colour of the OS,
+terminal green; the wordmark "BOSWAS OS" in Orbitron. They are used where
+the product is named: the boot screen, the boot menu, the installer banner,
+About pages, the Start button and application icons.
 
 ## The mark
 
-A lowercase **b** built from three shapes, drawn from first principles by
-`tools/build_mark.py` (no tracing, no artwork in between). It follows the
-Fluent principles of the desktop: rounded geometry, light from the top
-left, and depth through layering and a soft shadow.
-
-* **The stem:** a tall pane with fully rounded ends, in front.
-* **The bowl:** a round band behind the stem, cut clear of it by a gap.
-  The stem casts a soft shadow on the bowl where they meet.
-* **The dot:** a warm point of light in the counter. It is the dot of the
-  first Boswas OS logo (see [History](#history)), now in `sun`.
-
-**Construction.** The view box is 256 by 256, y down.
+Four parts, drawn from first principles by `tools/build_mark.py` (no
+tracing, no artwork in between), each a filled outline (the format has no
+strokes), in a 256 by 256 view box, y down, centre (128, 128):
 
 | Part | Geometry |
 |------|----------|
-| Stem | x 42 to 84, y 10 to 246: 42 wide, ends rounded by 21 |
-| Bowl | centre (128, 160), outer radius 86, band 40 (inner radius 46), cut at x = 94 |
-| Gap | 10 between the stem and the bowl |
-| Dot | centre (134, 160), radius 18: centred in the open counter, between the cut and the band |
-| Ink | x 42 to 214, y 10 to 246: a margin of 10 above and below, centred across |
+| Gear | An outline of eight teeth. Its centre line runs on the body circle (radius 92) and over each tooth (radius 112); a tooth is 28 degrees wide at its foot and 18 at its tip; the stroke is 12 wide, so the ink reaches radius 118, 10 from every edge. A ring (fill-rule evenodd) |
+| Arc | The "C" of the Boswas Group mark: radius 56, stroke 12, round ends, open on the right between -52 and +52 degrees |
+| Prompt | ">": from (100, 104) to the tip (124, 128) and back to (100, 152), stroke 12, round ends |
+| Cursor | "_": a bar from x 140 to 178 on y 150, 12 high, round ends. It runs out through the arc's opening |
 
-The bowl's bottom sits on the baseline (y 246). The stem's left edge is
-the bowl's leftmost point, so the stem hides the bowl's left side.
+The parts keep clear of each other: the arc stays 16 inside the gear, the
+prompt inside the arc, the cursor clear of the prompt and of the arc's
+lower end (the tests hold these). **The simplified mark** (`-flat`), for 47
+pixels and less: the arc drops out, the gear's stroke is 16 and the prompt
+and cursor grow (stroke 18). Use it for the Start button, favicons and
+small icons.
 
-**Colours.** These are `desktop/ui/tokens.json` palette colours, read by
-the generator. No colour is written in the generator itself.
+**Colours** (`brand` in `desktop/ui/tokens.json`, read by the generator):
 
-| Part | Full colour | Flat |
-|------|-------------|------|
-| Stem | `sky.400` to `azure.400` to `azure.600`, top to bottom, with a white sheen (30 % to 0) over its top | `azure.400` |
-| Bowl | `azure.400` to `azure.500` to `iris.600`, top left to bottom right, with a white sheen (24 % to 0) over its upper half | `azure.500` |
-| Shadow of the stem on the bowl | `iris.700`, 55 % to 0 across 24 units from the cut | (none) |
-| Dot | radial: `sun.300` (its lit top left) to `sun.400` to `sun.500` | `sun.400` |
-| Mono | every part `#FFFFFF`, recoloured with `data-fill` | |
+| Name | Hex | Use |
+|------|-----|-----|
+| Boot black | `#0A0A0A` | Backgrounds: the boot screen, the app icon's tile |
+| White | `#FFFFFF` | The mark and text on dark |
+| Terminal green | `#4ADE80` | The cursor on dark; the accent of the dark interface |
+| Deep green | `#15803D` | The cursor on light, so it stays visible; the accent of the light interface |
+| Signal grey | `#A8A8A8` | "OS" in the wordmark, captions |
 
-**Clear space.** Keep free space at least as wide as the stem (42 units at
-256, a sixth of the mark's height) on every side of the ink. Nothing else
-may enter it: no text, no edge and no other mark. The 256 box itself holds
-10 units above and below the ink and 42 left and right of it.
+On dark backgrounds the gear, arc and prompt are white and the cursor
+terminal green (`boswas-os-mark.svg`); on light ones they are boot black
+and the cursor deep green (`-light.svg`). `-mono.svg` is every part in
+white, for recolouring. **Clear space**: one gear tooth on every side.
 
-**Minimum size.** The full-colour mark: 24 pixels high (the taskbar). The
-flat mark (`boswas-os-mark-flat.svg`): 16 pixels; at that size the gap is
-still half a pixel and the dot two pixels across. Below 16 pixels, use the
-flat mark on a tile, like the dashboard favicon.
+**Do not:** rotate the gear (an animation reveals it, it never spins), turn
+the gear green, stretch the mark, or set it in another shape.
 
-**Backgrounds.** The full-colour and flat marks work on dark and light
-backgrounds alike (the boot screen's `neutral.950`, white). On a
-photograph or a coloured background, use the mono mark in white or in a
-colour of the palette.
-
-**Do not:** rotate or skew the mark; recolour single parts; close the gap
-between the stem and the bowl; put the mark in a circle; or set the mark
-in a 2x2 grid or a tilted window. It must never look like another
-company's logo.
+**The wordmark** is "BOSWAS" in Orbitron SemiBold, white, and "OS" in
+Orbitron Regular, signal grey, tracked +8 % (`tools/build_wordmarks.py`;
+Orbitron is in `../fonts/orbitron/`, SIL OFL 1.1). `wordmark-boswas-os-cursor.svg`
+adds the terminal-green cursor after "OS". **The horizontal lockup**
+(`login-logo.svg`) places the wordmark 0.24 of the mark's ink to its
+right, 0.36 of the ink high, centred on it.
 
 ## Generated assets
 
@@ -77,43 +58,38 @@ that generates them instead.
 
 | Asset | Generated by | Content |
 |-------|--------------|---------|
-| `boswas-os-mark.svg` | `tools/build_mark.py` | The mark in full colour, transparent background |
-| `boswas-os-mark-mono.svg` | `tools/build_mark.py` | The same three shapes in one colour (white), for recolouring |
-| `boswas-os-mark-flat.svg` | `tools/build_mark.py` | The same three shapes in solid colours, for small sizes |
-| `../../control-plane/dashboard/favicon.svg` | `tools/build_mark.py` | The flat mark on a `neutral.950` tile (64 by 64, corners 14), with no references (the dashboard's tests forbid `href` and `url()`) |
-| `wordmark-boswas-os.svg` | `tools/build_wordmarks.py` | Boswas OS |
-| `wordmark-boswas.svg` | `tools/build_wordmarks.py` | Boswas |
+| `boswas-os-mark.svg` | `tools/build_mark.py` | The mark for dark backgrounds: white, the cursor terminal green |
+| `boswas-os-mark-light.svg` | `tools/build_mark.py` | The mark for light backgrounds: boot black, the cursor deep green |
+| `boswas-os-mark-mono.svg` | `tools/build_mark.py` | The four parts in white, for recolouring |
+| `boswas-os-mark-flat.svg`, `boswas-os-mark-flat-light.svg` | `tools/build_mark.py` | The simplified mark (no arc, a larger prompt), for 47 pixels and less |
+| `boswas-app-icon.svg` | `tools/build_mark.py` | The application icon: the mark on a boot-black tile (128, corners 30) |
+| `../../control-plane/dashboard/favicon.svg` | `tools/build_mark.py` | The simplified mark on a boot-black tile (64 by 64, corners 14), with no references (the dashboard's tests forbid `href` and `url()`) |
+| `wordmark-boswas-os.svg` | `tools/build_wordmarks.py` | BOSWAS OS ("OS" signal grey) |
+| `wordmark-boswas-os-cursor.svg` | `tools/build_wordmarks.py` | BOSWAS OS_ (the terminal-green cursor) |
+| `wordmark-boswas.svg` | `tools/build_wordmarks.py` | BOSWAS |
 | `wordmark-os.svg` | `tools/build_wordmarks.py` | OS |
 
-**Format of `boswas-os-mark.svg`.** This is a contract: the Boswas Prism icon
-generator (`../icons/tools/build_prism.py`) reads the file to draw the
-logo icons, and the tests in `tests/` hold it.
+**Format of the mark files.** This is a contract: the Boswas Prism icon
+generator (`../icons/tools/build_prism.py`) and the boot screen's build
+(`packages/boswas-bootsplash/build.rs`) read them, and the tests in
+`tests/` hold it.
 
 * `viewBox="0 0 256 256"`, width and height 256.
-* A `<defs>` holding only `<linearGradient>` and `<radialGradient>`
-  elements. Each uses `gradientUnits="userSpaceOnUse"` and explicit
-  coordinates (`x1 y1 x2 y2`, or `cx cy r`). Their ids start with
-  `boswas-mark-`. Their stops have `offset`, `stop-color="#RRGGBB"` and an
-  optional `stop-opacity`.
-* Then only `<path>` elements, back to front: bowl, its shadow, its sheen,
-  stem, its sheen, dot. Their attributes are `d`, and `fill` (`url(#id)`
-  or `#RRGGBB`). The path data is absolute `M`, `L`, `C` and `Z` only.
-* No transforms, styles, strokes, images or text.
+* Only `<path>` elements, in the order gear, arc, prompt, cursor (the
+  simplified mark: gear, prompt, cursor). Their attributes are `d`, `fill`
+  (`#RRGGBB`) and, for the gear, `fill-rule="evenodd"`. The path data is
+  absolute `M`, `L`, `C` and `Z` only.
+* No gradients, transforms, styles, strokes, images or text.
 
-The mono and flat files have the same paths without the shading overlays
-(bowl, stem, dot).
+**How the wordmarks are set.** In Orbitron SemiBold ("BOSWAS") and Regular
+("OS"), from `../fonts/orbitron/static/`, spaced with the font's own
+kerning and +0.08 em of tracking, drawn at 1000 units to the em and
+converted to outlines, so they need no font at render time. They are
+cropped to the ink, from the cap height to the baseline.
 
-**How the wordmarks are set.** They are set in Inter SemiBold, the
-interface's typeface. The source is `Inter-SemiBold.otf` from the Debian
-package `fonts-inter`. The letters are spaced with Inter's own kerning
-(its GPOS `kern` pairs) and -0.01 em of tracking, drawn at 1000 units to
-the em, and converted to outlines, so they need no font at render time.
-They are cropped to the ink: from the cap height to the baseline, with the
-overshoot of round letters.
-
-Wordmarks and the mono mark are white on transparent. Composed artwork
-references them with `<image href=... data-fill="#RRGGBB">`, and the colour
-mark with plain `<image href=...>`. `build/scripts/inline-svg.py` inlines
+One-colour art (`wordmark-boswas.svg`, `wordmark-os.svg`, the mono mark) is
+white on transparent and is referenced with `<image href=... data-fill="#RRGGBB">`;
+the colour mark and the two-colour wordmarks with plain `<image href=...>`. `build/scripts/inline-svg.py` inlines
 (and recolours) them, because Qt (KDE icons, the About page) cannot follow
 external SVG references, and the Boswas shell's icon loader never follows
 them. Composed artwork shows the mark in a square box (the mark's own
@@ -133,7 +109,7 @@ check that.
 | File | Used for |
 |------|----------|
 | `boswas-mark.svg` | The `boswas-logo` icon in the hicolor theme: the mark alone, without a tile. The fallback for the taskbar's Start button, which takes `boswas-logo` from the icon theme first (Boswas Prism draws its own) |
-| `boswas-about-logo.svg` | The mark on a dark tile (`neutral.800` to `neutral.950`, an `azure.500` glow, a white edge). It was the logo of the About page of Plasma's System Settings; the file that named it (`kcm-about-distrorc`) is gone (ADR-0042). The picture is still installed as `/usr/share/boswas/branding/boswas-about-logo.svg` and nothing in the tree uses it: Control Center > About Boswas OS draws the mark itself (`/usr/share/boswas/branding/boswas-os-mark.svg`, 72 pixels) |
+| `boswas-about-logo.svg` | The mark on a dark tile (`neutral.900` to boot black, a faint terminal-green glow, a white edge). It was the logo of the About page of Plasma's System Settings; the file that named it (`kcm-about-distrorc`) is gone (ADR-0042). The picture is still installed as `/usr/share/boswas/branding/boswas-about-logo.svg` and nothing in the tree uses it: Control Center > About Boswas OS draws the mark itself (`/usr/share/boswas/branding/boswas-os-mark.svg`, 72 pixels) |
 | `boot-splash.svg` | Live/installer ISO boot menu (GRUB, 800x600): the mark and the wordmark on `neutral.950` with a bloom of azure and iris, the version in Inter, and the panel the menu is drawn in (y 282 to 532) |
 | `boswas-os-mark.svg` | The boot screen: `packages/boswas-bootsplash` rasterises the mark at build time ([README](../../packages/boswas-bootsplash/README.md)). The boot screen shows no wordmark (ADR-0038) |
 | `login-logo.svg` | The horizontal lockup, white wordmark (see [Boot and login](#boot-and-login)) |
@@ -178,8 +154,9 @@ Plasma.
 
 ## Typography
 
-* **Brand lettering** (Boswas OS, Boswas, OS) is set in **Inter
-  SemiBold**, from the outlined wordmarks.
+* **Brand lettering** (BOSWAS OS, BOSWAS, OS) and display headings are
+  set in **Orbitron**, SemiBold and Regular, tracked +8 %; artwork uses
+  the outlined wordmarks.
 * **Secondary text** in artwork (versions, "Installer") is set in Inter,
   with Lato as the fallback. The ISO build renders it with `rsvg-convert`
   in the build container, which has both fonts.
@@ -187,14 +164,12 @@ Plasma.
   screens with their clock, the boot screen, the Boswas applications)
   uses Inter, with Noto Sans, Lato and DejaVu Sans as fallbacks
   (`type.family` in `../ui/tokens.json`).
-* **Orbitron** (`../fonts/orbitron/`, SIL OFL 1.1) was the lettering of
-  the first wordmarks. No artwork uses it any more. `boswas-branding`
-  still installs its six static weights in
-  `/usr/share/fonts/truetype/orbitron/`, unmodified, with the licence.
-  `type.display-family` still names it, and it is the boot screen's build
-  fallback when Inter is missing. Debian does not package Orbitron.
-  "Orbitron" is a Reserved Font Name, so a modified version must not use
-  that name.
+* **Orbitron** (`../fonts/orbitron/`, SIL OFL 1.1) is the brand's display
+  typeface again (the final logo). `boswas-branding` installs its six
+  static weights in `/usr/share/fonts/truetype/orbitron/`, unmodified,
+  with the licence; `type.display-family` names it. Debian does not
+  package Orbitron. "Orbitron" is a Reserved Font Name, so a modified
+  version must not use that name.
 * **The Control Plane dashboard** uses the system UI font: its
   Content-Security-Policy and tests allow no web fonts.
 
@@ -226,8 +201,11 @@ originals stay in `source/` for reference:
 | `source/boswas-os-logo.png` | The first Boswas OS logo, as supplied by Boswas Group |
 | `source/boswas-group-logo.png`, `source/boswas-group-wordmark.png` | The Boswas Group logo and wordmark. They were used in artwork before the Boswas OS logo |
 
-The new mark keeps that logo's idea (a stem, a round bowl and a dot) and
-draws it again in geometry and in the interface's palette.
+The second mark (3.0~alpha1, until December 2026) kept that logo's idea (a
+stem, a round bowl and a dot) in the interface's blue palette. The final
+logo (concept B4) replaces it with the Boswas Group gear and arc and a
+command prompt, in boot black, white and terminal green: the mark of an OS
+made for people who work in a terminal as much as in windows.
 
 ## Earlier brand palette
 

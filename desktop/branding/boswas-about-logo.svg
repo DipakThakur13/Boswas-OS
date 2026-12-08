@@ -2,15 +2,15 @@
   <title>Boswas OS logo tile (About this system)</title>
   <!-- Source: inlined into a self-contained SVG by build/scripts/inline-svg.py.
        The page prints the OS name next to the logo, so the tile carries the mark only.
-       Colours: Boswas UI tokens (neutral.800 to neutral.950, an azure.500 glow, a white edge). -->
+       Colours: brand and Boswas UI tokens (neutral.900 to boot black, a faint terminal-green glow, a white edge). -->
   <defs>
     <linearGradient id="boswas-about-tile" gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="248" y2="248">
-      <stop offset="0" stop-color="#2C2B32"/>
-      <stop offset="1" stop-color="#18171C"/>
+      <stop offset="0" stop-color="#201F25"/>
+      <stop offset="1" stop-color="#0A0A0A"/>
     </linearGradient>
     <radialGradient id="boswas-about-glow" gradientUnits="userSpaceOnUse" cx="140" cy="150" r="120">
-      <stop offset="0" stop-color="#2F7FF0" stop-opacity="0.26"/>
-      <stop offset="1" stop-color="#2F7FF0" stop-opacity="0"/>
+      <stop offset="0" stop-color="#4ADE80" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#4ADE80" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="boswas-about-edge" gradientUnits="userSpaceOnUse" x1="0" y1="8" x2="0" y2="248">
       <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.16"/>
