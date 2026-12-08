@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  Boswas OS: a command as root that an AI agent asked for (ADR-0078).
+
+  pkexec picks this action for /usr/libexec/boswas/agent-root. The prompt
+  shows the whole command line; the administrator's password is asked every
+  time (auth_admin: never kept, so one approval never lets the next command
+  through). Remote and inactive sessions get nothing. The helper checks the
+  device policy (/etc/boswas/agents.conf ROOT_COMMANDS) again as root.
+-->
+<policyconfig>
+  <vendor>Boswas OS</vendor>
+  <icon_name>boswas-logo</icon_name>
+
+  <action id="com.boswas.agent.root-command">
+    <description>Run a command as administrator for an AI agent</description>
+    <message>An AI agent asks to run this command as administrator: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-root</annotate>
+  </action>
+</policyconfig>

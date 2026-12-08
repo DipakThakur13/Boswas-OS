@@ -119,6 +119,26 @@ starts `boswas-switch-greeter@N.service` (N 1 to 4; `LOCKED` when four
 login screens run): a second greetd on the next free virtual terminal. A
 slot whose login screen failed is reset first.
 
+## Commands as root for AI agents: `agent-root` (ADR-0078)
+
+`/usr/libexec/boswas/agent-root` runs one command as root that an AI agent
+asked for through the Boswas Agent Connector (`boswas mcp`,
+`run_root_command`) and the person allowed. It is the one program of the
+package that runs a command it did not choose itself, and is kept apart from
+`sysops` (nothing else imports it; the safety tests check that, its single
+`Popen` and its polkit action):
+
+| Property | How |
+|----------|-----|
+| Authorisation | Its own polkit action, `com.boswas.agent.root-command`: the administrator's password **every time** (`auth_admin`, never kept), and the prompt shows the whole command line; remote and inactive sessions get nothing |
+| Policy | `/etc/boswas/agents.conf`: `AGENTS="allow"` and `ROOT_COMMANDS="allow"` are checked again as root; anything else refuses (exit 77) |
+| The command | A program and its arguments, never a shell line: an absolute path, or a name found in `/usr/sbin`, `/usr/bin`, `/sbin`, `/bin`; at most 64 arguments of 4096 bytes, no NUL |
+| How it runs | Standard input `/dev/null`, a fixed environment (`PATH`, `LANG=C.UTF-8`, `HOME=/root`, `DEBIAN_FRONTEND=noninteractive`), in `/`, in its own process group, at most 30 minutes; output kept to 256 KiB each |
+| Audit | One line in `/var/log/boswas/sysops.log` per run (operation `agent-root`, the uid, the command, the exit code or the refusal) |
+
+Turning it off for a device: `ROOT_COMMANDS="deny"` in
+`/etc/boswas/agents.conf`; `AGENTS="read"` or `"deny"` limits agents further.
+
 ## Flatpak remotes
 
 No Flatpak remote is enabled by default. `flatpak-remote-enable flathub` adds

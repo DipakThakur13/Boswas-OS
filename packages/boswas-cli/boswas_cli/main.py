@@ -18,7 +18,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-from . import JSON_SCHEMA, __version__, checks, hwreport, identity, system
+from . import JSON_SCHEMA, __version__, agents, checks, hwreport, identity, system
 
 EXIT_OK, EXIT_CHECK_FAILED, EXIT_USAGE, EXIT_UNAVAILABLE, EXIT_SOFTWARE = 0, 1, 2, 69, 70
 
@@ -239,6 +239,40 @@ def _unavailable(feature: str, phase: str):
     return handler
 
 
+def cmd_mcp(args) -> int:
+    """The Boswas Agent Connector: an MCP server on standard input and output (ADR-0078)."""
+    from . import mcp
+    return mcp.serve()
+
+
+_LEVEL_WORDS = {
+    "off": "Off: AI agents get nothing from this device.",
+    "read": "Read: AI agents may read this device's state and open applications and Settings; nothing changes "
+            "the system.",
+    "admin": "Admin: AI agents may also ask to change the system; each change asks for the administrator's "
+             "password and shows what will run.",
+}
+
+
+def cmd_agents(args) -> int:
+    """`boswas agents [status|off|read|admin]`: what AI agents may do here (ADR-0078)."""
+    if args.level != "status":
+        agents.choose(os.environ, args.level)
+    access = agents.access(os.environ)
+    lines = [_LEVEL_WORDS[access.level]]
+    if access.level != access.chosen:
+        lines.append(f"You chose {access.chosen}; this device's policy allows at most {access.allowed}.")
+    if access.level == "admin":
+        lines.append("Commands as root: " + ("allowed, each with the administrator's password." if access.root_commands
+                                             else "not allowed by this device's policy."))
+    if access.level != "off":
+        lines.append("Connect an agent: claude mcp add boswas -- boswas mcp (Claude Code); "
+                     "\"mcpServers\": {\"boswas\": {\"command\": \"boswas\", \"args\": [\"mcp\"]}} (Gemini CLI); "
+                     "[mcp_servers.boswas] command = \"boswas\", args = [\"mcp\"] (Codex).")
+    _emit(args, "agents", {"access": access.to_dict()}, "\n".join(lines))
+    return EXIT_OK
+
+
 # --- argument parsing -----------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -260,6 +294,9 @@ def build_parser() -> argparse.ArgumentParser:
     add("info", cmd_info, "show OS identity, build and device summary")
     add("status", cmd_status, "run all local posture checks")
     add("version", cmd_version, "show the boswas CLI version")
+    ag = add("agents", cmd_agents, "what AI agents may do on this device: off, read or admin")
+    ag.add_argument("level", nargs="?", default="status", choices=("status", "off", "read", "admin"))
+    add("mcp", cmd_mcp, "the Boswas Agent Connector: an MCP server for AI agents (stdin/stdout)")
     hw = add("hwreport", cmd_hwreport, "hardware certification report (JSON, Markdown, HTML)")
     hw.add_argument("-o", "--output", metavar="DIR",
                     help="write the report as JSON, Markdown and HTML files into DIR")

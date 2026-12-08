@@ -464,6 +464,16 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **AI agents: the Boswas Agent Connector** ([ADR-0078](docs/architecture/decisions.md#adr-0078-ai-agents-on-boswas-os-the-boswas-agent-connector)):
+  `boswas mcp`, a Model Context Protocol server that Claude Code, Gemini
+  CLI, Codex and other agents connect to with one line, with tools for
+  the device's state, the hardware report, applications, the journal,
+  opening applications and Settings, and, with admin access, boswas-sysops'
+  operations and commands as root (`agent-root`): each asks for the
+  administrator's password, a root command every time with the whole
+  command shown. Off until the person runs `boswas agents read` or
+  `admin`; `/etc/boswas/agents.conf` is the device's limit. No secret is
+  handed to an agent; every call is recorded for the person.
 - **A search box on the taskbar, and DuckDuckGo for the web** ([ADR-0077](docs/architecture/decisions.md#adr-0077-a-search-box-on-the-taskbar-and-duckduckgo-for-the-web)):
   a search box beside Start, as Windows 11 has (a search button on small
   screens; Personalization > Taskbar > Search: box, icon only or hidden),

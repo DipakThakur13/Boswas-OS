@@ -179,6 +179,17 @@ it when it starts.
   "unknown") and sends nothing anywhere; the default printer is the
   user's own choice (`~/.cups/lpoptions`). Scanner saves where the user
   saves. Security keys and smart cards are listed without serial numbers.
+- **AI agents** (ADR-0078): nothing of the device reaches an AI agent
+  unless the person turns the Boswas Agent Connector on
+  (`boswas agents read` or `admin`), installs an agent (Claude Code,
+  Gemini CLI, Codex...) and connects it. What the connector's tools return
+  (the device's state, the hardware report without serial numbers, the
+  applications, journal lines) then goes to that agent's vendor under the
+  vendor's terms. No tool hands over a secret (no recovery key, no
+  password). The person's record of every call is
+  `~/.local/state/boswas/agent-calls.jsonl`; admin operations and root
+  commands are in `/var/log/boswas/sysops.log`. An organisation can limit
+  or forbid it in `/etc/boswas/agents.conf`.
 - **Search** (ADR-0077): Start's search, also from the taskbar's search
   box, is local; nothing typed leaves the computer while typing, unlike
   Windows' search, which sends it to Bing. Only when the person chooses

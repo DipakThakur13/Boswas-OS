@@ -1,0 +1,11 @@
+#!/usr/bin/python3 -IB
+"""A command as root for an AI agent, allowed by the person. Started only as
+`pkexec /usr/libexec/boswas/agent-root -- PROGRAM [ARGUMENTS...]` by `boswas mcp`; see boswas-sysops(8)."""
+
+import sys
+
+sys.path.insert(0, "/usr/lib/boswas/python")
+
+from boswas_sysops.agentroot import main  # noqa: E402
+
+sys.exit(main())

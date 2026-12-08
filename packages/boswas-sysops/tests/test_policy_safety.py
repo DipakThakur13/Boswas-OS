@@ -26,7 +26,7 @@ from boswas_sysops.cli import OPERATIONS  # noqa: E402
 PACKAGE = Path(__file__).resolve().parents[1]
 CODE = sorted((PACKAGE / "boswas_sysops").glob("*.py"))
 SCRIPT = PACKAGE / "bin" / "sysops"
-SCRIPTS = [SCRIPT, PACKAGE / "bin" / "disk-encryption"]
+SCRIPTS = [SCRIPT, PACKAGE / "bin" / "disk-encryption", PACKAGE / "bin" / "agent-root"]
 ALL = CODE + SCRIPTS
 TESTS = sorted((PACKAGE / "tests").glob("*.py"))
 DATA = [PACKAGE / "data" / "com.boswas.sysops.policy", PACKAGE / "data" / "apps.conf",
@@ -142,11 +142,13 @@ class SafetyTest(unittest.TestCase):
                     [node.module or ""] if isinstance(node, ast.ImportFrom) and node.level == 0 else []
                 if any(name.split(".")[0] == "subprocess" for name in names):
                     users.append(rel(path))
-        self.assertEqual(users, ["boswas_sysops/runner.py"])
+        # agent-root (ADR-0078) is the one other: it runs the command an AI agent asked for, after the
+        # administrator allowed it in polkit's prompt; test_agent_root_is_kept_apart keeps it narrow.
+        self.assertEqual(users, ["boswas_sysops/agentroot.py", "boswas_sysops/runner.py"])
 
     def test_no_shell_no_evaluation_no_forbidden_calls(self):
         for path in ALL:
-            in_runner = path.name == "runner.py"
+            in_runner = path.name in ("runner.py", "agentroot.py")
             for node in ast.walk(tree(path)):
                 if isinstance(node, ast.keyword) and node.arg == "shell":
                     self.fail(f"{rel(path)}:{node.value.lineno} passes shell=")
@@ -159,6 +161,39 @@ class SafetyTest(unittest.TestCase):
                     modules = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
                     for module in modules:
                         self.assertNotIn(module.split(".")[0], FORBIDDEN_MODULES, f"{rel(path)} imports {module}")
+
+    def test_agent_root_is_kept_apart(self):
+        # The operations of boswas-sysops never reach agent-root's arbitrary command: nothing imports it but
+        # its own program, /usr/libexec/boswas/agent-root, which pkexec starts under its own polkit action.
+        for path in ALL:
+            if path.name in ("agentroot.py", "agent-root"):
+                continue
+            source = path.read_text(encoding="utf-8")
+            self.assertNotIn("agentroot", source, rel(path))
+        source = (PACKAGE / "boswas_sysops" / "agentroot.py").read_text(encoding="utf-8")
+        parsed = ast.parse(source)
+        calls = [n for n in ast.walk(parsed) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                 and isinstance(n.func.value, ast.Name) and n.func.value.id == "subprocess"]
+        self.assertEqual([c.func.attr for c in calls], ["Popen"], "one place starts the command")
+        keywords = {k.arg: ast.unparse(k.value) for k in calls[0].keywords}
+        self.assertEqual(ast.unparse(calls[0].args[0]), "argv", "a list, never a shell line")
+        self.assertEqual(keywords["stdin"], "subprocess.DEVNULL")
+        self.assertEqual(keywords["env"], "dict(ENVIRONMENT)")
+        self.assertEqual(keywords["cwd"], "'/'")
+        self.assertNotIn("shell", keywords)
+        program = (PACKAGE / "bin" / "agent-root").read_text(encoding="utf-8")
+        self.assertTrue(program.startswith("#!/usr/bin/python3 -IB\n"))
+        # Its polkit action: the administrator every time, nothing for remote or inactive sessions.
+        import xml.etree.ElementTree as ET
+        policy = ET.parse(PACKAGE / "data" / "com.boswas.agent.policy").getroot()
+        actions = policy.findall("action")
+        self.assertEqual([a.get("id") for a in actions], ["com.boswas.agent.root-command"])
+        defaults = actions[0].find("defaults")
+        self.assertEqual((defaults.findtext("allow_any"), defaults.findtext("allow_inactive"),
+                          defaults.findtext("allow_active")), ("no", "no", "auth_admin"))
+        annotations = {a.get("key"): a.text for a in actions[0].findall("annotate")}
+        self.assertEqual(annotations, {"org.freedesktop.policykit.exec.path": "/usr/libexec/boswas/agent-root"})
+        self.assertIn("$(command_line)", actions[0].findtext("message"), "the prompt shows the command")
 
     def test_runner_checks_every_command(self):
         source = (PACKAGE / "boswas_sysops" / "runner.py").read_text(encoding="utf-8")

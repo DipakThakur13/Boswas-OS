@@ -27,6 +27,8 @@ boswas-status [--json]     # = boswas status
 | `boswas update status` | Update channel, repository, automatic security updates, package list age |
 | `boswas version` | CLI version |
 | `boswas hwreport [-o DIR] [--include-serials] [--checklist]` | The hardware certification report of this computer (ADR-0072): see [below](#boswas-hwreport-hardware-report) |
+| `boswas agents [status\|off\|read\|admin]` | What AI agents may do on this device (ADR-0078): see [below](#ai-agents-boswas-agents-and-boswas-mcp) |
+| `boswas mcp` | The Boswas Agent Connector: an MCP server on standard input and output, which an AI agent starts (ADR-0078) |
 | `boswas app list` | Reserved for the Boswas Store (Milestone 6). Exits 69 |
 | `boswas winapp ...` | Runs `boswas-winapp ...` (passes `--json`). Exits 69 if `boswas-compat` is not installed |
 
@@ -198,6 +200,46 @@ file no one else may write) or, on an unmanaged device, of
 | The required agent's unit is installed and active | PASS |
 | Required, but not installed, not active, an invalid name, or an untrusted managed file | FAIL: the device is `NON_COMPLIANT` |
 | systemd is not running | UNKNOWN |
+
+## AI agents: `boswas agents` and `boswas mcp`
+
+AI agents (Claude Code, Gemini CLI, Codex and any other MCP client) work with
+Boswas OS through the **Boswas Agent Connector**, `boswas mcp`, a Model
+Context Protocol server the agent starts as the person who runs it
+(ADR-0078). It is **off until the person turns it on**:
+
+| Command | Effect |
+|---------|--------|
+| `boswas agents` | What agents may do now, and how to connect one |
+| `boswas agents off` | Nothing: every tool is refused |
+| `boswas agents read` | Read the device's state (status, hardware, applications, the journal) and open applications and Settings pages; nothing changes the system |
+| `boswas agents admin` | Also ask to change the system: `admin_operation` (boswas-sysops' operations) and `run_root_command` (a command as root). Each asks for the administrator's password in the desktop's prompt, which shows what will run; a root command asks every time |
+
+The choice is kept in `~/.config/boswas/agents.json`. The device policy
+`/etc/boswas/agents.conf` (`AGENTS="allow|read|deny"`,
+`ROOT_COMMANDS="allow|deny"`) is the most anyone may choose there; an
+organisation sets it (later also from the Control Plane).
+
+Connecting an agent (each needs its own account with its vendor, and sends
+what the tools return to that vendor):
+
+    claude mcp add boswas -- boswas mcp                 # Claude Code
+    # Gemini CLI, ~/.gemini/settings.json:
+    "mcpServers": {"boswas": {"command": "boswas", "args": ["mcp"]}}
+    # Codex, ~/.codex/config.toml:
+    [mcp_servers.boswas]
+    command = "boswas"
+    args = ["mcp"]
+
+The tools: `system_info`, `system_status`, `hardware_report` (no serial
+numbers), `list_applications`, `read_log` (at most 500 lines, a unit, a
+priority), `open_application`, `open_settings`; with admin access
+`admin_operation` and `run_root_command`. No tool hands an agent a secret:
+`recovery-key-show` and `realm-join` and the `--key-on-stdin` form are
+refused (the person does those in Settings). Every call (tool, arguments,
+outcome; never its output) is kept for the person in
+`~/.local/state/boswas/agent-calls.jsonl`; every admin operation and root
+command is also a line of `/var/log/boswas/sysops.log`.
 
 ## `boswas hwreport` (hardware report)
 

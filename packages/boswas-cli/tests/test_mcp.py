@@ -1,0 +1,229 @@
+"""The Boswas Agent Connector (`boswas mcp`) and the access switch (`boswas agents`), ADR-0078.
+
+No program runs: a stand-in records what would be started (pkexec, gio, journalctl)."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from boswas_cli import agents, main, mcp  # noqa: E402
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name) / "home"
+        self.home.mkdir()
+        self.policy = Path(self.tmp.name) / "agents.conf"
+        self.environ = {"HOME": str(self.home), "XDG_DATA_DIRS": str(Path(self.tmp.name) / "share")}
+        self.started: list[list[str]] = []
+        self.answer = (0, "", "")
+
+    def run_program(self, argv, timeout):
+        self.started.append(argv)
+        return self.answer
+
+    def connector(self) -> mcp.Connector:
+        return mcp.Connector(self.environ, run=self.run_program, policy_path=str(self.policy))
+
+    def call(self, name, arguments=None):
+        reply = self.connector().handle({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                                         "params": {"name": name, "arguments": arguments or {}}})
+        result = reply["result"]
+        return result["isError"], result["content"][0]["text"]
+
+
+class AccessTest(Case):
+    def test_off_until_the_person_turns_it_on(self):
+        self.assertEqual(agents.access(self.environ, str(self.policy)).level, "off")
+        path = agents.choose(self.environ, "read")
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        self.assertEqual(agents.access(self.environ, str(self.policy)).level, "read")
+        agents.choose(self.environ, "admin")
+        access = agents.access(self.environ, str(self.policy))
+        self.assertEqual((access.level, access.root_commands), ("admin", True))
+        with self.assertRaises(ValueError):
+            agents.choose(self.environ, "root")
+
+    def test_the_device_policy_is_the_most_anyone_may_choose(self):
+        agents.choose(self.environ, "admin")
+        self.policy.write_text('AGENTS="read"\n')
+        self.assertEqual(agents.access(self.environ, str(self.policy)).level, "read")
+        self.policy.write_text('AGENTS="deny"\n')
+        self.assertEqual(agents.access(self.environ, str(self.policy)).level, "off")
+        self.policy.write_text('AGENTS="allow"\nROOT_COMMANDS="deny"\n')
+        access = agents.access(self.environ, str(self.policy))
+        self.assertEqual((access.level, access.root_commands), ("admin", False))
+        self.policy.write_text('AGENTS="whatever"\n')
+        self.assertEqual(agents.access(self.environ, str(self.policy)).level, "off", "unknown is the strict side")
+
+    def test_a_broken_choice_is_off(self):
+        (self.home / ".config" / "boswas").mkdir(parents=True)
+        (self.home / ".config" / "boswas" / "agents.json").write_text('{"access": "everything"}')
+        self.assertEqual(agents.access(self.environ, str(self.policy)).level, "off")
+
+
+class ProtocolTest(Case):
+    def test_initialize_ping_and_unknown_methods(self):
+        c = self.connector()
+        reply = c.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                          "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t"}}})
+        self.assertEqual(reply["result"]["protocolVersion"], "2025-06-18")
+        self.assertEqual(reply["result"]["serverInfo"]["name"], "boswas")
+        self.assertIn("tools", reply["result"]["capabilities"])
+        newer = c.handle({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2099-01-01"}})
+        self.assertEqual(newer["result"]["protocolVersion"], mcp.PROTOCOL_VERSIONS[0], "ours, when theirs is unknown")
+        self.assertIsNone(c.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+        self.assertEqual(c.handle({"jsonrpc": "2.0", "id": 3, "method": "ping"})["result"], {})
+        self.assertEqual(c.handle({"jsonrpc": "2.0", "id": 4, "method": "resources/list"})["error"]["code"], -32601)
+        self.assertEqual(c.handle({"id": 5, "method": "ping"})["error"]["code"], -32600)
+
+    def test_serve_reads_and_answers_one_message_per_line(self):
+        agents.choose(self.environ, "read")
+        lines = "\n".join([
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
+            json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            "not json",
+            json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+        ]) + "\n"
+        out = io.StringIO()
+        mcp.serve(io.StringIO(lines), out, self.connector())
+        replies = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual([r.get("id") for r in replies], [1, None, 2])
+        self.assertEqual(replies[1]["error"]["code"], -32700)
+        names = [t["name"] for t in replies[2]["result"]["tools"]]
+        self.assertIn("system_status", names)
+        self.assertNotIn("admin_operation", names, "read access lists no admin tools")
+
+    def test_tools_follow_the_access(self):
+        self.assertEqual(self.connector().tools(), [], "off: nothing")
+        agents.choose(self.environ, "admin")
+        names = [t["name"] for t in self.connector().tools()]
+        self.assertEqual(names, list(mcp.TOOLS))
+        for tool in self.connector().tools():
+            self.assertEqual(tool["inputSchema"]["type"], "object")
+            self.assertTrue(tool["description"])
+        self.policy.write_text('ROOT_COMMANDS="deny"\n')
+        self.assertNotIn("run_root_command", [t["name"] for t in self.connector().tools()])
+
+
+class ToolsTest(Case):
+    def test_off_refuses_everything_and_says_how_to_turn_it_on(self):
+        failed, text = self.call("system_info")
+        self.assertTrue(failed)
+        self.assertIn("boswas agents read", text)
+        self.assertEqual(self.started, [])
+        record = (self.home / ".local/state/boswas/agent-calls.jsonl").read_text().splitlines()
+        self.assertEqual(json.loads(record[0])["tool"], "system_info", "the person sees what was asked")
+        self.assertTrue(json.loads(record[0])["outcome"].startswith("refused"))
+
+    def test_read_tools(self):
+        agents.choose(self.environ, "read")
+        with mock.patch.object(mcp.checks, "run_checks", return_value=[]), \
+                mock.patch.object(mcp.identity, "os_identity", return_value={"name": "Boswas OS"}), \
+                mock.patch.object(mcp.identity, "device_config", return_value={}):
+            failed, text = self.call("system_info")
+        self.assertFalse(failed)
+        self.assertEqual(json.loads(text)["os"]["name"], "Boswas OS")
+        self.answer = (0, "2026-12-08T07:00:00+0530 laptop kernel: hello\n", "")
+        failed, text = self.call("read_log", {"lines": 20, "unit": "NetworkManager.service", "priority": "err"})
+        self.assertFalse(failed)
+        self.assertEqual(self.started[-1], [mcp.JOURNALCTL, "--no-pager", "-o", "short-iso", "-n", "20",
+                                            "-u", "NetworkManager.service", "-p", "err"])
+        for bad in ({"lines": 0}, {"lines": 9999}, {"unit": "a; rm -rf /"}, {"priority": "loud"}, {"lines": True}):
+            self.assertTrue(self.call("read_log", bad)[0], bad)
+
+    def test_applications_are_listed_and_started_by_id(self):
+        agents.choose(self.environ, "read")
+        apps = Path(self.environ["XDG_DATA_DIRS"]) / "applications"
+        apps.mkdir(parents=True)
+        (apps / "org.example.Files.desktop").write_text("[Desktop Entry]\nType=Application\nName=Files\nComment=Browse\nExec=files\n")
+        (apps / "hidden.desktop").write_text("[Desktop Entry]\nType=Application\nName=Hidden\nNoDisplay=true\n")
+        failed, text = self.call("list_applications")
+        listed = json.loads(text)
+        self.assertEqual([a["id"] for a in listed], ["org.example.Files"])
+        self.assertFalse(self.call("open_application", {"id": "org.example.Files"})[0])
+        self.assertEqual(self.started[-1], [mcp.GIO, "launch", str(apps / "org.example.Files.desktop")])
+        self.assertTrue(self.call("open_application", {"id": "../../bin/sh"})[0])
+        self.assertTrue(self.call("open_application", {"id": "hidden"})[0])
+        self.assertFalse(self.call("open_settings", {"page": "network"})[0])
+        self.assertEqual(self.started[-1], [mcp.CONTROL_CENTER, "--page", "network"])
+        self.assertTrue(self.call("open_settings", {"page": "--help"})[0])
+
+    def test_admin_tools_need_admin(self):
+        agents.choose(self.environ, "read")
+        failed, text = self.call("admin_operation", {"operation": "apt-refresh"})
+        self.assertTrue(failed)
+        self.assertIn("boswas agents admin", text)
+        self.assertEqual(self.started, [])
+
+    def test_admin_operations_go_through_pkexec_and_sysops(self):
+        agents.choose(self.environ, "admin")
+        self.answer = (0, '{"event": "result", "code": "OK"}\n', "")
+        failed, text = self.call("admin_operation", {"operation": "apt-install", "arguments": ["htop"]})
+        self.assertFalse(failed)
+        self.assertEqual(self.started[-1], [mcp.PKEXEC, mcp.SYSOPS, "apt-install", "htop"])
+        self.assertIn('"code": "OK"', text)
+        self.answer = (126, "", "")
+        failed, text = self.call("admin_operation", {"operation": "apt-upgrade"})
+        self.assertTrue(failed)
+        self.assertIn("did not give the administrator's password", text)
+
+    def test_no_secret_reaches_an_agent(self):
+        agents.choose(self.environ, "admin")
+        for arguments in ({"operation": "recovery-key-show"}, {"operation": "realm-join", "arguments": ["corp.example"]},
+                          {"operation": "tpm-reseal", "arguments": ["--key-on-stdin"]},
+                          {"operation": "apt-install", "arguments": ["a\nb"]}, {"operation": "Apt Install"},
+                          {"operation": "apt-install", "arguments": ["x"] * 51}):
+            self.assertTrue(self.call("admin_operation", arguments)[0], arguments)
+        self.assertEqual(self.started, [])
+
+    def test_root_commands_show_the_command_and_need_a_reason(self):
+        agents.choose(self.environ, "admin")
+        self.answer = (0, '{"exit": 0, "stdout": "Status: active", "stderr": ""}\n', "")
+        failed, _ = self.call("run_root_command", {"argv": ["ufw", "status"], "reason": "Check the firewall"})
+        self.assertFalse(failed)
+        self.assertEqual(self.started[-1], [mcp.PKEXEC, mcp.AGENT_ROOT, "--", "ufw", "status"])
+        self.assertTrue(self.call("run_root_command", {"argv": ["ufw", "status"], "reason": " "})[0])
+        self.assertTrue(self.call("run_root_command", {"argv": [], "reason": "x"})[0])
+        self.assertTrue(self.call("run_root_command", {"argv": "rm -rf /", "reason": "x"})[0], "a list, not a line")
+        self.policy.write_text('ROOT_COMMANDS="deny"\n')
+        failed, text = self.call("run_root_command", {"argv": ["ufw", "status"], "reason": "x"})
+        self.assertTrue(failed)
+        self.assertIn("ROOT_COMMANDS=deny", text)
+        self.assertEqual(len(self.started), 1)
+
+    def test_unknown_tools(self):
+        agents.choose(self.environ, "admin")
+        self.assertTrue(self.call("format_disk")[0])
+
+
+class CliTest(Case):
+    def test_boswas_agents(self):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, self.environ, clear=True), mock.patch.object(sys, "stdout", out), \
+                mock.patch.object(agents, "POLICY_FILE", str(self.policy)):
+            self.assertEqual(main.main(["agents"]), 0)
+            self.assertIn("Off", out.getvalue())
+            self.assertEqual(main.main(["agents", "admin"]), 0)
+            self.assertIn("claude mcp add boswas -- boswas mcp", out.getvalue())
+            as_json = io.StringIO()
+            with mock.patch.object(sys, "stdout", as_json):
+                self.assertEqual(main.main(["--json", "agents"]), 0)
+        doc = json.loads(as_json.getvalue())
+        self.assertEqual(doc["access"]["level"], "admin")
+
+
+if __name__ == "__main__":
+    unittest.main()

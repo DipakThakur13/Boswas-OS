@@ -55,6 +55,19 @@ Update channel and automatic security update state.
 .B version
 Version of the boswas tool.
 .TP
+.B agents \fR[\fBstatus\fR|\fBoff\fR|\fBread\fR|\fBadmin\fR]
+What AI agents may do on this device through the Boswas Agent Connector:
+nothing (\fBoff\fR, the default), read its state and open applications and
+Settings (\fBread\fR), or also ask to change the system (\fBadmin\fR: each
+change asks for the administrator's password and shows what will run). The
+device policy \fI/etc/boswas/agents.conf\fR is the most anyone may choose.
+.TP
+.B mcp
+The Boswas Agent Connector: a Model Context Protocol server on standard
+input and output, started by an AI agent (for Claude Code:
+\fBclaude mcp add boswas \-\- boswas mcp\fR). Its calls are recorded in
+\fI~/.local/state/boswas/agent\-calls.jsonl\fR.
+.TP
 .B hwreport \fR[\fB\-o\fR \fIDIR\fR] [\fB\-\-include\-serials\fR] [\fB\-\-checklist\fR]
 The hardware certification report of this computer, read from /sys, /proc
 and the kernel messages without a network: model and firmware, CPU and

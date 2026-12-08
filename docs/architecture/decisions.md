@@ -9049,3 +9049,88 @@ the build environment.
 **Revisit when** an organisation wants web search off (a `[start]`
 setting or a Control Plane policy to drop the web result), or the
 person asks for web results inside Start.
+
+## ADR-0078 AI agents on Boswas OS: the Boswas Agent Connector
+
+2026-12-08, asked for by the owner: "make Boswas OS friendly to AI agents
+(Claude, ChatGPT, Gemini and others) on the device, for its tasks and for
+admin work with permission, and a terminal that gives them their full use".
+The owner chose: all of boswas-sysops' operations and commands as root,
+each with permission; the agents offered in the Software Center, not in
+the image; access off until the person turns it on. This record is the
+first phase. **No image has been built with it.**
+
+**Decision.**
+
+- **One connector for every agent: MCP.** `boswas mcp` (boswas-cli,
+  `mcp.py`, stdlib only) is a Model Context Protocol server on standard
+  input and output, the transport every MCP client offers for a local
+  program: Claude Code, Gemini CLI, Codex (ChatGPT's CLI) and others
+  register it with one line. It runs as the person who started the agent,
+  with their rights, and gives typed tools: `system_info`,
+  `system_status`, `hardware_report` (no serial numbers),
+  `list_applications`, `read_log`, `open_application`, `open_settings`;
+  with admin access `admin_operation` and `run_root_command`. Protocol
+  versions 2025-11-25 down to 2024-11-05 are answered.
+- **Off until the person turns it on, and the policy above them.**
+  `boswas agents off|read|admin` (`~/.config/boswas/agents.json`, 0600),
+  read again at every call; `/etc/boswas/agents.conf` (a conffile of
+  boswas-sysops, `AGENTS="allow|read|deny"`, `ROOT_COMMANDS="allow|deny"`)
+  is the most anyone on the device may choose; an unknown or unreadable
+  value is the strict side. While off, the server lists no tools and
+  every call says how to turn it on.
+- **Admin work with permission, through what exists.** `admin_operation`
+  is `pkexec /usr/libexec/boswas/sysops <operation> <arguments>`: the
+  same checked operations, validation and polkit actions as Control Center
+  (the administrator's password, kept by polkit for a few minutes for the
+  same operation, as for Control Center). `run_root_command` is
+  `pkexec /usr/libexec/boswas/agent-root -- PROGRAM ARGS...`: a program
+  and its arguments (never a shell line), its own polkit action
+  `com.boswas.agent.root-command` with `auth_admin` (every time, never
+  kept), whose prompt shows the whole command line; as root it checks the
+  device policy again, finds the program by absolute path or in the
+  system's fixed path, runs it with `/dev/null` as input, a fixed
+  environment, in `/`, at most 30 minutes, and records it in
+  `/var/log/boswas/sysops.log`.
+- **No secret to an agent.** `recovery-key-show` (the disk's recovery
+  key), `realm-join` (an account's password) and `--key-on-stdin` are
+  refused: what an agent reads goes to its vendor. The person does those
+  in Settings.
+- **The person sees what was asked.** Every call (tool, arguments,
+  outcome, never the output) is appended to
+  `~/.local/state/boswas/agent-calls.jsonl` (0600).
+
+**Alternatives rejected.**
+
+- A `sudo` rule or a root shell for agents: one approval would let
+  everything after it through, and nothing would show what runs.
+- Giving `sysops` an arbitrary-command operation: its promise is "no
+  arbitrary commands"; `agent-root` keeps that apart, under an action of
+  its own that is never kept.
+- A connector per vendor: MCP is what all of them speak.
+- Preinstalling the agents in the image (the owner chose the Software
+  Center): each is a third party's program that sends what it reads to its
+  vendor.
+
+**Phase 2 (not done).** Settings > Privacy & security > AI agents (the
+same three levels, the call record, connect buttons that write each
+agent's MCP configuration); the agents in the Software Center (Claude
+Code, Gemini CLI, Codex CLI; they come from npm or their vendors'
+installers, which the Software Center cannot install yet); the Control
+Plane setting `agents.conf`; the shell's polkit prompt marking requests
+that come from an agent.
+
+**Verification.** Verified: the CLI suite, 92 (15 new: the access and the
+policy, the protocol over a stream, the tools at each level, what is
+passed to pkexec, the refused secrets, `boswas agents`); boswas-sysops,
+201 (6 new: `agent-root` only as root through pkexec, its policy, its
+search path and arguments, its record, a real run without the caller's
+environment and with its time limit; the safety tests now name it as the
+one exception and check its single `Popen` and its polkit action); a real
+`boswas mcp` process answered initialize, tools/list and a real
+`system_status`, and refused an admin call at read access. Not verified:
+pkexec and the shell's polkit prompt showing `$(command_line)` on a real
+desktop; Claude Code, Gemini CLI or Codex connecting on the laptop.
+
+**Revisit when** phase 2 is built, an agent needs a tool the connector
+lacks, or the Control Plane manages `agents.conf`.
