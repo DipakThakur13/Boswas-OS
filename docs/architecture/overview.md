@@ -1,8 +1,10 @@
 # Boswas OS v1: architecture overview
 
-Boswas OS is the Boswas Group company-managed desktop operating system. It is
-**not** a general-purpose distribution. It is a controlled workstation
-platform in which Boswas owns:
+Boswas OS is a desktop operating system made by Boswas Group, for public
+use since 2026-12 (it began as the company's managed workstation). Anyone
+can run and install it; an organisation that enrolls its devices in the
+Boswas Control Plane gets a controlled workstation platform, in which it
+owns:
 
 - device policy
 - identity

@@ -198,6 +198,7 @@ the record and the report files are submitted with the row
 |--------|-------|-----------|--------|--------------|-------|
 | (QEMU, TCG) | q35 + OVMF (Secure Boot, MS keys), virtio disk and network | virtual | Reference VM | see `build/logs/boot-test/` and `docs/reports/` | Used by `./test.sh`; installation tested with and without internet access (the Plasma image) |
 | (QEMU 8.2, TCG) | q35 + OVMF Secure Boot (MS keys) + swtpm TPM 2.0 (CRB), standard VGA, NVMe disk, ISO as a USB stick, 4 GB | virtual | Reference VM of round 8 (ADR-0072) | `BOS-3.0~alpha1-20261206T190105Z` | Live USB, offline encrypted installation, TPM unlock and recovery key passed; on this build Files crashes under TCG and the recovery notice is missing (both fixed since in the tree, ADR-0073, not yet booted); no sound, Wi-Fi or Bluetooth device. **A VM proves no physical hardware compatibility** (no real NIC, Wi-Fi, GPU, TPM or firmware request) |
+| Dell | G15 5520 | Intel CPU, NVIDIA graphics (hybrid); 15.6" 1920 × 1080 at 125 % | **Tested (Live USB), not certified** | `BOS-3.0~alpha1-20261207T141203Z` | 2026-12-08, the tester's own laptop (ADR-0074): Secure Boot on; live desktop with the live blur on the graphics chip; Chromium, Control Center, Terminal; `boswas hwreport` 0 blockers, 2 findings; keyboard backlight, function keys, airplane mode, touchpad, lid sleep and wake passed. Not tried: installation, sound, microphone, camera, external monitors (likely on the NVIDIA chip), 20 suspend cycles, battery life. Fixed after it, in the tree: glass lines at 125 % (ADR-0075), Chromium's title bar buttons, the report's owner (ADR-0074) |
 | none | none | none | No physical model certified yet | none | Add rows as models pass the checklist |
 
 ## Validation matrix
@@ -211,7 +212,7 @@ driven by hand, not by `./test.sh`.
 
 | Area | VM | Physical |
 |------|----|----------|
-| UEFI boot, Secure Boot enforced (shim → signed GRUB → signed kernel) | Tested, also with the round-8 image from a USB stick | Not tested |
+| UEFI boot, Secure Boot enforced (shim → signed GRUB → signed kernel) | Tested, also with the round-8 image from a USB stick | Tested on a Dell G15 5520 (Live USB, 2026-12-08) |
 | Legacy BIOS boot | Boots (reported WARN; the Plasma image, not re-tested with the native desktop) | Not tested |
 | Live USB to desktop, no installer started | Tested with the round-8 image: the boot menu, the boot screen, the native desktop without signing in, Start, Calculator; `systemctl is-system-running` "running". Files crashes on start, a fault of QEMU's emulation without KVM (fixed in the tree since, ADR-0073; not yet booted) | Not tested |
 | Encrypted installation, reboot into the installed system | Round-8 image: offline on NVMe with LUKS2, the recovery key shown once, the boot screen's passphrase prompt at the first start, the login screen and the desktop (68 minutes for the installation under TCG). With internet: not re-tested since the Plasma image | Not tested |

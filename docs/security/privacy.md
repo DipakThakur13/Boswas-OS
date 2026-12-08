@@ -1,7 +1,9 @@
 # Privacy: what administrators can and cannot see
 
-Boswas OS is a company-managed system. Employees are entitled to know exactly
-what is collected, who can see it, and what is never collected.
+Boswas OS is for public use, and organisations may manage their devices
+with it. Everyone using it is entitled to know exactly what is collected,
+who can see it, and what is never collected. On a device nobody enrolled,
+nothing is sent to Boswas Group (below).
 
 ## 1.0~alpha3: nothing leaves an unenrolled device
 

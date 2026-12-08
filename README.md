@@ -1,12 +1,15 @@
 # Boswas OS
 
-**Boswas OS v3** is the Boswas Group company-managed desktop operating
-system, built on **Debian 13 "trixie"** with the **native Boswas desktop**:
-its own Wayland compositor, shell, lock and login screens and boot screen,
-written in Rust, its own system applications and settings, all in the
-Fluent design language with Boswas's own colours, icons and typeface. It
-is an internal platform for Boswas Group employees and company-owned
-hardware, not a public Linux distribution.
+**Boswas OS v3** is a desktop operating system for everyone, made by
+Boswas Group and built on **Debian 13 "trixie"**, with the **native Boswas
+desktop**: its own Wayland compositor, shell, lock and login screens and
+boot screen, written in Rust, its own system applications and settings,
+all in the Fluent design language with Boswas's own colours, icons and
+typeface. It began as Boswas Group's company workstation and is now meant
+for **public use**: anyone can try it from a USB stick and install it on
+their own computer; organisations can still manage their devices with the
+optional Boswas Control Plane. It has run on a real laptop, a **Dell G15
+5520** (see [Tested hardware](#tested-hardware)).
 
 > **Status: v3 alpha (3.0~alpha1). Not production-ready.**
 > This release contains:
@@ -45,6 +48,13 @@ hardware, not a public Linux distribution.
 >   branded terminal, on a Debian 13 base
 > - a Live USB that boots straight to a usable desktop; installation only
 >   by explicit choice
+> - **search beside Start** as on Windows 11, with **DuckDuckGo** as the web
+>   search and the browsers' default search engine; nothing typed leaves
+>   the computer until the web search is chosen (ADR-0077)
+> - **AI agents, opt-in:** Claude Code, Gemini CLI, Codex and other MCP
+>   agents can read the device's state and, when allowed, do admin work,
+>   each change behind the administrator's password (`boswas agents`,
+>   `boswas mcp`; ADR-0078)
 > - security baseline and an encrypted installer: the TPM unlocks the disk,
 >   with a 48-digit recovery key shown once and, on managed devices, escrowed
 >   to the Control Plane
@@ -87,16 +97,39 @@ Rust, the tools in Python). Every other component is an unmodified Debian
 package. The Wayland protocol itself stays: it is what every application
 speaks, and the native compositor implements it.
 
+## Screenshots
+
+**Boswas OS v3 Alpha (3.0~alpha1)**, rendered from this repository at
+commit `230f1d6` by the desktop's own drawing code (the shell's and Control
+Center's picture tests, at 1366 × 768, dark mode). They show what the
+release draws; the applications, the person ("Asha Rao") and the times
+are sample data, not a real device.
+
+| | |
+|---|---|
+| ![Start with the search box on the taskbar, Boswas OS 3.0~alpha1](docs/screenshots/3.0-alpha1/start-and-taskbar-search.png) | ![Quick settings, Boswas OS 3.0~alpha1](docs/screenshots/3.0-alpha1/quick-settings.png) |
+| Start and the taskbar's search box (v3 Alpha, 3.0~alpha1) | Quick settings: Wi-Fi, Bluetooth, night light, power mode, brightness, volume, the media playing (v3 Alpha, 3.0~alpha1) |
+| ![Lock screen, Boswas OS 3.0~alpha1](docs/screenshots/3.0-alpha1/lock-screen.png) | ![Control Center, Personalization > Taskbar, Boswas OS 3.0~alpha1](docs/screenshots/3.0-alpha1/control-center-taskbar.png) |
+| The lock screen (v3 Alpha, 3.0~alpha1) | Control Center, Personalization > Taskbar, with the new Search setting (v3 Alpha, 3.0~alpha1) |
+
+## Tested hardware
+
+| Computer | Build | Date | Result |
+|----------|-------|------|--------|
+| **Dell G15 5520** (gaming laptop, Intel CPU with NVIDIA graphics, 15.6" 1920 × 1080 panel at 125 %) | `BOS-3.0~alpha1-20261207T141203Z`, Live USB | 2026-12-08 | Started with **Secure Boot on** to the live desktop; Chromium, Control Center and Terminal ran; `boswas hwreport`: 0 blockers, 2 findings; keyboard backlight, brightness, volume, airplane-mode and the other function keys, the touchpad and the lid (sleep and wake) worked. Found and fixed afterwards (in the tree, not yet in an image): lines in the glass at 125 % (ADR-0075), a close button only in Chromium's title bar, the report's owner under `sudo` (ADR-0074). Not tried yet: installation, sound, microphone, camera, an external monitor, suspend cycles, battery life. **Tested, not certified** ([certification.md](docs/deployment/certification.md)) |
+
 ## Status of the native desktop
 
 The native desktop replaces KDE Plasma, KWin, SDDM and Plymouth in the image
 manifest (they are pinned out; ADRs in
-[docs/architecture/decisions.md](docs/architecture/decisions.md)). It is new
-and has **not run on real hardware**. In round 8 it was built from Debian
-13's own mirrors into the installer image and booted in a virtual PC (QEMU
-with Secure Boot and a software TPM 2.0): the live session, an encrypted
-installation on NVMe, TPM unlock and the recovery key (ADR-0072). Real
-graphics, Wi-Fi, Bluetooth, sound, sleep and battery have not been tried.
+[docs/architecture/decisions.md](docs/architecture/decisions.md)). It is
+new. In round 8 it was built from Debian 13's own mirrors into the
+installer image and booted in a virtual PC (QEMU with Secure Boot and a
+software TPM 2.0): the live session, an encrypted installation on NVMe,
+TPM unlock and the recovery key (ADR-0072). On 2026-12-08 its Live USB ran
+on a real laptop, a Dell G15 5520, with Secure Boot on and the graphics
+chip drawing (see [Tested hardware](#tested-hardware)); installation,
+sound, sleep cycles and the battery have not been tried on hardware yet.
 
 What it does today:
 
@@ -181,6 +214,7 @@ What it does today:
 | The Qt toolkit, the system applications and the settings sections on Qt's offscreen platform, with stand-ins for cameras, drives and services | The system applications and Control Center with real devices (a camera, removable drives, sound, printers, scanners, tokens); adding a printer through cups-pk-helper |
 | Round 8: a domain join and domain sign-in against a Samba AD lab; printing to files with a private CUPS; Scanner with SANE's test backend; Orca 48.1 reading the shell on the headless compositor; apt accepting and refusing the signed repository; certificate renewal over real mutual TLS; audit tampering detected | Debian 13's `sqv` with the Boswas repository; escrow of a recovery key from an installed image to a Control Plane |
 | Round 8, second batch: TPM sealing and the recovery key on a LUKS2 volume with a software TPM; escrow over real mutual TLS; X11 applications sharp at 200 %; the copy to a second device between two software renderers; the security review's attacks (AT-SPI, firewall) failing after the fixes | A second GPU, NVIDIA and HDR monitors on hardware |
+| **The first real laptop** (ADR-0074, 2026-12-08): a Dell G15 5520 started the Live USB with Secure Boot on; the live blur ran on its graphics chip at 125 %; the hardware report and seven hands-on checks passed | Installation, sound, camera, external monitors, sleep and battery on that laptop; any other laptop |
 | **Round 8, the image** (ADR-0072): built from Debian 13's mirrors (1,641 packages; lintian clean; package stage 135 pass, 0 fail); booted in QEMU with Secure Boot and a TPM: the live desktop, an offline encrypted installation on NVMe with the recovery key shown once, TPM unlock with no prompt, the recovery prompt after Secure Boot was turned off, unlocking with the key, sealing again, a new key, no key in any log; Orca at the login screen; Wine denied outside its sandbox by AppArmor; the shell as NetworkManager's secret agent; `boswas status` compliant | The fixes made after that boot in a rebuilt image (see below) |
 
 The full account, with test counts, is in
@@ -233,9 +267,15 @@ default, and a test plan for certifying a laptop model
 
 **What still stands:**
 
-- **Never run on real hardware:** the image has run only in a virtual PC.
-  Certifying laptop models with the kit is the next step, and the fixes
-  made after the image's boot need a rebuilt image.
+- **One laptop so far:** the Live USB ran on a Dell G15 5520; no model is
+  certified yet, and the fixes made after the image's boots and after the
+  laptop run (ADR-0073 to ADR-0078) need a rebuilt image.
+- **Before public downloads:** Boswas's own components are still under the
+  placeholder licence `LicenseRef-Boswas-Internal` (an internal-use
+  licence; [LICENSES/](LICENSES/README.md)), which Boswas Group Legal must
+  replace with one that allows public use; a public image must come with
+  the corresponding Debian sources, as the GPL requires (live-build's
+  `--source true`); and releases are not signed yet.
 - **No external security review or penetration test** (the review of
   round 8 was internal), no service agreement (the support terms are
   placeholders), no CIS certification.
@@ -364,6 +404,8 @@ boswas-compat-manager       # the same, graphically ("Compatibility Manager")
 boswas-device status        # device agent: state, identity, Control Plane connection, certificate
 boswas-compat-report --out ~/report setup.exe   # test a Windows installer, write a report
 boswas hwreport -o ~/hwreport                    # hardware report for certification (no personal data)
+boswas agents read          # let AI agents read this device's state (off by default; admin: also ask to change it)
+claude mcp add boswas -- boswas mcp              # connect Claude Code (Gemini CLI and Codex: see docs/administration/cli.md)
 ```
 
 ## What is in v3 alpha

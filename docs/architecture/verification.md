@@ -745,6 +745,24 @@ Also in ADR-0073: the compositor's `version` answer names its renderer
 clipboard end-to-end tests wait for what they can see instead of fixed
 times (they had failed under load).
 
+## The first run on a laptop (ADR-0074 to ADR-0078)
+
+On 2026-12-08 the tester ran the Live USB of build
+`BOS-3.0~alpha1-20261207T141203Z` (built after ADR-0073's fixes were
+committed) on their own **Dell G15 5520**, a gaming laptop with an Intel
+processor and NVIDIA graphics. What it showed, from the tester's terminal
+output and screenshots:
+
+| Checked | Result |
+|---------|--------|
+| Start-up | Secure Boot on (`boswas info`: UEFI, Secure Boot enabled); the live session; `COMPLIANT_WITH_WARNINGS` (11 pass, 1 warning); the welcome text said the device agent was `DEGRADED` (its reason not yet known) |
+| Desktop | The live desktop on the graphics chip: the Start menu's live blur ran (only OpenGL ES blurs), at 125 % (inferred from the spacing of the lines ADR-0075 fixes) on the 1920 × 1080 panel |
+| Programs | Chromium (claude.ai in it), Control Center (Web apps, Software Center), Terminal |
+| `sudo boswas hwreport --checklist` | 0 blockers, 2 findings (not yet seen); keyboard backlight, brightness, volume, airplane mode and the other function keys, the touchpad, the lid's sleep and wake: works; the microphone mute key, speakers and headphones, microphone, camera and an external monitor: skipped |
+| Found | The report was root's under `sudo` (ADR-0074); Chromium's own title bar had a close button only (ADR-0074); unblurred lines inside the glass's edges at 125 % (ADR-0075); and the tester asked for no squares under the pointer (ADR-0076), a taskbar search box with DuckDuckGo (ADR-0077), web apps' own icons (ADR-0074) and AI agents (ADR-0078). All are in the tree, none yet in an image |
+| Not seen | The two findings and the display, graphics and Wi-Fi sections of the report; Chromium's Ozone platform (Wayland or Xwayland); why the device agent is degraded; the one compliance warning |
+| Not tried | Installation, sound, microphone, camera, external monitors (on this model probably wired to the NVIDIA chip), 20 suspend cycles, battery life: the rest of [certification.md](../deployment/certification.md) |
+
 ## Booted in a virtual machine
 
 After the boot failure of 2026-11-16 the built packages were booted, and
