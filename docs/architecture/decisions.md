@@ -9221,8 +9221,11 @@ and published on crates.io; they are not vendored into it.
 **Consequences.** A full build takes about an hour and 15 GB more and
 needs about 60 GB free. Verified here: the checker's tests, the artifact
 checks on stand-in files (passing, and failing with a Debian package
-missing), the static stage. Not verified: a full build with the sources
-(no build ran in this environment).
+missing), the static stage. A full build with the sources on 2026-12-08
+(BOS-3.0~alpha1-20261208T105820Z): `extra-sources.py` added 43 sources
+(576 MiB; 858 source packages in all, the tar 7.5 GiB) and
+`tests/build/test_artifacts.sh` passed, the kernel's and GRUB's sources
+included.
 
 **Revisit when** the installer's sources should be included (a
 debian-installer source image), or the sources are published by the
