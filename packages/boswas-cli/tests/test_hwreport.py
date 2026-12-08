@@ -452,6 +452,65 @@ class OutputTest(HwReportCase):
             hwreport._write_new(out / "link.md", "x")
         self.assertEqual(victim.read_text(), "keep")
 
+    def _owners_handed(self, run):
+        """Runs run() with os.fchown recorded instead of done: {inode: (uid, gid)}."""
+        handed = {}
+
+        def record(fd, uid, gid):
+            handed[os.fstat(fd).st_ino] = (uid, gid)
+        with mock.patch.object(hwreport.os, "geteuid", return_value=0), \
+                mock.patch.object(hwreport.os, "fchown", side_effect=record):
+            result = run()
+        return result, handed
+
+    def test_under_sudo_the_report_belongs_to_the_person(self):
+        # `sudo boswas hwreport -o ~/boswas-report` on a Dell G15 5520 made the
+        # directory and the files root's, 0700 and 0600: the person who ran it
+        # could neither open the report nor write beside it.
+        home = self.fs.root / "home"
+        home.mkdir()
+        out = home / "boswas-report" / "g15"
+        with mock.patch.dict(os.environ, {"SUDO_UID": "1000", "SUDO_GID": "1000"}):
+            paths, handed = self._owners_handed(lambda: hwreport.write_files(hwreport.collect(), str(out)))
+        for p in paths + [out, out.parent]:
+            self.assertEqual(handed.get(os.stat(p).st_ino), (1000, 1000), p)
+        self.assertNotIn(os.stat(home).st_ino, handed)          # was already there: keeps its owner
+        self.assertEqual(stat.S_IMODE(os.stat(out).st_mode), 0o700)
+
+    def test_an_existing_directory_keeps_its_owner(self):
+        out = self.fs.root / "stick"
+        out.mkdir()
+        with mock.patch.dict(os.environ, {"SUDO_UID": "1000", "SUDO_GID": "1000"}):
+            paths, handed = self._owners_handed(lambda: hwreport.write_files(hwreport.collect(), str(out)))
+        self.assertNotIn(os.stat(out).st_ino, handed)
+        self.assertEqual({handed[os.stat(p).st_ino] for p in paths}, {(1000, 1000)})
+
+    def test_without_sudo_nothing_is_handed_over(self):
+        out = self.fs.root / "mine"
+        env = {k: v for k, v in os.environ.items() if k not in ("SUDO_UID", "SUDO_GID")}
+        with mock.patch.dict(os.environ, env, clear=True):
+            _, handed = self._owners_handed(lambda: hwreport.write_files(hwreport.collect(), str(out)))
+        self.assertEqual(handed, {})
+        with mock.patch.dict(os.environ, {"SUDO_UID": "0", "SUDO_GID": "0"}):
+            _, handed = self._owners_handed(lambda: hwreport.write_files(hwreport.collect(), str(out / "again")))
+        self.assertEqual(handed, {})                              # sudo from root: root keeps it
+
+    def test_a_file_system_without_owners_still_gets_the_report(self):
+        out = self.fs.root / "fat"
+        with mock.patch.dict(os.environ, {"SUDO_UID": "1000", "SUDO_GID": "1000"}), \
+                mock.patch.object(hwreport.os, "geteuid", return_value=0), \
+                mock.patch.object(hwreport.os, "fchown", side_effect=PermissionError(1, "Operation not permitted")):
+            paths = hwreport.write_files(hwreport.collect(), str(out))
+        self.assertEqual([p.exists() for p in paths], [True, True, True])
+
+    def test_a_link_in_place_of_the_directory_is_refused(self):
+        target = self.fs.root / "elsewhere"
+        target.mkdir()
+        os.symlink(target, self.fs.root / "linked")
+        with self.assertRaises(OSError):
+            hwreport.write_files(hwreport.collect(), str(self.fs.root / "linked"))
+        self.assertEqual(list(target.iterdir()), [])
+
     def test_cli_json_markdown_and_output_dir(self):
         code, out, _ = self.run_cli("hwreport", "--json")
         doc = json.loads(out)

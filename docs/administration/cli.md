@@ -217,7 +217,7 @@ system.
 |--------|--------|
 | (none) | The report as Markdown on standard output |
 | `--json` | The report as JSON: the `boswas-cli/1` document with the report (schema `boswas-hwreport/1`) in `report` |
-| `-o DIR`, `--output DIR` | Writes three new files into `DIR` (made 0700 if missing; a symbolic link is refused): `boswas-hwreport-<vendor>-<model>-<time>.json`, `.md` and `.html`, mode 0600, created with `O_EXCL\|O_NOFOLLOW`, never overwriting. Standard output lists the files and the number of findings and blockers (with `--json`: `files` and `findings`) |
+| `-o DIR`, `--output DIR` | Writes three new files into `DIR` (made 0700 if missing; a symbolic link is refused): `boswas-hwreport-<vendor>-<model>-<time>.json`, `.md` and `.html`, mode 0600, created with `O_EXCL\|O_NOFOLLOW`, never overwriting. Run through `sudo`, the files and the directories it makes belong to the person who ran `sudo` (`SUDO_UID`, `SUDO_GID`), not to root; a directory that was already there keeps its owner. Standard output lists the files and the number of findings and blockers (with `--json`: `files` and `findings`) |
 | `--include-serials` | Adds serial numbers (system, board, chassis, disks, monitors, batteries), MAC addresses and the system UUID; left out by default |
 | `--checklist` | Asks, on standard error, twelve checks software cannot make: keyboard backlight; brightness, volume, microphone-mute, airplane-mode and the other function keys; touchpad; lid; speakers and headphones; microphone; camera; external displays. Answers `y`, `n` (with an optional one-line note) or `s`. Needs a terminal (exit 2 otherwise); without it these checks are listed as "not checked" |
 

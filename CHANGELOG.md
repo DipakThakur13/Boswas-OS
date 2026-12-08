@@ -110,6 +110,16 @@ Verification status of the native desktop
   with real devices; screen sharing through the portal.
 
 ### Fixed
+- **`sudo boswas hwreport -o DIR` left the report to root** (found on the
+  first run on a laptop, a Dell G15 5520, 2026-12-08, Live USB of build
+  `BOS-3.0~alpha1-20261207T141203Z`): with `-o ~/boswas-report` the
+  directory and the three files were root's, 0700 and 0600, so the person
+  who ran it could not open the report or write `displays.md` beside it.
+  Run through `sudo`, the files and the directories the command makes now
+  belong to the person who ran `sudo` (`SUDO_UID`, `SUDO_GID`); a
+  directory that was already there keeps its owner, a file system
+  without owners (a FAT stick) still gets the report, and the files are
+  written through the opened directory, never through a link.
 - **What the image's boots found, after them** ([ADR-0073](docs/architecture/decisions.md#adr-0073-what-the-images-boots-found-fixed-typed-notification-calls-glass-inside-its-buffer-this-machines-graphics-drivers-in-the-initramfs-no-live-packages-one-notification-server));
   in the tree, not yet booted in an image:
   - Files ended with SIGSEGV on start on the image: QEMU without KVM

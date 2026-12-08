@@ -953,15 +953,57 @@ def _slug(report: dict) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60] or "computer"
 
 
-def _write_new(path: Path, text: str) -> None:
+def _invoking_user() -> tuple[int, int] | None:
+    """The person who ran `sudo boswas hwreport`: the uid and gid sudo puts in
+    SUDO_UID and SUDO_GID. None unless this runs as root through sudo."""
+    if os.geteuid() != 0:
+        return None
+    try:
+        uid, gid = int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"])
+    except (KeyError, ValueError):
+        return None
+    return (uid, gid) if uid > 0 and gid >= 0 else None
+
+
+def _hand_over(fd: int, owner: tuple[int, int] | None) -> None:
+    """Give what fd names to owner. A file system without owners (a FAT
+    stick: the mount decides) refuses it; the report is written all the same."""
+    if owner is None:
+        return
+    try:
+        os.fchown(fd, *owner)
+    except OSError:
+        pass
+
+
+def _write_new(path: Path | str, text: str, dir_fd: int | None = None,
+               owner: tuple[int, int] | None = None) -> None:
     """Create the file; never overwrite, never follow a link (O_EXCL|O_NOFOLLOW)."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600,
+                 dir_fd=dir_fd)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        _hand_over(handle.fileno(), owner)
         handle.write(text)
 
 
+def _missing_dirs(directory: Path) -> list[str]:
+    """The components of directory that do not exist yet, outermost first."""
+    missing = []
+    path = Path(os.path.abspath(directory))
+    while not os.path.lexists(path) and path != path.parent:
+        missing.append(path.name)
+        path = path.parent
+    return missing[::-1]
+
+
 def write_files(report: dict, outdir: str) -> list[Path]:
+    """Writes the report's three files into outdir. Run through sudo, the
+    files and the directories this made belong to the person who ran sudo,
+    not to root, so they can open the report and write beside it; a
+    directory that was already there keeps its owner."""
     directory = Path(outdir)
+    owner = _invoking_user()
+    created = _missing_dirs(directory)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = os.lstat(directory)
     if not stat.S_ISDIR(info.st_mode):
@@ -969,7 +1011,26 @@ def write_files(report: dict, outdir: str) -> list[Path]:
     stamp = report["generated_at"].replace(":", "").replace("-", "")
     base = directory / f"boswas-hwreport-{_slug(report)}-{stamp}"
     paths = [base.with_suffix(".json"), base.with_suffix(".md"), base.with_suffix(".html")]
-    _write_new(paths[0], json.dumps(report, indent=2) + "\n")
-    _write_new(paths[1], to_markdown(report))
-    _write_new(paths[2], to_html(report))
+    texts = [json.dumps(report, indent=2) + "\n", to_markdown(report), to_html(report)]
+    dfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        for path, text in zip(paths, texts):
+            _write_new(path.name, text, dir_fd=dfd, owner=owner)
+    finally:
+        os.close(dfd)
+    if owner is not None and created:
+        # Down from the first directory that was already there, one component
+        # at a time and never through a link, after the files are written.
+        top = Path(os.path.abspath(directory))
+        for _ in created:
+            top = top.parent
+        fd = os.open(top, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            for name in created:
+                inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+                os.close(fd)
+                fd = inner
+                _hand_over(fd, owner)
+        finally:
+            os.close(fd)
     return paths
