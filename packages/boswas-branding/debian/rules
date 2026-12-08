@@ -107,6 +107,9 @@ override_dh_auto_install:
 	# that each person can choose another one in Chromium's settings
 	install -D -m 0644 $(DESK)/defaults/chromium/boswas-search.json \
 		$(PKG)/etc/chromium/policies/recommended/boswas-search.json
+	# Chromium as a Wayland application (ADR-0082): drag and drop and the
+	# clipboard with the desktop's applications, without the X11 bridge
+	install -D -m 0644 $(DESK)/defaults/chromium/boswas-wayland $(PKG)/etc/chromium.d/boswas-wayland
 	# LibreOffice: Microsoft Office formats as the default formats, Colibre icons
 	install -D -m 0644 $(DESK)/defaults/libreoffice/boswas-defaults.xcd \
 		$(PKG)/usr/lib/libreoffice/share/registry/boswas-defaults.xcd

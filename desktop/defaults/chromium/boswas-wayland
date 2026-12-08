@@ -1,0 +1,11 @@
+# Boswas OS (boswas-branding): Chromium as a Wayland application (ADR-0082).
+# Debian's chromium start script reads every file in /etc/chromium.d.
+#
+# Left to decide, Chromium can run as an X11 application through Xwayland.
+# Then nothing can be dragged between it and the desktop's applications (the
+# compositor's bridge to X11 has no drag and drop), what is copied and pasted
+# passes through that bridge, and its menus are X11 windows. As a Wayland
+# application it uses the same drag and drop, clipboard and windows as every
+# other application. "auto": Wayland in a Wayland session, X11 elsewhere.
+CHROMIUM_FLAGS="$CHROMIUM_FLAGS --ozone-platform-hint=auto"
+export CHROMIUM_FLAGS

@@ -562,6 +562,11 @@ check "branding: DuckDuckGo is the default search engine of Firefox ESR and, rec
 		python3 -c 'import json, sys; p = json.load(open(sys.argv[1])); assert p[\"DefaultSearchProviderEnabled\"] is True and p[\"DefaultSearchProviderSearchURL\"] == \"https://duckduckgo.com/?q={searchTerms}\"' \"\$b/etc/chromium/policies/recommended/boswas-search.json\" &&
 		test ! -e \"\$b/etc/chromium/policies/managed/boswas-search.json\";
 		r=\$?; rm -rf \"\$b\"; exit \$r"
+check "branding: Chromium runs as a Wayland application in the Wayland session (drag and drop, clipboard)" \
+	bash -c "b=\$(mktemp -d) && dpkg-deb -x '$debs/boswas-branding_${BOSWAS_VERSION_ID}_all.deb' \"\$b\" &&
+		f=\"\$b/etc/chromium.d/boswas-wayland\" && sh -n \"\$f\" &&
+		test \"\$(CHROMIUM_FLAGS=--start-maximized sh -c '. \"\$1\"; printf %s \"\$CHROMIUM_FLAGS\"' sh \"\$f\")\" = '--start-maximized --ozone-platform-hint=auto';
+		r=\$?; rm -rf \"\$b\"; exit \$r"
 check "apps: the toolkit is installed by boswas-branding next to the applications' modules" \
 	bash -c "test -s '$extract/usr/lib/boswas/python/boswas_fluent/__init__.py' &&
 		test -s '$extract/usr/lib/boswas/python/boswas_fluent/widgets/navigation.py' &&

@@ -34,7 +34,7 @@ use wayland_client::{
     globals::{registry_queue_init, GlobalListContents},
     protocol::{
         wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source,
-        wl_keyboard, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+        wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
     },
     Connection, Dispatch, QueueHandle,
 };
@@ -665,8 +665,15 @@ fn a_window_is_mapped_listed_tiled_drawn_and_closed() {
 }
 
 /// Fills a new `w` x `h` buffer with one colour, attaches it and commits.
-fn draw(conn: &Connection, queue: &mut wayland_client::EventQueue<Client>, client: &mut Client, surface: &wl_surface::WlSurface, w: i32, h: i32, argb: u32) {
-    let (globals, _globals_queue) = registry_queue_init::<Client>(conn).unwrap();
+fn draw<D>(conn: &Connection, queue: &mut wayland_client::EventQueue<D>, client: &mut D, surface: &wl_surface::WlSurface, w: i32, h: i32, argb: u32)
+where
+    D: Dispatch<wl_registry::WlRegistry, GlobalListContents>
+        + Dispatch<wl_shm::WlShm, ()>
+        + Dispatch<wl_shm_pool::WlShmPool, ()>
+        + Dispatch<wl_buffer::WlBuffer, ()>
+        + 'static,
+{
+    let (globals, _globals_queue) = registry_queue_init::<D>(conn).unwrap();
     let qh = queue.handle();
     let shm: wl_shm::WlShm = globals.bind(&qh, 1..=1, ()).unwrap();
     let mut file = tempfile::tempfile().unwrap();
@@ -1987,4 +1994,243 @@ fn trusted_helper() {
         }
         _ => {}
     }
+}
+
+// ---------------------------------------------------------------------------
+// Drag and drop between two applications
+// ---------------------------------------------------------------------------
+
+/// A window that can start a drag or take a drop.
+#[derive(Default)]
+struct Dragger {
+    configured: bool,
+    /// The size the compositor asked for (tiled).
+    size: (i32, i32),
+    /// The serial of the last button press on this window.
+    pressed: Option<u32>,
+    /// The drag over this window: its offer, its serial and the types offered.
+    over: Option<(wl_data_offer::WlDataOffer, u32)>,
+    types: Vec<String>,
+    dropped: bool,
+    /// What this window drags.
+    payload: String,
+    finished: bool,
+    cancelled: bool,
+}
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Dragger {
+    fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<xdg_wm_base::XdgWmBase, ()> for Dragger {
+    fn event(_: &mut Self, base: &xdg_wm_base::XdgWmBase, event: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            base.pong(serial);
+        }
+    }
+}
+
+impl Dispatch<xdg_surface::XdgSurface, ()> for Dragger {
+    fn event(state: &mut Self, surface: &xdg_surface::XdgSurface, event: xdg_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_surface::Event::Configure { serial } = event {
+            surface.ack_configure(serial);
+            state.configured = true;
+        }
+    }
+}
+
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Dragger {
+    fn event(state: &mut Self, _: &xdg_toplevel::XdgToplevel, event: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_toplevel::Event::Configure { width, height, .. } = event {
+            if width > 0 && height > 0 {
+                state.size = (width, height);
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_seat::WlSeat, ()> for Dragger {
+    fn event(_: &mut Self, seat: &wl_seat::WlSeat, event: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
+        if let wl_seat::Event::Capabilities { capabilities: wayland_client::WEnum::Value(caps) } = event {
+            if caps.contains(wl_seat::Capability::Pointer) {
+                seat.get_pointer(qh, ());
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_pointer::WlPointer, ()> for Dragger {
+    fn event(state: &mut Self, _: &wl_pointer::WlPointer, event: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_pointer::Event::Button { serial, state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed), .. } = event {
+            state.pressed = Some(serial);
+        }
+    }
+}
+
+impl Dispatch<wl_data_device::WlDataDevice, ()> for Dragger {
+    fn event(state: &mut Self, _: &wl_data_device::WlDataDevice, event: wl_data_device::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            wl_data_device::Event::Enter { serial, id: Some(offer), .. } => state.over = Some((offer, serial)),
+            wl_data_device::Event::Leave => state.over = None,
+            wl_data_device::Event::Drop => state.dropped = true,
+            _ => {}
+        }
+    }
+
+    wayland_client::event_created_child!(Dragger, wl_data_device::WlDataDevice, [
+        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, ()),
+    ]);
+}
+
+impl Dispatch<wl_data_offer::WlDataOffer, ()> for Dragger {
+    fn event(state: &mut Self, _: &wl_data_offer::WlDataOffer, event: wl_data_offer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_data_offer::Event::Offer { mime_type } = event {
+            state.types.push(mime_type);
+        }
+    }
+}
+
+impl Dispatch<wl_data_source::WlDataSource, ()> for Dragger {
+    fn event(state: &mut Self, _: &wl_data_source::WlDataSource, event: wl_data_source::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            wl_data_source::Event::Send { fd, .. } => {
+                let mut pipe = std::fs::File::from(fd);
+                let _ = pipe.write_all(state.payload.as_bytes());
+            }
+            wl_data_source::Event::DndFinished => state.finished = true,
+            wl_data_source::Event::Cancelled => state.cancelled = true,
+            _ => {}
+        }
+    }
+}
+
+delegate_noop!(Dragger: ignore wl_compositor::WlCompositor);
+delegate_noop!(Dragger: ignore wl_surface::WlSurface);
+delegate_noop!(Dragger: ignore wl_shm::WlShm);
+delegate_noop!(Dragger: ignore wl_shm_pool::WlShmPool);
+delegate_noop!(Dragger: ignore wl_buffer::WlBuffer);
+delegate_noop!(Dragger: ignore wl_data_device_manager::WlDataDeviceManager);
+
+struct DragWindow {
+    queue: wayland_client::EventQueue<Dragger>,
+    state: Dragger,
+    surface: wl_surface::WlSurface,
+    device: wl_data_device::WlDataDevice,
+    manager: wl_data_device_manager::WlDataDeviceManager,
+}
+
+impl DragWindow {
+    fn open(conn: &Connection, title: &str, payload: &str) -> Self {
+        let (globals, mut queue) = registry_queue_init::<Dragger>(conn).unwrap();
+        let qh = queue.handle();
+        let compositor: wl_compositor::WlCompositor = globals.bind(&qh, 1..=4, ()).unwrap();
+        let wm: xdg_wm_base::XdgWmBase = globals.bind(&qh, 1..=3, ()).unwrap();
+        let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=7, ()).unwrap();
+        let manager: wl_data_device_manager::WlDataDeviceManager = globals.bind(&qh, 3..=3, ()).unwrap();
+        let device = manager.get_data_device(&seat, &qh, ());
+        let surface = compositor.create_surface(&qh, ());
+        let xdg = wm.get_xdg_surface(&surface, &qh, ());
+        let toplevel = xdg.get_toplevel(&qh, ());
+        toplevel.set_title(title.into());
+        toplevel.set_app_id("com.boswas.test".into());
+        surface.commit();
+        let mut state = Dragger { payload: payload.into(), size: (320, 200), ..Dragger::default() };
+        while !state.configured {
+            queue.blocking_dispatch(&mut state).unwrap();
+        }
+        let mut window = Self { queue, state, surface, device, manager };
+        window.redraw(conn);
+        window
+    }
+
+    fn redraw(&mut self, conn: &Connection) {
+        let (w, h) = self.state.size;
+        draw(conn, &mut self.queue, &mut self.state, &self.surface, w, h, 0xFF80_8080);
+    }
+
+    fn until(&mut self, what: &str, done: impl Fn(&Dragger) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done(&self.state) {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            self.queue.roundtrip(&mut self.state).unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+#[test]
+fn a_drag_from_one_application_drops_into_another() {
+    // The Dell G15 5520 (3.0~alpha1): dragging a picture from one
+    // application into another did nothing. Between two Wayland
+    // applications the drag goes through the compositor: the target is
+    // offered the source's types, and the drop hands it the data.
+    const BTN_LEFT: i64 = 0x110;
+    let compositor = Compositor::start(TRUSTED, "none");
+    let mut control = compositor.control();
+    let conn = compositor.wayland();
+    let mut source = DragWindow::open(&conn, "Drag source", "a picture's address");
+    let mut target = DragWindow::open(&conn, "Drop target", "");
+    let list = wait_for("both windows", || {
+        let list = control.ok(json!({"cmd": "windows"}));
+        (list.as_array()?.len() == 2).then_some(list)
+    });
+    let id = |title: &str| list.as_array().unwrap().iter().find(|w| w["title"] == title).unwrap()["id"].clone();
+    control.ok(json!({"cmd": "tile", "window": id("Drag source"), "tile": "left"}));
+    control.ok(json!({"cmd": "tile", "window": id("Drop target"), "tile": "right"}));
+    for window in [&mut source, &mut target] {
+        window.until("the tiled size", |s| s.size.0 >= 380);
+        window.redraw(&conn);
+    }
+    let centre = |control: &mut Control, title: &str| -> (f64, f64) {
+        let list = control.ok(json!({"cmd": "windows"}));
+        let w = list.as_array().unwrap().iter().find(|w| w["title"] == title).unwrap().clone();
+        let (x, y, width, height) = (w["x"].as_f64().unwrap(), w["y"].as_f64().unwrap(), w["width"].as_f64().unwrap(), w["height"].as_f64().unwrap());
+        (x + width / 2.0, y + height / 2.0)
+    };
+
+    // Press on the source; it starts a drag of text with that serial.
+    let (sx, sy) = centre(&mut control, "Drag source");
+    control.ok(json!({"cmd": "pointer", "x": sx, "y": sy}));
+    control.ok(json!({"cmd": "button", "button": BTN_LEFT, "pressed": true}));
+    source.until("the press", |s| s.pressed.is_some());
+    let qh = source.queue.handle();
+    let data = source.manager.create_data_source(&qh, ());
+    data.offer("text/plain;charset=utf-8".into());
+    data.set_actions(wl_data_device_manager::DndAction::Copy);
+    source.device.start_drag(Some(&data), &source.surface, None, source.state.pressed.unwrap());
+    source.queue.roundtrip(&mut source.state).unwrap();
+
+    // Over the target: it is offered the type and accepts a copy.
+    let (tx, ty) = centre(&mut control, "Drop target");
+    for step in 1..=4 {
+        let f = f64::from(step) / 4.0;
+        control.ok(json!({"cmd": "pointer", "x": sx + (tx - sx) * f, "y": sy + (ty - sy) * f}));
+    }
+    target.until("the drag over the target", |s| s.over.is_some());
+    assert!(target.state.types.iter().any(|t| t == "text/plain;charset=utf-8"), "offered: {:?}", target.state.types);
+    let (offer, serial) = target.state.over.clone().unwrap();
+    offer.accept(serial, Some("text/plain;charset=utf-8".into()));
+    offer.set_actions(wl_data_device_manager::DndAction::Copy, wl_data_device_manager::DndAction::Copy);
+    target.queue.roundtrip(&mut target.state).unwrap();
+    source.queue.roundtrip(&mut source.state).unwrap();
+
+    // Let go: the target gets the drop and reads the data from the source.
+    control.ok(json!({"cmd": "button", "button": BTN_LEFT, "pressed": false}));
+    target.until("the drop", |s| s.dropped);
+    let (mut reader, writer) = UnixStream::pair().unwrap();
+    use std::os::fd::AsFd;
+    offer.receive("text/plain;charset=utf-8".into(), writer.as_fd());
+    target.queue.roundtrip(&mut target.state).unwrap();
+    source.until("the request for the data", |_| true);
+    source.queue.roundtrip(&mut source.state).unwrap();
+    drop(writer);
+    reader.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut text = String::new();
+    use std::io::Read;
+    reader.read_to_string(&mut text).unwrap();
+    assert_eq!(text, "a picture's address");
+    offer.finish();
+    target.queue.roundtrip(&mut target.state).unwrap();
+    source.until("the drag to finish", |s| s.finished);
+    assert!(!source.state.cancelled);
 }
