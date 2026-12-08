@@ -77,9 +77,14 @@ crates.io only where the packages are built.
    and copies the Control Plane's package next to them. With the sources
    (the default, ADR-0080) it also writes
    `Boswas-OS-v3-alpha-amd64.source-debian.tar` (the source packages of
-   every Debian package installed in the image, and of the boot loaders,
-   live-build and xorriso, which live-build fetched with `apt-get source`
-   during `lb build`), `.source-live-build.tar` (live-build's configuration
+   every Debian package installed in the image, and of live-build and
+   xorriso, which live-build fetched with `apt-get source` during
+   `lb build`; `build/scripts/extra-sources.py` then adds what that stage
+   misses: the source of every package its binary stage installed to make
+   the medium, such as GRUB (`grub2`), shim and isolinux, and every source
+   named in `Built-Using`, such as the signed kernel's `linux`, all at the
+   exact versions; a source it cannot fetch fails the build),
+   `.source-live-build.tar` (live-build's configuration
    as built), `.source-boswas.tar.xz` (this repository at the built commit,
    `git archive`; the working tree when it has uncommitted changes),
    `.source-missing.txt` (live-build's list of binary packages whose source

@@ -119,7 +119,11 @@ class PolicyDataTest(unittest.TestCase):
         names = set()
         for line in EXCLUDE_PREF.read_text(encoding="utf-8").splitlines():
             if line.startswith("Package:"):
-                names.update(line.split(":", 1)[1].split())
+                for entry in line.split(":", 1)[1].split():
+                    # A pin without ":any" covers only amd64: the i386 package
+                    # of a Multi-Arch: foreign program would still come in.
+                    self.assertTrue(entry.endswith(":any"), entry)
+                    names.add(entry.removesuffix(":any"))
         self.assertEqual(names, set(policy.EXCLUDED))
 
     def test_protected(self):

@@ -9183,7 +9183,18 @@ packages are compressed already). During `lb build` live-build fetches,
 with `apt-get source` in the chroot (its source pass keeps the `deb-src`
 lines that `--apt-source-archives false` hides from the image), the
 source package and version of every package installed in the image, and
-of the boot loaders, live-build and xorriso. `build.sh` collects
+of live-build and xorriso. It asks for the boot loaders too, but by their
+binary names (`grub-pc`, `grub-efi`), which are no source packages, and it
+reads no `Built-Using`: the first full build (2026-12-08) had neither
+GRUB's source nor the kernel's (`linux`; the image's kernel package is
+built by `linux-signed-amd64`). `build/scripts/extra-sources.py` adds them
+to the tar at the exact versions, from the mirrors of that source stage:
+the source of every package the binary stage installed into the chroot to
+make the medium and removed again (the chroot's dpkg log: GRUB, shim,
+isolinux, xorriso, mtools), and every source named in `Built-Using` by an
+installed package or one of those (`linux`, `grub2`, `shim`, the Go and
+Rust libraries of static programs); a source it cannot fetch fails the
+build. `build.sh` collects
 `<image>.source-debian.tar`, `.source-live-build.tar` (live-build's
 configuration as built) and `.source-missing.txt`, adds
 `.source-boswas.tar.xz` (this repository at the built commit, `git
@@ -9191,7 +9202,9 @@ archive`; the working tree, with a warning, when it has uncommitted
 changes), writes `.source.sha256` and names them in the manifest.
 `build/scripts/check-sources.py` lets only Boswas's own packages (not in
 Debian; their source is the repository tar) be without a Debian source:
-any other package fails the build. `--no-source` skips all of it for
+any other package fails the build. A line for a package that is not
+installed (`un grub-pc <none>`, from the boot loader asked for by name) is
+no package of the image and is passed over. `--no-source` skips all of it for
 quick development builds, with a warning that the image is not for anyone
 else; the free-space check asks for 60 GB with the sources, 25 without.
 `tests/build/test_artifacts.sh` verifies the checksums, that the Debian
@@ -9208,8 +9221,11 @@ and published on crates.io; they are not vendored into it.
 **Consequences.** A full build takes about an hour and 15 GB more and
 needs about 60 GB free. Verified here: the checker's tests, the artifact
 checks on stand-in files (passing, and failing with a Debian package
-missing), the static stage. Not verified: a full build with the sources
-(no build ran in this environment).
+missing), the static stage. A full build with the sources on 2026-12-08
+(BOS-3.0~alpha1-20261208T105820Z): `extra-sources.py` added 43 sources
+(576 MiB; 858 source packages in all, the tar 7.5 GiB) and
+`tests/build/test_artifacts.sh` passed, the kernel's and GRUB's sources
+included.
 
 **Revisit when** the installer's sources should be included (a
 debian-installer source image), or the sources are published by the

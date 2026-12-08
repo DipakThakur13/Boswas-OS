@@ -5,26 +5,31 @@
 # left on installed devices. Pin-Priority -1 means APT never installs the
 # package: if a required dependency ever needs one of them, the build fails
 # loudly instead of silently pulling it in.
+#
+# Every name carries ":any". A name without an architecture pins only the
+# native (amd64) package, and the image also has i386 (wine32, ADR-0022): with
+# the amd64 providers of notification-daemon pinned out, APT satisfied
+# chromium-common's Recommends with mako-notifier:i386 (Multi-Arch: foreign).
 
 # KDE Connect opens LAN ports 1714-1764 and pairs personal phones with the
 # workstation (file/clipboard transfer). Not appropriate as a default on a
 # managed device; may return later as a policy-controlled option.
 Explanation: Boswas: network-exposed phone pairing service
-Package: kdeconnect
+Package: kdeconnect:any
 Pin: release *
 Pin-Priority: -1
 
 # Plasma Discover + PackageKit provide an unmanaged software-install path.
 # Software is delivered through Boswas repositories and, later, Boswas Store.
 Explanation: Boswas: unmanaged software installation front-ends
-Package: plasma-discover plasma-discover-common plasma-discover-backend-fwupd plasma-discover-backend-flatpak packagekit packagekit-tools
+Package: plasma-discover:any plasma-discover-common:any plasma-discover-backend-fwupd:any plasma-discover-backend-flatpak:any packagekit:any packagekit-tools:any
 Pin: release *
 Pin-Priority: -1
 
 # Fingerprint PAM changes the authentication surface (login, sudo). Biometric
 # login is a Boswas ID / policy decision, not an image default.
 Explanation: Boswas: biometric PAM is a policy decision
-Package: libpam-fprintd fprintd
+Package: libpam-fprintd:any fprintd:any
 Pin: release *
 Pin-Priority: -1
 
@@ -32,21 +37,21 @@ Pin-Priority: -1
 # links to KDE community and donation pages. Boswas onboarding (company
 # services, support, policies) is delivered by Boswas instead (later phase).
 Explanation: Boswas: upstream first-run wizard replaced by Boswas onboarding
-Package: plasma-welcome
+Package: plasma-welcome:any
 Pin: release *
 Pin-Priority: -1
 
 # Inbound remote access is never installed by default. SSH server must be
 # explicitly provisioned (docs/security/baseline.md).
 Explanation: Boswas: no inbound remote access by default
-Package: openssh-server
+Package: openssh-server:any
 Pin: release *
 Pin-Priority: -1
 
 # cups-browsed listens on the network (UDP 631). CUPS 2.4 makes temporary
 # queues for DNS-SD printers by itself, so it is not needed for printing.
 Explanation: Boswas: network-listening print discovery
-Package: cups-browsed
+Package: cups-browsed:any
 Pin: release *
 Pin-Priority: -1
 
@@ -54,14 +59,14 @@ Pin-Priority: -1
 # administration program beside Settings > Printers & scanners, and its udev
 # part adds USB printers as root without asking.
 Explanation: Boswas: second printer administration, root udev hook
-Package: system-config-printer system-config-printer-udev system-config-printer-common
+Package: system-config-printer:any system-config-printer-udev:any system-config-printer-common:any
 Pin: release *
 Pin-Priority: -1
 
 # notification-daemon (recommended by chromium-common) is a second
 # notification server; the Boswas shell owns org.freedesktop.Notifications.
 Explanation: Boswas: second notification server
-Package: notification-daemon
+Package: notification-daemon:any
 Pin: release *
 Pin-Priority: -1
 
@@ -70,7 +75,7 @@ Pin-Priority: -1
 # service for org.freedesktop.Notifications). Every package of trixie that
 # provides it stays out too (plasma-workspace is pinned above).
 Explanation: Boswas: packages that provide a second notification server
-Package: xfce4-notifyd dunst mako-notifier lxqt-notificationd mate-notification-daemon notify-osd awesome cinnamon gnome-flashback gnome-shell lomiri phosh python3-jarabe
+Package: xfce4-notifyd:any dunst:any mako-notifier:any lxqt-notificationd:any mate-notification-daemon:any notify-osd:any awesome:any cinnamon:any gnome-flashback:any gnome-shell:any lomiri:any phosh:any python3-jarabe:any
 Pin: release *
 Pin-Priority: -1
 
@@ -79,7 +84,7 @@ Pin-Priority: -1
 # session, KWin, SDDM and their settings application must not come back
 # through a dependency or a Recommends.
 Explanation: Boswas: replaced by the native Boswas desktop (boswas-desktop)
-Package: plasma-workspace plasma-desktop kde-plasma-desktop kwin-wayland kwin-x11 sddm systemsettings
+Package: plasma-workspace:any plasma-desktop:any kde-plasma-desktop:any kwin-wayland:any kwin-x11:any sddm:any systemsettings:any
 Pin: release *
 Pin-Priority: -1
 
@@ -87,6 +92,6 @@ Pin-Priority: -1
 # ADR-0029), which conflicts with it: two boot screens in one initramfs
 # would both answer the disk passphrase request.
 Explanation: Boswas: replaced by the Boswas boot screen (boswas-bootsplash)
-Package: plymouth plymouth-themes plymouth-label
+Package: plymouth:any plymouth-themes:any plymouth-label:any
 Pin: release *
 Pin-Priority: -1
