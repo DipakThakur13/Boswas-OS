@@ -334,6 +334,14 @@ check "desktop: depends on xdg-utils (xdg-open, for programs that open files and
 check "desktop: depends on gsettings, the dconf backend and the GNOME schemas (dark mode and the accent reach GTK applications and Firefox)" \
 	bash -c "d=\$(dpkg-deb -f '$desktop_deb' Depends);
 		for p in libglib2.0-bin dconf-gsettings-backend gsettings-desktop-schemas; do grep -qE \"(^|[ ,])\$p([ ,(]|\$)\" <<<\"\$d\" || exit 1; done"
+schemas_t="$(mktemp -d)"
+check "desktop: the schema override gives programs' own title bars minimize, maximize and close" \
+	bash -c "o='$extract/usr/share/glib-2.0/schemas/90_boswas-desktop.gschema.override';
+		grep -qx '\\[org.gnome.desktop.wm.preferences\\]' \"\$o\" && grep -qx \"button-layout=':minimize,maximize,close'\" \"\$o\" &&
+		if [ -r /usr/share/glib-2.0/schemas/org.gnome.desktop.wm.preferences.gschema.xml ]; then
+			cp /usr/share/glib-2.0/schemas/*.xml \"\$o\" '$schemas_t'/ && glib-compile-schemas --strict '$schemas_t' &&
+			test \"\$(GSETTINGS_SCHEMA_DIR='$schemas_t' GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.wm.preferences button-layout)\" = \"':minimize,maximize,close'\"; fi"
+rm -rf "$schemas_t"
 check "desktop: session entry, session target, lock-screen PAM service and compositor defaults" \
 	bash -c "grep -qx 'Exec=/usr/bin/boswas-session' '$extract/usr/share/wayland-sessions/boswas.desktop' &&
 		grep -qx 'BindsTo=graphical-session.target' '$extract/usr/lib/systemd/user/boswas-session.target' &&

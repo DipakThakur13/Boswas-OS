@@ -110,6 +110,18 @@ Verification status of the native desktop
   with real devices; screen sharing through the portal.
 
 ### Fixed
+- **Programs that draw their own title bar showed a close button only**
+  (Chromium on the same laptop): Chromium and its web apps, Firefox,
+  Thunderbird, LibreOffice, Electron and GTK programs take the buttons from
+  `org.gnome.desktop.wm.preferences` `button-layout`, which Debian 13
+  leaves at GNOME's `appmenu:close`. `boswas-desktop` installs a schema
+  override, `90_boswas-desktop.gschema.override`, that makes it
+  `:minimize,maximize,close`, as on the compositor's own frames (checked
+  against Debian 13's `gsettings-desktop-schemas` 48.0-1 with
+  `glib-compile-schemas --strict`), and the shell writes the same value
+  for the person at every start, with the colour scheme, so a value left
+  in their settings does not take the buttons away. The compositor
+  already offered minimize, maximize and fullscreen to every window.
 - **`sudo boswas hwreport -o DIR` left the report to root** (found on the
   first run on a laptop, a Dell G15 5520, 2026-12-08, Live USB of build
   `BOS-3.0~alpha1-20261207T141203Z`): with `-o ~/boswas-report` the

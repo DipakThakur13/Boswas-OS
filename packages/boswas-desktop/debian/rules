@@ -53,6 +53,10 @@ override_dh_auto_install:
 	install -D -m 0644 session/boswas.desktop $(SHARE)/wayland-sessions/boswas.desktop
 	install -D -m 0644 session/boswas-session.target $(PKG)/usr/lib/systemd/user/boswas-session.target
 	install -D -m 0644 session/boswas-portals.conf $(SHARE)/xdg-desktop-portal/boswas-portals.conf
+	# Minimize, maximize and close in the title bars that programs draw
+	# themselves (Chromium, Firefox, GTK); GLib's trigger compiles it
+	install -D -m 0644 session/90_boswas-desktop.gschema.override \
+		$(SHARE)/glib-2.0/schemas/90_boswas-desktop.gschema.override
 	# Screen sharing: the wlroots portal back end, without a chooser program
 	install -D -m 0644 session/xdg-desktop-portal-wlr.conf $(PKG)/etc/xdg/xdg-desktop-portal-wlr/Boswas
 	# Login: greetd reads /etc/boswas/greetd.toml (drop-in; greetd's own

@@ -121,7 +121,15 @@ and whenever they change, \fBcolor\-scheme\fR (prefer-dark or default) and,
 where the schemas have it, \fBaccent\-color\fR (the nearest of GNOME's
 accents) of \fBorg.gnome.desktop.interface\fR are set with
 .BR gsettings (1),
-only when they differ;
+only when they differ; with them \fBbutton\-layout\fR of
+\fBorg.gnome.desktop.wm.preferences\fR is set to
+\fB:minimize,maximize,close\fR, so that the programs that draw their own
+title bar (Chromium, Firefox, Thunderbird, LibreOffice, Electron and GTK
+programs) show minimize, maximize and close as the compositor's frames do
+(Debian's default, \fBappmenu:close\fR, is a close button only; the
+package's
+.I /usr/share/glib\-2.0/schemas/90_boswas\-desktop.gschema.override
+makes the three buttons the default);
 .IP \(bu 2
 notifications: up to three at a time above the taskbar, and the
 notification centre with a calendar. While do not disturb is on only

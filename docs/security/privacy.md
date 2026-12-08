@@ -118,7 +118,9 @@ it when it starts.
   to the user's GSettings database (dconf), `color-scheme` and
   `accent-color` of `org.gnome.desktop.interface`: whether the desktop is
   dark and the name of an accent colour. Any program of the user may read
-  them, which is their purpose; nothing else is written there.
+  them, which is their purpose. The shell also writes `button-layout` of
+  `org.gnome.desktop.wm.preferences`, the fixed `:minimize,maximize,close`
+  (which title-bar buttons programs show); nothing else is written there.
 - **Glass** (ADR-0063): for its own glass when it draws with pixman, the
   compositor reads back a small picture (480 pixels wide) of the shell's
   background surface, the wallpaper with the desktop icons, and keeps it

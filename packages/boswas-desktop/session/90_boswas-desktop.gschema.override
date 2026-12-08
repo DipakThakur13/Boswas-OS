@@ -1,0 +1,13 @@
+# Boswas OS desktop: defaults for the programs that draw their own title bar.
+#
+# Installed as /usr/share/glib-2.0/schemas/90_boswas-desktop.gschema.override
+# (GLib's trigger compiles it). Chromium, Firefox, Thunderbird, LibreOffice,
+# Electron and GTK programs take the buttons of their title bar from this
+# key, through the settings portal or GSettings. Debian 13 leaves it at
+# GNOME's 'appmenu:close': a close button only. Every window on the Boswas
+# desktop has minimize, maximize and close on the right, as the frames the
+# compositor draws for everything else do. boswas-shell also writes it for
+# the person at every start (boswas-shell(1)), so a value left in the user's
+# settings does not take the buttons away again.
+[org.gnome.desktop.wm.preferences]
+button-layout=':minimize,maximize,close'

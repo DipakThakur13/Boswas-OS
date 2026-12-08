@@ -304,6 +304,14 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
   the colour mode and the nearest of GNOME's accent colours to GSettings
   (`org.gnome.desktop.interface` `color-scheme` and `accent-color`), where
   GTK programs and Firefox read them through the desktop portal.
+- **Minimize, maximize and close in every title bar**: the programs that
+  draw their own title bar (Chromium and its web apps, Firefox,
+  Thunderbird, LibreOffice, Electron and GTK programs) take its buttons
+  from `org.gnome.desktop.wm.preferences` `button-layout`, which Debian 13
+  leaves at `appmenu:close`, a close button only (seen in Chromium on a
+  Dell G15 5520). `boswas-desktop` makes `:minimize,maximize,close` the
+  default (a GSettings schema override) and the shell writes it for the
+  person at every start, so they match the compositor's own frames.
 - **Widgets** (Super+W, or the widgets button; ADR-0059): a board from the
   left edge with cards for the weather (from Weather), the next events of
   the coming week (from Calendar), the world clocks and the next alarm
