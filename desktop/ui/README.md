@@ -18,18 +18,19 @@ interface colours.
 
 ## The design language
 
-`"name": "Boswas UI"`, `"version": 3`, `"palette": "Prism"`, and a `design`
-field that says what version 3 is: **Fluent**. The layout, geometry,
-materials and motion follow the Fluent (WinUI) design language, with
-Windows 11 as the target look. The colours, the icons and the typefaces
-are Boswas's own (ADR-0033).
+`"name": "Boswas UI"`, `"version": 4`, `"palette": "Prism"`, and a `design`
+field that says what version 4 is: **NEW ERA**. The layout and behaviour of
+the shell follow Windows 11 (a centred taskbar, Start, quick settings, a
+notification centre), with ideas from macOS, ChromeOS and Android; every
+surface is glass with round corners; the colours are the Boswas OS brand.
 
-| Taken from Fluent | Boswas's own |
-|-------------------|--------------|
-| The layout of the shell: a centred taskbar, Start, quick settings, a notification centre | The colours: the Prism hue families, with iris as the accent |
-| Geometry: 8 px windows and flyouts, 4 px controls, a 32 px title bar with 46 px caption buttons, a 48 px taskbar | The icons: the Boswas Prism pack ([`../icons`](../icons/README.md)) |
-| Materials: mica, acrylic, chrome, smoke | The typeface: Inter (Debian's `fonts-inter`) |
-| The type ramp and the motion curves | The mark, which is the Start button |
+| Taken from Windows 11 and friends | Boswas's own |
+|-----------------------------------|--------------|
+| The layout of the shell: a centred taskbar (floating, as ChromeOS's shelf), Start, quick settings with Android's pill tiles, a notification centre over the calendar | The colours: the brand (`brand`): boot black and near-black `graphite` in the dark theme, terminal green as the accent on dark and deep green on light, white text, signal grey for secondary text |
+| The type ramp, the motion curves, a 32 px title bar with 46 px caption buttons, a 48 px taskbar strip | The geometry: nothing is square. 8 px controls and rows, 12 px cards and windows, 16 px flyouts, 20 px panels; pill buttons, text boxes, toggles, tiles and chips; round icon buttons; no square under the pointer (icons grow instead) |
+| Materials: mica, acrylic, chrome, smoke | Boswas glass (`material.glass`) on every surface of the shell, the compositor and the Qt applications |
+| | The icons: the Boswas Prism pack ([`../icons`](../icons/README.md)); the type: Inter for the interface, Orbitron SemiBold for display headings (the lock screen's clock) |
+| | The mark, which is the Start button (the simplified mark of `../branding`) |
 
 No font, icon, logo or wallpaper of Microsoft is in this repository.
 
@@ -37,12 +38,14 @@ No font, icon, logo or wallpaper of Microsoft is in this repository.
 
 ### The palette (`color`)
 
-Eleven families. A reference is `family.shade`, for example `iris.500`.
+Thirteen families. A reference is `family.shade`, for example `green.400`.
 
 | Family | Role | Shades |
 |--------|------|--------|
-| `neutral` | Surfaces, borders and text of both themes | 25 `#FAFAFC`, 50 `#F3F3F5`, 100 `#E9E8ED`, 200 `#D9D8DF`, 300 `#BDBCC6`, 400 `#9F9EAA`, 500 `#65646F`, 600 `#4A4953`, 700 `#393840`, 800 `#2C2B32`, 900 `#201F25`, 950 `#18171C` |
-| `iris` | The accent: selection, focus, active elements | 300 `#B7AAFF`, 400 `#9B8AFF`, 500 `#7C5CFF`, 600 `#6443E6`, 700 `#4C31BD` |
+| `green` | The accent (NEW ERA): selection, focus, active elements. 400 is the brand's terminal green, 600 its deep green | 300 `#86EFAC`, 400 `#4ADE80`, 500 `#18924A`, 600 `#15803D`, 700 `#166534` |
+| `graphite` | The surfaces, borders and secondary text of the dark theme: near-black greys, 950 the brand's boot black, 300 its signal grey | 200 `#D4D4D4`, 300 `#A8A8A8`, 500 `#3F3F3F`, 600 `#2E2E2E`, 700 `#242424`, 800 `#1A1A1A`, 900 `#121212`, 950 `#0A0A0A` |
+| `neutral` | Surfaces, borders and text of the light theme, outlines | 25 `#FAFAFC`, 50 `#F3F3F5`, 100 `#E9E8ED`, 200 `#D9D8DF`, 300 `#BDBCC6`, 400 `#9F9EAA`, 500 `#65646F`, 600 `#4A4953`, 700 `#393840`, 800 `#2C2B32`, 900 `#201F25`, 950 `#18171C` |
+| `iris` | The accent before NEW ERA; one of the accent colours the user can choose | 300 `#B7AAFF`, 400 `#9B8AFF`, 500 `#7C5CFF`, 600 `#6443E6`, 700 `#4C31BD` |
 | `azure` | Information, links | 300 `#8FC2FF`, 400 `#5CA3FF`, 500 `#2F7FF0`, 600 `#1E63D0`, 700 `#164CA6` |
 | `mint` | Success | 300 `#7FE5BF`, 400 `#45D3A0`, 500 `#17A877`, 600 `#0E8A60`, 700 `#0A6B4B` |
 | `sun` | Warning | 300 `#FFDA8C`, 400 `#FFC24F`, 500 `#FFA91F`, 600 `#E3860A`, 700 `#B86605`, 800 `#8A4A00` |
@@ -64,22 +67,32 @@ Each theme maps roles to palette references:
 
 | Role | Dark | Light |
 |------|------|-------|
-| `background` | `neutral.900` | `neutral.50` |
-| `surface` | `neutral.800` | `white` |
-| `surface-raised` | `neutral.700` | `neutral.25` |
-| `surface-hover` | `neutral.600` | `neutral.100` |
-| `chrome` (the taskbar) | `neutral.950` | `neutral.100` |
-| `border` | `neutral.600` | `neutral.200` |
+| `background` | `graphite.900` | `neutral.50` |
+| `surface` | `graphite.800` | `white` |
+| `surface-raised` | `graphite.700` | `neutral.25` |
+| `surface-hover` | `graphite.600` | `neutral.100` |
+| `chrome` (the taskbar) | `graphite.950` (boot black) | `neutral.100` |
+| `border` | `graphite.500` | `neutral.200` |
 | `text` | `white` | `neutral.950` |
-| `text-secondary` | `neutral.200` | `neutral.600` |
-| `text-muted` | `neutral.300` | `neutral.500` |
-| `accent` / `accent-hover` / `accent-pressed` | `iris.400` / `iris.300` / `iris.500` | `iris.600` / `iris.500` / `iris.700` |
-| `on-accent` | `ink.950` | `white` |
+| `text-secondary` | `graphite.200` | `neutral.600` |
+| `text-muted` | `graphite.300` (signal grey) | `neutral.500` |
+| `accent` / `accent-hover` / `accent-pressed` | `green.400` / `green.300` / `green.500` | `green.600` / `green.500` / `green.700` |
+| `on-accent` | `graphite.950` | `white` |
 | `focus` | `white` | `neutral.950` |
 | `success`, `warning`, `danger`, `info` | `mint.400`, `sun.400`, `coral.400`, `azure.400` | `mint.600`, `sun.800`, `coral.600`, `azure.600` |
 
-The dark theme has a light accent with dark text on it; the light theme a
-dark accent with white text.
+The dark theme has a light accent with dark text on it (boot black on
+terminal green, 11:1); the light theme a dark accent with white text (white
+on deep green, 5:1). The tests hold the brand to these roles
+(`test_the_brand_colours_are_the_accent_and_the_dark_surfaces`).
+
+The user can choose another accent (Personalization > Colours): `green`
+(the default), `iris`, `azure`, `sky`, `mint`, `sun`, `coral`, `orchid` or
+`slate`. The accent then takes the same shades of that hue (400, 300, 500
+on dark; 600, 500, 700 on light), moved towards the text colour just far
+enough for text on it to keep 4.5:1. On glass the shell holds the accent to
+3:1 (a mark: indicators, toggles, the open and active lines; large text)
+and draws no small text in it.
 
 ### Contrast themes (`contrast`)
 
@@ -129,7 +142,7 @@ draw with:
 
 | Key | What it is |
 |-----|------------|
-| `tint`, `tint-opacity` | The window backdrop: the desktop background covered with this tint. Each scheme (`dark`, `light`) gives its own `tint-opacity` (0.62 and 0.54), a minimum that the toolkit raises where a picture would leave text under 4.5:1 |
+| `tint`, `tint-opacity` | The window backdrop: the desktop background covered with this tint. Each scheme (`dark`, `light`) gives its own `tint-opacity` (0.56 and 0.54), a minimum that the toolkit raises where a picture would leave text under 4.5:1 |
 | `blur`, `saturation`, `noise` | The backdrop's blur (80 logical pixels, a Gaussian of sigma blur/2 as the shell's materials), how much its colours are saturated (1.3) and the opacity of its grain (0.012), so that wide soft areas do not band |
 | `pane-tint`, `card-tint`, `flyout-tint` | The tints of the glass that lies on the backdrop: navigation panes (`@background`), cards and rows (`@surface`), flyouts, menus and dialogs (`@surface`) |
 | `taskbar-tint`, `taskbar` | The shell's taskbar (ADR-0063): `@chrome` at 0.72, one value for both schemes (the tests pin the keys of each scheme's table), raised for legibility like the backdrop. It is neither a window backdrop nor a flyout and keeps the chrome colour below Start |
@@ -160,10 +173,10 @@ against both ends of its tile.
 
 | Token | Value |
 |-------|-------|
-| `radius` | control 4, card 4, tooltip 4, window 8, flyout 8, pill 999 (logical pixels) |
+| `radius` | control 8 (text boxes of the Qt toolkit, list rows, small controls), card 12, window 12, flyout 16 (menus, flyouts, toasts, dialogs), panel 20 (Start, quick settings, the notification centre, the calendar, the widgets board), tooltip 8, pill 999 (buttons, toggles, tiles, chips, the shell's text boxes; clamped to half the height) |
 | `spacing.unit` | 4 (every distance is a multiple) |
 | `type.family` | Inter, then Noto Sans, Lato, DejaVu Sans |
-| `type.display-family` | Orbitron. Kept in the file; no Boswas surface draws text in it any more (the wordmarks are outlines, see [`../branding`](../branding/README.md)) |
+| `type.display-family` | Orbitron, SemiBold: display headings only. The lock screen's clock is drawn in it (Inter where Orbitron is not installed); the wordmarks are outlines (see [`../branding`](../branding/README.md)) |
 | `type.scale` | 12, 14, 16, 20, 28, 40 |
 | `type.ramp` | Size, line height and weight of each step: caption 12/16/400, body 14/20/400, body-strong 14/20/600, body-large 16/22/400, subtitle 20/28/600, title 28/36/600, title-large 40/52/600 |
 | `elevation` | Five levels as blur, y offset and opacity: desktop (none), tooltip (8, 4, 22 %), flyout (16, 8, 30 %), window (32, 12, 34 %), dialog (48, 20, 48 %) |
@@ -180,7 +193,8 @@ Logical pixels, shared by the shell and the compositor's window frames:
 
 | Token | Value |
 |-------|-------|
-| `taskbar-height`, `taskbar-button`, `taskbar-icon` | 48, 40, 24 |
+| `taskbar-height`, `taskbar-button`, `taskbar-icon` | 48, 40, 24: the taskbar's strip; the bar floats in it, 12 from the output's sides (the flyouts' margin, so their edges line up) and 4 from its top and bottom |
+| `taskbar-radius` | 16: the corners of the floating bar |
 | `taskbar-indicator`, `taskbar-indicator-active` | 6 by 3, 16 by 3 |
 | `start-columns`, `start-columns-narrow`, `start-wide-output` | 8, 6, 1600 by 900: eight columns of pins on outputs at least that large (logical pixels), six on smaller ones |
 | `start-cell`, `start-padding` | 96 by 88, 32: a pin's cell and the panel's side padding (Start is 832 wide with eight columns) |
@@ -221,7 +235,8 @@ shell and the window frames:
 | Boswas Prism (dark, the default) | `color-schemes/BoswasPrism.colors` | `/usr/share/color-schemes/BoswasPrism.colors` |
 | Boswas Prism Light | `color-schemes/BoswasPrismLight.colors` | `/usr/share/color-schemes/BoswasPrismLight.colors` |
 
-The selection is the same in both: white text on `iris.600`. Warnings are
+The selection is the same in both: white text on `green.600`, the brand's
+deep green. Warnings are
 `sun.400` on dark and `sun.800` on light, so they stay readable. The
 Boswas applications do not use these schemes: they take the tokens
 through the Qt toolkit.

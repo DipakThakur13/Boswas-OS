@@ -9407,3 +9407,53 @@ allow-listed programs: the terminal is, and shows what runs).
 Store uses it); taking it out of Control Center's pane is left for later.
 Not verified: the browser and its downloads (WebEngine is not in the build
 sandbox's Python), and installs on a device.
+
+## ADR-0085 NEW ERA: the design language, the animated boot screen, a developer-first image
+
+Changes ADR-0033 (the Fluent look in the Prism palette) and ADR-0076's
+details. 2026-12-08, the owner: "Redesign the whole UI to NEW ERA. Think
+Windows for inspiration; proper glass morphism, no more squares anywhere;
+animate the logo while booting and shutting down; developer focused."
+
+**Decision.**
+
+- **Tokens** (`tokens.json` version 4): new `green` and `graphite`
+  families; the dark theme is boot black and near-black graphite with
+  terminal green as the accent (boot black text on it, 11:1); the light
+  theme's accent is deep green (white text on it, 5:1). Radii: controls
+  8, cards and windows 12, flyouts 16, panels 20, buttons pills; glass a
+  little clearer. Green is the first accent and the default in the shell,
+  the compositor, Qt and Control Center; the others stay available. The
+  accent on glass must reach 3:1 as a mark or large text (small text is
+  never drawn in it).
+- **Shell**: a floating, rounded glass taskbar (12 px from the sides);
+  the Start button draws the simplified mark itself (dark or light);
+  Start, quick settings (Android-like pill tiles, split pills for the
+  ones that open a page), the notification centre, calendar and widgets
+  are rounded glass panels; buttons and text boxes are pills, icon
+  buttons round; the lock and sign-in screens set the clock in Orbitron.
+- **Window frames**: corners 12, pill caption-button highlights (red for
+  close), an accent border on the focused window.
+- **Qt toolkit**: pill buttons and chips, the green accent, the same
+  default background.
+- **Wallpapers**: a new default preset, Prompt (boot black, a field of
+  character cells, the orbit around the gear, a glowing cursor bar);
+  light wallpapers place the light mark.
+- **Boot screen** (`boswas-bootsplash`): the mark draws itself (the gear
+  settles in without rotating, the arc sweeps, the prompt slides in) and
+  its cursor blinks while the system starts; at shutdown and restart it
+  signs off. While shown, it takes the console back if systemd switched
+  it to text mode (a likely cause of the small black rectangle the
+  laptop showed: the text console's opaque cursor cell).
+- **Developer first**: the image ships build-essential, Python
+  environments, Node.js and npm, git-lfs, jq, ripgrep, fd-find, tmux and
+  shellcheck (`boswas-developer.list.chroot`); Boswas Store and Settings
+  set up AI agents (ADR-0084).
+
+**Consequences.** Every suite was updated where its numbers encoded the
+old look (radii, the iris default, glows), never removed. Not verified on
+hardware: the new look on the laptop, the boot animation on a real
+display, the black rectangle (to confirm: boot once with
+`vt.global_cursor_default=0`, and once with `boswas.splash=off`). Left
+for later: Task View's desktop strip, Qt text inputs as pills, Qt headings
+in Orbitron, a picture test for Alt+Tab and Task View.

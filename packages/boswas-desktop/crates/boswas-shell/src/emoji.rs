@@ -581,7 +581,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
         let selected = !panel_state.searching() && panel_state.group == *group;
         // Category marks are icons: no square, they grow (ADR-0076); the
         // chosen one keeps its accent line.
-        f.icon_look(rect.inset(2.0), tokens().radius_control, touch);
+        f.icon_look(rect.inset(2.0), crate::ui::pill(rect.inset(2.0)), touch);
         let (cx, cy) = rect.center();
         let (k, _, _) =
             f.growth(crate::magnify::Key("emoji-group", slot), Rect::new(cx - 10.0, cy - 12.0, 20.0, 20.0), rect.inset(2.0), touch.focused, crate::magnify::Axis::Row);
@@ -616,7 +616,7 @@ fn fit_width(f: &mut Frame, text: &str, style: &TextStyle, width: f32) -> TextSt
 /// An item's cell: its glyph grows under the pointer, no square under it
 /// (ADR-0076); the focus ring and a contrast theme's outline stay.
 fn cell(f: &mut Frame, rect: Rect, touch: Touch) {
-    f.icon_look(rect, tokens().radius_control, touch);
+    f.icon_look(rect, crate::ui::pill(rect), touch);
 }
 
 /// An emoji, centred in `rect` at `size`.

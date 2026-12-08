@@ -36,5 +36,5 @@
   <circle cx="3034.82" cy="467.3" r="119" fill="url(#w-rad14)"/>
   <circle cx="3034.82" cy="467.3" r="17" fill="#E28A5C" fill-opacity="1"/>
   <path d="M3754.96 1190.79A941.02 941.02 0 0 1 3513.68 1576.91" fill="none" stroke="url(#w-lin15)" stroke-width="3" stroke-linecap="round"/>
-  <image x="2630" y="670" width="460" height="460" href="../../../branding/boswas-os-mark.svg" opacity="0.22"/>
+  <image x="2630" y="670" width="460" height="460" href="../../../branding/boswas-os-mark-light.svg" opacity="0.22"/>
 </svg>

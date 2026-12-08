@@ -9,7 +9,8 @@
 # archive). Its home and the build products stay inside build/.
 #
 # The design tokens are read at build time from the repository's desktop/ui
-# directory, two levels up.
+# directory, two levels up, and the Boswas OS marks the shell draws (the
+# Start button, the default background) from desktop/branding.
 
 PKG     := debian/boswas-desktop
 SHARE   := $(PKG)/usr/share

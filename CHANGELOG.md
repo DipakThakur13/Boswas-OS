@@ -1166,6 +1166,15 @@ Verification status of the native desktop
   instead of being deleted.
 
 ### Changed
+- **NEW ERA design** ([ADR-0085](docs/architecture/decisions.md#adr-0085-new-era-the-design-language-the-animated-boot-screen-a-developer-first-image)):
+  boot black and graphite with terminal green as the default accent (deep
+  green in the light theme); a floating rounded glass taskbar whose Start
+  button is the simplified mark; rounded glass panels, pill buttons and
+  round icon buttons everywhere (no squares); Android-like pill tiles in
+  quick settings; window frames with an accent border; an Orbitron clock
+  on the lock and sign-in screens; a new default wallpaper, Prompt. The
+  boot screen draws the new mark, blinks its cursor while the system
+  starts and signs off at shutdown; the image ships developer tools.
 - **The final Boswas OS logo** ([ADR-0083](docs/architecture/decisions.md#adr-0083-the-final-logo-gear-arc-and-prompt-boot-black-and-terminal-green)):
   the Boswas Group gear and arc with a command prompt whose cursor is
   terminal green, drawn from geometry (`desktop/branding/tools/build_mark.py`:

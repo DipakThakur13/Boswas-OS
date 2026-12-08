@@ -96,7 +96,7 @@ pub fn panel_size(st: &crate::state::State) -> (f32, f32) {
 
 pub fn draw(f: &mut Frame, st: &crate::state::State, panel: Rect) {
     let theme = f.theme();
-    let radius = tokens().radius_control;
+    let radius = tokens().radius_card;
     f.panel(panel, "acrylic");
     f.area(panel, Action::None);
     let p = st.projection;

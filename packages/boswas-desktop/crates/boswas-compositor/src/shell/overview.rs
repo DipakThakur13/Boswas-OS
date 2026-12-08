@@ -756,7 +756,7 @@ impl Boswas {
             let size = CLOSE_SIZE as f32;
             let (bx, by) = (w - CELL_PADDING as f32 - size, (LABEL_HEIGHT as f32 - size) / 2.0);
             let ink = if key.close_hovered {
-                canvas.fill_rounded_rect(bx, by, size, size, t.radius_control, t.shell_color("caption-close-hover"));
+                canvas.fill_circle(bx + size / 2.0, by + size / 2.0, size / 2.0, t.shell_color("caption-close-hover"));
                 boswas_ui::Rgba::WHITE
             } else {
                 theme.text
@@ -791,7 +791,7 @@ impl Boswas {
                 rect.size.h as f32,
             )
         };
-        let radius = t.radius_control + 2.0;
+        let radius = t.radius_card;
         for (index, tile) in key.layout.desktops.iter().enumerate() {
             let (x, y, tw, th) = local(*tile);
             let hovered = matches!(key.hover, Some(Hit::Desktop(i) | Hit::CloseDesktop(i)) if i == index);
@@ -819,7 +819,7 @@ impl Boswas {
                 let (bx, by) = (x + tw - size - 2.0, y + 2.0);
                 let over = key.hover == Some(Hit::CloseDesktop(index));
                 let fill = if over { t.shell_color("caption-close-hover") } else { theme.surface_raised };
-                canvas.fill_rounded_rect(bx, by, size, size, t.radius_control, fill);
+                canvas.fill_circle(bx + size / 2.0, by + size / 2.0, size / 2.0, fill);
                 let ink = if over { boswas_ui::Rgba::WHITE } else { theme.text };
                 let (cx, cy) = ((bx + size / 2.0).floor() + 0.5, (by + size / 2.0).floor() + 0.5);
                 canvas.line(cx - 4.0, cy - 4.0, cx + 4.0, cy + 4.0, 1.0, ink);

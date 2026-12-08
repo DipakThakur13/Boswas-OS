@@ -39,9 +39,13 @@ class ThemeTest(unittest.TestCase):
     def test_values_come_from_the_file(self):
         data = json.loads(support.TOKENS.read_text(encoding="utf-8"))
         dark, light = Theme("dark"), Theme("light")
-        self.assertEqual(dark.color("accent"), data["color"]["iris"]["400"])
-        self.assertEqual(light.color("accent"), data["color"]["iris"]["600"])
-        self.assertEqual(dark.color("@background"), data["color"]["neutral"]["900"])
+        self.assertEqual(dark.color("accent"), data["color"]["green"]["400"])
+        self.assertEqual(light.color("accent"), data["color"]["green"]["600"])
+        # The brand: terminal green on dark, deep green on light, near-black graphite behind.
+        self.assertEqual(dark.color("accent"), data["brand"]["terminal-green"])
+        self.assertEqual(light.color("accent"), data["brand"]["deep-green"])
+        self.assertEqual(dark.color("@background"), data["color"]["graphite"]["900"])
+        self.assertEqual(dark.color("chrome"), data["brand"]["boot-black"])
         self.assertEqual(dark.color("iris.500"), "#7C5CFF")
         self.assertEqual(dark.color("white"), "#FFFFFF")
         self.assertEqual(dark.rgba("fill-control"), ("#FFFFFF", 0.06))
@@ -118,9 +122,9 @@ class TokenFileTest(unittest.TestCase):
         self.assertNotEqual(sun.color("accent"), colours["sun"]["600"])
         self.assertGreaterEqual(tokens.contrast(sun.color("accent"), sun.color("on-accent")), tokens.TEXT_CONTRAST)
         self.assertLess(tokens.contrast(sun.color("accent"), sun.color("on-accent")), tokens.TEXT_CONTRAST + 0.6)
-        # Nothing else changes, and iris is the default.
+        # Nothing else changes, and green is the default.
         self.assertEqual(dark.color("background"), Theme("dark").color("background"))
-        self.assertEqual(Theme("dark", accent="iris"), Theme("dark"))
+        self.assertEqual(Theme("dark", accent="green"), Theme("dark"))
         self.assertNotEqual(dark, Theme("dark"))
         self.assertIn("azure", repr(dark))
         with self.assertRaisesRegex(TokenError, "accent"):

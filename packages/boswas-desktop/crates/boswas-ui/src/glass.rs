@@ -169,6 +169,10 @@ pub fn fill(canvas: &mut Canvas, x: f32, y: f32, w: f32, h: f32, radii: Corners,
     }
 }
 
+/// The contrast the accent keeps on glass, as a mark and as large text
+/// (WCAG 2.1, 1.4.11 and 1.4.3).
+pub const MARK_CONTRAST: f32 = 3.0;
+
 /// The opacity of a tint is raised in steps of this much until text on it is
 /// legible.
 pub const LEGIBILITY_STEP: f32 = 0.02;
@@ -364,7 +368,10 @@ pub fn grey_of_luminance(luminance: f32, at_most: bool) -> Rgba {
 
 /// Whether text keeps 4.5:1 on `surface` and on the glass and state layers
 /// that lie on it: body text (`text`, `text_secondary`) on all of them,
-/// muted and accent text on the surface and on cards.
+/// muted text on the surface and on cards; and whether the accent keeps
+/// 3:1 there, as a mark (WCAG 2.1, 1.4.11: indicators, toggles, the open
+/// and active marks) and for large text. The shell draws no small text in
+/// the accent.
 pub fn legible(theme: &Theme, glass: &Glass, surface: Rgba) -> bool {
     let t = tokens();
     let card = blend(surface, glass.card_tint, glass.card);
@@ -380,9 +387,9 @@ pub fn legible(theme: &Theme, glass: &Glass, surface: Rgba) -> bool {
         all.extend(layers(base));
     }
     let body = [theme.text, theme.text_secondary];
-    let coloured = [theme.text_muted, theme.accent];
     body.iter().all(|text| all.iter().all(|s| text.contrast(*s) >= TEXT_CONTRAST))
-        && coloured.iter().all(|text| surfaces.iter().all(|s| text.contrast(*s) >= TEXT_CONTRAST))
+        && surfaces.iter().all(|s| theme.text_muted.contrast(*s) >= TEXT_CONTRAST)
+        && surfaces.iter().all(|s| theme.accent.contrast(*s) >= MARK_CONTRAST)
 }
 
 /// The opacity of a kind's tint over backdrops whose extreme colours are
@@ -531,11 +538,11 @@ mod tests {
     fn opacity_is_raised_only_as_far_as_text_needs() {
         let theme = Theme::dark();
         let g = Glass::of(theme).unwrap();
-        // Over black nothing needs raising; over white dark glass becomes
-        // nearly opaque; the result is always legible.
+        // Over black nothing needs raising; over white the near-black glass
+        // of NEW ERA becomes far more opaque; the result is always legible.
         assert_eq!(legible_opacity(theme, &g, Kind::Backdrop, &[Rgba::BLACK]), g.tint_opacity);
         let white = legible_opacity(theme, &g, Kind::Backdrop, &[Rgba::WHITE]);
-        assert!(white > 0.9, "{white}");
+        assert!(white > 0.75, "{white}");
         for extremes in [[Rgba::BLACK, Rgba::WHITE], [Rgba::rgb(90, 140, 200), Rgba::rgb(20, 10, 40)]] {
             for theme in [Theme::dark(), Theme::light()] {
                 let g = Glass::of(theme).unwrap();

@@ -8,7 +8,7 @@
 use serde_json::Value;
 
 /// The palette hues the accent can take (`[appearance] accent`).
-pub const ACCENTS: [&str; 8] = ["iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate"];
+pub const ACCENTS: [&str; 9] = ["green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Desktop {
@@ -522,7 +522,7 @@ mod tests {
         let d = Desktop::parse(&json!({"scheme": "dark", "accent": "neon", "text_scale": 9000, "taskbar": 4,
             "start": {"folders": "all"}, "notifications": {"from": "late", "banners_off": ["ok", 7, "a\u{7}b"]}}))
         .unwrap();
-        assert_eq!(d.accent, "iris");
+        assert_eq!(d.accent, "green");
         assert_eq!(d.text_scale, 225);
         assert_eq!(d.taskbar, Taskbar::default());
         assert_eq!(d.start.folders, Start::default().folders);

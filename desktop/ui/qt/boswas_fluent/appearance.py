@@ -18,7 +18,7 @@ boolean: transparency effects) of ``[appearance]``; ``text_scale`` (percent,
 100 to 225) and ``always_show_scrollbars`` (a boolean) of
 ``[accessibility]``, which only the three ``compositor.toml`` files hold. A
 file that is missing, too large or not TOML is skipped, and so is a value of
-the wrong type or out of range; the defaults are dark, motion on, the iris
+the wrong type or out of range; the defaults are dark, motion on, the green
 accent, the default background, transparency on, text at 100 % and thin
 scroll bars.
 

@@ -292,11 +292,11 @@ class BackdropTest(Base):
     def test_the_default_background_is_the_shells(self):
         theme = Theme("dark")
         image = glass.default_picture(theme, QSize(96, 54))
-        corner = image.pixelColor(95, 0)
+        corner = image.pixelColor(2, 0)
         lower_left = image.pixelColor(10, 53)
-        self.assertGreater(lower_left.blue() + lower_left.red(), corner.blue() + corner.red(),
-                           "the iris glow rises from the lower left")
-        self.assertTrue(close(rgb(image.pixelColor(95, 5)), hex_rgb(theme.color("background")), 40))
+        self.assertGreater(lower_left.green(), corner.green() + 20, "the green glow rises from the lower left")
+        self.assertGreater(lower_left.green(), lower_left.red() + 20)
+        self.assertTrue(close(rgb(corner), hex_rgb(theme.color("graphite.950")), 24), "boot black around it")
 
 
 @unittest.skipUnless(support.PYSIDE, support.SKIP_QT)

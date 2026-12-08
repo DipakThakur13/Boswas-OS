@@ -195,7 +195,7 @@ impl Menu {
         for (index, item) in self.items.iter().enumerate() {
             let row = self.row(origin, index);
             if item.separator {
-                f.divider(panel.x, row.y + 4.0, panel.w);
+                f.divider(panel.x + 12.0, row.y + 4.0, panel.w - 24.0);
                 continue;
             }
             let color = if item.enabled { theme.text } else { theme.text_muted };

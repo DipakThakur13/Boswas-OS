@@ -89,13 +89,13 @@ pub fn draw(f: &mut Frame, osd: &Osd, panel: Rect) {
 /// clicks stay its own).
 pub fn paint(f: &mut Frame, osd: &Osd, panel: Rect) {
     let theme = f.theme();
-    f.panel(panel, "flyout");
+    f.panel(panel, "pill");
     let icon = match osd.kind {
         Kind::Volume { muted } => volume_icon(osd.value, muted),
         Kind::Brightness => "display-brightness-symbolic",
         Kind::Unavailable => "audio-volume-muted-symbolic",
     };
-    f.icon(icon, panel.x + 16.0, panel.y + (panel.h - 16.0) / 2.0, 16.0);
+    f.icon(icon, panel.x + 18.0, panel.y + (panel.h - 16.0) / 2.0, 16.0);
     if osd.kind == Kind::Unavailable {
         f.text_left("Not available", Rect::new(panel.x + 44.0, panel.y, panel.w - 56.0, panel.h), &ramp("caption", theme.text_secondary));
         return;

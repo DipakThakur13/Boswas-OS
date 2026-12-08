@@ -1,4 +1,4 @@
-"""presets.json: schema, the ten preset ids, and brand rules."""
+"""presets.json: schema, the eleven preset ids, and brand rules."""
 
 import unittest
 
@@ -22,11 +22,13 @@ class PresetsJsonTest(unittest.TestCase):
         self.data = support.load_presets()
         self.presets = self.data["presets"]
 
-    def test_the_ten_presets_in_order(self):
+    def test_the_eleven_presets_in_order(self):
         self.assertEqual([p["id"] for p in self.presets], support.PRESET_IDS)
 
-    def test_horizon_is_the_default(self):
-        self.assertEqual(self.data["default"], "horizon")
+    def test_prompt_is_the_default(self):
+        """NEW ERA: the default preset is the brand's own, first in the list."""
+        self.assertEqual(self.data["default"], "prompt")
+        self.assertEqual(self.presets[0]["id"], "prompt")
         self.assertEqual(self.data["schema"], 2)
         self.assertEqual(set(self.data), {"schema", "default", "presets"})
 
@@ -69,8 +71,17 @@ class PresetsJsonTest(unittest.TestCase):
         accents = [p["palette"]["accent"] for p in self.presets]
         self.assertEqual(len(set(accents)), len(accents))
 
+    def test_the_default_is_the_brand(self):
+        """Boot black, white text, signal grey, and the terminal green of the mark's cursor as the accent."""
+        prompt = self.presets[0]
+        c = prompt["palette"]
+        self.assertEqual((c["accent"], c["selection"], c["text"], c["muted"]), ("#4ADE80", "#4ADE80", "#FFFFFF", "#A8A8A8"))
+        self.assertEqual((c["view"], c["header"]), ("#0A0A0A", "#0A0A0A"))
+        self.assertEqual(prompt["wallpaper"]["dark"]["accent_hi"], "#4ADE80")
+        self.assertEqual(prompt["wallpaper"]["light"]["accent"], "#15803D", "deep green on light")
+
     def test_flagship_uses_the_logo_gold(self):
-        horizon = self.presets[0]["palette"]
+        horizon = next(p for p in self.presets if p["id"] == "horizon")["palette"]
         self.assertEqual(horizon["accent"], "#D9B26E")      # Gold 500
         self.assertEqual(horizon["selection"], "#D9B26E")
         self.assertEqual(horizon["window"], "#111A2B")      # Navy 800

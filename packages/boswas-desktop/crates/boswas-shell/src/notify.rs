@@ -334,7 +334,9 @@ pub fn toasts_size(text: &mut TextEngine, notes: &Notes) -> (f32, f32) {
 #[allow(clippy::too_many_arguments)]
 fn draw_card(f: &mut Frame, note: &Notification, card: Rect, toast: bool, now_secs: u64, body_lines: usize) {
     let theme = f.theme();
-    let radius = tokens().radius_control;
+    // The card's own corners: a toast is a flyout, a notification in the
+    // centre a card on the panel.
+    let radius = if toast { tokens().radius_flyout } else { tokens().radius_card };
     let id = note.id;
     let body_act = if toast { Act::ToastBody(id) } else { Act::Body(id) };
     let touch = f.hit(card, Action::Notify(body_act));
@@ -363,7 +365,7 @@ fn draw_card(f: &mut Frame, note: &Notification, card: Rect, toast: bool, now_se
         let t = f.hit(close, Action::Notify(close_act));
         f.tip(if toast { "Close" } else { "Clear" });
         // An icon: no square under the pointer, the cross grows (ADR-0076).
-        f.icon_look(close, radius, t);
+        f.icon_look(close, crate::ui::pill(close), t);
         let mark = close.inset(6.0);
         let (k, _, _) = f.growth(crate::magnify::Key("notify-close", id as usize), mark, close, t.focused, crate::magnify::Axis::Alone);
         let (cx, cy) = mark.center();
@@ -408,8 +410,11 @@ pub fn draw_toasts(f: &mut Frame, st: &State, now: Instant) {
         // Toasts slide in from the right edge and leave the same way.
         let slide = (1.0 - toast.anim.presence(now)) * (width + margin);
         let card = Rect::new(margin + slide, bottom - height, width, height);
+        // A soft shadow that stays within the margin and the gap between
+        // toasts (else the surface's edge would cut it off).
         let e = t.elevation("flyout");
-        f.canvas.shadow(card.x, card.y, card.w, card.h, t.radius_flyout, e.blur, e.y, e.alpha);
+        let y = e.y.min(3.0);
+        f.canvas.shadow(card.x, card.y, card.w, card.h, t.radius_flyout, e.blur.min(TOAST_GAP + 2.0 - y), y, e.alpha * 0.8);
         f.material(card, [t.radius_flyout; 4], "flyout");
         f.glass_edges(card, t.radius_flyout, "flyout");
         if toast.note.urgency == Urgency::Critical {
@@ -474,14 +479,16 @@ pub fn draw_centre(f: &mut Frame, st: &State, area: Rect) {
     let dnd = Rect::new(panel.right() - 44.0, panel.y + 8.0, 32.0, 32.0);
     let touch = f.hit(dnd, Action::Notify(Act::Dnd));
     f.tip(if st.notes.dnd { "Do not disturb is on" } else { "Do not disturb is off" });
+    // A round button, filled with the accent while it is on.
+    let round = crate::ui::pill(dnd);
     if st.notes.dnd {
-        f.canvas.fill_rounded_rect(dnd.x, dnd.y, dnd.w, dnd.h, radius, theme.accent);
+        f.canvas.fill_circle(dnd.x + round, dnd.y + round, round, theme.accent);
         f.icon_tinted("notification-disabled-symbolic", dnd.x + 8.0, dnd.y + 8.0, 16.0, theme.on_accent);
         if touch.focused {
-            f.focus_ring(dnd, radius);
+            f.focus_ring(dnd, round);
         }
     } else {
-        f.state_layer(dnd, radius, touch, false);
+        f.state_layer(dnd, round, touch, false);
         f.icon("notification-disabled-symbolic", dnd.x + 8.0, dnd.y + 8.0, 16.0);
     }
     let settings = Rect::new(dnd.x - 36.0, panel.y + 8.0, 32.0, 32.0);
@@ -490,7 +497,7 @@ pub fn draw_centre(f: &mut Frame, st: &State, area: Rect) {
         let width = f.res.text.measure("Clear all", &ramp("caption", theme.text)).0 + 24.0;
         let rect = Rect::new(settings.x - width - 8.0, panel.y + 10.0, width, 28.0);
         let touch = f.hit(rect, Action::Notify(Act::ClearAll));
-        f.state_layer(rect, radius, touch, false);
+        f.state_layer(rect, crate::ui::pill(rect), touch, false);
         f.text_centered("Clear all", rect, &ramp("caption", theme.text));
     }
 
@@ -523,8 +530,8 @@ pub fn draw_centre(f: &mut Frame, st: &State, area: Rect) {
                     let width = f.res.text.measure(&label, &ramp("caption", theme.text)).0 + 16.0;
                     let rect = Rect::new(clear.x - width - 4.0, head.y + 4.0, width, 24.0);
                     let touch = f.hit(rect, Action::Notify(Act::ToggleGroup(group.app.to_owned())));
-                    f.state_layer(rect, radius, touch, false);
-                    f.text_centered(&label, rect, &ramp("caption", theme.accent));
+                    f.state_layer(rect, crate::ui::pill(rect), touch, false);
+                    f.text_centered(&label, rect, &ramp("caption", theme.text).weight(600));
                 }
                 y += 32.0;
             }
@@ -560,12 +567,12 @@ pub fn draw_centre(f: &mut Frame, st: &State, area: Rect) {
 
 fn draw_calendar(f: &mut Frame, st: &State, panel: Rect) {
     let theme = f.theme();
-    let radius = tokens().radius_control;
     f.panel(panel, "acrylic");
     f.area(panel, Action::None);
     let today = Local::now().date_naive();
-    let touch = f.hit(Rect::new(panel.x + 8.0, panel.y + 8.0, panel.w - 16.0, 36.0), Action::Notify(Act::Today));
-    f.state_layer(Rect::new(panel.x + 8.0, panel.y + 8.0, panel.w - 16.0, 36.0), radius, touch, false);
+    let today_row = Rect::new(panel.x + 8.0, panel.y + 8.0, panel.w - 16.0, 36.0);
+    let touch = f.hit(today_row, Action::Notify(Act::Today));
+    f.state_layer(today_row, crate::ui::pill(today_row), touch, false);
     f.text_left(&today.format("%A, %-d %B").to_string(), Rect::new(panel.x + 16.0, panel.y + 8.0, panel.w - 32.0, 36.0), &ramp("body-strong", theme.text));
     f.divider(panel.x + 1.0, panel.y + 52.0, panel.w - 2.0);
 

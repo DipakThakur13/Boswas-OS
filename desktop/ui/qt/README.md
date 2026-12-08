@@ -191,7 +191,7 @@ through an attribute of your window that tests replace.
 
 | Name | What it does |
 |------|--------------|
-| `Theme(scheme="dark", tokens=None, *, accent=None, text_scale=100, contrast=None)` | The tokens through one scheme (with `contrast`, a theme of `CONTRAST_THEMES`: its system colours replace the roles, `system_colour(key)` gives them, and it brings its own scheme), with the desktop's accent colour (a hue of `ACCENTS`: `iris`, the default, `azure`, `sky`, `mint`, `sun`, `coral`, `orchid`, `slate`) and text size (100 to 225 percent of the type ramp). `color(name)` → `#RRGGBB` for a role (`accent`, `text-secondary`, ...), a derived colour (`layer`, `card`, `flyout`, `warning-tint`, `success-text`, `accent-fill-hover`, ...) or a palette reference (`iris.500`); `rgba(name)` → (colour, opacity) for the layers `fill-control[-hover/-pressed]`, `fill-subtle-hover/-pressed`, `fill-disabled`, `stroke-control/-surface/-divider/-window`, `stroke-strong`, `text-disabled`, `accent-disabled`, `smoke` and the glass layers `glass-backdrop`, `glass-pane`, `glass-card`, `glass-flyout`, `glass-highlight[-hover]`, `glass-glow`, `glass-shadow`; `over(layer, base)`, `css(name)`, `radius(name)`, `spacing(steps)`, `type(name)` → `TypeStyle(size, line_height, weight)`, `families`, `duration(name)`, `curve(name)`, `elevation(name)`, `is_dark`; `has_glass`, `glass(key)` (a value of `material.glass` for the scheme), `glass_floor()` |
+| `Theme(scheme="dark", tokens=None, *, accent=None, text_scale=100, contrast=None)` | The tokens through one scheme (with `contrast`, a theme of `CONTRAST_THEMES`: its system colours replace the roles, `system_colour(key)` gives them, and it brings its own scheme), with the desktop's accent colour (a hue of `ACCENTS`: `green`, the default, `iris`, `azure`, `sky`, `mint`, `sun`, `coral`, `orchid`, `slate`) and text size (100 to 225 percent of the type ramp). `color(name)` → `#RRGGBB` for a role (`accent`, `text-secondary`, ...), a derived colour (`layer`, `card`, `flyout`, `warning-tint`, `success-text`, `accent-fill-hover`, ...) or a palette reference (`green.500`); `rgba(name)` → (colour, opacity) for the layers `fill-control[-hover/-pressed]`, `fill-subtle-hover/-pressed`, `fill-disabled`, `stroke-control/-surface/-divider/-window`, `stroke-strong`, `text-disabled`, `accent-disabled`, `smoke` and the glass layers `glass-backdrop`, `glass-pane`, `glass-card`, `glass-flyout`, `glass-highlight[-hover]`, `glass-glow`, `glass-shadow`; `over(layer, base)`, `css(name)`, `radius(name)`, `spacing(steps)`, `type(name)` → `TypeStyle(size, line_height, weight)`, `families`, `duration(name)`, `curve(name)`, `elevation(name)`, `is_dark`; `has_glass`, `glass(key)` (a value of `material.glass` for the scheme), `glass_floor()` |
 | `fluent.theme()` | The current `Theme` |
 | `fluent.apply(app=None, *, scheme=None, watch=True)` | Style the application: Fusion as base, palette, generated style sheet, Inter at the body size, icon theme `Boswas-Prism` / `Boswas-Prism-Light` (fallback Breeze), focus ring, round popups; then follow the desktop. Returns the manager. `FluentWindow` and `run` call it for you |
 | `fluent.manager()` | The `ThemeManager`: `scheme`, `theme`, `reduced_motion`, `always_show_scrollbars`, `glass`, `wallpaper`, `high_contrast`, `follows_desktop`, `applied`, `font_family()`, `set_scheme("dark"/"light"/None)`, `set_reduced_motion(bool/None)`, `set_glass(bool/None)`, `reload()`, signal `changed(Theme)` |
@@ -212,7 +212,7 @@ application (`boswas-compositor(1)`):
 
 * **Accent colour** (`[appearance] accent`, Personalization > Colours).
   The roles `accent`, `accent-hover` and `accent-pressed` take the same
-  shades of the chosen hue as the token file's accent takes of iris;
+  shades of the chosen hue as the token file's accent takes of green;
   `accent` is moved towards the text colour just far enough for
   `on-accent` text to keep 4.5:1, and every colour derived from it
   (`accent-text`, `accent-fill-*`, ...) is derived as before.
@@ -375,7 +375,7 @@ Constructor arguments after `*` are keyword-only. Every widget takes
 | `PasswordBox(parent=None, *, placeholder="", reveal_button=True)` | QLineEdit; `password()`, `set_revealed(bool)`, `is_revealed()` |
 | `NumberBox(parent=None, *, value=0, minimum=0, maximum=100, step=1, decimals=0, suffix="")` | QDoubleSpinBox; `int_value()`; signal `valueChanged(float)` |
 | `ToggleSwitch(name="", parent=None, *, checked=False, on_text="On", off_text="Off", show_state=True)` | QAbstractButton: `isChecked()`, `setChecked()`, signal `toggled(bool)` |
-| `Button(text="", parent=None, *, icon=None, accent=False, subtle=False)` | QPushButton; `set_accent(bool)`, `set_subtle(bool)` |
+| `Button(text="", parent=None, *, icon=None, accent=False, subtle=False)` | QPushButton, a pill (NEW ERA); `set_accent(bool)`, `set_subtle(bool)` |
 | `IconButton(icon=None, tooltip="", parent=None, *, size=32, icon_size=16, checkable=False)` | QToolButton with an icon only |
 | `HyperlinkButton(text="", url=None, parent=None)` | Opens `url` with `open_url` when clicked |
 | `ProgressRing(parent=None, *, size=32, stroke=None, indeterminate=True)` | `set_value(0..100)`, `set_indeterminate(bool)`; spins only while visible |

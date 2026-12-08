@@ -297,7 +297,7 @@ pub struct Appearance {
 }
 
 /// The palette hues that can be the accent colour; the first is the default.
-pub const ACCENTS: [&str; 8] = ["iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate"];
+pub const ACCENTS: [&str; 9] = ["green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate"];
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -1623,7 +1623,7 @@ mod tests {
     #[test]
     fn the_windows_like_settings_have_their_defaults() {
         let c = Config::default();
-        assert_eq!((c.appearance.accent.as_str(), c.appearance.transparency), ("iris", true));
+        assert_eq!((c.appearance.accent.as_str(), c.appearance.transparency), ("green", true));
         assert_eq!((c.accessibility.text_scale, c.accessibility.always_show_scrollbars), (100, false));
         assert_eq!((c.color_filter.enabled, c.color_filter.filter.as_str(), c.color_filter.shortcut), (false, "grayscale", false));
         assert_eq!((c.magnifier.enabled, c.magnifier.zoom, c.magnifier.step), (false, 200, 100));
@@ -1659,7 +1659,7 @@ mod tests {
         )
         .unwrap();
         c.sanitize(&mut warnings);
-        assert_eq!(c.appearance.accent, "iris");
+        assert_eq!(c.appearance.accent, "green");
         assert_eq!(c.accessibility.text_scale, 225);
         assert_eq!(c.color_filter.filter, "grayscale");
         assert_eq!((c.magnifier.zoom, c.magnifier.step), (1600, 100));

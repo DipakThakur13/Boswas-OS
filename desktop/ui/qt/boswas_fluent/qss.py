@@ -14,7 +14,9 @@ Placeholders
   ``@stroke-strong``, ``@text-disabled``, ...); ``@fill-subtle-hover-twice`` is the selection layer
   at the opacity that gives the same result when Qt paints it twice (table cells), and, painted
   once, the faint stripe of alternating rows;
-* ``@radius-control``, ``@radius-card``, ``@radius-flyout``, ``@radius-tooltip``;
+* ``@radius-control``, ``@radius-card``, ``@radius-flyout``, ``@radius-tooltip``; ``@radius-button``, half
+  the height of a standard control (push buttons are pills, NEW ERA), and ``@radius-indicator``, the
+  smaller rounding of a check box's square;
 * ``@sp-1`` ... ``@sp-12``: multiples of the spacing unit; ``@control-h`` the inner
   height of a control (8 units minus its two border pixels);
 * ``@font-caption``, ``@font-body``, ``@font-subtitle``; ``@weight-strong``;
@@ -71,8 +73,8 @@ QPushButton {
     background: @fill-control;
     color: @text;
     border: 1px solid @stroke-control;
-    border-radius: @radius-control;
-    padding: 0 @sp-3;
+    border-radius: @radius-button;
+    padding: 0 @sp-4;
     min-height: @control-h;
     outline: none;
 }
@@ -160,7 +162,7 @@ QCommandLinkButton {
     background: @fill-control;
     color: @text;
     border: 1px solid @stroke-control;
-    border-radius: @radius-control;
+    border-radius: @radius-card;
     padding: @sp-2 @sp-3;
 }
 QCommandLinkButton:hover { background: @fill-control-hover; }
@@ -310,7 +312,7 @@ QCheckBox::indicator, QGroupBox::indicator, QAbstractItemView::indicator {
     width: 18px;
     height: 18px;
     border: 1px solid @stroke-strong;
-    border-radius: @radius-control;
+    border-radius: @radius-indicator;
     background: @fill-control;
 }
 QCheckBox::indicator:hover, QGroupBox::indicator:hover { background: @fill-control-hover; }
@@ -420,7 +422,7 @@ QProgressBar:vertical {
     min-width: 3px;
     max-width: 3px;
 }
-QProgressBar::chunk { background: @accent; border-radius: 1px; }
+QProgressBar::chunk { background: @accent; border-radius: 1.5px; }
 QProgressBar[status="paused"]::chunk { background: @warning; }
 QProgressBar[status="error"]::chunk { background: @danger; }
 QProgressBar::chunk:disabled { background: @text-disabled; }
@@ -761,6 +763,10 @@ def values(theme: Theme, image_dir: str, always_show_scrollbars: bool = False, g
     table["fill-subtle-hover-twice"] = css_rgba(colour, 1 - (1 - alpha) ** 0.5)
     for name in ("control", "card", "flyout", "tooltip"):
         table[f"radius-{name}"] = f"{theme.radius(name)}px"
+    # Push buttons are pills: half the outer height of a control (its inner height and two border
+    # pixels); a check box's square keeps a smaller rounding than the controls.
+    table["radius-button"] = f"{theme.spacing(8) // 2}px"
+    table["radius-indicator"] = f"{min(theme.radius('control'), 5)}px"
     for steps in range(1, 13):
         table[f"sp-{steps}"] = f"{theme.spacing(steps)}px"
     table["control-h"] = f"{theme.spacing(8) - 2}px"

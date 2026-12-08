@@ -672,7 +672,7 @@ class TagChip(QAbstractButton):
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         enabled, hovered, pressed = self.isEnabled(), self.underMouse(), self.isDown()
-        radius = current_theme().radius("control")
+        radius = self.height() / 2          # a chip is a pill (NEW ERA)
         if self.isChecked():
             fill = "accent-fill-pressed" if pressed else ("accent-fill-hover" if hovered else "accent")
             paint.rounded_rect(painter, self.rect(), radius, fill if enabled else "accent-disabled")

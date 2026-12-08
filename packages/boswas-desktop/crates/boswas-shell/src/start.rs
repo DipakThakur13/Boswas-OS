@@ -846,8 +846,6 @@ pub fn index_cells(geo: &Geometry, letters: &[char]) -> Vec<(char, Rect)> {
 
 pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
     let theme = f.theme();
-    let t = tokens();
-    let radius = t.radius_control;
     let geo = geometry(panel, st.desktop.start.layout);
     let chrome = f.panel(panel, "acrylic");
     f.area(panel, Action::None);
@@ -864,10 +862,16 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
     let touch = f.area(geo.search, Action::Start(Act::SearchBox));
     f.field(geo.search, &st.start.query, SEARCH_HINT, true, crate::ui::Echo::Plain);
     let fill = if touch.hovered { f.res.fill("control-hover") } else { f.res.fill("control") };
-    let stroke = f.res.stroke("control");
     let round = geo.search.h / 2.0;
     f.canvas.fill_rounded_rect(geo.search.x, geo.search.y, geo.search.w, geo.search.h, round, fill);
-    f.canvas.stroke_rounded_rect(geo.search.x, geo.search.y, geo.search.w, geo.search.h, round, 1.0, stroke);
+    // A pill; while something is typed, its outline is the accent's.
+    if st.start.query.is_empty() {
+        let stroke = f.res.stroke("control");
+        f.canvas.stroke_rounded_rect(geo.search.x, geo.search.y, geo.search.w, geo.search.h, round, 1.0, stroke);
+    } else {
+        let s = geo.search;
+        f.canvas.stroke_rounded_rect(s.x + 0.75, s.y + 0.75, s.w - 1.5, s.h - 1.5, round - 0.75, 1.5, theme.accent);
+    }
     f.icon("system-search-symbolic", geo.search.x + 14.0, geo.search.y + (geo.search.h - 16.0) / 2.0, 16.0);
     let style = ramp("body", theme.text);
     let text_x = geo.search.x + 40.0;
@@ -888,13 +892,13 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
 
     // Footer: the user at the left, power at the right.
     let footer_tint = if theme.scheme == boswas_ui::Scheme::Dark { boswas_ui::Rgba::BLACK.alpha(0.18) } else { boswas_ui::Rgba::BLACK.alpha(0.04) };
-    f.canvas.fill_rounded_rect4(geo.footer.x + 1.0, geo.footer.y, geo.footer.w - 2.0, geo.footer.h - 1.0, [0.0, 0.0, t.radius_flyout, t.radius_flyout], footer_tint);
+    f.canvas.fill_rounded_rect4(geo.footer.x + 1.0, geo.footer.y, geo.footer.w - 2.0, geo.footer.h - 1.0, [0.0, 0.0, crate::ui::panel_radius("acrylic"), crate::ui::panel_radius("acrylic")], footer_tint);
     f.divider(geo.footer.x + 1.0, geo.footer.y, geo.footer.w - 2.0);
     let name_style = ramp("body", theme.text);
     let name_w = f.res.text.measure(&st.user_name, &name_style).0.min(geo.w - 120.0).max(0.0);
     let user = Rect::new(geo.x - 8.0, geo.footer.y + 12.0, 32.0 + 12.0 + name_w + 20.0, 40.0);
     let touch = f.hit(user, Action::Start(Act::User));
-    f.icon_look(user, radius, touch);
+    f.icon_look(user, crate::ui::pill(user), touch);
     // The account picture, where there is one (accounts.rs); it grows under
     // the pointer (ADR-0076).
     let avatar = Rect::new(user.x + 8.0, user.y + 4.0, 32.0, 32.0);
@@ -909,7 +913,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
     let power = Rect::new(geo.x + geo.w - 32.0, geo.footer.y + 12.0, 40.0, 40.0);
     let touch = f.hit(power, Action::Start(Act::Power));
     f.tip("Power");
-    f.icon_look(power, radius, touch);
+    f.icon_look(power, crate::ui::pill(power), touch);
     let side = if touch.pressed { 14.0 } else { 16.0 };
     let (cx, cy) = power.center();
     let icon = Rect::new(cx - side / 2.0, cy - side / 2.0, side, side);
@@ -920,7 +924,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
         let rect = Rect::new(power.x - (slot as f32 + 1.0) * 44.0, power.y, 40.0, 40.0);
         let touch = f.hit(rect, Action::Start(Act::Folder(folder)));
         f.tip(folder.label());
-        f.icon_look(rect, radius, touch);
+        f.icon_look(rect, crate::ui::pill(rect), touch);
         let side = if touch.pressed { 14.0 } else { 16.0 };
         let (cx, cy) = rect.center();
         let icon = Rect::new(cx - side / 2.0, cy - side / 2.0, side, side);
@@ -1001,22 +1005,24 @@ fn draw_element(f: &mut Frame, st: &State, geo: &Geometry, element: &Element, re
             } else {
                 "control"
             });
+            // A pill.
             let stroke = f.res.stroke("control");
             let r = rect;
-            f.canvas.fill_rounded_rect(r.x, r.y, r.w, r.h, radius, fill);
-            f.canvas.stroke_rounded_rect(r.x, r.y, r.w, r.h, radius, 1.0, stroke);
+            let round = crate::ui::pill(r);
+            f.canvas.fill_rounded_rect(r.x, r.y, r.w, r.h, round, fill);
+            f.canvas.stroke_rounded_rect(r.x, r.y, r.w, r.h, round, 1.0, stroke);
             if touch.focused {
-                f.focus_ring(r, radius);
+                f.focus_ring(r, round);
             }
-            f.text_left(label, Rect::new(r.x + 10.0, r.y, r.w - 34.0, r.h), &ramp("caption", theme.text));
-            f.glyph(*glyph, Rect::new(r.right() - 20.0, r.y + (r.h - 12.0) / 2.0, 12.0, 12.0), theme.text_secondary);
+            f.text_left(label, Rect::new(r.x + 12.0, r.y, r.w - 34.0, r.h), &ramp("caption", theme.text));
+            f.glyph(*glyph, Rect::new(r.right() - 22.0, r.y + (r.h - 12.0) / 2.0, 12.0, 12.0), theme.text_secondary);
         }
         Piece::Choice(view, selected) => {
             // A selector bar: the chosen view has strong text and an accent
             // mark under it.
             let touch = f.hit(rect, action.unwrap_or(Action::None));
             f.tip(&format!("{} view", view.label()));
-            f.state_layer(rect, radius, touch, false);
+            f.state_layer(rect, crate::ui::pill(rect), touch, false);
             let color = if *selected { theme.text } else { theme.text_secondary };
             let style = if *selected { ramp("body-strong", color) } else { ramp("body", color) };
             f.text_centered(view.label(), Rect::new(rect.x + 2.0, rect.y, rect.w - 4.0, rect.h - 4.0), &style);

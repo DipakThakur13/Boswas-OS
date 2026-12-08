@@ -100,7 +100,7 @@ class ContrastTest(unittest.TestCase):
         for scheme in SCHEMES:
             accents = [Theme(scheme, accent=accent).color("accent") for accent in ACCENTS]
             self.assertEqual(len(set(accents)), len(ACCENTS), f"{scheme}: {accents}")
-            self.assertEqual(Theme(scheme, accent="iris").color("accent"), Theme(scheme).color("accent"),
+            self.assertEqual(Theme(scheme, accent="green").color("accent"), Theme(scheme).color("accent"),
                              "the default hue is the token file's accent")
 
 

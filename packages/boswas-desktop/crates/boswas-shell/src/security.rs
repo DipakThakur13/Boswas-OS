@@ -74,7 +74,7 @@ pub fn power_rect(w: f32, h: f32) -> Rect {
 pub fn draw(f: &mut Frame, security: &Security) {
     let theme = f.theme();
     let (w, h) = (f.canvas.width(), f.canvas.height());
-    let radius = tokens().radius_control;
+    let radius = tokens().radius_pill;
     // The wallpaper, blurred and covered with the scheme's background.
     f.material(Rect::new(0.0, 0.0, w, h), [0.0; 4], "mica");
     f.area(Rect::new(0.0, 0.0, w, h), Action::None);

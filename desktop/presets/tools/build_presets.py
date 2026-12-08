@@ -5,7 +5,7 @@ presets.json is the single source of truth. This tool turns it into:
 
   color-schemes/Boswas<Label>.colors                   colour schemes for KDE applications
   wallpapers/Boswas-<Label>/{metadata.json,light.svg,dark.svg,lock.svg}
-  wallpapers/Boswas/metadata.json                       the default wallpaper (Horizon)
+  wallpapers/Boswas/metadata.json                       the default wallpaper (the default preset's, Prompt)
   previews/<id>.svg                                     schematic desktop previews
 
 All of these are generated: do not edit them by hand, edit presets.json (or
@@ -382,12 +382,15 @@ BRANDING = "../../../branding"
 
 
 def _mark(svg: Svg, cx: float, cy: float, height: float, fill: str, opacity: float,
-          branding: str = BRANDING) -> None:
+          branding: str = BRANDING, light: bool = False) -> None:
+    """The mark at (cx, cy): in full colour (the light version, boot black with the deep-green cursor, on a light
+    background, where the white one would vanish) or recoloured in one colour."""
     width = height * MARK_W / MARK_H
     x = cx - MARK_CX / MARK_W * width
     y = cy - MARK_CY / MARK_H * height
     if fill == "colour":
-        ref = f'href="{branding}/boswas-os-mark.svg"'
+        name = "boswas-os-mark-light.svg" if light else "boswas-os-mark.svg"
+        ref = f'href="{branding}/{name}"'
     else:
         ref = f'href="{branding}/boswas-os-mark-mono.svg" data-fill="{fill}"'
     svg.add(f'<image x="{num(x)}" y="{num(y)}" width="{num(width)}" height="{num(height)}" '
@@ -712,7 +715,36 @@ def motif_classic(svg: Svg, v: dict, ctx: dict, layer: str) -> None:
         _blade(svg, stem_box(fx, fy, ctx["radii"][2]), v["ring"], 0.0, 0.0, edge=v["ring_opacity"] * 1.4)
 
 
+def motif_prompt(svg: Svg, v: dict, ctx: dict, layer: str) -> None:
+    """NEW ERA, the default: boot black, a grid of character cells (a dot per
+    cell) fading out from the mark, and the blade as a hairline in the green
+    of the mark's cursor, with the cursor itself, wide and faint, under the
+    orbit."""
+    if layer != "back":
+        return
+    ink, green = v["motif_colors"]
+    fx, fy = ctx["focus"]
+    cells = svg.new_id("cells")
+    svg.define(f'<pattern id="{cells}" patternUnits="userSpaceOnUse" width="48" height="64">'
+               f'<circle cx="24" cy="32" r="2.4" fill="{ink}"/></pattern>')
+    mask = svg.new_id("mask")
+    fade = svg.radial([(0, "#FFFFFF", 1), (0.5, "#FFFFFF", 0.4), (1, "#FFFFFF", 0)], fx, fy, 2000)
+    svg.define(f'<mask id="{mask}" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{H}">'
+               f'<rect width="{W}" height="{H}" fill="{fade}"/></mask>')
+    svg.add(f'<rect width="{W}" height="{H}" fill="url(#{cells})" '
+            f'opacity="{num(0.07 if not ctx["lock"] else 0.045)}" mask="url(#{mask})"/>')
+    if not ctx["lock"]:
+        _blade(svg, stem_box(fx, fy, ctx["radii"][2]), green, 0.0, 0.0, edge=0.14, edge_color=green)
+        # The cursor: a pill under the mark, as wide as the gear.
+        r = ctx["radii"][0]
+        x, y, w, h = fx - r * 0.6, fy + ctx["radii"][1] + 70, r * 1.2, 22.0
+        glow = svg.linear([(0, green, 0), (0.5, green, 0.3), (1, green, 0)], x, y, x + w, y)
+        svg.add(f'<rect x="{num(x)}" y="{num(y)}" width="{num(w)}" height="{num(h)}" rx="{num(h / 2)}" '
+                f'fill="{glow}"/>')
+
+
 MOTIFS = {
+    "prompt": motif_prompt,
     "horizon": motif_horizon,
     "midnight": motif_midnight,
     "aurora": motif_aurora,
@@ -756,7 +788,7 @@ def wallpaper_svg(p: dict, variant: str, lock: bool = False) -> str:
         _trail(svg, v, fx, fy, radii[1], 200, 292, strength=0.7 if plain else 1.0, light=light)
         if not plain:
             _trail(svg, v, fx, fy, radii[3], 18, 46, width=3, dot=0, strength=0.5)
-    _mark(svg, fx, fy, mark_h, v["mark"], v["mark_opacity"])
+    _mark(svg, fx, fy, mark_h, v["mark"], v["mark_opacity"], light=light)
     return svg.render()
 
 

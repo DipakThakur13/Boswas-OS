@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Boswas Group"
+            }
+        ],
+        "Id": "Boswas-Prompt",
+        "License": "MIT",
+        "Name": "Boswas Prompt"
+    }
+}

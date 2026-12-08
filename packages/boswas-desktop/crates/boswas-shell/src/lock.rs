@@ -5,7 +5,7 @@
 use boswas_ui::{
     glass::{self, Glass, Kind as GlassKind},
     material::Recipe,
-    text::TextStyle,
+    text::{Face, TextStyle},
     tokens::{tokens, TEXT_CONTRAST},
     Rgba,
 };
@@ -237,15 +237,24 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
             _ => f.canvas.fill_rect(0.0, 0.0, w, h, Rgba::BLACK.alpha(0.55)),
         }
     } else {
-        f.canvas.fill_rect(0.0, 0.0, w, h, Rgba::BLACK.alpha(0.22));
+        // The clock view darkens the wallpaper only as far as its large
+        // white text needs (3:1 over the brightest part of the picture,
+        // WCAG 1.4.3 for large text): a light wallpaper is darkened more.
+        let dim = match f.res.backdrop.as_mut() {
+            Some(backdrop) => dimming(&backdrop.extremes(CLOCK_BLUR, 1.0), CLOCK_DIM, 3.0),
+            None => CLOCK_DIM,
+        };
+        f.canvas.fill_rect(0.0, 0.0, w, h, Rgba::BLACK.alpha(dim));
     }
 
     if !signing_in {
         if interactive {
             f.area(full, Action::Lock(Act::Wake));
         }
-        let size = (h * 0.13).clamp(56.0, 132.0);
-        let clock = TextStyle::new(size, Rgba::WHITE).weight(600);
+        // The clock in the brand's display face, Orbitron SemiBold (Inter
+        // where it is not installed).
+        let size = (h * 0.12).clamp(52.0, 124.0);
+        let clock = TextStyle::new(size, Rgba::WHITE).weight(600).face(Face::Display);
         let y = (h * 0.16).max(24.0);
         f.text_centered(&st.status.time, Rect::new(0.0, y, w, clock.line_height()), &clock);
         let date = TextStyle::new((size * 0.24).clamp(18.0, 28.0), Rgba::WHITE).weight(500);
@@ -255,6 +264,18 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
         if interactive {
             let hint = ramp("body", Rgba::WHITE.alpha(0.85));
             let text = if view.greeter { "Press any key to sign in" } else { "Press any key to unlock" };
+            // The hint on a pill of smoke, dark enough for small white
+            // text (4.5:1) over any wallpaper.
+            let hint_w = f.res.text.measure(text, &hint).0.min(w - 48.0);
+            let pill = Rect::new(((w - hint_w) / 2.0 - 16.0).round(), h - 72.0 - 6.0, hint_w + 32.0, hint.line_height() + 12.0);
+            let smoke = match f.res.backdrop.as_mut() {
+                Some(backdrop) => {
+                    let dimmed: Vec<Rgba> = backdrop.extremes(CLOCK_BLUR, 1.0).iter().map(|e| glass::blend(*e, Rgba::BLACK, CLOCK_DIM)).collect();
+                    dimming(&dimmed, 0.18, TEXT_CONTRAST + 0.5)
+                }
+                None => 0.3,
+            };
+            f.canvas.fill_rounded_rect(pill.x, pill.y, pill.w, pill.h, pill.h / 2.0, Rgba::BLACK.alpha(smoke));
             f.text_centered(text, Rect::new(0.0, h - 72.0, w, hint.line_height()), &hint);
             status_icons(f, st, w - 28.0, h - 48.0);
             if let Some(shown) = weather_shown(st, chrono::Utc::now().timestamp()) {
@@ -271,9 +292,9 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
         return draw_osd(f, st, interactive);
     }
 
-    let radius = tokens().radius_control;
+    let radius = tokens().radius_pill;
     let centre = w / 2.0;
-    let field_w = 296.0_f32.min(w - 48.0);
+    let field_w = 320.0_f32.min(w - 48.0);
     let mut y = (h * 0.24).max(24.0);
     // Avatar (the account picture, where there is one) and name.
     let login = if view.greeter { view.login_name() } else { st.user.clone() };
@@ -391,17 +412,18 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
 /// The password field: reveal and submit sit inside the box.
 fn password_field(f: &mut Frame, view: &AuthView, rect: Rect) {
     let theme = f.theme();
-    let radius = tokens().radius_control;
+    let radius = tokens().radius_pill;
     f.area(rect, Action::Lock(Act::FocusPassword));
     let checking = view.state == AuthState::Checking;
     let placeholder = if checking { "Checking…" } else { "Password" };
     glass_field(f, rect);
-    f.text_box(rect, &view.password, placeholder, !view.editing_user && !checking, Echo::Secret { shown: view.reveal }, 12.0, 76.0);
+    f.text_box(rect, &view.password, placeholder, !view.editing_user && !checking, Echo::Secret { shown: view.reveal }, 16.0, 76.0);
     if !view.password.is_empty() {
         let eye = if view.reveal { "eye-closed-symbolic" } else { "eye-open-symbolic" };
-        f.icon_button(Rect::new(rect.right() - 68.0, rect.y + 4.0, 28.0, 28.0), eye, if view.reveal { "Hide password" } else { "Show password" }, Action::Lock(Act::Reveal));
+        f.icon_button(Rect::new(rect.right() - 66.0, rect.y + 4.0, 28.0, 28.0), eye, if view.reveal { "Hide password" } else { "Show password" }, Action::Lock(Act::Reveal));
     }
-    let submit = Rect::new(rect.right() - 34.0, rect.y + 4.0, 28.0, 28.0);
+    // Submit: a round button in the accent inside the pill's end.
+    let submit = Rect::new(rect.right() - 32.0, rect.y + 4.0, 28.0, 28.0);
     let touch = f.hit(submit, Action::Lock(Act::Submit));
     f.tip("Submit");
     let fill = if touch.pressed {
@@ -422,20 +444,31 @@ fn password_field(f: &mut Frame, view: &AuthView, rect: Rect) {
 /// stays legible over any wallpaper); nothing with glass off.
 fn glass_field(f: &mut Frame, rect: Rect) {
     if let Some(g) = f.glass() {
-        let radius = tokens().radius_control;
+        let radius = crate::ui::pill(rect);
         glass::draw_surface(f.canvas, rect.x, rect.y, rect.w, rect.h, radius, &g, GlassKind::Card, g.card, None);
     }
+}
+
+/// How dark the clock view makes the wallpaper at least, and the blur over
+/// which it looks for the brightest part of it.
+const CLOCK_DIM: f32 = 0.22;
+const CLOCK_BLUR: f32 = 24.0;
+
+/// The black that keeps white text at `ratio` over every one of `extremes`:
+/// from `least` up in steps of 0.02, at most 0.9.
+fn dimming(extremes: &[Rgba], least: f32, ratio: f32) -> f32 {
+    let mut alpha = least;
+    while alpha < 0.9 && extremes.iter().any(|e| Rgba::WHITE.contrast(glass::blend(*e, Rgba::BLACK, alpha)) < ratio) {
+        alpha += 0.02;
+    }
+    alpha
 }
 
 /// How dark the sign-in view's glass is: the black of the darkened
 /// wallpaper, from 0.42 up in steps of 0.02 until white text keeps 4.5:1
 /// on the brightest parts of the blurred wallpaper.
 fn sign_in_dimming(extremes: &[Rgba]) -> f32 {
-    let mut alpha: f32 = 0.42;
-    while alpha < 0.9 && extremes.iter().any(|e| Rgba::WHITE.contrast(glass::blend(*e, Rgba::BLACK, alpha)) < TEXT_CONTRAST) {
-        alpha += 0.02;
-    }
-    alpha
+    dimming(extremes, 0.42, TEXT_CONTRAST)
 }
 
 /// The level of the volume and brightness keys, in the lock screen's own
@@ -450,6 +483,13 @@ fn draw_osd(f: &mut Frame, st: &State, interactive: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_clock_view_darkens_a_light_wallpaper_as_far_as_its_white_text_needs() {
+        assert_eq!(dimming(&[Rgba::rgb(10, 10, 10)], CLOCK_DIM, 3.0), CLOCK_DIM, "a dark wallpaper keeps the usual dimming");
+        let light = dimming(&[Rgba::rgb(243, 243, 245)], CLOCK_DIM, 3.0);
+        assert!(light > CLOCK_DIM && Rgba::WHITE.contrast(glass::blend(Rgba::rgb(243, 243, 245), Rgba::BLACK, light)) >= 3.0, "{light}");
+    }
 
     #[test]
     fn the_sign_in_view_is_dark_enough_for_white_text() {

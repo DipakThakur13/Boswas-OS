@@ -4,8 +4,9 @@
 //! drawn, controls register the rectangles that react to the pointer or the
 //! keyboard together with the [`Action`] they trigger; input is resolved
 //! against that list. Colours, sizes and motion come from the Boswas UI
-//! tokens (Fluent geometry: 4 px controls, 8 px overlays, translucent state
-//! layers and strokes).
+//! tokens (NEW ERA geometry: nothing is square; 8 px controls and rows, 12 px
+//! cards, 16 px flyouts and 20 px panels, pill buttons and text boxes, round
+//! icon buttons; translucent state layers and strokes on glass).
 
 use std::{
     cell::Cell,
@@ -182,8 +183,11 @@ fn panel_parts(chrome: Canvas, rect: Rect) -> (Pixmap, Option<(i32, i32, Pixmap)
 fn paint_panel_on(canvas: &mut Canvas, rect: Rect, material: &str, theme: &'static Theme, transparency: bool, live_blur: bool, backdrop: Option<&mut Backdrop>, origin: (f32, f32)) {
     let t = tokens();
     let e = t.elevation("flyout");
-    let radius = t.radius_flyout;
-    canvas.shadow(rect.x, rect.y, rect.w, rect.h, radius, e.blur, e.y, e.alpha);
+    let radius = panel_radius(material).min(rect.w.min(rect.h) / 2.0);
+    // The shadow stays within the margin the surface has around the panel
+    // (else the surface's edge cuts it off in a hard line).
+    let y = e.y.min(4.0);
+    canvas.shadow(rect.x, rect.y, rect.w, rect.h, radius, e.blur.min(crate::PAD - 1.0 - y), y, e.alpha);
     let source = if !transparency {
         GlassSource::Off
     } else if live_blur {
@@ -416,11 +420,25 @@ pub fn glass_source(res: &mut Resources) -> GlassSource<'_> {
     }
 }
 
+/// The corner radius of an overlay panel of a material: the large panels
+/// that stand on the desktop (Start, quick settings, the notification
+/// centre, the calendar, the widgets board: `acrylic`, `mica`) are rounder
+/// than flyouts, menus and tooltips (`flyout`).
+/// `pill` is flyout glass in the shape of a pill (the volume and
+/// brightness display).
+pub fn panel_radius(material: &str) -> f32 {
+    match glass_kind(material) {
+        _ if material == "pill" => tokens().radius_pill,
+        GlassKind::Backdrop => tokens().radius_panel,
+        _ => tokens().radius_flyout,
+    }
+}
+
 /// The glass a material name of the shell stands for.
 pub fn glass_kind(name: &str) -> GlassKind {
     match name {
         "chrome" => GlassKind::Taskbar,
-        "flyout" => GlassKind::Flyout,
+        "flyout" | "pill" => GlassKind::Flyout,
         "card" => GlassKind::Card,
         _ => GlassKind::Backdrop,
     }
@@ -643,12 +661,14 @@ impl Frame<'_> {
         self.placeholder(x, y, size);
     }
 
-    /// The stand-in of an icon that is not installed.
+    /// The stand-in of an icon that is not installed: a disc (no square
+    /// tiles, NEW ERA).
     pub fn placeholder(&mut self, x: f32, y: f32, size: f32) {
         let theme = self.theme();
-        self.canvas.fill_rounded_rect(x, y, size, size, size * 0.24, theme.surface_hover);
+        let r = size / 2.0;
+        self.canvas.fill_circle(x + r, y + r, r, theme.surface_hover);
         let stroke = self.res.stroke("control");
-        self.canvas.stroke_rounded_rect(x, y, size, size, size * 0.24, 1.0, stroke);
+        self.canvas.stroke_circle(x + r, y + r, r - 0.5, 1.0, stroke);
     }
 
     pub fn pixmap(&mut self, pixmap: &Rc<Pixmap>, rect: Rect) {
@@ -712,7 +732,7 @@ impl Frame<'_> {
         };
         // The region is collected on every drawing, kept panel or not.
         if self.res.live_blur && self.res.transparency {
-            self.res.glass_regions.push((rect, tokens().radius_flyout));
+            self.res.glass_regions.push((rect, panel_radius(material).min(rect.w.min(rect.h) / 2.0)));
         }
         // Most recently used last.
         let kept = match self.res.panels.iter().position(|(k, _)| *k == key) {
@@ -859,6 +879,8 @@ impl Frame<'_> {
     /// A card: the fill and outline of a control that holds content; on
     /// glass a card of glass (its tint, glow and hairline).
     pub fn card(&mut self, rect: Rect, radius: f32) {
+        // Cards are never less round than the token's card radius.
+        let radius = radius.max(tokens().radius_card);
         if let Some(g) = self.glass() {
             glass::draw_surface(self.canvas, rect.x, rect.y, rect.w, rect.h, radius, &g, GlassKind::Card, g.card, None);
             return;
@@ -874,10 +896,11 @@ impl Frame<'_> {
         self.canvas.fill_rect(x, y, w, 1.0, color);
     }
 
-    /// A text button. Returns its state so callers can react to hover.
+    /// A text button: a pill. Returns its state so callers can react to
+    /// hover.
     pub fn button(&mut self, rect: Rect, label: &str, kind: ButtonKind, enabled: bool, action: Action) -> Touch {
         let theme = self.theme();
-        let radius = tokens().radius_control;
+        let radius = pill(rect);
         let touch = if enabled { self.hit(rect, action) } else { Touch::default() };
         if enabled {
             self.name(label);
@@ -897,6 +920,12 @@ impl Frame<'_> {
                     theme.accent
                 };
                 self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, fill);
+                // On glass the accent pill is lit from the top too.
+                if enabled && !theme.is_contrast() {
+                    if let Some(g) = self.glass() {
+                        glass::draw_hairline(self.canvas, rect.x, rect.y, rect.w, rect.h, radius, &g, touch.hovered);
+                    }
+                }
                 color = if enabled { theme.on_accent } else { theme.text_muted };
             }
             ButtonKind::Standard => {
@@ -927,7 +956,8 @@ impl Frame<'_> {
         if touch.focused {
             self.focus_ring(rect, radius);
         }
-        self.text_centered(label, rect.inset(6.0), &ramp("body", color));
+        let style = if kind == ButtonKind::Accent { ramp("body-strong", color) } else { ramp("body", color) };
+        self.text_centered(label, Rect::new(rect.x + radius.min(12.0), rect.y + 4.0, (rect.w - 2.0 * radius.min(12.0)).max(0.0), (rect.h - 8.0).max(0.0)), &style);
         touch
     }
 
@@ -936,7 +966,7 @@ impl Frame<'_> {
     pub fn icon_button(&mut self, rect: Rect, icon: &str, tip: &str, action: Action) -> Touch {
         let touch = self.hit(rect, action);
         self.tip(tip);
-        self.icon_look(rect, tokens().radius_control, touch);
+        self.icon_look(rect, pill(rect), touch);
         let size = 16.0_f32.min(rect.w - 4.0) - if touch.pressed { 2.0 } else { 0.0 };
         let (cx, cy) = rect.center();
         let key = crate::magnify::Key("icon-button", place_key(icon, rect));
@@ -951,7 +981,7 @@ impl Frame<'_> {
         if !tip.is_empty() {
             self.tip(tip);
         }
-        self.icon_look(rect, tokens().radius_control, touch);
+        self.icon_look(rect, pill(rect), touch);
         let size = 16.0_f32.min(rect.w - 4.0) - if touch.pressed { 2.0 } else { 0.0 };
         let color = self.theme().text;
         let (cx, cy) = rect.center();
@@ -1020,19 +1050,22 @@ impl Frame<'_> {
         touch
     }
 
-    /// A text box in the Fluent style: control fill, outline, and an accent
-    /// line along the bottom when it has the keyboard.
+    /// A text box: a pill of control fill with an outline, which turns into
+    /// a two-pixel ring in the accent colour while it has the keyboard.
     #[allow(clippy::too_many_arguments)]
     pub fn text_box(&mut self, rect: Rect, field: &TextField, placeholder: &str, focused: bool, echo: Echo, pad_left: f32, pad_right: f32) {
         self.field(rect, field, placeholder, focused, echo);
         let theme = self.theme();
-        let radius = tokens().radius_control;
+        let radius = pill(rect);
         let fill = if focused { theme.background.alpha(0.55) } else { self.res.fill("control") };
-        let stroke = self.res.stroke("control");
         self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, fill);
-        self.canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, 1.0, stroke);
-        let (line, color) = if focused { (2.0, theme.accent) } else { (1.0, theme.text_muted) };
-        self.canvas.fill_rect(rect.x + radius, rect.bottom() - line, rect.w - 2.0 * radius, line, color);
+        if focused {
+            self.canvas.stroke_rounded_rect(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0, radius - 1.0, 2.0, theme.accent);
+        } else {
+            let stroke = theme.text_muted.alpha(if theme.is_contrast() { 1.0 } else { 0.45 });
+            self.canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, 1.0, stroke);
+        }
+        let pad_left = pad_left.max(radius.min(14.0));
         let style = ramp("body", theme.text);
         let x = rect.x + pad_left;
         let width = (rect.w - pad_left - pad_right).max(0.0);
@@ -1105,6 +1138,11 @@ impl Frame<'_> {
 
 /// Most dots a masked text box shows.
 pub const MAX_DOTS: usize = 20;
+
+/// The radius that makes a rectangle a pill: half its shorter side.
+pub fn pill(rect: Rect) -> f32 {
+    rect.w.min(rect.h) / 2.0
+}
 
 /// The x range of a slider's track inside its rectangle.
 pub fn slider_track(rect: Rect) -> (f32, f32) {

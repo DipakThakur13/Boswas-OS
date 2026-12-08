@@ -2,6 +2,12 @@
 //! the tray, the status cluster and the clock at the right edge; the
 //! widgets button at the left end (beside the tray when the group sits at
 //! the left).
+//!
+//! NEW ERA: the bar floats. Its surface is the whole strip of
+//! `taskbar-height` at the bottom of the output (what windows leave free),
+//! and the bar is a rounded glass slab inside it, [`INSET_X`] from the
+//! output's sides and [`INSET_Y`] from the strip's top and bottom, with a
+//! soft shadow under it: the wallpaper shows around it.
 
 use boswas_services::{TrayItem, TrayStatus};
 use boswas_ui::tokens::tokens;
@@ -23,6 +29,24 @@ const GAP: f32 = 4.0;
 pub const SEARCH_BOX_W: f32 = 200.0;
 /// The buttons a search box must leave room for, else it is a button.
 const SEARCH_BOX_ROOM: usize = 6;
+/// How far the floating bar stays from the output's left and right edges:
+/// the margin of the flyouts too, so that their edges line up with the
+/// bar's ends.
+pub const INSET_X: f32 = 12.0;
+/// How far the floating bar stays from the top and the bottom of its strip.
+pub const INSET_Y: f32 = 4.0;
+/// The room between the bar's ends and the first and last buttons.
+const EDGE: f32 = 3.0;
+
+/// The floating bar inside a taskbar surface of `width` x `height`.
+pub fn bar_rect(width: f32, height: f32) -> Rect {
+    Rect::new(INSET_X, INSET_Y, (width - 2.0 * INSET_X).max(0.0), (height - 2.0 * INSET_Y).max(0.0))
+}
+
+/// The corner radius of the floating bar.
+pub fn bar_radius(bar: Rect) -> f32 {
+    tokens().shell("taskbar-radius").clamp(0.0, bar.h / 2.0)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
@@ -233,9 +257,11 @@ pub fn layout(
     let height = t.shell("taskbar-height");
     let button = t.shell("taskbar-button");
     let y = (height - button) / 2.0;
-    // The right edge, from the outside in.
-    let show_desktop = Rect::new(width - 6.0, 0.0, 6.0, height);
-    let mut x = width - 6.0 - 6.0;
+    // The right edge, from the outside in. Show desktop is the sliver at the
+    // bar's end, and reaches the output's edge: the pointer thrown into the
+    // corner finds it.
+    let show_desktop = Rect::new(width - INSET_X - 6.0, 0.0, INSET_X + 6.0, height);
+    let mut x = show_desktop.x - EDGE;
     let clock = Rect::new(x - clock_width, y, clock_width, button);
     x = clock.x - GAP;
     let status_width = status_icons as f32 * 16.0 + (status_icons as f32 - 1.0) * 8.0 + 20.0;
@@ -266,12 +292,12 @@ pub fn layout(
             x = rect.x;
             rect
         } else {
-            Rect::new(12.0, y, widgets_w, button)
+            Rect::new(INSET_X + EDGE, y, widgets_w, button)
         }
     });
     let left_limit = match widgets {
         Some(rect) if !arrangement.left => rect.right() + 8.0,
-        _ => 8.0,
+        _ => INSET_X + EDGE,
     };
     let right_edge = x - 8.0;
     // The group: Start, search, Task View, then the applications that fit;
@@ -287,7 +313,7 @@ pub fn layout(
     };
     let fit = (((available - search_w) / slot).floor().max(0.0) as usize).saturating_sub(fixed).min(task_count);
     let group = (fit + fixed) as f32 * slot - GAP + search_w;
-    let mut gx = if arrangement.left { 12.0 } else { ((width - group) / 2.0).min(right_edge - group).max(left_limit).round() };
+    let mut gx = if arrangement.left { INSET_X + EDGE } else { ((width - group) / 2.0).min(right_edge - group).max(left_limit).round() };
     let start = Rect::new(gx, y, button, button);
     gx += slot;
     let search = (search_w > 0.0).then(|| {
@@ -423,13 +449,16 @@ pub fn draw(f: &mut Frame, st: &State) {
     let theme = f.theme();
     let t = tokens();
     let (w, h) = (f.canvas.width(), f.canvas.height());
-    let radius = t.radius_control;
-    f.material(Rect::new(0.0, 0.0, w, h), [0.0; 4], "chrome");
-    match f.glass() {
-        // Glass: the white highlight along the top edge and the glow under it.
-        Some(g) => boswas_ui::glass::draw_top_edge(f.canvas, 0.0, 0.0, w, h, &g),
-        None => f.divider(0.0, 0.0, w),
-    }
+    // Controls on the bar are icons (round focus rings, no squares).
+    let radius = t.radius_pill;
+    // The floating bar: a soft shadow on the wallpaper, the glass, its
+    // glow and hairline (the plain outline with glass off).
+    let bar = bar_rect(w, h);
+    let round = bar_radius(bar);
+    let e = t.elevation("tooltip");
+    f.canvas.shadow(bar.x, bar.y, bar.w, bar.h, round, e.blur.min(INSET_Y + 2.0), e.y.min(INSET_Y / 2.0), e.alpha);
+    f.material(bar, [round; 4], "chrome");
+    f.glass_edges(bar, round, "chrome");
     f.area(Rect::new(0.0, 0.0, w, h), Action::None);
 
     let list = st.tasks();
@@ -451,14 +480,14 @@ pub fn draw(f: &mut Frame, st: &State) {
     if st.flyout == Some(Flyout::Start) {
         f.open_mark(lay.start);
     }
+    // The simplified Boswas OS mark (47 pixels and less): white with the
+    // cursor in terminal green on dark glass, boot black with deep green on
+    // light glass.
     let size = if touch.pressed { 22.0 } else { 26.0 };
     let (cx, cy) = lay.start.center();
     let logo = Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
     let (factor, most, moving) = f.growth(crate::magnify::Key("taskbar-start", 0), logo, lay.start, touch.focused, crate::magnify::Axis::Row);
-    if !f.scaled_icon(&["boswas-logo"], cx, cy, size, factor, most, moving) {
-        let side = 20.0 * factor;
-        f.canvas.fill_rounded_rect(cx - side / 2.0, cy - side / 2.0, side, side, 4.0, theme.accent);
-    }
+    f.brand_mark(crate::brand::Mark::Flat, cx, cy, size, factor, most, moving);
 
     // Search (ADR-0077): a box, as Windows has, or a button. It opens Start's
     // search; nothing typed leaves the computer unless the web search is
@@ -582,7 +611,7 @@ pub fn draw(f: &mut Frame, st: &State) {
     if let (Some(rect), Some(name)) = (lay.layout, st.keyboard_layout()) {
         let touch = f.hit(rect, Action::Taskbar(Act::Layout));
         f.tip("Keyboard layout: click to switch");
-        f.state_layer(rect, radius, touch, false);
+        f.state_layer(rect.inset(4.0), radius, touch, false);
         let label: String = name.chars().take(3).collect::<String>().to_uppercase();
         f.text_centered(&label, rect, &ramp("caption", theme.text));
     }
@@ -617,7 +646,7 @@ pub fn draw(f: &mut Frame, st: &State) {
     let touch = f.hit(lay.clock, Action::Taskbar(Act::Clock));
     f.expanded(st.flyout == Some(Flyout::Notifications));
     f.tip(&chrono::Local::now().format("%A, %-d %B %Y").to_string());
-    f.state_layer(lay.clock, radius, touch, st.flyout == Some(Flyout::Notifications));
+    f.state_layer(lay.clock.inset(2.0), radius, touch, st.flyout == Some(Flyout::Notifications));
     let caption = clock_style(theme.text);
     let line = caption.line_height();
     let mark = if st.notes.dnd || st.notes.unread > 0 { 22.0 } else { 0.0 };
@@ -634,15 +663,13 @@ pub fn draw(f: &mut Frame, st: &State) {
         f.text_centered(&count, Rect::new(cx - 8.0, cy - 8.0, 16.0, 16.0), &ramp("caption", theme.on_accent).weight(600));
     }
 
-    // Show desktop.
+    // Show desktop: a hairline at the bar's end, a pill of light under the
+    // pointer.
     let touch = f.area(lay.show_desktop, Action::Taskbar(Act::ShowDesktop));
     f.tip("Show desktop");
-    let line_color = f.res.stroke("divider");
-    f.canvas.fill_rect(lay.show_desktop.x, 12.0, 1.0, h - 24.0, line_color);
-    if touch.hovered {
-        let fill = f.res.fill("subtle-hover");
-        f.canvas.fill_rect(lay.show_desktop.x, 0.0, lay.show_desktop.w, h, fill);
-    }
+    let line_color = if touch.hovered { theme.accent } else { f.res.stroke("divider") };
+    let line_w = if touch.hovered { 3.0 } else { 1.0 };
+    f.canvas.fill_rounded_rect(lay.show_desktop.x, 14.0, line_w, h - 28.0, line_w / 2.0, line_color);
 }
 
 /// How many notifications of a task's application the notification centre
@@ -808,6 +835,11 @@ mod tests {
             .map(|hit| hit.rect)
             .collect();
         assert!(tasks.len() >= 2, "{tasks:?}");
+        // The floating bar beside the buttons: just left of Start, where
+        // nothing is drawn on the glass.
+        let start = hits.iter().find(|hit| hit.action == Action::Taskbar(Act::Start)).unwrap().rect;
+        let bare = start.x - 10.0;
+        assert!(bare > bar_rect(w, h).x + bar_radius(bar_rect(w, h)), "inside the bar, away from its rounded end");
         let pixel = |canvas: &boswas_ui::Canvas, x: f32, y: f32| {
             let px = canvas.pixmap().pixel(x as u32, y as u32).unwrap();
             [px.red(), px.green(), px.blue(), px.alpha()]
@@ -817,7 +849,7 @@ mod tests {
         // from top to bottom).
         let points = |rect: Rect| [(rect.x + 3.0, rect.y + 4.0), (rect.x + 3.0, rect.bottom() - 4.0), (rect.right() - 4.0, rect.bottom() - 4.0)];
         let corners = |canvas: &boswas_ui::Canvas, rect: Rect| points(rect).map(|(x, y)| pixel(canvas, x, y));
-        let beside = |rect: Rect| points(rect).map(|(_, y)| pixel(&plain, 4.0, y));
+        let beside = |rect: Rect| points(rect).map(|(_, y)| pixel(&plain, bare, y));
         for rect in &tasks {
             assert_eq!(corners(&plain, *rect), beside(*rect), "no square behind {rect:?} (one is the active application)");
         }
@@ -831,7 +863,7 @@ mod tests {
                 let mut n = 0;
                 for y in (rect.y as u32 + 2)..(rect.bottom() as u32 - 6) {
                     for x in (rect.x as u32 + 2)..(rect.right() as u32 - 2) {
-                        if pixel(canvas, x as f32, y as f32) != pixel(&plain, 4.0, y as f32) {
+                        if pixel(canvas, x as f32, y as f32) != pixel(&plain, bare, y as f32) {
                             n += 1;
                         }
                     }
@@ -868,6 +900,30 @@ mod tests {
             workspace,
             urgent: false,
         }
+    }
+
+    /// NEW ERA: the bar floats inside its strip, with the wallpaper around
+    /// it, its ends lined up with the flyouts' edges; show desktop still
+    /// reaches the output's corner.
+    #[test]
+    fn the_bar_floats_with_rounded_ends() {
+        let (w, h) = (1366.0, tokens().shell("taskbar-height"));
+        let bar = bar_rect(w, h);
+        assert_eq!((bar.x, bar.right()), (crate::PAD, w - crate::PAD), "lined up with the flyouts");
+        assert!(bar.y > 0.0 && bar.bottom() < h && bar_radius(bar) >= 12.0);
+        let st = State::for_tests();
+        let (canvas, hits) = crate::ui::testing::render(w, h, 1.0, boswas_ui::Scheme::Dark, None, None, |f| draw(f, &st));
+        let alpha = |x: f32, y: f32| canvas.pixmap().pixel(x as u32, y as u32).unwrap().alpha();
+        assert_eq!(alpha(1.0, h - 1.0), 0, "the corner of the strip is the wallpaper's");
+        assert_eq!(alpha(bar.x + 1.0, bar.y + 1.0), 0, "the bar's corner is round");
+        assert_eq!(alpha(w / 2.0 - 300.0, h / 2.0), 255, "the bar is opaque glass here (no backdrop known: its tint)");
+        let show = hits.iter().find(|hit| hit.action == Action::Taskbar(Act::ShowDesktop)).unwrap().rect;
+        assert_eq!(show.right(), w, "show desktop reaches the corner");
+        assert!(testing_inside(&hits, w, h));
+    }
+
+    fn testing_inside(hits: &[crate::ui::Hit], w: f32, h: f32) -> bool {
+        crate::ui::testing::hits_are_inside(hits, w, h)
     }
 
     #[test]
@@ -991,7 +1047,7 @@ mod tests {
     #[test]
     fn the_group_can_sit_at_the_left_without_task_view() {
         let left = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { left: true, task_view: true, search: crate::settings::SearchButton::Hidden, ..Default::default() });
-        assert_eq!(left.start.x, 12.0, "Start at the left edge");
+        assert_eq!(left.start.x, INSET_X + EDGE, "Start at the left end of the floating bar");
         assert_eq!(left.task_view.unwrap().x, left.start.right() + GAP);
         assert_eq!(left.tasks[0].x, left.task_view.unwrap().right() + GAP);
         let without = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { left: false, task_view: false, search: crate::settings::SearchButton::Hidden, ..Default::default() });
@@ -1048,13 +1104,13 @@ mod tests {
         for kind in [WidgetsButton::Plain, WidgetsButton::Weather] {
             let centred = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { left: false, task_view: true, widgets: kind, ..Default::default() });
             let widgets = centred.widgets.unwrap();
-            assert_eq!(widgets.x, 12.0, "at the left end");
+            assert_eq!(widgets.x, INSET_X + EDGE, "at the left end of the floating bar");
             assert!(widgets.right() < centred.start.x, "before the group");
             let right = centred.tasks.last().unwrap().right();
             assert!(((centred.start.x + right) / 2.0 - 960.0).abs() <= 1.0, "the group stays centred");
             let left = layout(1920.0, 6, 2, true, false, 3, 80.0, Arrangement { left: true, task_view: true, widgets: kind, ..Default::default() });
             let widgets = left.widgets.unwrap();
-            assert_eq!(left.start.x, 12.0);
+            assert_eq!(left.start.x, INSET_X + EDGE);
             assert!(widgets.right() <= left.overflow.unwrap().x + 0.1 && widgets.x > left.tasks.last().unwrap().right(), "beside the tray: {widgets:?}");
             // A narrow taskbar never lets the group run into the button.
             let narrow = layout(640.0, 30, 3, true, true, 3, 80.0, Arrangement { left: false, task_view: true, widgets: kind, ..Default::default() });

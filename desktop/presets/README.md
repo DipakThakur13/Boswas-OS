@@ -1,6 +1,6 @@
 # Boswas OS visual presets
 
-Ten looks for the Boswas OS desktop. A preset bundles light or dark, a
+Eleven looks for the Boswas OS desktop. A preset bundles light or dark, a
 wallpaper (light and dark artwork), lock screen art, a colour scheme for KDE
 applications, and a preview image for the Boswas Control Center.
 
@@ -8,8 +8,9 @@ Applying a preset sets what the Boswas desktop (`boswas-compositor`,
 `boswas-shell`) takes from it: light or dark for the shell, the window
 frames and the lock screen, and the wallpaper. For KDE applications a user
 may have installed it also sets their colours. A new user starts with the
-Boswas Prism look ([`../ui/`](../ui/README.md)), which is not one of the ten
-presets.
+Boswas Prism look ([`../ui/`](../ui/README.md)), which is not one of the
+eleven presets; its background is the brand's (the Prompt preset's mood:
+boot black, the orbit and the mark, drawn by the shell itself).
 
 The presets were first made for the KDE Plasma image. What only Plasma and
 Konsole used is gone (ADR-0042 in
@@ -23,7 +24,7 @@ profiles, and the Plasma branch of `boswas-preset`.
 
 ## The design system
 
-All ten presets are one family. Only the accent colour, light or dark, and
+All eleven presets are one family. Only the accent colour, light or dark, and
 the mood (the wallpaper motif) change; everything else is shared.
 
 * **Brand.** The Boswas OS mark (a lowercase "b": a pill-shaped stem in
@@ -73,6 +74,7 @@ the mood (the wallpaper motif) change; everything else is shared.
 
 | Preset | Variant | Window | View | Header | Selection / text | Accent | Text / muted | Warning |
 |---|---|---|---|---|---|---|---|---|
+| **Prompt** (`prompt`) | dark | `#121212` | `#0A0A0A` | `#0A0A0A` | `#4ADE80` / `#0A0A0A` | `#4ADE80` | `#FFFFFF` / `#A8A8A8` | `#F5A54A` |
 | **Horizon** (`horizon`) | dark | `#111A2B` | `#0D1524` | `#0B1220` | `#D9B26E` / `#0B1220` | `#D9B26E` | `#E8EEF6` / `#A8B3C7` | `#F09646` |
 | **Midnight** (`midnight`) | dark | `#0B0E14` | `#07090D` | `#06080B` | `#B39762` / `#0B0E14` | `#B39762` | `#D3DAE4` / `#8E98AA` | `#D98E4E` |
 | **Aurora** (`aurora`) | dark | `#0F1830` | `#0B1226` | `#0A1124` | `#7CC4FF` / `#06101F` | `#7CC4FF` | `#E6EEFA` / `#A3B2CC` | `#F2A04A` |
@@ -93,7 +95,8 @@ the complementary set, links) and the wallpaper parameters are in
 
 | Preset | Intent | Wallpaper motif |
 |---|---|---|
-| **Horizon** | The flagship: deep navy, logo gold accent, silver detail. Modern, premium. Its wallpaper is also installed under the default wallpaper name `Boswas`. | A planet horizon with a gold rim light under the orbit |
+| **Prompt** | The default (NEW ERA): the Boswas OS brand. Boot black, white text, signal grey, and the terminal green of the mark's cursor as the accent (deep green on the light artwork). For developers, students, security people and everyone else. Its wallpaper is also installed under the default wallpaper name `Boswas`. | A grid of character cells fading out from the mark, the blade as a green hairline, the cursor glowing under the orbit, a green glow rising from the lower left |
+| **Horizon** | The former flagship: deep navy, logo gold accent, silver detail. Modern, premium. | A planet horizon with a gold rim light under the orbit |
 | **Midnight** | Developers and dim rooms: near-black surfaces, softened text (not pure white), muted gold. Low glare. | Almost nothing: faint meridians, a hairline blade |
 | **Aurora** | Futuristic: Boswas navy lit by a luminous ice-blue accent; the gold stays in the mark. | Aurora ribbons and light filaments |
 | **Slate** | Minimal enterprise: slate grey-blue, silver accent with dark text on selections. | A glass blade and one horizon hairline |
@@ -210,7 +213,7 @@ before they become parts of file names.
   the desktop. The login screen (`boswas-shell --greeter`) is system-wide,
   in the Prism dark theme with the default background. The lock screen art
   (`/usr/share/boswas/presets/lock/<id>.png`) and
-  `/usr/share/boswas/branding/login-background.png` (a copy of Horizon's)
+  `/usr/share/boswas/branding/login-background.png` (a copy of Prompt's)
   are installed and nothing in the tree reads them.
 
 ## Files
@@ -222,7 +225,7 @@ before they become parts of file names.
 | `tools/repack_png.py` | Re-deflates rendered PNGs at maximum compression (used by `install.sh`) |
 | `color-schemes/Boswas<Label>.colors` | Colour schemes for KDE applications (generated) |
 | `wallpapers/Boswas-<Label>/` | `metadata.json`, `light.svg`, `dark.svg`, `lock.svg` (generated) |
-| `wallpapers/Boswas/metadata.json` | The default wallpaper name `Boswas`; `install.sh` fills it with Horizon's images |
+| `wallpapers/Boswas/metadata.json` | The default wallpaper name `Boswas`; `install.sh` fills it with the default preset's (Prompt's) images |
 | `previews/<id>.svg` | The wallpaper with a schematic window and panel in the preset colours (generated) |
 | `boswas_preset/`, `bin/boswas-preset` | The `boswas-preset` tool |
 | `man/boswas-preset.1` | Its manual page |
@@ -264,16 +267,16 @@ size; the shell scales it), and installs files with mode 0644 (the tool
 |---|---|
 | `/usr/share/color-schemes/Boswas<Label>.colors` | `color-schemes/` |
 | `/usr/share/wallpapers/Boswas-<Label>/` | `metadata.json`, `contents/images/3840x2160.png` (light), `contents/images_dark/3840x2160.png` (dark), `contents/screenshot.png` (480x270) |
-| `/usr/share/wallpapers/Boswas/` | Horizon's images (copies) |
+| `/usr/share/wallpapers/Boswas/` | Prompt's images, the default preset's (copies) |
 | `/usr/share/boswas/presets/lock/<id>.png` | `lock.svg`, 3840x2160 |
 | `/usr/share/boswas/presets/previews/<id>.png` | `previews/<id>.svg`, 480x270 |
 | `/usr/share/boswas/presets/presets.json` | `presets.json` |
-| `/usr/share/boswas/branding/login-background.png` | Horizon's lock screen art (copy) |
+| `/usr/share/boswas/branding/login-background.png` | Prompt's lock screen art (copy) |
 | `/usr/lib/boswas/python/boswas_preset/`, `/usr/bin/boswas-preset` | the tool |
 
 The wallpaper directories keep the layout Control Center reads
 (`metadata.json` with the name, `contents/images/` and
 `contents/images_dark/`).
 
-Everything installed takes about 27 MB (79 files; the second names are
+Everything installed takes about 29 MB (86 files; the second names are
 plain copies, because Debian packages should not contain hard links).

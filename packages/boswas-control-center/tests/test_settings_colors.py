@@ -25,11 +25,11 @@ if shared.HAVE_QT:
         def test_every_hue_is_offered_in_its_own_colour(self):
             section = self.open(colors.AccentSection(config=self.settings))
             self.assertEqual(list(section.swatches), list(cc.ACCENTS))
-            self.assertTrue(section.swatches["iris"].isChecked())
-            self.assertEqual(section.swatches["iris"].accessibleName(), "Iris (default)")
+            self.assertTrue(section.swatches["green"].isChecked())
+            self.assertEqual(section.swatches["green"].accessibleName(), "Green (default)")
             shown = {hue: swatch.colour() for hue, swatch in section.swatches.items()}
             self.assertEqual(len(set(shown.values())), len(cc.ACCENTS))
-            self.assertEqual(shown["iris"], fluent.theme().color("accent"))
+            self.assertEqual(shown["green"], fluent.theme().color("accent"))
             image = section.swatches["coral"].grab().toImage()
             centre = image.pixelColor(image.width() // 2, image.height() // 2 + 8).name().upper()
             self.assertEqual(centre, shown["coral"], "the swatch is painted in its hue")

@@ -1,6 +1,7 @@
 //! The desktop background.
 //!
-//! The default background is drawn in code from the Prism palette: no image
+//! The default background is drawn in code in the brand's colours (boot
+//! black lit by terminal green, and the orbit around the mark): no image
 //! file is decoded, it is exact at every resolution, and it is rendered
 //! once per output size. A picture replaces it when `[appearance] wallpaper`
 //! is set in the compositor configuration (a desktop preset writes it to
@@ -48,25 +49,58 @@ fn round(v: f32) -> f32 {
 /// Pixels below which the background is drawn on one thread.
 const THREADED_PIXELS: u32 = 512 * 512;
 
-/// Draws the default Boswas background onto a canvas: the theme's
-/// background lit by three overlapping glows from the Prism palette. The
-/// colours are computed per pixel in floating point and dithered when they
-/// are quantised, so the wide gradients show no banding.
-pub fn draw_default(canvas: &mut Canvas, theme: &Theme) {
+/// Where the orbit of the default background is centred, as fractions of
+/// the output's width and height: on the right, so that the left stays calm
+/// for desktop icons and windows (the geometry of the desktop presets).
+pub const FOCUS: (f32, f32) = (0.74, 0.42);
+
+/// The radii of the orbit's rings, as fractions of the output's height.
+const RINGS: [f32; 5] = [0.17, 0.25, 0.345, 0.46, 0.6];
+
+/// The base colour and the four glows of the default background on a
+/// canvas of `w` x `h` device pixels: boot black (the light scheme's
+/// background in light) lit by the brand's greens, deep green rising from
+/// the lower left and terminal green at the orbit's focus, and a lift of
+/// graphite (white in light) in the upper right for depth.
+fn glows(theme: &Theme, w: f32, h: f32) -> ([Glow; 4], [f32; 3]) {
     let t = tokens();
-    let (pw, ph) = canvas.pixel_size();
-    let (w, h) = (pw as f32, ph as f32);
     let unit = w.max(h);
     let rgb = |c: Rgba| [f32::from(c.r), f32::from(c.g), f32::from(c.b)];
     let color = |reference: &str| rgb(t.color(reference).unwrap_or(theme.accent));
-    let strength = if theme.scheme == boswas_ui::Scheme::Dark { 1.0 } else { 0.5 };
-    let glows = [
-        Glow { x: w * 0.16, y: h * 1.04, radius: unit * 0.66, color: color("iris.600"), strength: 0.62 * strength },
-        Glow { x: w * 0.94, y: h * 0.64, radius: unit * 0.54, color: color("azure.600"), strength: 0.46 * strength },
-        Glow { x: w * 0.62, y: h * -0.12, radius: unit * 0.46, color: color("orchid.600"), strength: 0.30 * strength },
-        Glow { x: w * 0.46, y: h * 0.58, radius: unit * 0.32, color: color("iris.400"), strength: 0.14 * strength },
-    ];
-    let base = rgb(theme.background);
+    let (fx, fy) = (w * FOCUS.0, h * FOCUS.1);
+    if theme.scheme == boswas_ui::Scheme::Dark {
+        let glows = [
+            Glow { x: w * 0.08, y: h * 1.1, radius: unit * 0.7, color: color("green.700"), strength: 0.5 },
+            Glow { x: w * 0.98, y: h * -0.16, radius: unit * 0.56, color: color("graphite.600"), strength: 0.7 },
+            Glow { x: fx, y: fy, radius: unit * 0.36, color: color("green.600"), strength: 0.22 },
+            Glow { x: fx, y: fy, radius: unit * 0.13, color: color("green.400"), strength: 0.08 },
+        ];
+        (glows, color("graphite.950"))
+    } else {
+        let glows = [
+            Glow { x: w * 0.08, y: h * 1.1, radius: unit * 0.7, color: color("green.300"), strength: 0.34 },
+            Glow { x: w * 0.98, y: h * -0.16, radius: unit * 0.56, color: color("white"), strength: 0.8 },
+            Glow { x: fx, y: fy, radius: unit * 0.36, color: color("green.300"), strength: 0.16 },
+            Glow { x: fx, y: fy, radius: unit * 0.13, color: color("green.400"), strength: 0.1 },
+        ];
+        (glows, rgb(theme.background))
+    }
+}
+
+/// Draws the default Boswas background onto a canvas: boot black lit by
+/// the brand's greens ([`glows`]), and the orbit around the mark on the
+/// right ([`draw_orbit`]). The colours are computed per pixel in floating
+/// point and dithered when they are quantised, so the wide gradients show
+/// no banding.
+pub fn draw_default(canvas: &mut Canvas, theme: &Theme) {
+    draw_glows(canvas, theme);
+    draw_orbit(canvas, theme);
+}
+
+/// The glows of the default background (see [`glows`]).
+fn draw_glows(canvas: &mut Canvas, theme: &Theme) {
+    let (pw, ph) = canvas.pixel_size();
+    let (glows, base) = glows(theme, pw as f32, ph as f32);
     let data = canvas.pixmap_mut().data_mut();
     // A whole screen is a few million pixels (at 2560 x 1440 a tenth of a
     // second on one core, which the lock screen's first frame waited for):
@@ -83,6 +117,44 @@ pub fn draw_default(canvas: &mut Canvas, theme: &Theme) {
             scope.spawn(move || draw_rows(rows, band as u32 * band_rows, pw, glows, base));
         }
     });
+}
+
+/// The orbit of the default background: hairline rings around the focus,
+/// fading outwards; a trail on the third ring that ends in a satellite in
+/// the accent green; and the mark itself at the centre, faint (subtle,
+/// never a giant logo), as the desktop presets draw it.
+fn draw_orbit(canvas: &mut Canvas, theme: &Theme) {
+    let (w, h) = (canvas.width(), canvas.height());
+    let (fx, fy) = (w * FOCUS.0, h * FOCUS.1);
+    let dark = theme.scheme == boswas_ui::Scheme::Dark;
+    let ink = if dark { Rgba::WHITE } else { Rgba::BLACK };
+    let line = (1.0 / canvas.scale()).max(0.75);
+    for (index, ring) in RINGS.iter().enumerate() {
+        let alpha = if dark { 0.075 } else { 0.07 } * (1.0 - index as f32 * 0.14);
+        canvas.stroke_circle(fx, fy, h * ring, line, ink.alpha(alpha));
+    }
+    // The trail: a quarter of the third ring, brightening towards its end.
+    let green = tokens().color(if dark { "green.400" } else { "green.600" }).unwrap_or(theme.accent);
+    let radius = h * RINGS[2];
+    let (from, to) = (-150f32.to_radians(), -62f32.to_radians());
+    let steps = 24;
+    for step in 0..steps {
+        let a0 = from + (to - from) * step as f32 / steps as f32;
+        let a1 = from + (to - from) * (step + 1) as f32 / steps as f32;
+        let fade = (step + 1) as f32 / steps as f32;
+        canvas.line(fx + radius * a0.cos(), fy + radius * a0.sin(), fx + radius * a1.cos(), fy + radius * a1.sin(), line * 1.6, green.alpha(0.5 * fade * fade));
+    }
+    let (sx, sy) = (fx + radius * to.cos(), fy + radius * to.sin());
+    let dot = (h * 0.006).max(3.0);
+    canvas.fill_circle(sx, sy, dot * 3.2, green.alpha(0.1));
+    canvas.fill_circle(sx, sy, dot * 1.8, green.alpha(0.18));
+    canvas.fill_circle(sx, sy, dot, green);
+    // The mark at the focus.
+    let side = (h * 0.2).round();
+    let pixels = (side * canvas.scale()).round().max(1.0) as u32;
+    if let Some(mark) = crate::brand::pixmap(crate::brand::Mark::Full, theme.scheme, pixels) {
+        canvas.draw_pixmap(&mark, fx - side / 2.0, fy - side / 2.0, side, side, if dark { 0.12 } else { 0.1 });
+    }
 }
 
 /// The rows of the default background from row `first` on, each `width`
@@ -422,29 +494,23 @@ mod tests {
         let mut canvas = Canvas::new(320.0, 200.0, 1.0).unwrap();
         draw_default(&mut canvas, Theme::dark());
         assert!(canvas.data().chunks_exact(4).all(|p| p[3] == 255), "no transparent pixel");
-        let corner = canvas.pixmap().pixel(319, 0).unwrap();
         let glow = canvas.pixmap().pixel(40, 190).unwrap();
-        assert!(glow.blue() > corner.blue() + 20, "the lower left carries the iris glow");
+        assert!(glow.green() > glow.red() + 20 && glow.green() > glow.blue() + 10, "the lower left carries the green glow: {glow:?}");
+        let corner = canvas.pixmap().pixel(2, 2).unwrap();
+        assert!(corner.red() < 24 && corner.green() < 40 && corner.blue() < 24, "boot black around it: {corner:?}");
+        // The orbit's satellite, in terminal green, on the right.
+        let green = tokens().color("green.400").unwrap();
+        let near = |p: tiny_skia::PremultipliedColorU8| p.red().abs_diff(green.r) < 40 && p.green().abs_diff(green.g) < 40 && p.blue().abs_diff(green.b) < 40;
+        let satellite = (160..320).flat_map(|x| (0..200).map(move |y| (x, y))).any(|(x, y)| near(canvas.pixmap().pixel(x, y).unwrap()));
+        assert!(satellite, "the satellite on the orbit");
     }
 
     /// The straightforward drawing (one thread, every glow tested at every
     /// pixel, the standard library's rounding): what the background was
     /// before it was made fast.
     fn draw_reference(canvas: &mut Canvas, theme: &Theme) {
-        let t = tokens();
         let (pw, ph) = canvas.pixel_size();
-        let (w, h) = (pw as f32, ph as f32);
-        let unit = w.max(h);
-        let rgb = |c: Rgba| [f32::from(c.r), f32::from(c.g), f32::from(c.b)];
-        let color = |reference: &str| rgb(t.color(reference).unwrap_or(theme.accent));
-        let strength = if theme.scheme == boswas_ui::Scheme::Dark { 1.0 } else { 0.5 };
-        let glows = [
-            Glow { x: w * 0.16, y: h * 1.04, radius: unit * 0.66, color: color("iris.600"), strength: 0.62 * strength },
-            Glow { x: w * 0.94, y: h * 0.64, radius: unit * 0.54, color: color("azure.600"), strength: 0.46 * strength },
-            Glow { x: w * 0.62, y: h * -0.12, radius: unit * 0.46, color: color("orchid.600"), strength: 0.30 * strength },
-            Glow { x: w * 0.46, y: h * 0.58, radius: unit * 0.32, color: color("iris.400"), strength: 0.14 * strength },
-        ];
-        let base = rgb(theme.background);
+        let (glows, base) = glows(theme, pw as f32, ph as f32);
         let data = canvas.pixmap_mut().data_mut();
         for y in 0..ph {
             let row = &mut data[(y * pw * 4) as usize..((y + 1) * pw * 4) as usize];
@@ -477,7 +543,7 @@ mod tests {
         for (w, h, scale) in [(1280.0, 720.0, 2.0), (1536.0, 864.0, 1.25), (300.0, 200.0, 1.0), (1366.0, 768.0, 1.0)] {
             for theme in [Theme::dark(), Theme::light()] {
                 let mut fast = Canvas::new(w, h, scale).unwrap();
-                draw_default(&mut fast, theme);
+                draw_glows(&mut fast, theme);
                 let mut reference = Canvas::new(w, h, scale).unwrap();
                 draw_reference(&mut reference, theme);
                 assert!(fast.data() == reference.data(), "{w} x {h} at {scale}");
@@ -494,10 +560,11 @@ mod tests {
     #[test]
     fn wide_gradients_are_dithered() {
         let mut canvas = Canvas::new(400.0, 40.0, 1.0).unwrap();
-        draw_default(&mut canvas, Theme::dark());
+        // The glows alone (the orbit's hairlines cross the row).
+        draw_glows(&mut canvas, Theme::dark());
         // Along a row, neighbouring pixels differ by at most a couple of
         // levels, and the pattern is not constant over long runs.
-        let row: Vec<u8> = (0..400).map(|x| canvas.pixmap().pixel(x, 20).unwrap().blue()).collect();
+        let row: Vec<u8> = (0..400).map(|x| canvas.pixmap().pixel(x, 20).unwrap().green()).collect();
         assert!(row.windows(2).all(|p| p[0].abs_diff(p[1]) <= 3));
         let longest_run = row.chunk_by(|a, b| a == b).map(<[u8]>::len).max().unwrap();
         assert!(longest_run < 40, "a flat band of {longest_run} pixels");

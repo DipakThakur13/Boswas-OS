@@ -405,10 +405,14 @@ impl Boswas {
         let theme = self.theme;
         let (cw, ch) = (key.size.w as f32, key.size.h as f32);
         let mut canvas = Canvas::new(cw, ch, key.scale as f32)?;
-        canvas.fill_rounded_rect(0.0, 0.0, cw, ch, 6.0, theme.fill("control-hover"));
-        canvas.stroke_rounded_rect(1.0, 1.0, cw - 2.0, ch - 2.0, 5.0, 2.0, theme.focus);
+        // A rounded card of light with a ring in the accent colour (the
+        // focus colour, with the accent inside it, in a contrast theme).
+        let radius = tokens().radius_card;
+        canvas.fill_rounded_rect(0.0, 0.0, cw, ch, radius, theme.fill("control-hover"));
+        let ring = if theme.is_contrast() { theme.focus } else { theme.accent };
+        canvas.stroke_rounded_rect(1.0, 1.0, cw - 2.0, ch - 2.0, radius - 1.0, 2.0, ring);
         if theme.is_contrast() {
-            canvas.stroke_rounded_rect(4.0, 4.0, cw - 8.0, ch - 8.0, 3.0, 2.0, theme.accent);
+            canvas.stroke_rounded_rect(4.0, 4.0, cw - 8.0, ch - 8.0, radius - 4.0, 2.0, theme.accent);
         }
         Some(to_buffer(&canvas, key.scale))
     }

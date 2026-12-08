@@ -90,15 +90,15 @@ class ListTest(CliTestCase):
     def test_json_flag_after_the_command(self):
         code, out, _ = self.run_cli("list", "--json")
         self.assertEqual(code, 0)
-        self.assertEqual(len(json.loads(out)["presets"]), 10)
+        self.assertEqual(len(json.loads(out)["presets"]), len(support.PRESET_IDS))
 
     def test_text_list_marks_the_current_preset(self):
         (self.config / "boswasrc").write_text("[Preset]\nCurrent=ember\n", encoding="utf-8")
         code, out, _ = self.run_cli("list")
         self.assertEqual(code, 0)
         lines = out.splitlines()
-        self.assertEqual(len(lines), 10)
-        self.assertTrue(lines[7].startswith("* ember"))
+        self.assertEqual(len(lines), len(support.PRESET_IDS))
+        self.assertTrue(lines[support.PRESET_IDS.index("ember")].startswith("* ember"))
 
     def test_unreadable_presets_file(self):
         env = dict(self.env, BOSWAS_PRESETS_FILE=str(self.home / "missing.json"))

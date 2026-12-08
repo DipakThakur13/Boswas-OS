@@ -520,7 +520,7 @@ fn card_frame(f: &mut Frame, st: &State, kind: Kind, rect: Rect) -> Rect {
     let touch = f.hit(button, Action::Widgets(Act::Menu(kind)));
     f.tip("Widget options");
     // An icon: no square under the pointer, the dots grow (ADR-0076).
-    f.icon_look(button, tokens().radius_control, touch);
+    f.icon_look(button, crate::ui::pill(button), touch);
     let (cx, cy) = button.center();
     let (factor, _, _) =
         f.growth(crate::magnify::Key("widget-menu", kind as usize), Rect::new(cx - 7.0, cy - 7.0, 14.0, 14.0), button, touch.focused, crate::magnify::Axis::Alone);
@@ -830,7 +830,7 @@ pub fn draw_button(f: &mut Frame, st: &State, rect: Rect) {
     }
     // On the taskbar like its other buttons: no square, the icon grows, the
     // board open is the accent line under it (ADR-0076).
-    f.icon_look(rect, tokens().radius_control, touch);
+    f.icon_look(rect, crate::ui::pill(rect), touch);
     if st.flyout == Some(Flyout::Widgets) {
         f.open_mark(rect);
     }

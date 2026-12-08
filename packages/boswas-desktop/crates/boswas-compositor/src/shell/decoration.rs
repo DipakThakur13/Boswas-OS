@@ -1,9 +1,11 @@
 //! The Boswas window frame: title bar, caption buttons, border and shadow.
 //!
-//! The frame follows the Fluent window: a 32 px title bar in the window's
-//! base colour with the application's icon and title on the left and three
-//! 46 px caption buttons on the right, a one-pixel translucent border, 8 px
-//! rounded corners and a soft shadow.
+//! The frame follows the Fluent window in the NEW ERA look: a 32 px title
+//! bar of glass (Mica on the active window) with the application's icon and
+//! title on the left and three 46 px caption buttons on the right, whose
+//! hover is a pill of light (red for close), never a square; a one-pixel
+//! border, in the accent colour around the active window; 12 px rounded
+//! corners and a soft shadow.
 //!
 //! Frames are drawn in software with Boswas UI and cached: the title bar is
 //! redrawn only when its width, title, focus or button state changes, the
@@ -88,6 +90,8 @@ struct BorderKey {
     scale: i32,
     rounded: bool,
     light: bool,
+    /// The window has the focus: its border is in the accent colour.
+    active: bool,
 }
 
 /// The border below the title bar: two side lines and the bottom strip
@@ -215,6 +219,7 @@ impl Decoration {
             scale: pixel_scale,
             rounded: rounds && is_rounded(tile),
             light,
+            active,
         };
         if self.border.as_ref().map(|b| &b.key) != Some(&border_key) {
             self.border = draw_border(border_key, theme);
@@ -505,6 +510,12 @@ fn draw_titlebar(
     theme: &Theme,
     mica: Option<&Pixmap>,
 ) -> Option<MemoryRenderBuffer> {
+    let canvas = paint_titlebar(key, icon, text, theme, mica)?;
+    Some(buffer_from(&canvas, key.scale))
+}
+
+/// The title bar's picture (see [`draw_titlebar`]).
+fn paint_titlebar(key: &TitlebarKey, icon: Option<&Pixmap>, text: &mut TextEngine, theme: &Theme, mica: Option<&Pixmap>) -> Option<Canvas> {
     let t = tokens();
     let (w, h) = (key.width as f32, TITLEBAR_HEIGHT as f32);
     let mut canvas = Canvas::new(w, h, key.scale as f32)?;
@@ -548,12 +559,15 @@ fn draw_titlebar(
             (_, _, true) => Some(theme.fill("subtle-hover")),
             _ => None,
         };
+        // The hover and pressed look is a pill of light in the button (the
+        // whole button still takes the pointer, up to the window's corner).
+        let (pw, ph) = (BUTTON_WIDTH as f32 - 12.0, h - 8.0);
+        let (px, py) = (x + 6.0, 4.0);
         if theme.is_contrast() && (hovered || pressed) && button != Button::Close {
-            canvas.stroke_rounded_rect(x + 1.0, 1.0, BUTTON_WIDTH as f32 - 2.0, h - 2.0, 0.0, 2.0, theme.accent);
+            canvas.stroke_rounded_rect(px + 1.0, py + 1.0, pw - 2.0, ph - 2.0, ph / 2.0 - 1.0, 2.0, theme.accent);
         }
         if let Some(fill) = fill {
-            let corner = if button == Button::Close { radius } else { 0.0 };
-            canvas.fill_rounded_rect4(x, 0.0, BUTTON_WIDTH as f32, h, [0.0, corner, 0.0, 0.0], fill);
+            canvas.fill_rounded_rect(px, py, pw, ph, ph / 2.0, fill);
             if button == Button::Close {
                 color = Rgba::WHITE;
             } else {
@@ -585,16 +599,27 @@ fn draw_titlebar(
 
     // The border: the top edge and the upper part of both sides. Drawn as a
     // rounded rectangle that continues below the bar, where it is cut off.
-    let stroke = theme.stroke("window");
+    let stroke = border_colour(theme, key.active);
     canvas.stroke_rounded_rect(0.5, 0.5, w - 1.0, h + radius + 8.0, (radius - 0.5).max(0.0), 1.0, stroke);
-    Some(buffer_from(&canvas, key.scale))
+    Some(canvas)
+}
+
+/// The colour of a frame's one-pixel border: the accent colour, a little
+/// translucent, around the window that has the focus; the scheme's window
+/// stroke around the others (a contrast theme's text colour around all).
+fn border_colour(theme: &Theme, active: bool) -> Rgba {
+    if active && !theme.is_contrast() {
+        theme.accent.alpha(if theme.scheme == Scheme::Dark { 0.62 } else { 0.72 })
+    } else {
+        theme.stroke("window")
+    }
 }
 
 /// Draws the bottom strip of the border (the lower corners and the bottom
 /// edge) and makes the side lines.
 fn draw_border(key: BorderKey, theme: &Theme) -> Option<Border> {
     let t = tokens();
-    let stroke = theme.stroke("window");
+    let stroke = border_colour(theme, key.active);
     let (w, h) = (key.size.w as f32, BOTTOM_STRIP as f32);
     let mut canvas = Canvas::new(w, h, key.scale as f32)?;
     let radius = if key.rounded { t.radius_window } else { 0.0 };
@@ -699,6 +724,90 @@ mod tests {
     }
 
     #[test]
+    fn the_active_window_is_outlined_in_the_accent_and_hover_is_a_pill() {
+        let dark = Theme::dark();
+        assert_eq!(Rgba { a: 255, ..border_colour(dark, true) }, dark.accent, "the focus is the accent's");
+        assert_eq!(border_colour(dark, false), dark.stroke("window"));
+        let contrast = Theme::contrast("starlight").unwrap();
+        assert_eq!(border_colour(contrast, true), contrast.stroke("window"), "a contrast theme keeps its outline");
+        // The close button under the pointer: red in a pill, not a square.
+        let mut text = TextEngine::from_font_dirs(&[]);
+        let key = TitlebarKey {
+            width: 300,
+            scale: 1,
+            title: String::new(),
+            app_id: String::new(),
+            active: true,
+            hover: Some(Button::Close),
+            pressed: None,
+            tile: Tile::Floating,
+            light: false,
+            text_scale: 100,
+            mica: None,
+        };
+        let (w, h) = (key.width as f32, TITLEBAR_HEIGHT as f32);
+        let canvas = paint_titlebar(&key, None, &mut text, dark, None).unwrap();
+        let red = tokens().shell_color("caption-close-hover");
+        let px = |x: f32, y: f32| canvas.pixmap().pixel(x as u32, y as u32).unwrap();
+        let middle = px(w - BUTTON_WIDTH as f32 / 2.0 - 12.0, h / 2.0);
+        assert_eq!((middle.red(), middle.green(), middle.blue()), (red.r, red.g, red.b), "the pill is red");
+        let corner = px(w - BUTTON_WIDTH as f32 + 3.0, h - 3.0);
+        assert_eq!((corner.red(), corner.green(), corner.blue()), (dark.background.r, dark.background.g, dark.background.b), "the button's corner stays the title bar's");
+        // The top edge of the active window's bar is the accent's.
+        let top = px(w / 2.0, 0.0);
+        assert!(top.green() > top.red() + 30, "the accent border: {top:?}");
+    }
+
+    /// Writes pictures of window frames for people to look at:
+    /// `BOSWAS_COMPOSITOR_PICTURES=DIR cargo test -p boswas-compositor --
+    /// --ignored frame_pictures`: an active and an inactive window, the
+    /// pointer on close and on maximize, in both schemes, at 100 and 200 %.
+    #[test]
+    #[ignore = "writes pictures for people to look at"]
+    fn frame_pictures() {
+        let Some(out) = std::env::var_os("BOSWAS_COMPOSITOR_PICTURES").map(std::path::PathBuf::from) else {
+            return;
+        };
+        std::fs::create_dir_all(&out).unwrap();
+        let mut text = TextEngine::new();
+        for theme in [Theme::dark(), Theme::light()] {
+            for scale in [1, 2] {
+                let (w, h) = (900.0, 420.0);
+                let mut canvas = Canvas::new(w, h, scale as f32).unwrap();
+                let t = tokens();
+                canvas.clear(if theme.scheme == Scheme::Dark { t.color("graphite.950").unwrap() } else { theme.background });
+                canvas.fill_circle(120.0, 420.0, 260.0, t.color("green.700").unwrap().alpha(0.35));
+                let windows = [(40.0, 60.0, false, Some(Button::Maximize)), (360.0, 120.0, true, Some(Button::Close))];
+                for (x, y, active, hover) in windows {
+                    let (ww, wh) = (480.0, 260.0);
+                    let e = t.elevation("window");
+                    canvas.shadow(x, y, ww, wh, t.radius_window, e.blur, e.y, e.alpha);
+                    canvas.fill_rounded_rect(x, y, ww, wh, t.radius_window, theme.surface);
+                    let key = TitlebarKey {
+                        width: ww as i32,
+                        scale,
+                        title: if active { "Terminal".into() } else { "Files".into() },
+                        app_id: String::new(),
+                        active,
+                        hover,
+                        pressed: None,
+                        tile: Tile::Floating,
+                        light: theme.scheme == Scheme::Light,
+                        text_scale: 100,
+                        mica: None,
+                    };
+                    let bar = paint_titlebar(&key, None, &mut text, theme, None).unwrap();
+                    canvas.draw_pixmap(bar.pixmap(), x, y, ww, TITLEBAR_HEIGHT as f32, 1.0);
+                    let stroke = border_colour(theme, active);
+                    canvas.stroke_rounded_rect(x + 0.5, y + 0.5, ww - 1.0, wh - 1.0, t.radius_window - 0.5, 1.0, stroke);
+                }
+                let name = format!("frames-{}-{}.png", scale * 100, if theme.scheme == Scheme::Dark { "dark" } else { "light" });
+                std::fs::write(out.join(name), boswas_ui::icons::encode_png(canvas.pixmap()).unwrap()).unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn only_windows_that_fill_the_screen_have_square_corners() {
         assert!(is_rounded(Tile::Floating) && is_rounded(Tile::Left) && is_rounded(Tile::TopRight));
         assert!(!is_rounded(Tile::Maximized) && !is_rounded(Tile::Fullscreen));
@@ -770,6 +879,7 @@ mod tests {
                 scale: 1,
                 rounded,
                 light: false,
+                active: rounded,
             };
             let border = draw_border(key.clone(), Theme::dark()).unwrap();
             assert_eq!(border.key, key);

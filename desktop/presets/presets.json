@@ -1,7 +1,52 @@
 {
     "schema": 2,
-    "default": "horizon",
+    "default": "prompt",
     "presets": [
+        {
+            "id": "prompt",
+            "label": "Prompt",
+            "name": "Boswas Prompt",
+            "description": "The NEW ERA default: boot black, white text and the green cursor of the Boswas OS mark as the accent. Calm and focused for code, study and everything else.",
+            "variant": "dark",
+            "preview": {"panel": "floating"},
+            "palette": {
+                "window": "#121212", "window_alt": "#0E0E0E",
+                "view": "#0A0A0A", "view_alt": "#111111",
+                "button": "#1E1E1E", "button_alt": "#181818",
+                "header": "#0A0A0A", "header_alt": "#121212", "header_inactive": "#0E0E0E",
+                "tooltip": "#0A0A0A",
+                "complementary": "#050505", "complementary_alt": "#0A0A0A",
+                "complementary_text": "#FFFFFF", "complementary_muted": "#A8A8A8",
+                "selection": "#4ADE80", "selection_alt": "#22C55E", "selection_text": "#0A0A0A",
+                "accent": "#4ADE80", "accent_hover": "#86EFAC", "accent_text": "#86EFAC",
+                "text": "#FFFFFF", "muted": "#A8A8A8",
+                "link": "#6CB6FF", "visited": "#B99AF2",
+                "positive": "#4ADE80", "neutral": "#F5A54A", "negative": "#F87171"
+            },
+            "wallpaper": {
+                "motif": "prompt",
+                "focus": [2820, 900],
+                "mark_height": 480,
+                "dark": {
+                    "base": ["#050505", "#0A0A0A", "#0E120F"],
+                    "glow": "#4ADE80", "glow_opacity": 0.1,
+                    "ambient": "#15803D", "ambient_opacity": 0.32,
+                    "ring": "#FFFFFF", "ring_opacity": 0.07,
+                    "accent": "#16A34A", "accent_hi": "#4ADE80",
+                    "mark": "colour", "mark_opacity": 0.16,
+                    "motif_colors": ["#FFFFFF", "#4ADE80"]
+                },
+                "light": {
+                    "base": ["#FAFAFA", "#F2F4F2", "#E6EBE7"],
+                    "glow": "#4ADE80", "glow_opacity": 0.18,
+                    "ambient": "#86EFAC", "ambient_opacity": 0.34,
+                    "ring": "#0A0A0A", "ring_opacity": 0.09,
+                    "accent": "#15803D", "accent_hi": "#16A34A",
+                    "mark": "#0A0A0A", "mark_opacity": 0.1,
+                    "motif_colors": ["#0A0A0A", "#15803D"]
+                }
+            }
+        },
         {
             "id": "horizon",
             "label": "Horizon",

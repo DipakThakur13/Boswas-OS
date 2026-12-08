@@ -44,9 +44,9 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen, QWheelEvent
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox, QApplication,
-                               QComboBox, QDateTimeEdit, QDialog, QLineEdit, QMenu, QPlainTextEdit, QScrollBar, QStyle,
-                               QStyledItemDelegate, QStyleOptionViewItem, QTabBar, QTableView, QTextEdit, QTreeView,
-                               QWidget)
+                               QComboBox, QDateTimeEdit, QDialog, QLineEdit, QMenu, QPlainTextEdit, QPushButton,
+                               QScrollBar, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTabBar, QTableView,
+                               QTextEdit, QTreeView, QWidget)
 
 from . import theming as _theme
 
@@ -153,9 +153,11 @@ class FocusRing(QWidget):
         theme = _theme.current_theme()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        radius = theme.radius("control") + 2
         half = RING_WIDTH / 2
         outer = QRectF(self.rect()).adjusted(half, half, -half, -half)
+        # Around a pill (a push button, NEW ERA) the ring is a pill too.
+        pill = isinstance(self.target, QPushButton)
+        radius = outer.height() / 2 if pill else theme.radius("control") + 2
         painter.setPen(QPen(_theme.qcolor("focus", theme), RING_WIDTH))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRoundedRect(outer, radius, radius)

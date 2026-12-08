@@ -12,20 +12,20 @@
 <g fill="#FFFFFF" stroke="#FFFFFF" stroke-linejoin="round" stroke-linecap="round">
 <path d="M9.5 16A6.5 6.5 0 1 1 22.5 16A6.5 6.5 0 1 1 9.5 16Z" fill="none" stroke-width="3"/>
 </g>
-<path d="M13.777 22.108A6.5 6.5 0 0 1 11.939 21.075" fill="none" stroke="#FDFCFF" stroke-width="3" stroke-linecap="butt"/>
-<path d="M12.303 21.346A6.5 6.5 0 0 1 10.786 19.882" fill="none" stroke="#F8F7FE" stroke-width="3" stroke-linecap="butt"/>
-<path d="M11.07 20.236A6.5 6.5 0 0 1 9.973 18.435" fill="none" stroke="#F2F0FD" stroke-width="3" stroke-linecap="butt"/>
-<path d="M10.158 18.849A6.5 6.5 0 0 1 9.553 16.83" fill="none" stroke="#ECE8FC" stroke-width="3" stroke-linecap="butt"/>
-<path d="M9.627 17.277A6.5 6.5 0 0 1 9.553 15.17" fill="none" stroke="#E4DEFB" stroke-width="3" stroke-linecap="butt"/>
-<path d="M9.511 15.622A6.5 6.5 0 0 1 9.973 13.565" fill="none" stroke="#DBD4F9" stroke-width="3" stroke-linecap="butt"/>
-<path d="M9.818 13.991A6.5 6.5 0 0 1 10.786 12.118" fill="none" stroke="#D2C9F8" stroke-width="3" stroke-linecap="butt"/>
-<path d="M10.528 12.492A6.5 6.5 0 0 1 11.939 10.925" fill="none" stroke="#C8BDF6" stroke-width="3" stroke-linecap="butt"/>
-<path d="M11.595 11.22A6.5 6.5 0 0 1 13.356 10.062" fill="none" stroke="#BEB0F4" stroke-width="3" stroke-linecap="butt"/>
-<path d="M12.948 10.261A6.5 6.5 0 0 1 14.946 9.586" fill="none" stroke="#B2A2F3" stroke-width="3" stroke-linecap="butt"/>
-<path d="M14.501 9.675A6.5 6.5 0 0 1 16.604 9.528" fill="none" stroke="#A794F1" stroke-width="3" stroke-linecap="butt"/>
-<path d="M16.151 9.502A6.5 6.5 0 0 1 18.223 9.892" fill="none" stroke="#9A85EF" stroke-width="3" stroke-linecap="butt"/>
-<path d="M17.792 9.752A6.5 6.5 0 0 1 19.697 10.654" fill="none" stroke="#8D75ED" stroke-width="3" stroke-linecap="butt"/>
-<path d="M19.315 10.409A6.5 6.5 0 0 1 20.93 11.764" fill="none" stroke="#8065EB" stroke-width="3" stroke-linecap="butt"/>
-<path d="M20.623 11.431A6.5 6.5 0 0 1 21.842 13.151" fill="none" stroke="#7254E8" stroke-width="3" stroke-linecap="butt"/>
-<path d="M21.629 12.75A6.5 6.5 0 0 1 22.5 16" fill="none" stroke="#6443E6" stroke-width="3" stroke-linecap="round"/>
+<path d="M13.777 22.108A6.5 6.5 0 0 1 11.939 21.075" fill="none" stroke="#FBFDFC" stroke-width="3" stroke-linecap="butt"/>
+<path d="M12.303 21.346A6.5 6.5 0 0 1 10.786 19.882" fill="none" stroke="#F5F9F6" stroke-width="3" stroke-linecap="butt"/>
+<path d="M11.07 20.236A6.5 6.5 0 0 1 9.973 18.435" fill="none" stroke="#ECF5EF" stroke-width="3" stroke-linecap="butt"/>
+<path d="M10.158 18.849A6.5 6.5 0 0 1 9.553 16.83" fill="none" stroke="#E2EFE7" stroke-width="3" stroke-linecap="butt"/>
+<path d="M9.627 17.277A6.5 6.5 0 0 1 9.553 15.17" fill="none" stroke="#D6E9DD" stroke-width="3" stroke-linecap="butt"/>
+<path d="M9.511 15.622A6.5 6.5 0 0 1 9.973 13.565" fill="none" stroke="#C9E2D2" stroke-width="3" stroke-linecap="butt"/>
+<path d="M9.818 13.991A6.5 6.5 0 0 1 10.786 12.118" fill="none" stroke="#BBDAC7" stroke-width="3" stroke-linecap="butt"/>
+<path d="M10.528 12.492A6.5 6.5 0 0 1 11.939 10.925" fill="none" stroke="#ACD2BA" stroke-width="3" stroke-linecap="butt"/>
+<path d="M11.595 11.22A6.5 6.5 0 0 1 13.356 10.062" fill="none" stroke="#9CC9AD" stroke-width="3" stroke-linecap="butt"/>
+<path d="M12.948 10.261A6.5 6.5 0 0 1 14.946 9.586" fill="none" stroke="#8BC09F" stroke-width="3" stroke-linecap="butt"/>
+<path d="M14.501 9.675A6.5 6.5 0 0 1 16.604 9.528" fill="none" stroke="#7AB790" stroke-width="3" stroke-linecap="butt"/>
+<path d="M16.151 9.502A6.5 6.5 0 0 1 18.223 9.892" fill="none" stroke="#67AD81" stroke-width="3" stroke-linecap="butt"/>
+<path d="M17.792 9.752A6.5 6.5 0 0 1 19.697 10.654" fill="none" stroke="#54A271" stroke-width="3" stroke-linecap="butt"/>
+<path d="M19.315 10.409A6.5 6.5 0 0 1 20.93 11.764" fill="none" stroke="#3F9760" stroke-width="3" stroke-linecap="butt"/>
+<path d="M20.623 11.431A6.5 6.5 0 0 1 21.842 13.151" fill="none" stroke="#2B8C4F" stroke-width="3" stroke-linecap="butt"/>
+<path d="M21.629 12.75A6.5 6.5 0 0 1 22.5 16" fill="none" stroke="#15803D" stroke-width="3" stroke-linecap="round"/>
 </svg>

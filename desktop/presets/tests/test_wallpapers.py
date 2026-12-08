@@ -56,7 +56,7 @@ class WallpaperPackageTest(unittest.TestCase):
                 images = list(root.iter(SVG + "image"))
                 self.assertEqual(len(images), 1, "the mark, once")
                 href = images[0].get("href")
-                self.assertRegex(href, r"^\.\./\.\./\.\./branding/boswas-os-mark(-mono)?\.svg$")
+                self.assertRegex(href, r"^\.\./\.\./\.\./branding/boswas-os-mark(-mono|-light)?\.svg$")
                 self.assertTrue((path.parent / href).resolve().is_file())
                 if images[0].get("data-fill"):
                     self.assertRegex(images[0].get("data-fill"), support.HEX)

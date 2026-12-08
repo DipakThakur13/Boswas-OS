@@ -324,7 +324,7 @@ check_not "branding: boswas-preset names no KDE program and imports nothing that
 preset_count="$(BOSWAS_PRESETS_FILE="$extract/usr/share/boswas/presets/presets.json" PYTHONPATH="$preset_py" \
 	python3 -B -m boswas_preset.cli --json list 2>/dev/null |
 	python3 -c 'import json, sys; print(len(json.load(sys.stdin)["presets"]))' 2>/dev/null)"
-check "branding: the shipped boswas-preset runs and lists the ten presets ($preset_count)" test "$preset_count" = 10
+check "branding: the shipped boswas-preset runs and lists the eleven presets ($preset_count)" test "$preset_count" = 11
 
 # The native desktop (boswas-desktop): compositor, shell, session, login.
 desktop_deb="$debs/boswas-desktop_${BOSWAS_VERSION_ID}_amd64.deb"
@@ -425,9 +425,9 @@ check "desktop: KDE application defaults select the Prism colours and the Boswas
 		grep -qx 'ColorScheme=BoswasPrism' \$d/kdeglobals && ! grep -q LookAndFeelPackage \$d/kdeglobals &&
 		[ \"\$(ls \$d)\" = kdeglobals ] &&
 		test -s '$extract/usr/share/color-schemes/BoswasPrism.colors' && test -s '$extract/usr/share/boswas/ui/tokens.json'"
-check "presets: ten colour schemes and ten wallpapers (light and dark artwork) are shipped" \
-	bash -c "[ \$(ls '$extract'/usr/share/color-schemes/Boswas*.colors | grep -vc BoswasPrism) -eq 10 ] &&
-		[ \$(ls -d '$extract'/usr/share/wallpapers/Boswas-* | wc -l) -eq 10 ] &&
+check "presets: eleven colour schemes and eleven wallpapers (light and dark artwork) are shipped" \
+	bash -c "[ \$(ls '$extract'/usr/share/color-schemes/Boswas*.colors | grep -vc BoswasPrism) -eq 11 ] &&
+		[ \$(ls -d '$extract'/usr/share/wallpapers/Boswas-* | wc -l) -eq 11 ] &&
 		for w in '$extract'/usr/share/wallpapers/Boswas-*; do
 			test -s \$w/metadata.json && test -s \$w/contents/images/3840x2160.png && test -s \$w/contents/images_dark/3840x2160.png || exit 1
 		done"

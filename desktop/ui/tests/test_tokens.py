@@ -86,9 +86,9 @@ class Tokens(unittest.TestCase):
             self.assertRegex(self.generator.resolve(self.tokens, "dark", icon["light"][key]), HEX, f"icon.light.{key}")
 
     def test_the_specification_values(self):
-        """The fixed values of the Boswas UI specification."""
-        self.assertEqual(self.tokens["radius"]["window"], 8)
-        self.assertEqual(self.tokens["radius"]["control"], 4)
+        """The fixed values of the Boswas UI specification (NEW ERA)."""
+        self.assertEqual(self.tokens["radius"]["window"], 12)
+        self.assertEqual(self.tokens["radius"]["control"], 8)
         self.assertEqual(self.tokens["spacing"]["unit"], 4)
         self.assertEqual(self.tokens["type"]["scale"], [12, 14, 16, 20, 28, 40])
         for key in ("fast-ms", "normal-ms", "slow-ms"):
@@ -96,10 +96,15 @@ class Tokens(unittest.TestCase):
         self.assertLessEqual({"desktop", "window", "flyout", "dialog"}, set(self.tokens["elevation"]))
 
     def test_the_fluent_geometry(self):
-        """Overlays share the window radius; the shell's fixed sizes are whole logical pixels."""
+        """Nothing is square: controls are rounded, cards and windows rounder, flyouts and the shell's panels
+        rounder still, and buttons are pills; the shell's fixed sizes are whole logical pixels."""
         radius = self.tokens["radius"]
-        self.assertEqual(radius["flyout"], radius["window"])
-        self.assertEqual(radius["card"], radius["control"])
+        self.assertGreaterEqual(radius["control"], 8)
+        self.assertLess(radius["control"], radius["card"])
+        self.assertLessEqual(radius["window"], radius["flyout"])
+        self.assertLessEqual(radius["flyout"], radius["panel"])
+        self.assertTrue(16 <= radius["flyout"] <= 20 and 16 <= radius["panel"] <= 20)
+        self.assertGreaterEqual(radius["pill"], 999)
         shell = self.tokens["shell"]
         self.assertEqual(shell["taskbar-height"], 48)
         self.assertEqual(shell["titlebar-height"], 32)
@@ -137,6 +142,28 @@ class Tokens(unittest.TestCase):
             self.assertLess(levels["pane"], levels["card"])
             self.assertLess(levels["card"], levels["flyout"])
             self.assertLessEqual(levels["highlight"], levels["highlight-hover"])
+
+    def test_the_brand_colours_are_the_accent_and_the_dark_surfaces(self):
+        """NEW ERA: terminal green is the accent on dark and deep green on light, the taskbar is boot black, the
+        dark theme's surfaces are near-black graphite and its muted text is the brand's signal grey."""
+        brand = self.tokens["brand"]
+        resolve = lambda scheme, ref: self.generator.resolve(self.tokens, scheme, ref)  # noqa: E731
+        self.assertEqual(resolve("dark", "@accent"), brand["terminal-green"])
+        self.assertEqual(resolve("light", "@accent"), brand["deep-green"])
+        self.assertEqual(resolve("dark", "@chrome"), brand["boot-black"])
+        self.assertEqual(resolve("dark", "@text-muted"), brand["signal-grey"])
+        self.assertEqual(resolve("dark", "@text"), brand["white"])
+        for scheme in ("dark", "light"):
+            accent, on = resolve(scheme, "@accent"), resolve(scheme, "@on-accent")
+            self.assertGreaterEqual(contrast(on, accent), 4.5, f"{scheme}: text on the accent")
+            for surface in ("@background", "@surface", "@chrome"):
+                self.assertGreaterEqual(contrast(accent, resolve(scheme, surface)), 3.0, f"{scheme}: accent on {surface}")
+            for text in ("@text", "@text-secondary", "@text-muted"):
+                for surface in ("@background", "@surface", "@surface-raised", "@surface-hover"):
+                    self.assertGreaterEqual(contrast(resolve(scheme, text), resolve(scheme, surface)), 4.5,
+                                            f"{scheme}: {text} on {surface}")
+        for shade in ("950", "900", "800", "700"):
+            self.assertLess(luminance(self.tokens["color"]["graphite"][shade]), 0.02, f"graphite.{shade} is near black")
 
     def test_icon_colours_are_lit_from_the_top_and_keep_symbols_readable(self):
         """The icon pack's colour roles: every family runs from light to deep

@@ -14,7 +14,7 @@ use boswas_ui::{tokens::tokens, Scheme, Theme};
 use crate::{
     accounts, lock,
     menu::{Item, Menu},
-    osd, projection, quick, quicklinks, security, start,
+    notify, osd, projection, quick, quicklinks, security, start,
     state::State,
     taskbar,
     ui::{testing, Rect, Resources},
@@ -213,6 +213,13 @@ fn shell_round_pictures() {
                 let (sw, sh) = (pw + 2.0 * PAD, ph + 2.0 * PAD);
                 shot.compose(&q, name, (w - sw, h - bar - sh), (sw, sh), &|f| quick::draw(f, &q, Rect::new(PAD, PAD, pw, ph)));
             }
+            // The notification centre over the calendar, and the toasts
+            // (NEW ERA: cards of glass on rounded panels).
+            let (nw, nh) = (tokens().shell("notification-width").min(w - 2.0 * PAD), (h - bar - 2.0 * PAD).max(200.0));
+            let (sw, sh) = (nw + 2.0 * PAD, nh + 2.0 * PAD);
+            shot.compose(&st, "notification-centre", (w - sw, h - bar - sh), (sw, sh), &|f| notify::draw_centre(f, &st, Rect::new(PAD, PAD, nw, nh)));
+            let (tw, th) = notify::toasts_size(&mut boswas_ui::text::TextEngine::new(), &st.notes);
+            shot.compose(&st, "toasts", (w - tw, h - bar - th), (tw, th), &|f| notify::draw_toasts(f, &st, Instant::now() + std::time::Duration::from_secs(2)));
             // Start with the account picture on the user button.
             let (pw, ph) = start::panel_size(shot.size);
             let (sw, sh) = (pw + 2.0 * PAD, ph + 2.0 * PAD);

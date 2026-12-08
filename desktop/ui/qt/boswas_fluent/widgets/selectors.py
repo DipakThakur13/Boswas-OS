@@ -277,19 +277,19 @@ class SegmentedControl(_Selector):
     def paint_item(self, painter: QPainter, item: _SelectorItem) -> None:
         enabled = item.isEnabled()
         if enabled and not item.isChecked() and (item.isDown() or item.underMouse()):
-            paint.rounded_rect(painter, QRectF(item.rect()).adjusted(2, 2, -2, -2), current_theme().radius("control"),
-                               "fill-subtle-pressed" if item.isDown() else "fill-subtle-hover")
+            box = QRectF(item.rect()).adjusted(2, 2, -2, -2)
+            paint.rounded_rect(painter, box, box.height() / 2, "fill-subtle-pressed" if item.isDown() else "fill-subtle-hover")
         item.paint_content(painter, "text" if enabled else "text-disabled")
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        radius = current_theme().radius("control")
-        paint.rounded_rect(painter, self.rect(), radius, "fill-control", "stroke-control")
+        # A pill track with the selected segment a raised pill in it (NEW ERA).
+        paint.rounded_rect(painter, self.rect(), self.height() / 2, "fill-control", "stroke-control")
         rect = self.indicator_rect()
         if rect is not None:
             # The selected segment is raised: lighter than the track in both schemes.
             raised = "fill-control-hover" if current_theme().is_dark else "surface"
-            paint.rounded_rect(painter, rect, radius, raised, "stroke-surface")
+            paint.rounded_rect(painter, rect, rect.height() / 2, raised, "stroke-surface")
             pill = QRectF(rect.center().x() - 7.5, rect.bottom() - 2.5, 16, 3)
             paint.rounded_rect(painter, pill, 1.5, "accent" if self.isEnabled() else "text-disabled")
 

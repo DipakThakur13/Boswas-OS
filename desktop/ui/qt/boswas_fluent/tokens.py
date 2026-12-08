@@ -31,8 +31,9 @@ INSTALLED_TOKENS = Path("/usr/share/boswas/ui/tokens.json")
 SCHEMES = ("dark", "light")
 DEFAULT_SCHEME = "dark"
 # The palette hues the desktop's accent colour can be (``[appearance] accent``); the first is the token file's
-# own accent. Another hue takes the same shades of its family as the token file's accent takes of its own.
-ACCENTS = ("iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate")
+# own accent (green: the brand's terminal green on dark, deep green on light). Another hue takes the same shades
+# of its family as the token file's accent takes of its own.
+ACCENTS = ("green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate")
 DEFAULT_ACCENT = ACCENTS[0]
 # The roles that follow the accent colour.
 ACCENT_ROLES = ("accent", "accent-hover", "accent-pressed")
@@ -372,7 +373,7 @@ class Theme:
         return value
 
     def _accent_role(self, key: str) -> str:
-        """An accent role in the chosen hue: the token file's shade of it (``iris.400`` -> ``azure.400``)."""
+        """An accent role in the chosen hue: the token file's shade of it (``green.400`` -> ``azure.400``)."""
         reference = str(self.tokens["semantic"][self.scheme].get(key, ""))
         family, dot, shade = reference.partition(".")
         if not dot:

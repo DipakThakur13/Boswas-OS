@@ -397,12 +397,15 @@ class InstalledThemeTest(unittest.TestCase):
 
     def test_the_arc_turns_clockwise(self):
         """The strongest colour of the ring moves from the top over the right to the bottom."""
+        accent = tuple(int(support.token_colour("semantic.light.accent")[i:i + 2], 16) for i in (1, 3, 5))
+
         def head(image):
-            best, where = -1, None
+            # The pixel nearest to the accent itself (the ring fades from white to it).
+            best, where = None, None
             for x, y in solid_pixels(image):
-                red, green, blue = image.colour(x, y)
-                if blue - green > best:
-                    best, where = blue - green, (x, y)
+                distance = sum((a - b) ** 2 for a, b in zip(image.colour(x, y), accent))
+                if best is None or distance < best:
+                    best, where = distance, (x, y)
             return where
 
         frames = self.of_size("wait", 96)

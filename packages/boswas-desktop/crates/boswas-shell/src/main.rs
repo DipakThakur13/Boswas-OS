@@ -19,6 +19,7 @@ mod a11y;
 mod action;
 mod agenda;
 mod apps;
+mod brand;
 mod btagent;
 mod calendar;
 mod capture;

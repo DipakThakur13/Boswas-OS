@@ -16,7 +16,7 @@ Scenario "usb" (release blocker)
     entry starts the live session (boot splash), the desktop opens directly
     with no installer, wizard or browser started; applications, terminal,
     system settings, Boswas Control Center, Security Center and the
-    Compatibility Manager open; all ten presets apply; lock and login screens;
+    Compatibility Manager open; all eleven presets apply; lock and login screens;
     clean shutdown; the internal disk is bit-for-bit unchanged. A second boot
     chooses "Install Boswas OS" and reaches the Boswas-branded installer.
 
@@ -453,7 +453,8 @@ def scenario_uefi(iso: Path, workdir: Path, outdir: Path, timeout: float) -> Non
 # Installers, installation wizards and browsers that must not start on their own
 # (matched on the full command line: process names are truncated to 15 characters).
 INSTALLER_PROCS = "(^|/)(calamares|ubiquity|debian-installer|anaconda|plasma-welcome|firefox|firefox-esr|chromium|konqueror)( |$)"
-PRESET_IDS = ("horizon", "midnight", "aurora", "slate", "carbon", "pearl", "ocean", "ember", "nebula", "classic")
+PRESET_IDS = ("prompt", "horizon", "midnight", "aurora", "slate", "carbon", "pearl", "ocean", "ember", "nebula",
+              "classic")
 
 
 def sha256_file(path: Path) -> str:
@@ -697,18 +698,18 @@ def scenario_usb(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
         rc, out = sh.run(f"pgrep -a -i -f '{INSTALLER_PROCS}' || echo none")
         check(out.strip() == "none", "Live USB: opening the Install page starts nothing by itself")
 
-        # The ten presets in the running session: each applies (exit 0, recorded),
+        # The eleven presets in the running session: each applies (exit 0, recorded),
         # switches the user's colour scheme to its own, and changes the screen
         # while the desktop panel (the Boswas launcher) stays. The colour scheme
         # is read from the user's kdeglobals as a file: no KDE tool is needed
         # (this shell is the live user's).
         rc, out = sh.run(in_session("boswas-preset --json list"))
         presets = {p.get("id"): p for p in _json(out).get("presets", [])}
-        check(sorted(presets) == sorted(PRESET_IDS), f"presets: ten Boswas OS presets ({len(presets)})")
+        check(sorted(presets) == sorted(PRESET_IDS), f"presets: eleven Boswas OS presets ({len(presets)})")
         previous = workdir / "usb-live-preset-previous.ppm"
         shutil.copyfile(shot, previous)
-        # Horizon is the default (already on screen), so it goes last: then every
-        # preset, Horizon included, must visibly change the screen.
+        # Prompt is the default (its look is already on screen), so it goes last:
+        # then every preset, Prompt included, must visibly change the screen.
         for preset in PRESET_IDS[1:] + PRESET_IDS[:1]:
             vm.nudge()
             rc, out = sh.run(in_session(f"boswas-preset apply {preset}") + " >/dev/null 2>&1; echo rc=$?; "
@@ -728,7 +729,7 @@ def scenario_usb(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
                   f"presets: {preset} applies in the live session (colour scheme {expected if expected in words else words[1:2]}; "
                   f"screen changed: {changed}; screenshot usb-live-preset-{preset}.png)")
             shutil.copyfile(shot, previous)
-        sh.run(in_session("boswas-preset apply horizon") + " >/dev/null 2>&1", timeout=300)
+        sh.run(in_session("boswas-preset apply prompt") + " >/dev/null 2>&1", timeout=300)
         vm.pump(20)
 
         # Lock and login screens. Locking is the one control command any

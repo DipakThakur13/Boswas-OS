@@ -370,7 +370,7 @@ PAGES = (
            "revoke"),
           description="What sandboxed (Flatpak) applications were allowed through the desktop portals."),
     _page("privacy-security", "ai-agents", "AI agents", "What AI agents may do on this device, and where to get them",
-          ("boswas-ai", "preferences-system-privacy"), ("ai", "agents", "claude", "gemini", "codex", "mcp")),
+          ("utilities-terminal", "preferences-system-privacy"), ("ai", "agents", "claude", "gemini", "codex", "mcp")),
     _page("privacy-security", "recent-files", "Activity history", "Recently used files and the apps' recent lists",
           ("document-open-recent-symbolic",), ("history", "recent", "activity"),
           description="What this device remembers about your activity, and how to clear it."),

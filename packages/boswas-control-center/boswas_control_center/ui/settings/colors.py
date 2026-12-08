@@ -1,12 +1,13 @@
 """Personalization > Colours: the accent colour and transparency effects.
 
 Page "colours":
-  Accent colour         one of the palette's hues (iris, the default, azure,
-                        sky, mint, sun, coral, orchid, slate):
+  Accent colour         one of the palette's hues (green, the brand's and the
+                        default, iris, azure, sky, mint, sun, coral, orchid,
+                        slate):
                         [appearance] accent. The shell, the compositor's own
                         surfaces and every Qt application (through the
                         toolkit) take it; each takes the same shades of the
-                        hue as the default takes of iris, moved where needed
+                        hue as the default takes of green, moved where needed
                         so that text on it stays readable.
   Transparency effects  (also on Accessibility > Visual effects) the
                         taskbar and the flyouts show the blurred background
@@ -27,7 +28,7 @@ from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QHBoxLayout, QWidge
 from ... import compositorconfig as cc
 from .display import ConfigSection
 
-NAMES = {"iris": "Iris", "azure": "Azure", "sky": "Sky", "mint": "Mint", "sun": "Sun", "coral": "Coral",
+NAMES = {"green": "Green", "iris": "Iris", "azure": "Azure", "sky": "Sky", "mint": "Mint", "sun": "Sun", "coral": "Coral",
          "orchid": "Orchid", "slate": "Slate"}
 SWATCH = 28
 

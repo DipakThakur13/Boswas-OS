@@ -43,14 +43,14 @@ SCHEMES = {
 # KDE role -> token reference, per scheme. "@name" is a semantic token of the
 # scheme; anything else is a palette reference.
 FOREGROUND = {
-    "dark": {"ForegroundNormal": "@text", "ForegroundInactive": "@text-muted", "ForegroundActive": "iris.300",
+    "dark": {"ForegroundNormal": "@text", "ForegroundInactive": "@text-muted", "ForegroundActive": "green.300",
              "ForegroundLink": "azure.300", "ForegroundVisited": "orchid.300", "ForegroundNegative": "coral.300",
              "ForegroundNeutral": "sun.400", "ForegroundPositive": "mint.400",
-             "DecorationFocus": "iris.400", "DecorationHover": "iris.300"},
-    "light": {"ForegroundNormal": "@text", "ForegroundInactive": "@text-muted", "ForegroundActive": "iris.700",
+             "DecorationFocus": "green.400", "DecorationHover": "green.300"},
+    "light": {"ForegroundNormal": "@text", "ForegroundInactive": "@text-muted", "ForegroundActive": "green.700",
               "ForegroundLink": "azure.700", "ForegroundVisited": "orchid.700", "ForegroundNegative": "coral.700",
               "ForegroundNeutral": "sun.800", "ForegroundPositive": "mint.700",
-              "DecorationFocus": "iris.600", "DecorationHover": "iris.500"},
+              "DecorationFocus": "green.600", "DecorationHover": "green.500"},
 }
 # group -> (BackgroundNormal, BackgroundAlternate)
 BACKGROUND = {
@@ -58,21 +58,21 @@ BACKGROUND = {
              "Header": ("@surface-raised", "@surface"), "Header][Inactive": ("@surface", "@background"),
              "Tooltip": ("@surface-raised", "@surface-hover"), "View": ("@background", "@surface"),
              "Window": ("@surface", "@background")},
-    "light": {"Button": ("@surface-raised", "@surface-hover"), "Complementary": ("ink.900", "ink.800"),
+    "light": {"Button": ("@surface-raised", "@surface-hover"), "Complementary": ("graphite.900", "graphite.800"),
               "Header": ("@surface-raised", "@background"), "Header][Inactive": ("@background", "@surface-raised"),
               "Tooltip": ("@surface", "@surface-raised"), "View": ("@surface", "@background"),
               "Window": ("@background", "@surface-raised")},
 }
-# The selection is the same in both schemes: white text on iris.600 (6:1).
-SELECTION = {"BackgroundNormal": "iris.600", "BackgroundAlternate": "iris.700", "ForegroundNormal": "white",
-             "ForegroundInactive": "iris.300", "ForegroundActive": "white", "ForegroundLink": "azure.300",
+# The selection is the same in both schemes: white text on green.600, the brand's deep green (5:1).
+SELECTION = {"BackgroundNormal": "green.600", "BackgroundAlternate": "green.700", "ForegroundNormal": "white",
+             "ForegroundInactive": "green.300", "ForegroundActive": "white", "ForegroundLink": "azure.300",
              "ForegroundVisited": "orchid.300", "ForegroundNegative": "coral.300", "ForegroundNeutral": "sun.300",
-             "ForegroundPositive": "mint.300", "DecorationFocus": "white", "DecorationHover": "iris.300"}
+             "ForegroundPositive": "mint.300", "DecorationFocus": "white", "DecorationHover": "green.300"}
 # The dark Complementary group of the light scheme keeps light text.
-COMPLEMENTARY_LIGHT = {"ForegroundNormal": "cloud.50", "ForegroundInactive": "cloud.400", "ForegroundActive": "iris.300",
+COMPLEMENTARY_LIGHT = {"ForegroundNormal": "white", "ForegroundInactive": "graphite.300", "ForegroundActive": "green.300",
                        "ForegroundLink": "azure.400", "ForegroundVisited": "orchid.400",
                        "ForegroundNegative": "coral.400", "ForegroundNeutral": "sun.400",
-                       "ForegroundPositive": "mint.400", "DecorationFocus": "iris.400", "DecorationHover": "iris.300"}
+                       "ForegroundPositive": "mint.400", "DecorationFocus": "green.400", "DecorationHover": "green.300"}
 
 EFFECTS = """[ColorEffects:Disabled]
 Color=56,56,56

@@ -182,12 +182,19 @@ struct Tile<'a> {
     more: Option<Act>,
 }
 
+/// A toggle tile: a pill, as Android's quick settings have them, filled with
+/// the accent while it is on; a tile that opens a page is split in two
+/// halves of one pill (the toggle and the chevron). Its name is under it.
 fn tile(f: &mut Frame, rect: Rect, tile: Tile) {
     let theme = f.theme();
-    let radius = tokens().radius_control;
+    let radius = TILE_H / 2.0;
     let button = Rect::new(rect.x, rect.y, rect.w, TILE_H);
     let split = tile.more.is_some();
     let left = if split { Rect::new(button.x, button.y, button.w / 2.0, TILE_H) } else { button };
+    let right = Rect::new(button.x + button.w / 2.0, button.y, button.w / 2.0, TILE_H);
+    // The corners of each half: the outer ones round, the inner ones square
+    // where the halves meet (one pill).
+    let halves = |rect: Rect| if !split { [radius; 4] } else if rect.x <= button.x { [radius, 0.0, 0.0, radius] } else { [0.0, radius, radius, 0.0] };
     let touch = if tile.enabled { f.hit(left, Action::Quick(tile.toggle)) } else { Default::default() };
     if tile.enabled {
         // For the screen reader: the tile's name and whether it is on.
@@ -208,20 +215,31 @@ fn tile(f: &mut Frame, rect: Rect, tile: Tile) {
     let ink = if tile.on && tile.enabled { theme.on_accent } else if tile.enabled { theme.text } else { theme.text_muted };
     if tile.on && tile.enabled {
         f.canvas.fill_rounded_rect(button.x, button.y, button.w, button.h, radius, theme.accent);
-        for (rect, t) in [(left, touch), (Rect::new(button.x + button.w / 2.0, button.y, button.w / 2.0, TILE_H), more_touch)] {
+        for (rect, t) in [(left, touch), (right, more_touch)] {
             if t.hovered {
-                f.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, theme.accent_hover.alpha(0.55));
+                f.canvas.fill_rounded_rect4(rect.x, rect.y, rect.w, rect.h, halves(rect), theme.accent_hover.alpha(0.55));
+            }
+        }
+        if !theme.is_contrast() {
+            if let Some(g) = f.glass() {
+                boswas_ui::glass::draw_hairline(f.canvas, button.x, button.y, button.w, button.h, radius, &g, false);
             }
         }
     } else {
         let fill = f.res.fill(if tile.enabled { "control" } else { "disabled" });
         let stroke = f.res.stroke("control");
         f.canvas.fill_rounded_rect(button.x, button.y, button.w, button.h, radius, fill);
-        f.canvas.stroke_rounded_rect(button.x, button.y, button.w, button.h, radius, 1.0, stroke);
-        for (rect, t) in [(left, touch), (Rect::new(button.x + button.w / 2.0, button.y, button.w / 2.0, TILE_H), more_touch)] {
+        match f.glass() {
+            Some(g) if tile.enabled => boswas_ui::glass::draw_hairline(f.canvas, button.x, button.y, button.w, button.h, radius, &g, touch.hovered || more_touch.hovered),
+            _ => f.canvas.stroke_rounded_rect(button.x, button.y, button.w, button.h, radius, 1.0, stroke),
+        }
+        for (rect, t) in [(left, touch), (right, more_touch)] {
             if t.hovered {
                 let hover = f.res.fill("subtle-hover");
-                f.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, hover);
+                f.canvas.fill_rounded_rect4(rect.x, rect.y, rect.w, rect.h, halves(rect), hover);
+                if theme.is_contrast() {
+                    f.canvas.stroke_rounded_rect(button.x + 1.0, button.y + 1.0, button.w - 2.0, button.h - 2.0, radius - 1.0, 2.0, theme.accent);
+                }
             }
         }
     }
@@ -229,7 +247,7 @@ fn tile(f: &mut Frame, rect: Rect, tile: Tile) {
         f.focus_ring(left, radius);
     }
     if more_touch.focused {
-        f.focus_ring(Rect::new(button.x + button.w / 2.0, button.y, button.w / 2.0, TILE_H), radius);
+        f.focus_ring(right, radius);
     }
     let (cx, cy) = left.center();
     let mark = Rect::new(cx - 8.0, cy - 8.0, 16.0, 16.0);
@@ -241,7 +259,7 @@ fn tile(f: &mut Frame, rect: Rect, tile: Tile) {
         _ => {}
     }
     if split {
-        f.canvas.fill_rect(button.x + button.w / 2.0, button.y + 10.0, 1.0, TILE_H - 20.0, ink.alpha(0.25));
+        f.canvas.fill_rounded_rect(button.x + button.w / 2.0 - 0.5, button.y + 12.0, 1.0, TILE_H - 24.0, 0.5, ink.alpha(0.3));
         f.glyph(Glyph::ChevronRight, Rect::new(button.x + button.w * 0.75 - 6.0, cy - 6.0, 12.0, 12.0), ink);
     }
     let label = ramp("caption", if tile.enabled { theme.text } else { theme.text_muted });
@@ -250,7 +268,7 @@ fn tile(f: &mut Frame, rect: Rect, tile: Tile) {
 
 fn draw_main(f: &mut Frame, st: &State, panel: Rect) {
     let theme = f.theme();
-    let radius = tokens().radius_control;
+    let radius = tokens().radius_card;
     let sys = &st.sys;
     let x = panel.x + PAD;
     let w = panel.w - 2.0 * PAD;
@@ -404,9 +422,9 @@ fn draw_main(f: &mut Frame, st: &State, panel: Rect) {
         let rect = Rect::new(x, footer.y + 8.0, 90.0, 32.0);
         let touch = f.hit(rect, Action::Quick(Act::Settings("power")));
         f.tip(&sys.battery_text().map_or_else(|| "Power & battery settings".to_owned(), |text| format!("{text}\nPower & battery settings")));
-        f.state_layer(rect, tokens().radius_control, touch, false);
-        f.icon(icon, x + 4.0, footer.y + 16.0, 16.0);
-        f.text_left(&format!("{}%", battery.percent), Rect::new(x + 28.0, footer.y, 80.0, FOOTER_H), &ramp("caption", theme.text));
+        f.state_layer(rect, crate::ui::pill(rect), touch, false);
+        f.icon(icon, x + 8.0, footer.y + 16.0, 16.0);
+        f.text_left(&format!("{}%", battery.percent), Rect::new(x + 32.0, footer.y, 76.0, FOOTER_H), &ramp("caption", theme.text));
     }
     f.icon_button(Rect::new(panel.right() - PAD - 32.0, footer.y + 8.0, 32.0, 32.0), "preferences-system-symbolic", "All settings", Action::Quick(Act::Settings("")));
 }

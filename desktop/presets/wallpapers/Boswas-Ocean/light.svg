@@ -40,5 +40,5 @@
   <circle cx="3087.22" cy="346.11" r="119" fill="url(#w-rad16)"/>
   <circle cx="3087.22" cy="346.11" r="17" fill="#57A8EA" fill-opacity="1"/>
   <path d="M3776.05 1038.15A900.1 900.1 0 0 1 3545.26 1407.48" fill="none" stroke="url(#w-lin17)" stroke-width="3" stroke-linecap="round"/>
-  <image x="2700" y="540" width="440" height="440" href="../../../branding/boswas-os-mark.svg" opacity="0.22"/>
+  <image x="2700" y="540" width="440" height="440" href="../../../branding/boswas-os-mark-light.svg" opacity="0.22"/>
 </svg>

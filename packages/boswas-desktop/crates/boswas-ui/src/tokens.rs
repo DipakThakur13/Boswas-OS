@@ -267,8 +267,9 @@ impl Theme {
 }
 
 /// The hues of the palette that can be the accent colour. The first is the
-/// token file's own accent.
-pub const ACCENT_HUES: [&str; 8] = ["iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate"];
+/// token file's own accent: green, the brand's terminal green on dark and
+/// deep green on light.
+pub const ACCENT_HUES: [&str; 9] = ["green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate"];
 
 /// The contrast text on the accent keeps (WCAG 2.1, 1.4.3).
 pub const TEXT_CONTRAST: f32 = 4.5;
@@ -339,8 +340,14 @@ pub struct Tokens {
     pub radius_control: f32,
     /// Corner radius of cards and highlighted items.
     pub radius_card: f32,
-    /// Corner radius of flyouts (Start, menus, quick settings).
+    /// Corner radius of flyouts and menus.
     pub radius_flyout: f32,
+    /// Corner radius of the large panels of the shell (Start, quick
+    /// settings, the notification centre, the calendar).
+    pub radius_panel: f32,
+    /// The radius of a pill: buttons, toggles, chips (clamped to half the
+    /// height of what is drawn).
+    pub radius_pill: f32,
     /// Corner radius of tooltips.
     pub radius_tooltip: f32,
     /// The spacing grid unit.
@@ -481,6 +488,8 @@ impl Tokens {
             radius_control: number(&["radius", "control"])? as f32,
             radius_card: number(&["radius", "card"])? as f32,
             radius_flyout: number(&["radius", "flyout"])? as f32,
+            radius_panel: number(&["radius", "panel"]).or_else(|_| number(&["radius", "flyout"]))? as f32,
+            radius_pill: number(&["radius", "pill"]).unwrap_or(999.0) as f32,
             radius_tooltip: number(&["radius", "tooltip"])? as f32,
             spacing: number(&["spacing", "unit"])? as f32,
             motion_fast_ms: number(&["motion", "fast-ms"])? as u32,
@@ -664,8 +673,14 @@ mod tests {
         assert_eq!(t.color("iris.500"), Rgba::from_hex("#7C5CFF"));
         assert_eq!(t.color("white"), Some(Rgba::WHITE));
         assert_eq!(t.color("nope.500"), None);
-        assert_eq!(t.radius_window, 8.0);
-        assert_eq!(t.radius_control, 4.0);
+        // NEW ERA: nothing is square; overlays are rounder than controls.
+        assert_eq!(t.radius_window, 12.0);
+        assert_eq!(t.radius_control, 8.0);
+        assert_eq!((t.radius_flyout, t.radius_panel), (16.0, 20.0));
+        assert!(t.radius_pill >= 999.0);
+        assert_eq!(t.color("green.400"), t.color(t.raw["brand"]["terminal-green"].as_str().unwrap()), "the accent on dark is terminal green");
+        assert_eq!(t.color("green.600"), t.color(t.raw["brand"]["deep-green"].as_str().unwrap()), "the accent on light is deep green");
+        assert_eq!(t.color("graphite.950"), t.color(t.raw["brand"]["boot-black"].as_str().unwrap()), "the taskbar's tint is boot black");
         assert_eq!(t.spacing, 4.0);
         assert_eq!(t.type_scale, vec![12.0, 14.0, 16.0, 20.0, 28.0, 40.0]);
         assert!((150..=250).contains(&t.motion_fast_ms));
@@ -697,7 +712,7 @@ mod tests {
         assert_eq!(t.shell("titlebar-height"), 32.0);
         assert_eq!(t.shell_size("caption-button"), (46.0, 32.0));
         assert_eq!(t.shell_color("caption-close-hover"), Rgba::rgb(0xC4, 0x2B, 0x1C));
-        assert_eq!(t.radius_flyout, t.radius_window);
+        assert!(t.radius_control < t.radius_card && t.radius_window <= t.radius_flyout && t.radius_flyout <= t.radius_panel);
         assert_eq!(t.type_style("body"), TypeStyle { size: 14.0, line_height: 20.0, weight: 400 });
         assert_eq!(t.type_style("subtitle").weight, 600);
     }
@@ -742,7 +757,7 @@ mod tests {
     #[test]
     fn every_accent_keeps_the_contrast_rules() {
         for scheme in [Scheme::Dark, Scheme::Light] {
-            assert_eq!(Theme::accented(scheme, "iris"), Theme::of(scheme), "the default hue is the token file's accent");
+            assert_eq!(Theme::accented(scheme, "green"), Theme::of(scheme), "the default hue is the token file's accent");
             assert_eq!(Theme::accented(scheme, "teal"), Theme::of(scheme), "an unknown hue is the default");
             let mut accents = Vec::new();
             for hue in ACCENT_HUES {

@@ -26,8 +26,8 @@ for cursors by name.
   corners are round because the outline is; inner corners are sharp.
 * **Colours from the tokens.** `desktop/ui/tokens.json` gives the fill
   (`white`), the outline (`neutral.950`) and the one accent: the turning arc
-  of the busy ring uses the light theme's `accent` (`iris.600`), fading to
-  white along its tail. The generator holds no colour value of its own
+  of the busy ring uses the light theme's `accent` (`green.600`, the brand's
+  deep green), fading to white along its tail. The generator holds no colour value of its own
   except the black of the shadow.
 * **Grid.** 32 x 32 units for the nominal size 24, so one unit is one pixel
   at the default size and the arrow is about 12 x 19 pixels there. Edges

@@ -40,7 +40,7 @@ class AgentsSection(ToolSection):
         self.level.activated.connect(self._level_chosen)
         self.access = self.add(fluent.SettingsCard(
             "What AI agents may do on this device", "Off until you turn it on. Agents never get a password or a "
-            "recovery key.", fluent.icon("boswas-ai", "security-high-symbolic"), self.level, self))
+            "recovery key.", fluent.icon("utilities-terminal", "security-high-symbolic"), self.level, self))
         self.get = fluent.Button("Get AI Agents", self)
         self.get.clicked.connect(self.open_store)
         self.add(fluent.SettingsCard(
