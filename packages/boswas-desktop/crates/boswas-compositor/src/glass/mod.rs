@@ -353,7 +353,9 @@ impl Boswas {
             let physical: Vec<Rectangle<i32, Physical>> = rects
                 .iter()
                 .filter_map(|r| {
-                    let local: Rectangle<i32, Physical> = r.to_f64().to_physical(scale).to_i32_round();
+                    // Edges rounded, so that the rows of a rounded corner
+                    // leave no physical row out at 125 % (ADR-0075).
+                    let local = blur::region_to_physical(*r, scale)?;
                     Rectangle::new(local.loc + geometry.loc, local.size).intersection(geometry)?.intersection(screen)
                 })
                 .collect();

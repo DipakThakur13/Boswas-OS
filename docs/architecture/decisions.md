@@ -8853,3 +8853,64 @@ in Chromium, the report in the home folder, a web app's icon in Start), a
 service's icon is wrong or missing in practice (then: a per-suggestion
 icon address on the service's own host), or a site's icon is in a format
 passed over here.
+
+## ADR-0075 Glass at fractional scales: a blur region's rectangles are rounded at their edges
+
+Changes ADR-0063 (how the compositor turns a surface's blur region into
+physical pixels). 2026-12-08, from the same run as ADR-0074. **No image
+has been built with this fix.**
+
+**Context.** On the Dell G15 5520 (ADR-0074) the Start menu, open over
+Control Center, showed two thin lines inside its top edge: the bottom of
+the page title behind it, unblurred, under each letter. They were 5
+physical pixels apart. The shell describes a rounded panel's blur region
+row by row near the corners (one rectangle one logical pixel high per
+row, ADR-0063), and the compositor turned each rectangle into physical
+pixels with Smithay's `to_physical(scale).to_i32_round()`, which rounds
+the position and the size each. At 125 % the rows 0 to 7 started at
+physical rows 0, 1, 3, 4, 5, 6, 8 and 9, one pixel high each: rows 2 and
+7 were in no rectangle, so the blur was not drawn there and the scene
+behind showed through the translucent glass. The same happens at every
+scale that is not a whole number, and at the bottom corners. The live
+blur had never run at a scale above 1: the image's boots in QEMU drew
+with pixman, which does not blur, and the sandbox's GL tests ran at
+scale 1. That the laptop runs at 125 % is inferred from the lines'
+spacing; `boswas hwreport` run without `sudo` will say.
+
+**Decision.** `glass::blur::region_to_physical` scales a region's
+rectangle and rounds its four edges (`scale_edges`), not its position and
+size: rectangles that touch share an edge, the edge rounds to one
+physical position, and they stay touching without overlapping at every
+scale. `insert_blurs` uses it for each surface's region, and
+`BlurElement::draw` the same rounding when the magnifier draws the blur
+enlarged. A rectangle that rounds to nothing is dropped.
+
+**Alternatives rejected.** Rounding up (`to_physical_precise_up`): no
+gaps, but neighbouring rows overlap and the region reaches a pixel past
+the panel's own edge. A coarser staircase from the shell (two logical
+pixels per row): the gaps move, they do not go. Sending the region in
+physical pixels: `ext-background-effect-v1` regions are surface-local
+logical coordinates.
+
+**Consequences.** The panels' corners keep their exact steps at scale 1
+(the rounding is the same there). Other places that place one rectangle
+(menus, flyouts, the switcher) were checked: they round one rectangle's
+position and size and touch no neighbour, and are unchanged. The window
+frame's title bar and client area are placed the same way and could meet
+with a one-pixel seam at fractional scales; none was reported, and they
+are left as they are.
+
+**Verification.** Verified: two new tests: the shell's staircase for a
+640 by 480 panel with an 8-pixel radius, at scales 1, 1.1, 1.25, 4/3,
+1.5, 1.75, 2, 2.25, 2.5 and 3, covers every physical row of the middle
+column exactly once, and the old rounding leaves rows out at 125 %;
+`scale_edges` on fixed values; the first test fails at 1.25 with the
+old rounding put back; the compositor's suite, 245 (2 ignored), the
+end-to-end tests included. The rows of the tester's screenshot that are
+bright inside the menu are its rows 2 and 7 below the edge, as the old
+rounding predicts at 125 % for an edge at physical row 40. Not verified: the Start
+menu on the laptop with a rebuilt image, the magnifier over glass, and
+the laptop's scale.
+
+**Revisit when** the next image runs on the laptop, or glass shows lines
+or seams at another scale.

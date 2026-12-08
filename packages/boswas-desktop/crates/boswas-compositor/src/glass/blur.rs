@@ -37,7 +37,7 @@ use smithay::{
         utils::{CommitCounter, DamageSet, OpaqueRegions},
         Renderer, Texture,
     },
-    utils::{Buffer as BufferCoords, Physical, Point, Rectangle, Scale, Size},
+    utils::{Buffer as BufferCoords, Logical, Physical, Point, Rectangle, Scale, Size},
 };
 
 use crate::effects::BoswasRenderer;
@@ -221,6 +221,27 @@ where
     }
 }
 
+/// A rectangle scaled by `(sx, sy)` with its edges rounded to whole pixels,
+/// not its position and size each: rectangles that touch stay touching and
+/// do not overlap at any scale. The shell describes the rows of its rounded
+/// corners as rectangles one logical pixel high; rounded the other way, at
+/// 125 % they started at 0, 1, 3, 4, 5, 6, 8 and 9 physical pixels, one
+/// pixel high each, and the rows between (2 and 7) were left unblurred: the
+/// scene behind showed through the glass as thin lines (a Dell G15 5520,
+/// ADR-0075).
+pub fn scale_edges(x: f64, y: f64, w: f64, h: f64, sx: f64, sy: f64) -> Option<Rectangle<i32, Physical>> {
+    let (x0, y0) = ((x * sx).round(), (y * sy).round());
+    let (x1, y1) = (((x + w) * sx).round(), ((y + h) * sy).round());
+    (x1 > x0 && y1 > y0).then(|| Rectangle::new(Point::from((x0 as i32, y0 as i32)), Size::from(((x1 - x0) as i32, (y1 - y0) as i32))))
+}
+
+/// A rectangle of a surface's blur region (logical, surface-local) in
+/// physical pixels at `scale` ([`scale_edges`]).
+pub fn region_to_physical(rect: Rectangle<i32, Logical>, scale: Scale<f64>) -> Option<Rectangle<i32, Physical>> {
+    let r = rect.to_f64();
+    scale_edges(r.loc.x, r.loc.y, r.size.w, r.size.h, scale.x, scale.y)
+}
+
 /// The bounding box of rectangles.
 pub fn bounds(rects: &[Rectangle<i32, Physical>]) -> Option<Rectangle<i32, Physical>> {
     rects.iter().copied().reduce(|a, b| a.merge(b)).filter(|r| r.size.w > 0 && r.size.h > 0)
@@ -293,11 +314,10 @@ where
         );
         let mut inside: Vec<Rectangle<i32, Physical>> = Vec::new();
         for rect in &self.rects {
-            let scaled = Rectangle::<f64, Physical>::new(
-                Point::from((f64::from(rect.loc.x) * sx, f64::from(rect.loc.y) * sy)),
-                Size::from((f64::from(rect.size.w) * sx, f64::from(rect.size.h) * sy)),
-            )
-            .to_i32_round();
+            let r = rect.to_f64();
+            let Some(scaled) = scale_edges(r.loc.x, r.loc.y, r.size.w, r.size.h, sx, sy) else {
+                continue;
+            };
             for d in damage {
                 if let Some(cut) = d.intersection(scaled) {
                     inside.push(cut);
@@ -1020,6 +1040,63 @@ mod tests {
 
     fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Physical> {
         Rectangle::new(Point::from((x, y)), Size::from((w, h)))
+    }
+
+    /// The shell's blur region of a rounded panel (`boswas-shell`'s
+    /// `glass::staircase`): one row per logical pixel within the radius of
+    /// the top and bottom edges, one rectangle between.
+    fn staircase(x: i32, y: i32, w: i32, h: i32, radius: i32) -> Vec<Rectangle<i32, Logical>> {
+        let mut out = Vec::new();
+        for row in 0..radius {
+            out.push(Rectangle::new(Point::from((x + 1, y + row)), Size::from((w - 2, 1))));
+        }
+        out.push(Rectangle::new(Point::from((x, y + radius)), Size::from((w, h - 2 * radius))));
+        for row in (0..radius).rev() {
+            out.push(Rectangle::new(Point::from((x + 1, y + h - row - 1)), Size::from((w - 2, 1))));
+        }
+        out
+    }
+
+    /// How many rectangles cover each physical row at the panel's middle column.
+    fn cover(rects: &[Rectangle<i32, Physical>], column: i32) -> std::collections::BTreeMap<i32, usize> {
+        let mut rows = std::collections::BTreeMap::new();
+        for r in rects.iter().filter(|r| r.loc.x <= column && column < r.loc.x + r.size.w) {
+            for y in r.loc.y..r.loc.y + r.size.h {
+                *rows.entry(y).or_insert(0) += 1;
+            }
+        }
+        rows
+    }
+
+    #[test]
+    fn a_staircase_region_has_no_gaps_and_no_overlaps_at_any_scale() {
+        // The Start menu on the Dell G15 5520 showed two unblurred lines
+        // inside its top edge: at 125 % the rows' positions and heights were
+        // rounded each, and physical rows 2 and 7 belonged to no rectangle.
+        let region = staircase(205, 33, 640, 480, 8);
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 4.0 / 3.0, 1.1, 2.5, 3.0] {
+            let physical: Vec<_> = region.iter().filter_map(|r| region_to_physical(*r, Scale::from(scale))).collect();
+            let rows = cover(&physical, ((205.0 + 320.0) * scale) as i32);
+            let (top, bottom) = ((33.0 * scale).round() as i32, ((33.0 + 480.0) * scale).round() as i32);
+            let want: Vec<i32> = (top..bottom).collect();
+            assert_eq!(rows.keys().copied().collect::<Vec<_>>(), want, "every row once at {scale}");
+            assert!(rows.values().all(|&n| n == 1), "no row twice at {scale}");
+        }
+        // What the old rounding did at 125 %.
+        let old: Vec<Rectangle<i32, Physical>> =
+            region.iter().map(|r| r.to_f64().to_physical(Scale::from(1.25)).to_i32_round()).collect();
+        let rows = cover(&old, 650);
+        let top = (33.0f64 * 1.25).round() as i32;
+        let missing: Vec<i32> = (top..top + 10).filter(|y| !rows.contains_key(y)).map(|y| y - top).collect();
+        assert!(!missing.is_empty(), "the old rounding left rows out: {missing:?}");
+    }
+
+    #[test]
+    fn scaled_edges_round_and_empty_ones_drop() {
+        assert_eq!(scale_edges(1.0, 2.0, 1.0, 1.0, 1.25, 1.25), Some(rect(1, 3, 2, 1)), "1.25..2.5 and 2.5..3.75");
+        assert_eq!(scale_edges(0.0, 0.0, 10.0, 1.0, 2.0, 2.0), Some(rect(0, 0, 20, 2)));
+        assert_eq!(scale_edges(4.0, 4.0, 0.0, 3.0, 1.5, 1.5), None);
+        assert_eq!(scale_edges(0.0, 0.2, 5.0, 0.2, 1.0, 1.0), None, "less than half a pixel high");
     }
 
     fn step(width: usize) -> Plane {

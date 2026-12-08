@@ -110,6 +110,16 @@ Verification status of the native desktop
   with real devices; screen sharing through the portal.
 
 ### Fixed
+- **Thin unblurred lines inside the edges of glass panels at scales like
+  125 %** ([ADR-0075](docs/architecture/decisions.md#adr-0075-glass-at-fractional-scales-a-blur-regions-rectangles-are-rounded-at-their-edges)):
+  the Start menu on the Dell G15 5520 showed the page title behind it as
+  two dashed lines just inside its top edge. The shell describes a
+  rounded panel's blur region one logical row at a time near its
+  corners, and the compositor rounded each row's position and height on
+  their own; at 125 % physical rows 2 and 7 belonged to no row, so the
+  blur was not drawn there. The rows' edges are rounded now, so they
+  touch at every scale (tested at ten scales from 1 to 3); the magnifier
+  draws the blur the same way.
 - **Programs that draw their own title bar showed a close button only**
   ([ADR-0074](docs/architecture/decisions.md#adr-0074-the-first-run-on-a-laptop-the-reports-owner-every-title-bars-buttons-web-apps-own-icons)) (Chromium on the same laptop): Chromium and its web apps, Firefox,
   Thunderbird, LibreOffice, Electron and GTK programs take the buttons from
