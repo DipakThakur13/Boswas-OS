@@ -13,6 +13,13 @@ event filter that looks at three kinds of event only:
 * **KeyPress** of a navigation key and **MouseButtonPress**: they decide
   whether the focus ring is shown. As in WinUI, the ring follows keyboard
   focus only; a click never draws it.
+* **Wheel** over a combo box, or over a spin box or slider without the
+  keyboard focus: as in WinUI, the wheel scrolls the page under the pointer
+  and never changes the value (``scrolls_page``). Qt changes the value and
+  reports it as the user's choice, so scrolling a settings page over
+  "Refresh rate" switched a 120 Hz screen to 60 Hz (Dell G15 5520,
+  3.0~alpha1). The list of an open combo box still scrolls (it is a
+  widget of its own).
 
 While Boswas glass is on (``glass.py``), ``GlassPainter`` paints under the
 style sheet: menus, combo box lists and tool tips are acrylic glass (the
@@ -35,10 +42,11 @@ property ``fluentFocusRing`` to False turns the ring off for it.
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QApplication, QComboBox,
-                               QDateTimeEdit, QDialog, QLineEdit, QMenu, QPlainTextEdit, QStyle, QStyledItemDelegate,
-                               QStyleOptionViewItem, QTabBar, QTableView, QTextEdit, QTreeView, QWidget)
+from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen, QWheelEvent
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox, QApplication,
+                               QComboBox, QDateTimeEdit, QDialog, QLineEdit, QMenu, QPlainTextEdit, QScrollBar, QStyle,
+                               QStyledItemDelegate, QStyleOptionViewItem, QTabBar, QTableView, QTextEdit, QTreeView,
+                               QWidget)
 
 from . import theming as _theme
 
@@ -246,6 +254,46 @@ def paint_popup_glass(widget: QWidget) -> None:
     painter.end()
 
 
+def scrolls_page(widget: QObject) -> bool:
+    """Whether the wheel over ``widget`` goes to the page instead of changing its value (see the module text).
+
+    Combo boxes never take the wheel; spin boxes and sliders only while they have the keyboard focus (a click
+    or Tab first). Scroll bars, item views and everything else keep their own wheel.
+    """
+    if isinstance(widget, QComboBox):
+        return True
+    if isinstance(widget, QAbstractSlider) and not isinstance(widget, QScrollBar):
+        return not widget.hasFocus()
+    if isinstance(widget, QAbstractSpinBox):
+        return not widget.hasFocus()
+    return False
+
+
+def page_under(widget: QWidget) -> QAbstractScrollArea | None:
+    """The nearest scrolling page that holds ``widget``, if any."""
+    parent = widget.parentWidget()
+    while parent is not None:
+        if isinstance(parent, QAbstractScrollArea):
+            return parent
+        if parent.isWindow():
+            return None
+        parent = parent.parentWidget()
+    return None
+
+
+def pass_wheel_to_page(widget: QWidget, event: QWheelEvent) -> None:
+    """Give the page that holds ``widget`` the wheel event that arrived at ``widget`` (nothing, without one)."""
+    page = page_under(widget)
+    if page is None:
+        return
+    viewport = page.viewport()
+    position = QPointF(viewport.mapFromGlobal(event.globalPosition().toPoint()))
+    forwarded = QWheelEvent(position, event.globalPosition(), event.pixelDelta(), event.angleDelta(),
+                            event.buttons(), event.modifiers(), event.phase(), event.inverted(), event.source(),
+                            event.pointingDevice())
+    QApplication.sendEvent(viewport, forwarded)
+
+
 class Polisher(QObject):
     """The application event filter described in the module text."""
 
@@ -288,6 +336,9 @@ class Polisher(QObject):
             if self.keyboard:
                 self.keyboard = False
                 self.ring.detach()
+        elif kind == QEvent.Type.Wheel and isinstance(obj, QWidget) and scrolls_page(obj):
+            pass_wheel_to_page(obj, event)
+            return True
         return False
 
     def _focus_changed(self, _old: QWidget | None, new: QWidget | None) -> None:

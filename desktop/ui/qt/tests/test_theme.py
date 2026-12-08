@@ -296,6 +296,60 @@ class PolishTest(Base):
         testing.process(20)
         self.assertFalse(ring.isVisible())
 
+    def test_the_wheel_scrolls_the_page_and_never_changes_a_choice(self):
+        # The Dell G15 5520 (3.0~alpha1): scrolling Settings > Display over
+        # "Refresh rate" switched the 120 Hz screen to 60 Hz.
+        from PySide6.QtCore import QPoint, QPointF
+        from PySide6.QtGui import QWheelEvent
+        from PySide6.QtWidgets import QScrollArea, QSlider
+
+        area = QScrollArea()
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        rate = QComboBox()
+        rate.addItems(["120 Hz (default)", "60 Hz"])
+        chosen = []
+        rate.activated.connect(chosen.append)
+        spin = QSpinBox()
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setRange(0, 100)
+        slider.setValue(50)
+        for widget in (rate, spin, slider):
+            layout.addWidget(widget)
+        layout.addSpacing(2000)
+        area.setWidget(page)
+        self.show(area, 300, 300)
+        bar = area.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+
+        def wheel(widget):
+            centre = QPointF(widget.rect().center())
+            event = QWheelEvent(centre, QPointF(widget.mapToGlobal(centre.toPoint())), QPoint(0, 0), QPoint(0, -120),
+                                Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase,
+                                False)
+            QApplication.sendEvent(widget, event)
+            testing.process(5)
+
+        for widget in (rate, spin, slider):
+            self.assertTrue(polish.scrolls_page(widget))
+            before = bar.value()
+            wheel(widget)
+            self.assertGreater(bar.value(), before, f"the page scrolls over {type(widget).__name__}")
+        self.assertEqual((rate.currentIndex(), chosen), (0, []), "the refresh rate stays as it was")
+        self.assertEqual((spin.value(), slider.value()), (0, 50))
+        # A spin box or slider the user clicked (keyboard focus) takes the
+        # wheel; a combo box never; scroll bars keep theirs.
+        slider.setFocus()
+        testing.process(5)
+        self.assertFalse(polish.scrolls_page(slider))
+        wheel(slider)
+        self.assertNotEqual(slider.value(), 50)
+        rate.setFocus()
+        testing.process(5)
+        self.assertTrue(polish.scrolls_page(rate))
+        self.assertFalse(polish.scrolls_page(bar))
+        self.assertIsNone(polish.page_under(area))
+
     def test_ring_rules(self):
         window = self.show(QWidget(), 100, 100)
         self.assertFalse(polish.wants_ring(window))
