@@ -11,15 +11,18 @@ light or dark scheme, and icons come from the Boswas Prism pack.
 from __future__ import annotations
 
 import boswas_fluent as fluent
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QStyle, QWidget
 
 SP = QStyle.StandardPixmap
 
-# Status dots: the level of the view model -> the token colour it is drawn in.
-DOT_COLOURS = {"ok": "success", "active": "info", "warning": "warning", "error": "danger"}
-_dot_cache: dict[tuple[str, int, str], QIcon] = {}
+# Status dots: the level of the view model -> the token colour it is drawn in. What is running or in progress
+# ("active") is the accent colour (the brand's green, NEW ERA) with a halo around it, so that it is told from
+# "ok" by its shape as well as by its colour.
+DOT_COLOURS = {"ok": "success", "active": "accent", "warning": "warning", "error": "danger"}
+HALO_LEVELS = frozenset({"active"})
+_dot_cache: dict[tuple, QIcon] = {}
 
 
 def icon(*names: str, fallback: SP | None = None) -> QIcon:
@@ -44,21 +47,34 @@ def windows_app_icon() -> QIcon:
 
 
 def status_dot(level: str, size: int = 12) -> QIcon:
-    """A dot in the token colour of a level (ok, active, warning, error; anything else is neutral)."""
-    scheme = fluent.manager().scheme
-    cached = _dot_cache.get((level, size, scheme))
+    """A dot in the token colour of a level (ok, active, warning, error; anything else is neutral); "active" has a
+    halo of its colour around a smaller dot."""
+    theme = fluent.theme()
+    key = (level, size, theme)
+    cached = _dot_cache.get(key)
     if cached is not None:
         return cached
-    pixmap = QPixmap(size, size)
+    ratio = 2.0                         # drawn at twice the size: sharp on a screen with a scale of 2
+    pixmap = QPixmap(round(size * ratio), round(size * ratio))
+    pixmap.setDevicePixelRatio(ratio)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setBrush(fluent.qcolor(DOT_COLOURS.get(level, "text-muted")))
+    colour = fluent.qcolor(DOT_COLOURS.get(level, "text-muted"))
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.drawEllipse(2, 2, size - 4, size - 4)
+    if level in HALO_LEVELS:
+        halo = QColor(colour)
+        halo.setAlphaF(0.32)
+        painter.setBrush(halo)
+        painter.drawEllipse(QRectF(0.5, 0.5, size - 1, size - 1))
+        painter.setBrush(colour)
+        painter.drawEllipse(QRectF(3, 3, size - 6, size - 6))
+    else:
+        painter.setBrush(colour)
+        painter.drawEllipse(QRectF(2, 2, size - 4, size - 4))
     painter.end()
     result = QIcon(pixmap)
-    _dot_cache[(level, size, scheme)] = result
+    _dot_cache[key] = result
     return result
 
 

@@ -189,9 +189,9 @@ class ViewerPage(QWidget):
         self.canvas.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.canvas.customContextMenuRequested.connect(self._context_menu)
         self.previous_button = OverlayButton(fluent.icon("go-previous-symbolic"), "Previous picture (Left)",
-                                             self.stage, size=QSize(36, 56))
+                                             self.stage, size=QSize(40, 40))
         self.next_button = OverlayButton(fluent.icon("go-next-symbolic"), "Next picture (Right)", self.stage,
-                                         size=QSize(36, 56))
+                                         size=QSize(40, 40))
         self.previous_button.clicked.connect(lambda: self.step(-1))
         self.next_button.clicked.connect(lambda: self.step(1))
         self.spinner = fluent.ProgressRing(self.stage, size=32)
@@ -545,8 +545,8 @@ class ViewerPage(QWidget):
         stage = self.stage.rect()
         self.canvas.setGeometry(stage)
         y = (stage.height() - self.previous_button.height()) // 2
-        self.previous_button.move(12, y)
-        self.next_button.move(stage.width() - self.next_button.width() - 12, y)
+        self.previous_button.move(16, y)
+        self.next_button.move(stage.width() - self.next_button.width() - 16, y)
         self.spinner.move((stage.width() - self.spinner.width()) // 2, (stage.height() - self.spinner.height()) // 2)
         self.message.setGeometry(stage)
         for widget in (self.previous_button, self.next_button, self.spinner):
@@ -592,7 +592,7 @@ class ViewerPage(QWidget):
         """In full screen the picture has the whole window; the bar comes back while the pointer moves."""
         self._fullscreen = fullscreen
         self._layout.setContentsMargins(0, 0 if fullscreen else BAR_HEIGHT, 0, 0)
-        self.top_bar.set_fill("background" if fullscreen else None)
+        self.top_bar.set_fill("glass" if fullscreen else None)
         self.filmstrip.setVisible(not fullscreen and self.host.settings.filmstrip)
         self._last_pointer = None
         if fullscreen:

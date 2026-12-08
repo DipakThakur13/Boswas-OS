@@ -18,11 +18,21 @@ import boswas_fluent as fluent
 
 from .. import model
 
-# Temperatures (°C) and the palette colours the range bars run through: cold blue to hot coral.
-TEMPERATURE_STOPS = ((-15.0, "iris.400"), (-5.0, "azure.400"), (5.0, "sky.400"), (14.0, "mint.400"),
-                     (22.0, "sun.400"), (28.0, "sun.600"), (35.0, "coral.500"))
-UV_STOPS = ((0.0, "mint.500"), (3.0, "sun.400"), (6.0, "sun.600"), (8.0, "coral.500"), (11.0, "orchid.500"))
+# Temperatures (°C) and the palette colours the range bars run through, cold blue to hot coral: (value, palette
+# family, its shade in the dark scheme, its shade in the light scheme). The light scheme takes deeper shades, so
+# that the bars stand out from the white cards as they do from the dark ones.
+TEMPERATURE_STOPS = ((-15.0, "iris", 400, 600), (-5.0, "azure", 400, 600), (5.0, "sky", 400, 600),
+                     (14.0, "mint", 400, 600), (22.0, "sun", 400, 700), (28.0, "sun", 600, 800),
+                     (35.0, "coral", 500, 600))
+UV_STOPS = ((0.0, "mint", 500, 600), (3.0, "sun", 400, 700), (6.0, "sun", 600, 800), (8.0, "coral", 500, 600),
+            (11.0, "orchid", 500, 600))
 UV_SCALE_TOP = 12.0
+
+
+def stop_colour(stop: tuple[float, str, int, int]) -> QColor:
+    """The colour of a stop of a scale in the current scheme."""
+    _value, family, dark, light = stop
+    return fluent.qcolor(f"{family}.{dark if fluent.theme().is_dark else light}")
 
 
 def _mix(first: QColor, second: QColor, share: float) -> QColor:
@@ -31,14 +41,14 @@ def _mix(first: QColor, second: QColor, share: float) -> QColor:
                            first.blueF() + (second.blueF() - first.blueF()) * share)
 
 
-def scale_colour(value: float, stops: tuple[tuple[float, str], ...]) -> QColor:
-    """The colour of ``value`` on a scale of (value, token colour) stops, mixed between neighbours."""
+def scale_colour(value: float, stops: tuple[tuple[float, str, int, int], ...]) -> QColor:
+    """The colour of ``value`` on a scale of stops (``TEMPERATURE_STOPS``), mixed between neighbours."""
     if value <= stops[0][0]:
-        return fluent.qcolor(stops[0][1])
-    for (low, low_name), (high, high_name) in zip(stops, stops[1:]):
-        if value <= high:
-            return _mix(fluent.qcolor(low_name), fluent.qcolor(high_name), (value - low) / (high - low))
-    return fluent.qcolor(stops[-1][1])
+        return stop_colour(stops[0])
+    for low, high in zip(stops, stops[1:]):
+        if value <= high[0]:
+            return _mix(stop_colour(low), stop_colour(high), (value - low[0]) / (high[0] - low[0]))
+    return stop_colour(stops[-1])
 
 
 def scroll_page(content: QWidget) -> QScrollArea:
@@ -193,8 +203,8 @@ class UvScale(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         track = QRectF(6, self.height() / 2 - 2, max(1, self.width() - 12), 4)
         gradient = QLinearGradient(track.topLeft(), track.topRight())
-        for value, name in UV_STOPS:
-            gradient.setColorAt(min(1.0, value / UV_SCALE_TOP), fluent.qcolor(name))
+        for stop in UV_STOPS:
+            gradient.setColorAt(min(1.0, stop[0] / UV_SCALE_TOP), stop_colour(stop))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(gradient)
         painter.drawRoundedRect(track, 2, 2)

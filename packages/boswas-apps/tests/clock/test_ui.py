@@ -138,6 +138,38 @@ class WindowTest(ClockCase):
                     self.assertIsNone(pattern.search(line), f"{path.name}:{number}: {line.strip()}")
 
 
+class LookTest(ClockCase):
+    """NEW ERA: the big times in the brand's display face, the days of an alarm that is off without the accent,
+    the timer's buttons round."""
+
+    def test_the_big_times_are_in_the_display_face(self):
+        from boswas_apps.clock.ui.widgets import display_font
+        display = fluent.theme().tokens["type"]["display-family"]
+        self.assertEqual(display_font("title").families()[0], display)
+        self.assertEqual(display_font("title").families()[1:], list(fluent.theme().families))
+        doc = model.empty_doc()
+        doc["alarms"].append(model.make_alarm(7, 30, days=(0, 1), enabled=False, now_wall=self.clock.wall - 10))
+        model.world_add(doc, "Asia/Tokyo", "Tokyo")
+        window = self.open(doc=doc)
+        card, = self.page(window, "alarms").cards.values()
+        self.assertEqual(card.time_label.font().families()[0], display)
+        self.assertTrue(all(button.dimmed for button in card.days.buttons.values()))     # the alarm is off
+        world = self.page(window, "world")
+        self.assertEqual([row.time_label.font().families()[0] for row in world.rows], [display, display])
+
+    def test_the_timer_buttons_are_round(self):
+        from boswas_apps.clock.ui.widgets import RoundButton
+        window = self.open()
+        card = self.page(window, "timers").grid.widgets()[0]
+        self.assertIsInstance(card.start_button, RoundButton)
+        self.assertTrue(card.start_button.accent)
+        self.assertIsInstance(card.reset_button, RoundButton)
+        image = card.start_button.grab().toImage()
+        side = card.start_button.width()
+        self.assertEqual(image.pixelColor(side // 2, 3).name().upper(), fluent.theme().color("accent"))
+        self.assertNotEqual(image.pixelColor(3, 3).name().upper(), fluent.theme().color("accent"))   # no corner
+
+
 class AlarmsTest(ClockCase):
     def fill(self, hour, minute, name="", days=(), result=PRIMARY):
         def answer(dialog):

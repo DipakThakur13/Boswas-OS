@@ -11,7 +11,7 @@ import boswas_fluent as fluent
 
 from .. import fileinfo
 from ..fileutil import check_new_name
-from .common import action_icon
+from .common import GlassPanel, action_icon
 
 
 class _NameEdit(QLineEdit):
@@ -27,12 +27,14 @@ class _NameEdit(QLineEdit):
         super().keyPressEvent(event)
 
 
-class InfoPane(QWidget):
-    """Shows ``fileinfo.Group``s. ``rename_requested(new name)`` when the user gave the file a new name."""
+class InfoPane(GlassPanel):
+    """Shows ``fileinfo.Group``s. ``rename_requested(new name)`` when the user gave the file a new name.
+
+    A floating panel of glass beside the picture, as in the Photos of Windows 11."""
 
     rename_requested = Signal(str)
     close_requested = Signal()
-    WIDTH = 320
+    WIDTH = 328
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -40,7 +42,7 @@ class InfoPane(QWidget):
         self._name = ""
         self._map_url: str | None = None
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setContentsMargins(*self.content_margins(0, 4, 0, 4))
         outer.setSpacing(0)
 
         head = QHBoxLayout()
@@ -186,9 +188,3 @@ class InfoPane(QWidget):
             self.show_rename_error(problem)
             return
         self.rename_requested.emit(name)
-
-    def paintEvent(self, _event) -> None:
-        from PySide6.QtGui import QPainter
-        painter = QPainter(self)
-        painter.fillRect(self.rect(), fluent.qcolor("layer"))
-        painter.fillRect(0, 0, 1, self.height(), fluent.qcolor("stroke-divider"))

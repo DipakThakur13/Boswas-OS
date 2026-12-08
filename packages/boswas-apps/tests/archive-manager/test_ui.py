@@ -652,6 +652,22 @@ class InspectTest(WindowCase):
         self.select(window)
         self.assertTrue(testing.wait_until(lambda: "Select a file" in window.preview.message.text(), 5))
 
+    def test_picture_preview_has_round_corners(self):
+        """NEW ERA: no square pictures; the preview is drawn with round corners (at most a quarter of a side)."""
+        window = self.window(self.sample())
+        window.go_to("docs/img")
+        self.select(window, "logo.png")
+        self.assertTrue(testing.wait_until(lambda: window.preview.kind == "image", 5))
+        testing.process(20)
+        picture = window.preview.picture
+        image = picture.grab().toImage()
+        left, top = (picture.width() - 64) // 2, (picture.height() - 48) // 2        # 64 x 48, not blown up
+        cyan = QColor("darkcyan").name()
+        self.assertEqual(image.pixelColor(left + 32, top + 24).name(), cyan)
+        self.assertEqual(image.pixelColor(left + 32, top).name(), cyan)
+        for x, y in ((left, top), (left + 63, top), (left, top + 47), (left + 63, top + 47)):
+            self.assertNotEqual(image.pixelColor(x, y).name(), cyan, (x, y))
+
     def test_preview_pane_can_be_hidden(self):
         window = self.window(self.sample())
         self.assertTrue(window.preview.isVisible())

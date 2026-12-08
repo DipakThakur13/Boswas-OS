@@ -6,7 +6,7 @@ toolkit (``fluent.paint`` and token names); there is no colour here.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QFontMetrics, QPainter
 from PySide6.QtWidgets import QAbstractButton, QMenu, QSizePolicy, QWidget
 
@@ -14,6 +14,14 @@ import boswas_fluent as fluent
 
 NUMBER, OPERATOR, ACCENT, SUBTLE = "number", "operator", "accent", "subtle"
 _SHRINK_STEPS = ("title-large", "title", "subtitle", "body-large", "body", "caption")
+KEY_GAP = 4                  # pixels between two keys of a keypad: room for their round corners
+PAGE_MARGIN = 8              # the keypad's distance from the window's edges
+
+
+def key_radius(box: QRectF | QRect) -> float:
+    """The corners of a key (NEW ERA: no square keys): a panel's radius (20), and a pill when the key is lower
+    than that allows."""
+    return min(float(fluent.theme().radius("panel")), box.width() / 2, box.height() / 2)
 
 
 class KeyButton(QAbstractButton):
@@ -88,8 +96,8 @@ class KeyButton(QAbstractButton):
         painter = QPainter(self)
         theme = fluent.theme()
         enabled, hovered, pressed = self.isEnabled(), self.underMouse(), self.isDown()
-        radius = theme.radius("control")
         box = self.rect()
+        radius = theme.radius("control") if self.kind == SUBTLE else key_radius(box)
         text = "text"
         if not enabled:
             if self.kind != SUBTLE:

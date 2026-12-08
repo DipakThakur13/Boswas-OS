@@ -566,6 +566,8 @@ class TableView(QTreeView):
         self._text_colour = fluent.qcolor("text")
         self._layer = fluent.qcolor("fill-subtle-hover")
         self._accent = fluent.qcolor("accent")
+        self._radius = self._theme.radius("control")
+        self._cell_radius = max(2, self._theme.radius("control") - 2)       # heat cells: inside the row's pill
         self._font = fluent.font("body")
         self._strong = fluent.font("body-strong")
         self._metrics = QFontMetrics(self._font)
@@ -586,7 +588,8 @@ class TableView(QTreeView):
         full = QRect(first, top, header.length(), height)
         selected = not row.header and self.selectionModel().isSelected(index)
         if selected or (node.id == self._hover_id and not row.header):
-            painter.fillRect(full, self._layer)
+            # one pill per row under the pointer or selected, as the toolkit's trees draw it (NEW ERA)
+            paint.rounded_rect(painter, QRectF(full).adjusted(2, 1, -2, -1), self._radius, self._layer)
         indent = 0
         if self._tree:
             depth = 1
@@ -619,7 +622,13 @@ class TableView(QTreeView):
                 level = column.heat(row)
                 if level is not None:
                     step = int(max(0.0, min(1.0, level)) * (_HEAT_STEPS - 1) + 0.5)
-                    painter.fillRect(QRect(left + 1, top + 1, width - 2, height - 2), heat[step])
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(heat[step])
+                    painter.drawRoundedRect(QRectF(left + 2, top + 2, width - 4, height - 4), self._cell_radius,
+                                            self._cell_radius)
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+                    painter.setPen(self._text_colour)
             right = left + width - 8
             left += 8
             if number == 0:

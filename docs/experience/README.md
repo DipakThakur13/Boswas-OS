@@ -851,8 +851,9 @@ Boswas Terminal starts bash with `/usr/share/boswas/terminal/bashrc`.
 - **Your settings stay:** it runs your `~/.bashrc` first.
 - **Welcome:** `boswas-welcome` shows the version, kernel, architecture,
   session (live or installed), AppArmor state and device agent state.
-- **Prompt:** user and host in gold, the directory in silver, and a failed
-  command's exit code in brackets.
+- **Prompt:** user and host in bold green, the directory in signal grey, and
+  a failed command's exit code in brackets, in yellow (the terminal's own
+  colours, so they suit a dark or a light scheme).
 - **Quiet option:** `touch ~/.config/boswas/no-welcome` turns the welcome
   off.
 

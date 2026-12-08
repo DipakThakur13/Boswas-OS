@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QSizePolicy, QWidget
 
@@ -30,19 +30,36 @@ TOOL_HINTS = {
     "text": "Click where the text goes, type, press Enter",
     "crop": "Crop the snip (Enter applies, Esc cancels)",
 }
-# Token colours for the marks: the same in both schemes, because they become part of the picture.
+# Token colours for the marks: the same in both schemes, because they become part of the picture. The first is
+# the pen's at the start: the brand's green (its middle shade, which shows on light and on dark screens); the
+# others are the colours people mark things with.
 COLOURS = (
+    ("green.500", "Green"),
     ("coral.500", "Red"),
     ("sun.400", "Yellow"),
-    ("mint.500", "Green"),
     ("azure.500", "Blue"),
     ("iris.500", "Violet"),
     ("orchid.500", "Pink"),
     ("black", "Black"),
     ("white", "White"),
 )
-DEFAULT_COLOUR = "coral.500"
+DEFAULT_COLOUR = COLOURS[0][0]
 WIDE_ENOUGH = 900                 # below this width the colours and sizes move into a flyout
+PILL_PAD = (6, 4)                 # how far a pill of glass reaches beyond the controls it holds
+
+
+def paint_pills(painter: QPainter, groups: list[list[QWidget]]) -> None:
+    """A pill of glass behind each group of controls (those of a group that are shown), on the window's glass."""
+    pad_x, pad_y = PILL_PAD
+    for group in groups:
+        area = QRect()
+        for widget in group:
+            if not widget.isHidden():
+                area = area.united(widget.geometry())
+        if area.isEmpty():
+            continue
+        box = QRectF(area).adjusted(-pad_x, -pad_y, pad_x, pad_y)
+        paint.glass(painter, box, "card", radius=box.height() / 2)
 
 
 class Swatch(QAbstractButton):
@@ -96,9 +113,10 @@ class SizeButton(QAbstractButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         centre = QPointF(self.width() / 2, self.height() / 2)
         if self.isChecked() or self.underMouse():
-            paint.rounded_rect(painter, self.rect().adjusted(1, 1, -1, -1), fluent.theme().radius("control"),
-                                      "fill-subtle-pressed" if self.isChecked() else "fill-subtle-hover",
-                                      "accent" if self.isChecked() else None)
+            box = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+            paint.rounded_rect(painter, box, box.width() / 2,
+                               "fill-subtle-pressed" if self.isChecked() else "fill-subtle-hover",
+                               "accent" if self.isChecked() else None, 2 if self.isChecked() else 1)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(fluent.qcolor("text" if self.isEnabled() else "text-disabled"))
         painter.drawEllipse(centre, self.DOTS[self.index], self.DOTS[self.index])
@@ -124,10 +142,9 @@ class ColourButton(QAbstractButton):
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        radius = fluent.theme().radius("control")
         if self.isDown() or self.underMouse():
-            paint.rounded_rect(painter, self.rect(), radius,
-                                      "fill-subtle-pressed" if self.isDown() else "fill-subtle-hover")
+            paint.rounded_rect(painter, self.rect(), self.height() / 2,
+                               "fill-subtle-pressed" if self.isDown() else "fill-subtle-hover")
         centre = QPointF(16, self.height() / 2)
         painter.setPen(QPen(fluent.qcolor("stroke-strong"), 1))
         painter.setBrush(fluent.qcolor(self.token))
@@ -188,8 +205,9 @@ class EditBar(QWidget):
         self.token = DEFAULT_COLOUR
         self.size_index = 1
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(PILL_PAD[0], PILL_PAD[1], PILL_PAD[0], PILL_PAD[1])
         layout.setSpacing(4)
+        layout.addStretch(1)                         # the tools in the middle, as in the Windows 11 Snipping Tool
         self.tool_buttons: dict[str, fluent.IconButton] = {}
         for key, name, icon in TOOLS:
             button = fluent.IconButton(icon, name, self, size=36, icon_size=18, checkable=True)
@@ -233,6 +251,7 @@ class EditBar(QWidget):
         self.cancel_crop_button.setToolTip("Leave the picture as it is (Esc)")
         for button in (self.apply_crop_button, self.cancel_crop_button):
             button.setAutoDefault(True)              # Enter on a focused button presses that button
+        layout.addSpacing(PILL_PAD[0] * 2)
         layout.addWidget(self.crop_hint)
         layout.addWidget(self.apply_crop_button)
         layout.addWidget(self.cancel_crop_button)
@@ -240,6 +259,11 @@ class EditBar(QWidget):
         self._cropping = False
         self.show_value(self.token, self.size_index)
         self._arrange()
+
+    def paintEvent(self, _event) -> None:
+        tools = [*self.tool_buttons.values(), self.tools_separator, self.palette, self.colour_button,
+                 self.history_separator, self.undo_button, self.redo_button, self.clear_button]
+        paint_pills(QPainter(self), [tools, [self.crop_hint, self.apply_crop_button, self.cancel_crop_button]])
 
     # --- state shown ---
     def show_tool(self, key: str) -> None:
@@ -289,7 +313,7 @@ class ZoomBar(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, PILL_PAD[1], PILL_PAD[0], PILL_PAD[1])
         layout.setSpacing(4)
         self.size_label = fluent.Label("", "caption", self, tone="secondary")
         self.size_label.setAccessibleName("Picture size")
@@ -310,6 +334,10 @@ class ZoomBar(QWidget):
         self.fit_button.setAccessibleName("Fit to window")
         self.actual_button.setAccessibleName("Actual size")
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def paintEvent(self, _event) -> None:
+        paint_pills(QPainter(self), [[self.zoom_out_button, self.percent_button, self.zoom_in_button,
+                                      self.fit_button, self.actual_button]])
 
     def show_zoom(self, percent: int, fitted: bool) -> None:
         self.percent_button.setText(f"{percent} %")

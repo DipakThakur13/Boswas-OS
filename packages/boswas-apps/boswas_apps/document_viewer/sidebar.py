@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QImage, QPainter, QPen
+from PySide6.QtGui import QBrush, QImage, QPainter, QPen, QTransform
 from PySide6.QtPdf import QPdfBookmarkModel
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QListView, QStackedWidget, QStyle, QStyledItemDelegate,
                                QTreeView, QVBoxLayout, QWidget)
@@ -119,19 +119,30 @@ class _ThumbnailDelegate(QStyledItemDelegate):
                                       "fill-subtle-hover")
         size = model.thumb_size(page)
         room = cell.height() - _LABEL_HEIGHT - 2 * _PADDING
-        target = QRect(cell.left() + (cell.width() - size.width()) // 2,
-                       cell.top() + _PADDING + (room - size.height()) // 2, size.width(), size.height())
-        painter.fillRect(target, fluent.qcolor("white"))
+        target = QRectF(cell.left() + (cell.width() - size.width()) // 2,
+                        cell.top() + _PADDING + (room - size.height()) // 2, size.width(), size.height())
+        # The page as a small card: paper, the picture of the page as its brush (smooth round corners, which a
+        # clip would not give), a hairline; the current page has a ring in the accent colour around it.
+        radius = min(float(fluent.theme().radius("control")), target.width() / 8, target.height() / 8)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(fluent.qcolor("white"))
+        painter.drawRoundedRect(target, radius, radius)
         image = model.image(page)
-        if image is not None:
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            painter.drawImage(target, image)
+        if image is not None and not image.isNull():
+            brush = QBrush(image)
+            brush.setTransform(QTransform(target.width() / image.width(), 0, 0, target.height() / image.height(),
+                                          target.left(), target.top()))
+            painter.setBrush(brush)
+            painter.drawRoundedRect(target, radius, radius)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         if page == model.current:
             painter.setPen(QPen(fluent.qcolor("accent"), 2))
-            painter.drawRect(QRectF(target).adjusted(-1, -1, 1, 1))
+            painter.drawRoundedRect(target.adjusted(-2, -2, 2, 2), radius + 2, radius + 2)
         else:
             painter.setPen(QPen(fluent.qcolor("stroke-surface"), 1))
-            painter.drawRect(QRectF(target).adjusted(-0.5, -0.5, 0.5, 0.5))
+            painter.drawRoundedRect(target.adjusted(-0.5, -0.5, 0.5, 0.5), radius + 0.5, radius + 0.5)
         label = QRect(cell.left(), cell.bottom() - _LABEL_HEIGHT - _PADDING // 2, cell.width(), _LABEL_HEIGHT)
         fluent.paint.elided(painter, label, str(index.data() or ""), fluent.font("caption"),
                             "text" if page == model.current else "text-secondary", Qt.AlignmentFlag.AlignCenter)

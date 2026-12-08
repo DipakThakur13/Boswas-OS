@@ -873,6 +873,16 @@ class LookTest(CalculatorTestCase):
         self.assertTrue(self.window.menu_button.toolTip())
         self.assertTrue(self.window.history_button.toolTip())
 
+    def test_keys_have_round_corners(self):
+        """NEW ERA: no square keys. The corner of a key shows what lies beneath it, its middle the key."""
+        testing.set_glass(False)
+        seven = self.page._keys[self.page.mode]["7"]
+        image = self.window.grab().toImage()
+        corner = image.pixelColor(seven.mapTo(self.window, QPoint(3, seven.height() - 4)))
+        middle = image.pixelColor(seven.mapTo(self.window, QPoint(seven.width() // 2, seven.height() - 6)))
+        self.assertEqual(middle.name().upper(), fluent.theme().color("surface-raised"))
+        self.assertNotEqual(corner.name(), middle.name())
+
     def test_light_and_dark_render(self):
         self.click_keys("1 / 3 =")
         for scheme in ("dark", "light"):
@@ -894,7 +904,8 @@ class LookTest(CalculatorTestCase):
         backdrop, origin = found
         image = self.window.grab().toImage()
         for key, layer in ((seven, "glass-card"), (times, "glass-pane")):
-            point = key.mapTo(self.window, QPoint(6, key.height() - 6))
+            # low in the middle of the key: clear of its round corners (NEW ERA), its top glow and its hairline
+            point = key.mapTo(self.window, QPoint(key.width() // 2, key.height() - 6))
             below = backdrop.toImage().pixelColor(point + origin.toPoint()).name()
             colour, alpha = fluent.theme().rgba(layer)
             expected = blend(below, colour, alpha)
@@ -903,7 +914,7 @@ class LookTest(CalculatorTestCase):
             self.assertTrue(all(abs(a - b) <= 4 for a, b in zip((shown.red(), shown.green(), shown.blue()), want)),
                             f"{key.text()}: {shown.name()} is {layer} over the backdrop {below} ({expected})")
         testing.set_glass(False)
-        point = seven.mapTo(self.window, QPoint(6, seven.height() - 6))
+        point = seven.mapTo(self.window, QPoint(seven.width() // 2, seven.height() - 6))
         self.assertEqual(self.window.grab().toImage().pixelColor(point).name().upper(),
                          fluent.theme().color("surface-raised"))
 

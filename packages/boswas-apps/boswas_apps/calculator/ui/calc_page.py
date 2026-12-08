@@ -14,7 +14,7 @@ from ..engine import PROGRAMMER, SCIENTIFIC, STANDARD
 from ..model import Calculator
 from ..state import SHIFT_MODES
 from .panel import HISTORY, MEMORY, RecordPanel
-from .widgets import ACCENT, NUMBER, OPERATOR, SUBTLE, FitLabel, KeyButton, copy_paste_menu
+from .widgets import ACCENT, KEY_GAP, NUMBER, OPERATOR, PAGE_MARGIN, SUBTLE, FitLabel, KeyButton, copy_paste_menu
 
 MINUS, TIMES, DIVIDE, BACKSPACE, ROOT, PI = "−", "×", "÷", "⌫", "√", "π"
 SIGN = f"+/{MINUS}"
@@ -223,8 +223,8 @@ class CalcPage(QWidget):
         programmer.set_radix(state["radix"])
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 0, 4, 4)
-        layout.setSpacing(2)
+        layout.setContentsMargins(PAGE_MARGIN, 0, PAGE_MARGIN, PAGE_MARGIN)
+        layout.setSpacing(KEY_GAP)
         self.expression_label = FitLabel("", self, largest="body", tone="text-secondary")
         self.expression_label.setAccessibleDescription("Expression")
         self.display = FitLabel("0", self, largest="title-large")
@@ -280,7 +280,7 @@ class CalcPage(QWidget):
     def _grid(self, rows: list[list[KeyButton]]) -> QGridLayout:
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(2)
+        grid.setSpacing(KEY_GAP)
         for row_index, row in enumerate(rows):
             grid.setRowStretch(row_index, 1)
             for column, button in enumerate(row):
@@ -307,7 +307,7 @@ class CalcPage(QWidget):
         pad = QWidget(self)
         layout = QVBoxLayout(pad)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
+        layout.setSpacing(KEY_GAP)
         layout.addLayout(self._memory_row(mode))
         clear = self._key(mode, "C", "c", OPERATOR, "Clear (Esc)")
         rows = [
@@ -328,7 +328,7 @@ class CalcPage(QWidget):
         pad = QWidget(self)
         layout = QVBoxLayout(pad)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
+        layout.setSpacing(KEY_GAP)
         top = QHBoxLayout()
         top.setSpacing(2)
         self.angle_button = KeyButton("DEG", "angle", SUBTLE, "Angle unit (F3 degrees, F4 radians, F5 gradians)")
@@ -387,7 +387,7 @@ class CalcPage(QWidget):
         pad = QWidget(self)
         layout = QVBoxLayout(pad)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
+        layout.setSpacing(KEY_GAP)
         self.radix_rows: dict[int, RadixRow] = {}
         for radix in (16, 10, 8, 2):
             row = RadixRow(radix, pad)
@@ -474,7 +474,7 @@ class CalcPage(QWidget):
         content = QWidget()
         grid = QGridLayout(content)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(2)
+        grid.setSpacing(KEY_GAP)
         second = self._flyout_key("2ⁿᵈ", "trig_second", "Inverse functions", checkable=True)
         hyperbolic = self._flyout_key("hyp", "trig_hyp", "Hyperbolic functions", checkable=True)
         second.setChecked(self.trig_inverse)
@@ -507,7 +507,7 @@ class CalcPage(QWidget):
         content = QWidget()
         grid = QGridLayout(content)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(2)
+        grid.setSpacing(KEY_GAP)
         self.function_keys: dict[str, KeyButton] = {}
         for index, (label, command, tooltip) in enumerate((
                 ("|x|", "abs", "Absolute value"), ("⌊x⌋", "floor", "Floor"), ("⌈x⌉", "ceil", "Ceiling"),
@@ -523,7 +523,7 @@ class CalcPage(QWidget):
         content = QWidget()
         grid = QGridLayout(content)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(2)
+        grid.setSpacing(KEY_GAP)
         self.bitwise_keys: dict[str, KeyButton] = {}
         for index, (label, command) in enumerate((("AND", "and"), ("OR", "or"), ("NOT", "not"), ("NAND", "nand"),
                                                   ("NOR", "nor"), ("XOR", "xor"))):

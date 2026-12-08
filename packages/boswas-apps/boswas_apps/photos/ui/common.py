@@ -114,13 +114,15 @@ def checker_brush(ratio: float = 1.0) -> QBrush:
 
 
 class OverlayButton(QAbstractButton):
-    """A round-cornered icon button with its own surface, for controls that lie on top of a picture."""
+    """A round icon button of glass, for controls that lie on top of a picture (a pill when it is not square).
+    ``flat``: no glass of its own, only the round hover and pressed layers (a button inside a ``GlassPill``)."""
 
     def __init__(self, icon: QIcon, tooltip: str, parent: QWidget | None = None, *, size: QSize = QSize(40, 40),
-                 icon_size: int = 16) -> None:
+                 icon_size: int = 16, flat: bool = False) -> None:
         super().__init__(parent)
         self.setIcon(icon)
         self._icon_size = icon_size
+        self._flat = flat
         self.setFixedSize(size)
         self.setToolTip(tooltip)
         self.setAccessibleName(tooltip)
@@ -133,17 +135,26 @@ class OverlayButton(QAbstractButton):
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        radius = fluent.theme().radius("control")
-        box = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        paint.rounded_rect(painter, box, radius, "flyout", "stroke-surface")
-        if self.isDown():
-            paint.rounded_rect(painter, box, radius, "fill-subtle-pressed")
-        elif self.underMouse() and self.isEnabled():
-            paint.rounded_rect(painter, box, radius, "fill-subtle-hover")
+        box = QRectF(self.rect())
+        radius = min(box.width(), box.height()) / 2
+        state = "pressed" if self.isDown() else ("hover" if self.underMouse() and self.isEnabled() else "rest")
+        if not self._flat:
+            paint.glass(painter, box, "flyout", state=state, radius=radius)
+        elif state != "rest":
+            layer = "fill-subtle-pressed" if state == "pressed" else "fill-subtle-hover"
+            paint.rounded_rect(painter, box, radius, layer)
         side = self._icon_size
         target = QRect((self.width() - side) // 2, (self.height() - side) // 2, side, side)
         mode = QIcon.Mode.Normal if self.isEnabled() else QIcon.Mode.Disabled
         self.icon().paint(painter, target, Qt.AlignmentFlag.AlignCenter, mode)
+
+
+class GlassPill(QWidget):
+    """Controls that float over a picture together: a pill of glass (the flyout glass, legible on any picture)."""
+
+    def paintEvent(self, _event) -> None:
+        box = QRectF(self.rect())
+        paint.glass(QPainter(self), box, "flyout", radius=min(box.width(), box.height()) / 2)
 
 
 class ElidedLabel(QLabel):
@@ -184,9 +195,14 @@ class ElidedLabel(QLabel):
 
 
 class Surface(QWidget):
-    """A widget filled with a token colour (bars that lie on top of the picture in full screen)."""
+    """A bar: transparent (``fill=None``, it lies on the window's glass), filled with a token colour, or
+    ``fill="glass"``: a floating pill of glass a little inside its rectangle (the bar that lies on top of the
+    picture in full screen; the flyout glass, legible on any picture)."""
 
-    def __init__(self, parent: QWidget | None = None, *, fill: str = "background", line: str | None = None) -> None:
+    GLASS_INSET = 4
+
+    def __init__(self, parent: QWidget | None = None, *, fill: str | None = "background",
+                 line: str | None = None) -> None:
         super().__init__(parent)
         self._fill = fill
         self._line = line
@@ -195,12 +211,41 @@ class Surface(QWidget):
         self._fill = fill
         self.update()
 
+    def fill(self) -> str | None:
+        return self._fill
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        if self._fill:
+        if self._fill == "glass":
+            inset = self.GLASS_INSET
+            box = QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
+            paint.glass(painter, box, "flyout", radius=box.height() / 2)
+        elif self._fill:
             painter.fillRect(self.rect(), fluent.qcolor(self._fill))
         if self._line:
             painter.fillRect(0, self.height() - 1, self.width(), 1, fluent.qcolor(self._line))
+
+
+class GlassPanel(QWidget):
+    """A side panel beside the picture (file info, the editor's tools): a card of glass with the panel radius,
+    floating a little inside the widget's rectangle (``inset``: left, top, right, bottom). Lay the content out
+    inside ``content_margins()``."""
+
+    def __init__(self, parent: QWidget | None = None, *, inset: tuple[int, int, int, int] = (0, 8, 8, 8)) -> None:
+        super().__init__(parent)
+        self._inset = inset
+
+    def panel_rect(self) -> QRectF:
+        left, top, right, bottom = self._inset
+        return QRectF(self.rect()).adjusted(left, top, -right, -bottom)
+
+    def content_margins(self, left: int = 0, top: int = 0, right: int = 0, bottom: int = 0) -> tuple[int, ...]:
+        """The layout margins that put content ``left``, ... pixels inside the panel."""
+        inset_left, inset_top, inset_right, inset_bottom = self._inset
+        return inset_left + left, inset_top + top, inset_right + right, inset_bottom + bottom
+
+    def paintEvent(self, _event) -> None:
+        paint.glass(QPainter(self), self.panel_rect(), "card", radius=fluent.theme().radius("panel"))
 
 
 class BannerHolder(QWidget):

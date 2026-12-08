@@ -136,6 +136,24 @@ class ProcessesTest(UiCase):
         self.assertLess(table.heat_colour(0.0).alphaF(), table.heat_colour(0.5).alphaF())
         self.assertLessEqual(table.heat_colour(5.0).alphaF(), 0.6)
 
+    def test_the_graphs_follow_the_brand(self):
+        """NEW ERA: the CPU in the accent colour, every resource in a hue of its own (the one whose hue the user
+        chose as the accent takes green instead), each at 3:1 or more against the window in both schemes."""
+        from boswas_fluent.tokens import ACCENTS
+        from boswas_apps.task_manager.ui import graph
+        kinds = list(graph.SERIES)
+        for scheme in ("dark", "light"):
+            for accent in ACCENTS:
+                theme = fluent.Theme(scheme, accent=accent)
+                references = [graph.series_reference(kind, theme) for kind in kinds]
+                self.assertEqual(references[0], "accent")
+                families = [theme.accent] + [reference.split(".")[0] for reference in references[1:]]
+                self.assertEqual(len(set(families)), len(families), f"{scheme}, {accent}: {references}")
+                for reference in references:
+                    self.assertGreaterEqual(fluent.contrast(theme.color(reference), theme.color("background")), 3.0,
+                                            f"{scheme}, {accent}: {reference}")
+        self.assertEqual(graph.series_colour("cpu").name().upper(), fluent.theme().color("accent"))
+
     def test_the_table_is_updated_in_place(self):
         window = self.window()
         page = window.pages["processes"]

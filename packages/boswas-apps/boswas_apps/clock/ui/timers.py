@@ -10,7 +10,7 @@ import boswas_fluent as fluent
 from ...reminders import textfmt, timeutil
 from .. import model
 from .common import Context
-from .widgets import CardGrid, RingProgress, Ticker, scroll_page, until_next
+from .widgets import CardGrid, RingProgress, RoundButton, Ticker, scroll_page, until_next
 
 
 class TimerDialog(fluent.ContentDialog):
@@ -72,10 +72,9 @@ class TimerCard(fluent.Card):
             self.ring.setMaximumSize(250, 250)
         buttons = QHBoxLayout()
         buttons.setSpacing(12)
-        self.start_button = fluent.IconButton(fluent.icon("media-playback-start-symbolic", color="on-accent"), "",
-                                              self, size=44, icon_size=20)
-        self.start_button.setProperty("accent", True)
-        self.reset_button = fluent.IconButton("view-refresh-symbolic", "Reset", self, size=44, icon_size=20)
+        self.start_button = RoundButton(fluent.icon("media-playback-start-symbolic", color="on-accent"), "", self,
+                                        accent=True)
+        self.reset_button = RoundButton("view-refresh-symbolic", "Reset", self)
         self.start_button.clicked.connect(lambda: page.toggle(self.timer_id))
         self.reset_button.clicked.connect(lambda: page.reset(self.timer_id))
         buttons.addStretch(1)

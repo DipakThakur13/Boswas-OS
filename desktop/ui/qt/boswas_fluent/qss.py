@@ -811,4 +811,10 @@ def build(theme: Theme, image_dir: str, always_show_scrollbars: bool = False, gl
     """The application style sheet for ``theme``; images are named inside ``image_dir``. With
     ``always_show_scrollbars`` scroll bars are full width at rest (Accessibility > Visual effects); with
     ``glass`` lists, group boxes and popups are Boswas glass (``glass.py``)."""
-    return render(TEMPLATE, values(theme, image_dir, always_show_scrollbars, glass))
+    return render(TEMPLATE, values(theme, image_dir, always_show_scrollbars, glass)) + ROUND_ICON_BUTTONS
+
+
+# Icon-only tool buttons are round (NEW ERA): polish.round_icon_button() gives each the property fluentRadius, half
+# its height (clamped to these radii), and these rules round it; no widget gets a style sheet of its own.
+ROUND_RADII = range(8, 33)
+ROUND_ICON_BUTTONS = "".join(f'QToolButton[fluentRadius="{r}"] {{ border-radius: {r}px; }}\n' for r in ROUND_RADII)

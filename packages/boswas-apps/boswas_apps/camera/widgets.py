@@ -1,9 +1,9 @@
 """The custom widgets of Camera: icons, the viewfinder, the shutter button and the thumbnail of the last capture.
 
-The panels beside the picture and everything on them use the colours of
-the toolkit's theme. The picture area itself is black where the camera
-picture does not reach, and the flash of the shutter animation is white,
-as on every camera.
+The pills that float over the picture and everything on them use the
+colours of the toolkit's theme (glass, as the toolkit draws it). The
+picture area itself is black where the camera picture does not reach, and
+the flash of the shutter animation is white, as on every camera.
 """
 
 from __future__ import annotations
@@ -217,21 +217,19 @@ class Viewfinder(QWidget):
             width = painter.fontMetrics().horizontalAdvance(self.badge) + (44 if self.badge_live else 28)
             painter.setFont(font)
             width = max(width, 72)
-            pill = QRectF((self.width() - width) / 2, 16, width, 32)
-            paint.rounded_rect(painter, pill, 16, "surface", "stroke-surface")
+            pill = QRectF((self.width() - width) / 2, 16, width, 36)
+            paint.glass(painter, pill, "flyout", radius=pill.height() / 2)
             text = QRectF(pill)
             if self.badge_live:
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(fluent.qcolor("danger"))
-                painter.drawEllipse(QPointF(pill.left() + 18, pill.center().y()), 5, 5)
+                painter.drawEllipse(QPointF(pill.left() + 20, pill.center().y()), 5, 5)
                 text.setLeft(pill.left() + 22)
             paint.elided(painter, text, self.badge, font, "text", Qt.AlignmentFlag.AlignCenter)
         if self.countdown:
             side = 120
             circle = QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side)
-            painter.setOpacity(0.9)
-            paint.rounded_rect(painter, circle, side / 2, "surface", "stroke-surface")
-            painter.setOpacity(1.0)
+            paint.glass(painter, circle, "flyout", radius=side / 2)
             paint.elided(painter, circle, str(self.countdown), fluent.font("title-large"), "text",
                          Qt.AlignmentFlag.AlignCenter)
         if self._flash > 0:

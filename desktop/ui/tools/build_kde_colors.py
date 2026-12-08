@@ -151,14 +151,17 @@ def render(tokens: dict, scheme: str) -> str:
 # cyan, white): (normal, intense) per scheme. On the dark background the 400
 # shades carry the text and the 300 shades are the intense ones. On the
 # light background only the darkest shades reach 4.5:1, so the intense
-# colours repeat them (bold text still stands out by its weight).
+# colours repeat them (bold text still stands out by its weight). NEW ERA:
+# green is the brand's (terminal green on dark, deep green on light), black
+# and white are the greys of the themes (graphite, neutral) and bright black
+# is their muted text (signal grey on dark).
 TERMINAL = {
-    "dark": [("ink.600", "ink.500"), ("coral.400", "coral.300"), ("mint.400", "mint.300"), ("sun.400", "sun.300"),
-             ("azure.400", "azure.300"), ("orchid.400", "orchid.300"), ("sky.400", "sky.300"),
-             ("cloud.200", "white")],
-    "light": [("ink.900", "ink.600"), ("coral.700", "coral.700"), ("mint.700", "mint.700"), ("sun.800", "sun.800"),
-              ("azure.700", "azure.700"), ("orchid.700", "orchid.700"), ("sky.700", "sky.700"),
-              ("cloud.600", "ink.500")],
+    "dark": [("graphite.600", "graphite.300"), ("coral.400", "coral.300"), ("green.400", "green.300"),
+             ("sun.400", "sun.300"), ("azure.400", "azure.300"), ("orchid.400", "orchid.300"), ("sky.400", "sky.300"),
+             ("graphite.200", "white")],
+    "light": [("neutral.950", "neutral.500"), ("coral.700", "coral.700"), ("green.600", "green.700"),
+              ("sun.800", "sun.800"), ("azure.700", "azure.700"), ("orchid.700", "orchid.700"),
+              ("sky.700", "sky.700"), ("neutral.600", "neutral.700")],
 }
 
 

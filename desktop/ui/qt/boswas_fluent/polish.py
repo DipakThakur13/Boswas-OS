@@ -13,6 +13,8 @@ event filter that looks at three kinds of event only:
 * **KeyPress** of a navigation key and **MouseButtonPress**: they decide
   whether the focus ring is shown. As in WinUI, the ring follows keyboard
   focus only; a click never draws it.
+* **Resize** (and Polish) of an icon-only tool button: its corners become half its height, so icon
+  buttons are circles (``round_icon_button``).
 * **Wheel** over a combo box, or over a spin box or slider without the
   keyboard focus: as in WinUI, the wheel scrolls the page under the pointer
   and never changes the value (``scrolls_page``). Qt changes the value and
@@ -46,7 +48,7 @@ from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen, QWheelE
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox, QApplication,
                                QComboBox, QDateTimeEdit, QDialog, QLineEdit, QMenu, QPlainTextEdit, QPushButton,
                                QScrollBar, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTabBar, QTableView,
-                               QTextEdit, QTreeView, QWidget)
+                               QTextEdit, QToolButton, QTreeView, QWidget)
 
 from . import theming as _theme
 
@@ -296,6 +298,26 @@ def pass_wheel_to_page(widget: QWidget, event: QWheelEvent) -> None:
     QApplication.sendEvent(viewport, forwarded)
 
 
+def round_icon_button(button: QToolButton) -> None:
+    """An icon-only tool button is round (NEW ERA: icon buttons are circles): its corners are half its height.
+
+    A style sheet cannot say "half of the widget's own size", so the button gets the property ``fluentRadius``
+    (half its height, 8 to 32) when it is polished and when its size changes, and the application style sheet
+    rounds each radius (qss.ROUND_ICON_BUTTONS). Buttons that show text keep the control radius.
+    """
+    if button.text() and button.toolButtonStyle() != Qt.ToolButtonStyle.ToolButtonIconOnly:
+        return
+    from .qss import ROUND_RADII
+    radius = min(max(min(button.width(), button.height()) // 2, ROUND_RADII.start), ROUND_RADII.stop - 1)
+    if button.property("fluentRadius") == str(radius):
+        return
+    button.setProperty("fluentRadius", str(radius))
+    style = button.style()
+    style.unpolish(button)
+    style.polish(button)
+    button.update()
+
+
 class Polisher(QObject):
     """The application event filter described in the module text."""
 
@@ -323,9 +345,13 @@ class Polisher(QObject):
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         kind = event.type()
-        if kind == QEvent.Type.Polish:
+        if kind == QEvent.Type.Resize and isinstance(obj, QToolButton):
+            round_icon_button(obj)
+        elif kind == QEvent.Type.Polish:
             if isinstance(obj, QWidget):
                 polish_widget(obj)
+                if isinstance(obj, QToolButton):
+                    round_icon_button(obj)
                 glass_kind = obj.property("_fluentGlass")
                 if glass_kind and not obj.property("_fluentGlassFilter"):
                     obj.setProperty("_fluentGlassFilter", True)

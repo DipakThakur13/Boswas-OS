@@ -3,8 +3,10 @@
 "Boswas Prism" comes from the UI tokens: the sixteen terminal colours, the
 background and the foreground are the ones ``desktop/ui/tools/build_kde_colors.py``
 defines for terminals (``TERMINAL`` below is that tool's table of token
-references; a test compares the two). The scheme named ``prism`` follows the desktop:
-it is the dark one while the desktop is dark and the light one otherwise.
+references; a test compares the two); the cursor and the selection are the
+accent of the theme (terminal green on dark, deep green on light). The scheme
+named ``prism`` follows the desktop: it is the dark one while the desktop is
+dark and the light one otherwise.
 
 The classic schemes are data files beside this module (``schemes/*.json``);
 no colour value is written in the code.
@@ -22,12 +24,12 @@ from boswas_fluent.tokens import Theme
 
 # (normal, intense) for black, red, green, yellow, blue, magenta, cyan, white: token references per scheme.
 TERMINAL = {
-    "dark": [("ink.600", "ink.500"), ("coral.400", "coral.300"), ("mint.400", "mint.300"), ("sun.400", "sun.300"),
-             ("azure.400", "azure.300"), ("orchid.400", "orchid.300"), ("sky.400", "sky.300"),
-             ("cloud.200", "white")],
-    "light": [("ink.900", "ink.600"), ("coral.700", "coral.700"), ("mint.700", "mint.700"), ("sun.800", "sun.800"),
-              ("azure.700", "azure.700"), ("orchid.700", "orchid.700"), ("sky.700", "sky.700"),
-              ("cloud.600", "ink.500")],
+    "dark": [("graphite.600", "graphite.300"), ("coral.400", "coral.300"), ("green.400", "green.300"),
+             ("sun.400", "sun.300"), ("azure.400", "azure.300"), ("orchid.400", "orchid.300"), ("sky.400", "sky.300"),
+             ("graphite.200", "white")],
+    "light": [("neutral.950", "neutral.500"), ("coral.700", "coral.700"), ("green.600", "green.700"),
+              ("sun.800", "sun.800"), ("azure.700", "azure.700"), ("orchid.700", "orchid.700"),
+              ("sky.700", "sky.700"), ("neutral.600", "neutral.700")],
 }
 FOLLOW = "prism"                         # the scheme key that follows the desktop
 DEFAULT_SCHEME = FOLLOW
@@ -51,13 +53,18 @@ class Scheme:
 
 def prism(mode: str, theme: Theme | None = None) -> Scheme:
     """Boswas Prism, ``dark`` or ``light``, from the tokens."""
-    theme = theme if theme is not None and theme.scheme == mode else Theme(mode, theme.tokens if theme else None)
+    if theme is None:
+        theme = Theme(mode)
+    elif theme.scheme != mode:                       # the other scheme, with the desktop's accent colour
+        theme = Theme(mode, theme.tokens, accent=theme.accent)
     table = TERMINAL[mode]
     colors = tuple(theme.color(normal) for normal, _intense in table) \
         + tuple(theme.color(intense) for _normal, intense in table)
     name = "Boswas Prism Dark" if mode == "dark" else "Boswas Prism Light"
+    # The cursor and the selection are the accent: the brand's terminal green on dark, deep green on light,
+    # as the cursor of the mark.
     return Scheme(f"prism-{mode}", name, mode == "dark", theme.color("text"), theme.color("background"),
-                  theme.color("text"), theme.color("accent"), theme.color("on-accent"), colors)
+                  theme.color("accent"), theme.color("accent"), theme.color("on-accent"), colors)
 
 
 def _load(path: Path) -> Scheme | None:

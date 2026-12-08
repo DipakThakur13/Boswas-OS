@@ -444,8 +444,9 @@ class SnipCanvas(QWidget):
         painter.setPen(QPen(light, 1))
         painter.drawRect(frame)
         length = min(20.0, frame.width() / 3, frame.height() / 3)
-        for pen in (QPen(dark, 6), QPen(light, 4)):
-            pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for pen in (QPen(dark, 6), QPen(light, 4)):           # handles with round ends
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             painter.setPen(pen)
             for x, sx in ((frame.left(), 1), (frame.right(), -1)):
                 for y, sy in ((frame.top(), 1), (frame.bottom(), -1)):

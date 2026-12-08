@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QBuffer, QByteArray, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QFontDatabase, QImage, QImageReader, QPainter
+from PySide6.QtCore import QBuffer, QByteArray, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QBrush, QFontDatabase, QImage, QImageReader, QPainter, QTransform
 from PySide6.QtWidgets import QHBoxLayout, QPlainTextEdit, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
 import boswas_fluent as fluent
@@ -59,10 +59,21 @@ class _Picture(QWidget):
             self._scaled = self._image.scaled(wanted, Qt.AspectRatioMode.IgnoreAspectRatio,
                                               Qt.TransformationMode.SmoothTransformation)
         width, height = round(wanted.width() / ratio), round(wanted.height() / ratio)
+        if self._scaled.isNull() or width <= 0 or height <= 0:
+            return
+        target = QRectF((self.width() - width) // 2, (self.height() - height) // 2, width, height)
+        # Round corners, as every surface has: the picture is the brush of a rounded rectangle (smooth edges,
+        # which a clip would not give); the radius is at most a quarter of the shorter side.
+        radius = min(float(fluent.theme().radius("card")), width / 4, height / 4)
+        brush = QBrush(self._scaled)
+        brush.setTransform(QTransform(width / self._scaled.width(), 0, 0, height / self._scaled.height(),
+                                      target.left(), target.top()))
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.drawImage(QRect((self.width() - width) // 2, (self.height() - height) // 2, width, height),
-                          self._scaled)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(brush)
+        painter.drawRoundedRect(target, radius, radius)
 
 
 class PreviewPane(QWidget):

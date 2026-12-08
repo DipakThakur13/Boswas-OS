@@ -27,14 +27,17 @@ if [ -r "$status" ]; then
 	agent="$(sed -n 's/.*"state": *"\([A-Z_]*\)".*/\1/p' "$status" | head -n 1)"
 fi
 
+# The brand's colours as the terminal's own (bold green, faint text for signal
+# grey), so that its colour scheme keeps them readable on dark and light.
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; then
-	gold="$(printf '\033[1;38;2;227;191;126m')" silver="$(printf '\033[38;2;174;183;199m')" off="$(printf '\033[0m')"
+	green="$(printf '\033[1;32m')" command="$(printf '\033[32m')" grey="$(printf '\033[2m')" off="$(printf '\033[0m')"
 else
-	gold="" silver="" off=""
+	green="" command="" grey="" off=""
 fi
 
-printf '\n  %sWelcome to %s%s %s%s%s\n' "$gold" "$name" "$off" "$version" "${version_id:+ ($version_id)}" ""
-printf '  %sKernel%s %s  %s|%s  %s\n' "$silver" "$off" "$(uname -r)" "$silver" "$off" "$(uname -m)"
-printf '  %sSession%s %s\n' "$silver" "$off" "$session"
-printf '  %sSecurity%s AppArmor %s%s\n' "$silver" "$off" "$apparmor" "${agent:+  |  device agent $agent}"
-printf '  %sboswas status%s security posture   %sboswas-info%s system details\n\n' "$silver" "$off" "$silver" "$off"
+printf '\n  %sWelcome to %s%s %s%s%s\n' "$green" "$name" "$off" "$version" "${version_id:+ ($version_id)}" ""
+printf '  %sKernel%s %s  %s|%s  %s\n' "$grey" "$off" "$(uname -r)" "$grey" "$off" "$(uname -m)"
+printf '  %sSession%s %s\n' "$grey" "$off" "$session"
+printf '  %sSecurity%s AppArmor %s%s\n' "$grey" "$off" "$apparmor" "${agent:+  |  device agent $agent}"
+printf '  %sboswas status%s %ssecurity posture%s   %sboswas-info%s %ssystem details%s\n\n' \
+	"$command" "$off" "$grey" "$off" "$command" "$off" "$grey" "$off"

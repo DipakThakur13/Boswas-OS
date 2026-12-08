@@ -11,7 +11,7 @@ from typing import Callable
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
                                QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
-from PySide6.QtGui import QIcon, QKeySequence
+from PySide6.QtGui import QFontMetrics, QIcon, QKeySequence
 
 import boswas_fluent as fluent
 from boswas_fluent.shortcuts import key_sequences
@@ -354,6 +354,7 @@ class CalendarWindow(fluent.FluentWindow):
         self.pane_button.setVisible(compact)
         self.new_compact_button.setVisible(compact)
         self._arrange_bar(self._one_row_width() > self._main_width())
+        self._fit_title()
 
     def _main_width(self) -> int:
         """The width the bar has: the window's, less the pane beside it and the margins."""
@@ -368,6 +369,24 @@ class CalendarWindow(fluent.FluentWindow):
         spacing = self.bar.spacing()
         return (sum(widget.sizeHint().width() + spacing for widget in widgets) + 6 + TITLE_MIN_WIDTH + spacing
                 + self.search.minimumWidth())
+
+    def _title_room(self) -> int:
+        """The most the title can have on its row: what the other controls leave with the search box (when it
+        is on the same row) at its smallest."""
+        widgets = [self.today_button, self.previous_button, self.next_button, self.more_button]
+        if self._compact:
+            widgets += [self.pane_button, self.new_compact_button]
+        spacing = self.bar.spacing()
+        used = sum(widget.sizeHint().width() + spacing for widget in widgets) + 6
+        if not self._two_rows:
+            used += self.switch.sizeHint().width() + spacing + self.search.minimumWidth() + spacing
+        return self._main_width() - used
+
+    def _fit_title(self) -> None:
+        """Keep the room the title's text needs, as far as the row has it: the search box gives way first, so
+        that "16 – 22 November 2026" is not cut."""
+        needed = QFontMetrics(self.title_label.font()).horizontalAdvance(self.title_label.text()) + 4
+        self.title_label.setMinimumWidth(max(TITLE_MIN_WIDTH, min(needed, self._title_room())))
 
     def _arrange_bar(self, two_rows: bool) -> None:
         if two_rows == self._two_rows:
@@ -451,15 +470,20 @@ class CalendarWindow(fluent.FluentWindow):
             self.switch.set_current(key)
         self._sync_title()
 
+    def _set_title(self, text: str) -> None:
+        self.title_label.setText(text)
+        if getattr(self, "main", None) is not None:
+            self._fit_title()
+
     def _sync_title(self) -> None:
         if self._view == "settings":
-            self.title_label.setText("Settings")
+            self._set_title("Settings")
             for widget in (self.previous_button, self.next_button):
                 widget.setEnabled(False)            # there is no period to step through here
             self.today_button.setEnabled(True)
             return
         view = self.current_view()
-        self.title_label.setText(view.title())
+        self._set_title(view.title())
         days = view.shown_days()
         self.mini.set_selected(view.anchor, (days[0], days[-1]))
         searching = self.agenda.query is not None

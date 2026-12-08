@@ -109,10 +109,7 @@ class ItemDelegate(QStyledItemDelegate):
                 size = pixmap.size()
             target = QRect(box.center().x() - size.width() // 2, box.center().y() - size.height() // 2,
                            size.width(), size.height())
-            painter.save()
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            painter.drawPixmap(target, pixmap)
-            painter.restore()
+            uiicons.draw_rounded(painter, target, pixmap, fluent.theme().radius("control"))
         else:
             mime.entry_icon(entry).paint(painter, box, Qt.AlignmentFlag.AlignCenter)
         if entry.is_symlink:
@@ -224,6 +221,17 @@ class ItemDelegate(QStyledItemDelegate):
             editor.setGeometry(option.rect.left() + 2, rect.top() - 2, option.rect.width() - 4, height)
         else:
             editor.setGeometry(rect.left() - 8, rect.center().y() - height // 2 + 1, rect.width() + 4, height)
+
+
+class SelectionBand(QRubberBand):
+    """The rectangle that selects what it touches: the accent, see-through, with round corners."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(QRubberBand.Shape.Rectangle, parent)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        paint.rounded_rect(painter, QRectF(self.rect()), fluent.theme().radius("control"), "accent-subtle", "accent")
 
 
 class _ViewBehaviour:
@@ -440,7 +448,7 @@ class DetailsView(_ViewBehaviour, QTreeView):
             if self._band is None:
                 if (current - origin).manhattanLength() < QGuiApplication.styleHints().startDragDistance():
                     return
-                self._band = QRubberBand(QRubberBand.Shape.Rectangle, self.viewport())
+                self._band = SelectionBand(self.viewport())
                 self._band.show()
             rect = QRect(origin, current).normalized()
             self._band.setGeometry(rect.translated(-self.horizontalOffset(), -self.verticalOffset()))
@@ -484,7 +492,13 @@ class DetailsView(_ViewBehaviour, QTreeView):
 
 
 class GridView(_ViewBehaviour, QListView):
-    """List, tiles and icons: a QListView in the layout of the view mode."""
+    """List, tiles and icons: a QListView in the layout of the view mode.
+
+    QListView selects what a rectangle dragged over the empty space touches;
+    it would draw that rectangle square in the style's colour, so it draws
+    none (``setSelectionRectVisible(False)``) and ``paintEvent`` draws it as
+    the Details view's ``SelectionBand`` looks: the accent, round corners.
+    """
 
     def __init__(self, host: "FileView") -> None:
         super().__init__(host)
@@ -494,10 +508,56 @@ class GridView(_ViewBehaviour, QListView):
         self.setMovement(QListView.Movement.Static)
         self.setLayoutMode(QListView.LayoutMode.Batched)
         self.setBatchSize(2000)
-        self.setSelectionRectVisible(True)
+        self.setSelectionRectVisible(False)
         self.setWordWrap(True)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setAccessibleName("Files")
+        self._band_origin: QPoint | None = None            # in content coordinates
+        self._band_rect = QRect()
+
+    # --- the selection rectangle ---
+    def _content_point(self, point: QPoint) -> QPoint:
+        return QPoint(point.x() + self.horizontalOffset(), point.y() + self.verticalOffset())
+
+    def band_rect(self) -> QRect:
+        """The selection rectangle being dragged, in viewport coordinates (empty when there is none)."""
+        if self._band_rect.isEmpty() or self.state() != QAbstractItemView.State.DragSelectingState:
+            return QRect()
+        return self._band_rect.translated(-self.horizontalOffset(), -self.verticalOffset())
+
+    def _update_band(self, old: QRect) -> None:
+        margin = 2
+        self.viewport().update(old.united(self.band_rect()).adjusted(-margin, -margin, margin, margin))
+
+    def mousePressEvent(self, event) -> None:
+        old = self.band_rect()
+        self._band_origin = self._content_point(event.position().toPoint()) \
+            if event.button() == Qt.MouseButton.LeftButton else None
+        self._band_rect = QRect()
+        super().mousePressEvent(event)
+        self._update_band(old)
+
+    def mouseMoveEvent(self, event) -> None:
+        super().mouseMoveEvent(event)
+        if self._band_origin is not None and self.state() == QAbstractItemView.State.DragSelectingState:
+            old = self.band_rect()
+            self._band_rect = QRect(self._band_origin, self._content_point(event.position().toPoint())).normalized()
+            self._update_band(old)
+
+    def mouseReleaseEvent(self, event) -> None:
+        old = self.band_rect()
+        super().mouseReleaseEvent(event)
+        self._band_origin = None
+        self._band_rect = QRect()
+        self._update_band(old)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        band = self.band_rect()
+        if not band.isEmpty():
+            painter = QPainter(self.viewport())
+            paint.rounded_rect(painter, QRectF(band), fluent.theme().radius("control"), "accent-subtle", "accent")
+            painter.end()
 
     def apply_mode(self, mode: str) -> None:
         _layout, icon, cell, flow = VIEW_SPECS[mode]

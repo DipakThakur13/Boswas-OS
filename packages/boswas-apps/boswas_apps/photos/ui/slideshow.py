@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget
 import boswas_fluent as fluent
 
 from .. import decode, library
-from .common import OverlayButton, action_icon
+from .common import GlassPill, OverlayButton, action_icon
 
 FADE_FACTOR = 3            # the cross-fade lasts this many "slow" durations of the theme
 CONTROLS_MS = 2500
@@ -55,16 +55,18 @@ class SlideshowPage(QWidget):
         self.setProperty("fluentFocusRing", False)
         self.setAccessibleName("Slideshow")
 
-        self.controls = QWidget(self)
+        self.controls = GlassPill(self)
         row = QHBoxLayout(self.controls)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
+        row.setContentsMargins(6, 6, 6, 6)
+        row.setSpacing(4)
         self.previous_button = OverlayButton(fluent.icon("go-previous-symbolic"), "Previous picture (Left)",
-                                             self.controls)
-        self.pause_button = OverlayButton(action_icon("media-playback-pause"), "Pause (Space)", self.controls)
-        self.next_button = OverlayButton(fluent.icon("go-next-symbolic"), "Next picture (Right)", self.controls)
+                                             self.controls, flat=True)
+        self.pause_button = OverlayButton(action_icon("media-playback-pause"), "Pause (Space)", self.controls,
+                                          flat=True)
+        self.next_button = OverlayButton(fluent.icon("go-next-symbolic"), "Next picture (Right)", self.controls,
+                                         flat=True)
         self.close_button = OverlayButton(fluent.icon("window-close-symbolic"), "End the slideshow (Esc)",
-                                          self.controls)
+                                          self.controls, flat=True)
         self.previous_button.clicked.connect(lambda: self.step(-1))
         self.pause_button.clicked.connect(self.toggle_pause)
         self.next_button.clicked.connect(lambda: self.step(1))

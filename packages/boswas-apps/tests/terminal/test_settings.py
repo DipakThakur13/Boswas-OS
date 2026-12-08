@@ -5,6 +5,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -218,6 +219,46 @@ class Schemes(unittest.TestCase):
             for index in range(8):
                 self.assertEqual(scheme.colors[index].upper(), expected[f"Color{index}"].upper(), (mode, index))
                 self.assertEqual(scheme.colors[8 + index].upper(), expected[f"Color{index}Intense"].upper())
+
+    def test_prism_cursor_and_selection_are_the_accent(self):
+        """NEW ERA: the cursor is terminal green on dark and deep green on light, as the cursor of the mark."""
+        for mode in ("dark", "light"):
+            theme = Theme(mode)
+            scheme = schemes.prism(mode, theme)
+            self.assertEqual(scheme.cursor, theme.color("accent"))
+            self.assertEqual(scheme.selection, theme.color("accent"))
+            self.assertEqual(scheme.selection_text, theme.color("on-accent"))
+        self.assertEqual(schemes.prism("dark").cursor, Theme("dark").color("green.400"))
+        self.assertEqual(schemes.prism("light").cursor, Theme("light").color("green.600"))
+        # A scheme of the other mode keeps the accent colour the desktop chose.
+        chosen = Theme("light", accent="iris")
+        self.assertEqual(schemes.prism("dark", chosen).cursor, Theme("dark", accent="iris").color("accent"))
+
+    def test_boswas_prompt_and_welcome_use_the_colours_of_the_scheme(self):
+        """The prompt and the welcome are in the terminal's own colours (they follow a dark or a light scheme),
+        in the brand's: bold green, faint text for signal grey, yellow for a failed command; NO_COLOR still works."""
+        folder = REPOSITORY / "desktop" / "terminal"
+        bashrc, welcome = folder / "bashrc", folder / "boswas-welcome"
+        if not bashrc.is_file() or not welcome.is_file():
+            self.skipTest("the Boswas bash start-up files are not in this tree")
+        for path in (bashrc, welcome):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"38;2;|48;2;", f"{path.name}: a fixed RGB colour")
+            self.assertNotIn("gold", text)
+            self.assertNotIn("silver", text)
+        if not os.access("/bin/bash", os.X_OK):
+            self.skipTest("bash is not installed")
+        with tempfile.TemporaryDirectory() as home:
+            def prompt(*extra):
+                environ = {"HOME": home, "PATH": "/usr/bin:/bin", "TERM": "xterm-256color", **dict(extra)}
+                result = subprocess.run(["/bin/bash", "--rcfile", str(bashrc), "-i", "-c", 'printf "%s" "$PS1"'],
+                                        env=environ, capture_output=True, text=True, timeout=20, check=False)
+                return result.stdout.splitlines()[-1] if result.stdout else ""
+            coloured = prompt()
+            self.assertIn(r"\[\e[1;32m\]\u@\h", coloured)
+            self.assertIn(r"\[\e[2m\]\w", coloured)
+            self.assertIn(r"\[\e[33m\]$(__boswas_status)", coloured)
+            self.assertEqual(prompt(("NO_COLOR", "1")), r"$(__boswas_status)\u@\h \w \$ ")
 
     def test_following_the_desktop(self):
         self.assertTrue(schemes.get("prism", "dark").dark)

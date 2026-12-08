@@ -1,4 +1,5 @@
-"""The window of Camera: the live picture between two panels of controls, and the settings page."""
+"""The window of Camera: the live picture fills the window, the controls float over it as glass pills
+(as in the Camera of Windows 11), and the settings page."""
 
 from __future__ import annotations
 
@@ -7,12 +8,13 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QCoreApplication, QProcess, QSize, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QProcess, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QImage, QImageReader, QPainter, QPixmap
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QScrollArea, QSlider, QStackedWidget, QVBoxLayout,
                                QWidget)
 
 import boswas_fluent as fluent
+from boswas_fluent import paint
 
 from . import APP_ID, __version__, storage
 from .backend import CameraBackend, CameraInfo, Features, VideoFormat
@@ -46,11 +48,117 @@ def load_thumbnail(path: str, size: int = 112) -> QImage | None:
     return None if image.isNull() else image
 
 
-class _Panel(QWidget):
-    """A strip of controls beside the picture."""
+class _Pill(QWidget):
+    """Controls that float over the picture: a pill of glass (the flyout glass, which stays legible on any
+    picture; with glass off the opaque flyout colour), as round as its narrow side."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+
+    def has_content(self) -> bool:
+        """Whether a control of the pill is to be shown (a pill whose controls are all hidden is hidden)."""
+        layout = self.layout()
+        if layout is None:
+            return True
+        for index in range(layout.count()):
+            widget = layout.itemAt(index).widget()
+            if widget is not None and not widget.isHidden():
+                return True
+        return False
 
     def paintEvent(self, _event) -> None:
-        QPainter(self).fillRect(self.rect(), fluent.qcolor("surface"))
+        painter = QPainter(self)
+        box = QRectF(self.rect())
+        paint.glass(painter, box, "flyout", radius=min(box.width(), box.height()) / 2)
+
+
+class _Stage(QWidget):
+    """The camera page: the picture (or the message) fills it, the pills float over it.
+
+    Left, from the top: the options. Right: the camera chooser at the top, the modes with the shutter in the
+    middle, the last capture at the bottom. The zoom and the messages float at the bottom, in the middle.
+    """
+
+    MARGIN = 16
+    GAP = 12
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.centre: QWidget | None = None
+        self.options: _Pill | None = None
+        self.chooser: _Pill | None = None
+        self.modes: _Pill | None = None
+        self.thumbnail: QWidget | None = None
+        self.zoom: _Pill | None = None
+        self.toast: QWidget | None = None
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.LayoutRequest:          # a control of a pill was shown or hidden
+            self.arrange()
+        return super().event(event)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.arrange()
+
+    @staticmethod
+    def _hint(widget: QWidget) -> QSize:
+        layout = widget.layout()
+        if layout is not None:
+            layout.activate()
+        return widget.sizeHint().expandedTo(widget.minimumSizeHint())
+
+    def arrange(self) -> None:
+        width, height, margin, gap = self.width(), self.height(), self.MARGIN, self.GAP
+        if self.centre is not None:
+            self.centre.setGeometry(0, 0, width, height)
+        left_edge = margin
+        if self.options is not None:
+            self.options.setVisible(self.options.has_content())
+            size = self._hint(self.options)
+            self.options.setGeometry(margin, margin, size.width(), min(size.height(), height - 2 * margin))
+            left_edge = margin + size.width() + gap
+        # the right column: chooser at the top, modes in the middle, the last capture at the bottom
+        modes = self._hint(self.modes) if self.modes is not None else QSize()
+        side = self.thumbnail.width() if self.thumbnail is not None else 0
+        column = max(modes.width(), side)
+        centre_x = width - margin - column / 2
+        top, bottom = margin, height - margin
+        if self.chooser is not None:
+            shown = self.chooser.has_content()
+            self.chooser.setVisible(shown)
+            if shown:
+                size = self._hint(self.chooser)
+                self.chooser.setGeometry(width - margin - size.width(), margin, size.width(), size.height())
+                top = margin + size.height() + gap
+        if self.thumbnail is not None:
+            self.thumbnail.move(round(centre_x - side / 2), height - margin - self.thumbnail.height())
+            bottom = height - margin - self.thumbnail.height() - gap
+        if self.modes is not None:
+            y = (height - modes.height()) // 2
+            if modes.height() <= bottom - top:
+                y = max(top, min(y, bottom - modes.height()))
+            self.modes.setGeometry(round(centre_x - modes.width() / 2), y, modes.width(), modes.height())
+        right_edge = width - margin - column - gap
+        lowest = height - margin
+        if self.zoom is not None and not self.zoom.isHidden():
+            size = self._hint(self.zoom)
+            zoom_width = min(size.width(), max(0, right_edge - left_edge))
+            self.zoom.setGeometry((width - zoom_width) // 2, height - margin - size.height(), zoom_width,
+                                  size.height())
+            lowest = height - margin - size.height() - gap
+        if self.toast is not None:
+            # centred in the window, clear of the pills on both sides
+            reach = min(width // 2 - left_edge, right_edge - width // 2)
+            toast_width = max(0, min(560, 2 * reach))
+            toast_height = (self.toast.heightForWidth(toast_width) if self.toast.hasHeightForWidth()
+                            else self.toast.sizeHint().height())
+            toast_height = max(self.toast.minimumHeight(), toast_height)
+            self.toast.setGeometry((width - toast_width) // 2, lowest - toast_height, toast_width, toast_height)
+        for widget in (self.options, self.chooser, self.modes, self.thumbnail, self.zoom, self.toast):
+            if widget is not None:
+                widget.raise_()
 
 
 class CameraWindow(fluent.FluentWindow):
@@ -118,16 +226,15 @@ class CameraWindow(fluent.FluentWindow):
 
     # --- building ---
     def _build_camera_page(self) -> QWidget:
-        page = QWidget(self)
-        row = QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(0)
+        page = _Stage(self)
+        self.stage = page
 
-        left = _Panel(page)
-        left.setFixedWidth(64)
+        # the options, from the top left
+        left = _Pill(page)
+        left.setAccessibleName("Options")
         column = QVBoxLayout(left)
-        column.setContentsMargins(12, 12, 12, 12)
-        column.setSpacing(8)
+        column.setContentsMargins(8, 8, 8, 8)
+        column.setSpacing(4)
         self.settings_button = fluent.IconButton(icon("settings"), "Settings (Ctrl+,)", left, size=40, icon_size=18)
         self.timer_button = fluent.IconButton(icon("timer"), "", left, size=40, icon_size=18, checkable=True)
         self.mirror_button = fluent.IconButton(icon("mirror"), "", left, size=40, icon_size=18, checkable=True)
@@ -138,74 +245,79 @@ class CameraWindow(fluent.FluentWindow):
         self.timer_label = fluent.Label("", "caption", left, tone="secondary")
         self.timer_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         column.addWidget(self.settings_button)
-        column.addSpacing(8)
+        column.addSpacing(4)
         column.addWidget(self.timer_button)
         column.addWidget(self.timer_label)
         for button in (self.mirror_button, self.grid_button, self.flash_button, self.torch_button,
                        self.adjust_button):
             column.addWidget(button)
-        column.addStretch(1)
-        row.addWidget(left)
+        page.options = left
 
-        centre = QWidget(page)
-        centre_layout = QVBoxLayout(centre)
-        centre_layout.setContentsMargins(0, 0, 0, 0)
-        centre_layout.setSpacing(0)
-        self.centre = QStackedWidget(centre)
+        # the picture, or what stands in for it, under everything
+        self.centre = QStackedWidget(page)
         self.viewfinder = Viewfinder(self.centre)
         self.message = fluent.EmptyState("", "", "camera-web", "Try again", self.centre)
         self.message.action_triggered.connect(self.retry)
+        self.message.setContentsMargins(72, 0, 112, 0)        # clear of the pills on both sides
         self.centre.addWidget(self.viewfinder)
         self.centre.addWidget(self.message)
-        centre_layout.addWidget(self.centre, 1)
-        self.zoom_row = _Panel(centre)
+        page.centre = self.centre
+        self.centre.lower()
+
+        # the zoom and the messages, at the bottom in the middle
+        self.zoom_row = _Pill(page)
         zoom = QHBoxLayout(self.zoom_row)
-        zoom.setContentsMargins(24, 6, 24, 6)
+        zoom.setContentsMargins(20, 6, 20, 6)
         zoom.setSpacing(12)
         self.zoom_label = fluent.Label("1×", "caption", self.zoom_row, tone="secondary")
         self.zoom_label.setMinimumWidth(36)
         self.zoom_slider = QSlider(Qt.Orientation.Horizontal, self.zoom_row)
         self.zoom_slider.setAccessibleName("Zoom")
         self.zoom_slider.setRange(100, 100)
-        zoom.addStretch(1)
         zoom.addWidget(fluent.Label("Zoom", "caption", self.zoom_row, tone="secondary"))
-        zoom.addWidget(self.zoom_slider)
+        zoom.addWidget(self.zoom_slider, 1)
         zoom.addWidget(self.zoom_label)
-        zoom.addStretch(1)
-        self.zoom_slider.setFixedWidth(240)
-        centre_layout.addWidget(self.zoom_row)
-        self.toast = fluent.InfoBar("info", parent=centre)
+        self.zoom_slider.setMinimumWidth(96)
+        self.zoom_slider.setMaximumWidth(240)
+        self.zoom_row.setMaximumWidth(360)
+        page.zoom = self.zoom_row
+        self.toast = fluent.InfoBar("info", parent=page)
         self.toast.hide()
-        centre_layout.addWidget(self.toast)
-        row.addWidget(centre, 1)
+        page.toast = self.toast
 
-        right = _Panel(page)
-        right.setFixedWidth(112)
+        # the camera chooser at the top right
+        chooser = _Pill(page)
+        chooser.setAccessibleName("Camera")
+        line = QHBoxLayout(chooser)
+        line.setContentsMargins(4, 4, 16, 4)
+        line.setSpacing(4)
+        self.switch_button = fluent.IconButton(icon("switch"), "Change camera", chooser, size=40, icon_size=18)
+        self.camera_label = fluent.Label("", "caption", chooser, tone="secondary")
+        self.camera_label.setMaximumWidth(220)
+        line.addWidget(self.switch_button)
+        line.addWidget(self.camera_label)
+        page.chooser = chooser
+
+        # the modes and the shutter in the middle of the right side, the last capture below
+        right = _Pill(page)
+        right.setAccessibleName("Capture")
         column = QVBoxLayout(right)
-        column.setContentsMargins(12, 12, 12, 16)
-        column.setSpacing(10)
+        column.setContentsMargins(8, 12, 8, 12)
+        column.setSpacing(8)
         centred = Qt.AlignmentFlag.AlignHCenter
-        self.switch_button = fluent.IconButton(icon("switch"), "Change camera", right, size=40, icon_size=18)
-        self.camera_label = fluent.Label("", "caption", right, tone="secondary", wrap=True)
-        self.camera_label.setAlignment(centred)
         self.video_button = fluent.IconButton(icon("video"), "Video", right, size=40, icon_size=18, checkable=True)
         self.shutter = ShutterButton(right)
         self.photo_button = fluent.IconButton(icon("photo"), "Photo", right, size=40, icon_size=18, checkable=True)
         self.pause_button = fluent.IconButton(icon("pause"), "Pause recording", right, size=40, icon_size=18)
         self.mic_button = fluent.IconButton(icon("microphone"), "", right, size=40, icon_size=18, checkable=True)
-        self.thumbnail = Thumbnail(right)
-        column.addWidget(self.switch_button, 0, centred)
-        column.addWidget(self.camera_label)
-        column.addStretch(1)
         column.addWidget(self.video_button, 0, centred)
         column.addWidget(self.shutter, 0, centred)
         column.addWidget(self.photo_button, 0, centred)
-        column.addSpacing(8)
         column.addWidget(self.pause_button, 0, centred)
         column.addWidget(self.mic_button, 0, centred)
-        column.addStretch(1)
-        column.addWidget(self.thumbnail, 0, centred)
-        row.addWidget(right)
+        page.modes = right
+        self.thumbnail = Thumbnail(page)
+        page.thumbnail = self.thumbnail
 
         self.settings_button.clicked.connect(self.show_settings)
         self.timer_button.clicked.connect(self.cycle_timer)
@@ -227,6 +339,7 @@ class CameraWindow(fluent.FluentWindow):
     # --- messages ---
     def notify(self, severity: str, text: str) -> None:
         self.toast.show_message(severity, text)
+        self.stage.arrange()
         self._toast_timer.stop()
         if severity != "error":
             self._toast_timer.start(10_000 if severity == "warning" else 5000)
@@ -929,4 +1042,3 @@ class CameraWindow(fluent.FluentWindow):
         self.worker.shutdown()
         self.backend.shutdown()
         super().closeEvent(event)
-

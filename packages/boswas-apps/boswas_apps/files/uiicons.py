@@ -1,4 +1,4 @@
-"""Icons of the Files window.
+"""Icons and pictures of the Files window.
 
 ``symbolic(name)`` gives a one-colour action icon in the text colour of the
 current scheme. Boswas Prism is asked first (through the toolkit). The
@@ -6,12 +6,15 @@ pack has few action icons, so the system icon theme (Breeze on Boswas OS)
 is asked next; those icons come in their own fixed colour, and
 ``_TintEngine`` repaints them in the text colour each time they are drawn,
 so they follow light and dark like the Prism ones.
+
+``draw_rounded`` and ``rounded`` give pictures (thumbnails, the preview of
+the details pane) the round corners of every other surface.
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt
-from PySide6.QtGui import QIcon, QIconEngine, QImage, QPainter, QPixmap
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QBrush, QIcon, QIconEngine, QImage, QPainter, QPixmap, QTransform
 
 import boswas_fluent as fluent
 
@@ -103,3 +106,35 @@ def app_icon(name: str) -> QIcon:
         result = named("application-x-executable")
     _cache[key] = result
     return result
+
+
+def draw_rounded(painter: QPainter, target: QRect | QRectF, pixmap: QPixmap, radius: float) -> None:
+    """``pixmap`` scaled into ``target`` with round corners. It is drawn as a textured brush, not clipped, so the
+    corners are smooth; the radius is at most a quarter of the shorter side, so small pictures stay pictures."""
+    box = QRectF(target)
+    if pixmap.isNull() or box.isEmpty():
+        return
+    radius = max(0.0, min(radius, box.width() / 4, box.height() / 4))
+    brush = QBrush(pixmap)
+    brush.setTransform(QTransform(box.width() / pixmap.width(), 0, 0, box.height() / pixmap.height(),
+                                  box.left(), box.top()))
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(brush)
+    painter.drawRoundedRect(box, radius, radius)
+    painter.restore()
+
+
+def rounded(pixmap: QPixmap, radius: float) -> QPixmap:
+    """A copy of ``pixmap`` with round corners (transparent outside them)."""
+    if pixmap.isNull():
+        return pixmap
+    out = QPixmap(pixmap.size())
+    out.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(out)
+    draw_rounded(painter, QRectF(0, 0, pixmap.width(), pixmap.height()), pixmap, radius)
+    painter.end()
+    out.setDevicePixelRatio(pixmap.devicePixelRatio())
+    return out

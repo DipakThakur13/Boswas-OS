@@ -8,14 +8,15 @@ every screen that shows video.
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
 
 from PySide6.QtCore import (QAbstractListModel, QAbstractTableModel, QModelIndex, QPoint, QRect, QRectF, QSize,
                             Qt, Signal)
 from PySide6.QtGui import QFontMetrics, QImage, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QFrame, QHeaderView, QListView, QListWidget,
-                               QListWidgetItem, QSizePolicy, QSlider, QStyle, QStyledItemDelegate,
-                               QStyleOptionSlider, QTableView, QToolTip, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QFrame, QGraphicsBlurEffect, QGraphicsPixmapItem,
+                               QGraphicsScene, QHeaderView, QListView, QListWidget, QListWidgetItem, QSizePolicy,
+                               QSlider, QStyle, QStyledItemDelegate, QStyleOptionSlider, QTableView, QToolTip, QWidget)
 
 import boswas_fluent as fluent
 from boswas_fluent import paint
@@ -197,6 +198,9 @@ class CoverView(QWidget):
     def has_picture(self) -> bool:
         return self._pixmap is not None
 
+    def pixmap(self) -> QPixmap | None:
+        return self._pixmap
+
     def set_glyph(self, glyph: str) -> None:
         self._glyph = glyph
         self.update()
@@ -246,6 +250,91 @@ def paint_cover(painter: QPainter, box: QRectF, pixmap: QPixmap | None, glyph: s
         glyphs.paint(painter, QRectF(box.center().x() - side / 2, box.center().y() - side / 2, side, side), glyph,
                      "text-muted")
     painter.restore()
+
+
+AMBIENT_SIDE = 160         # the blurred cover is this many pixels a side; it is drawn enlarged
+AMBIENT_BLUR = 24          # the radius of the blur, in those pixels
+GRAIN_TILE = 96
+
+
+def ambient_picture(pixmap: QPixmap | None) -> QImage | None:
+    """The colours of a cover, for the backdrop behind what is playing (as the Media Player of Windows 11
+    shows it): the middle square of the picture, reduced and blurred with Qt's blur (as the toolkit blurs the
+    desktop background) until only soft fields of its colours are left. None without a picture."""
+    if pixmap is None or pixmap.isNull():
+        return None
+    image = pixmap.toImage()
+    side = min(image.width(), image.height())
+    if side <= 0:
+        return None
+    smooth, ignore = Qt.TransformationMode.SmoothTransformation, Qt.AspectRatioMode.IgnoreAspectRatio
+    square = image.copy((image.width() - side) // 2, (image.height() - side) // 2, side, side)
+    margin = AMBIENT_BLUR * 2
+    # The edges are continued outwards before blurring and cut off afterwards, so the border is not darkened.
+    padded = square.scaled(24, 24, ignore, smooth).scaled(AMBIENT_SIDE + 2 * margin, AMBIENT_SIDE + 2 * margin,
+                                                          ignore, smooth)
+    scene = QGraphicsScene()
+    item = QGraphicsPixmapItem(QPixmap.fromImage(padded))
+    effect = QGraphicsBlurEffect()
+    effect.setBlurRadius(AMBIENT_BLUR)
+    effect.setBlurHints(QGraphicsBlurEffect.BlurHint.QualityHint)
+    item.setGraphicsEffect(effect)
+    scene.addItem(item)
+    result = QImage(AMBIENT_SIDE, AMBIENT_SIDE, QImage.Format.Format_RGB32)
+    result.fill(fluent.qcolor("background"))
+    painter = QPainter(result)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    scene.render(painter, QRectF(0, 0, AMBIENT_SIDE, AMBIENT_SIDE),
+                 QRectF(margin, margin, AMBIENT_SIDE, AMBIENT_SIDE))
+    painter.end()
+    scene.clear()
+    return result
+
+
+_grain: dict[float, QPixmap] = {}
+
+
+def _grain_tile(opacity: float) -> QPixmap:
+    """A tile of fine noise (white and black specks at up to twice ``opacity``), so that wide soft areas do
+    not band; the same pattern every time."""
+    tile = _grain.get(opacity)
+    if tile is None:
+        generator = random.Random(0x4D50)
+        data = bytearray(GRAIN_TILE * GRAIN_TILE * 4)
+        for index in range(0, len(data), 4):
+            alpha = round(generator.random() * 2 * opacity * 255)
+            level = alpha if generator.random() < 0.5 else 0        # premultiplied: white = alpha, black = 0
+            data[index:index + 4] = bytes((level, level, level, alpha))
+        tile = QPixmap.fromImage(QImage(bytes(data), GRAIN_TILE, GRAIN_TILE, GRAIN_TILE * 4,
+                                        QImage.Format.Format_ARGB32_Premultiplied).copy())
+        _grain[opacity] = tile
+    return tile
+
+
+def paint_ambient(painter: QPainter, rect: QRect, picture: QImage) -> None:
+    """``picture`` (from ``ambient_picture``) over ``rect``, cropped to its shape, under the scheme's
+    background colour at an opacity that keeps every text colour of the scheme legible on it."""
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    size = picture.size().scaled(rect.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding)
+    target = QRect(rect.x() + (rect.width() - size.width()) // 2, rect.y() + (rect.height() - size.height()) // 2,
+                   size.width(), size.height())
+    painter.setClipRect(rect)
+    painter.drawImage(target, picture)
+    tint = fluent.qcolor("background")
+    tint.setAlphaF(AMBIENT_TINT["dark" if fluent.theme().is_dark else "light"])
+    painter.fillRect(rect, tint)
+    try:
+        noise = float(fluent.theme().glass("noise"))
+    except Exception:              # a token file without glass: the toolkit's grain all the same
+        noise = 0.012
+    painter.drawTiledPixmap(rect, _grain_tile(max(noise, 0.012)))
+    painter.restore()
+
+
+# How much of the scheme's background lies over the cover's colours: enough that muted text keeps 4.5:1 on the
+# brightest (dark scheme) or darkest (light scheme) cover.
+AMBIENT_TINT = {"dark": 0.8, "light": 0.86}
 
 
 class VideoSurface(QWidget):
@@ -333,7 +422,8 @@ class VideoSurface(QWidget):
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setOpacity(0.72)
             painter.setBrush(Qt.GlobalColor.black)
-            painter.drawRoundedRect(plate, 4, 4)
+            radius = fluent.theme().radius("control")
+            painter.drawRoundedRect(plate, radius, radius)
             painter.setOpacity(1.0)
             painter.setPen(Qt.GlobalColor.white)
             painter.drawText(plate.adjusted(12, 6, -12, -6), flags, self._subtitle)

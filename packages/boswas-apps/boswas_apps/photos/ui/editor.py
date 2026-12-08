@@ -21,15 +21,17 @@ from boswas_fluent import paint
 
 from .. import decode, editops, imageio
 from ..fileutil import free_name
-from .common import BannerHolder, Surface, action_icon, checker_brush
+from .common import BannerHolder, GlassPanel, Surface, action_icon, checker_brush
 
 PREVIEW_SIDE = 1280
 THUMB_SIDE = 96
-PANEL_WIDTH = 304
+PANEL_WIDTH = 316
 HANDLE = 14                    # reach of a crop handle, logical pixels
 ASPECTS = (("free", "Free", None), ("original", "Original", 0.0), ("1:1", "Square (1:1)", 1.0),
            ("4:3", "4:3", 4 / 3), ("3:2", "3:2", 3 / 2), ("16:9", "16:9", 16 / 9))
-PEN_COLOURS = (("coral.500", "Red"), ("sun.400", "Yellow"), ("mint.500", "Green"), ("azure.500", "Blue"),
+# The first colour is the pen's at the start: the brand's green (its middle shade, which shows on light and on
+# dark pictures). The others are the colours people mark things with.
+PEN_COLOURS = (("green.500", "Green"), ("coral.500", "Red"), ("sun.400", "Yellow"), ("azure.500", "Blue"),
                ("iris.500", "Violet"), ("white", "White"), ("black", "Black"))
 ADJUST_GROUPS = (
     ("Light", (("brightness", "Brightness"), ("exposure", "Exposure"), ("contrast", "Contrast"),
@@ -62,7 +64,7 @@ class EditCanvas(QWidget):
         self._drag_crop = self._crop
         self._live: list[QPointF] = []               # the stroke being drawn, widget coordinates
         self.tool = editops.PEN
-        self.pen_colour = fluent.theme().color("black")
+        self.pen_colour = fluent.theme().color(PEN_COLOURS[0][0])
         self.pen_width = 4.0                         # in full-size source pixels
         self.setMouseTracking(True)
         self.setMinimumSize(160, 120)
@@ -325,10 +327,12 @@ class EditCanvas(QWidget):
         painter.drawRect(rect)
         painter.setPen(QPen(light, 1))
         painter.drawRect(rect)
-        # corner and edge handles
+        # corner and edge handles, with round ends
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         length = min(20.0, rect.width() / 3, rect.height() / 3)
         for pen in (QPen(dark, 6), QPen(light, 4)):
-            pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)
             for x, sx in ((rect.left(), 1), (rect.right(), -1)):
                 for y, sy in ((rect.top(), 1), (rect.bottom(), -1)):
@@ -511,7 +515,7 @@ class EditorPage(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         # --- top bar ---
-        self.top_bar = Surface(self, fill=None, line="stroke-divider")
+        self.top_bar = Surface(self, fill=None)
         self.top_bar.setFixedHeight(52)
         bar = QHBoxLayout(self.top_bar)
         bar.setContentsMargins(12, 8, 12, 8)
@@ -561,10 +565,10 @@ class EditorPage(QWidget):
         self.spinner = fluent.ProgressRing(self.canvas, size=32)
         self.spinner.hide()
         body.addWidget(self.canvas, 1)
-        self.panel = Surface(self, fill="layer")
+        self.panel = GlassPanel(self, inset=(0, 4, 12, 12))
         self.panel.setFixedWidth(PANEL_WIDTH)
         panel_layout = QVBoxLayout(self.panel)
-        panel_layout.setContentsMargins(0, 0, 0, 0)
+        panel_layout.setContentsMargins(*self.panel.content_margins(0, 4, 0, 4))
         self.panels = QStackedWidget(self.panel)
         panel_layout.addWidget(self.panels)
         body.addWidget(self.panel)
@@ -1009,7 +1013,8 @@ class EditorPage(QWidget):
         tool = self.tool_box.current() or editops.PEN
         self.canvas.tool = tool
         checked = self.colour_group.checkedButton()
-        self.canvas.pen_colour = checked.colour if isinstance(checked, ColourSwatch) else fluent.theme().color("black")
+        self.canvas.pen_colour = (checked.colour if isinstance(checked, ColourSwatch)
+                                  else fluent.theme().color(PEN_COLOURS[0][0]))
         width = self._stroke_width()
         self.canvas.pen_width = width * 3 if tool == editops.HIGHLIGHTER else width
         drawing = tool != "eraser"

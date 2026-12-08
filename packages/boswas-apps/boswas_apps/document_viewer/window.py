@@ -7,8 +7,9 @@ import os
 import shutil
 import tempfile
 
-from PySide6.QtCore import QAbstractListModel, QEvent, QModelIndex, QPoint, QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap
+from PySide6.QtCore import QAbstractListModel, QEvent, QModelIndex, QPoint, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import (QAction, QActionGroup, QBrush, QGuiApplication, QIcon, QImage, QKeySequence, QPainter,
+                           QPixmap)
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit,
                                QListView, QMenu, QProgressBar, QStackedWidget, QTabBar, QToolButton, QVBoxLayout,
                                QWidget)
@@ -31,6 +32,21 @@ _ZOOM_CHOICES = (("Fit width", lay.FIT_WIDTH), ("Fit page", lay.FIT_PAGE), ("Act
 _RECENT_THUMB = QSize(132, 176)
 _MAX_TABS = 40
 _COPY_DPI = 150
+
+
+def _rounded(pixmap: QPixmap, radius: float) -> QPixmap:
+    """A copy of ``pixmap`` with round corners, as every surface has (the picture is the brush of a rounded
+    rectangle, so the corners are smooth)."""
+    out = QPixmap(pixmap.size())
+    out.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(out)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QBrush(pixmap))
+    radius = min(radius, pixmap.width() / 4, pixmap.height() / 4)
+    painter.drawRoundedRect(QRectF(0, 0, pixmap.width(), pixmap.height()), radius, radius)
+    painter.end()
+    return out
 
 
 class _RecentModel(QAbstractListModel):
@@ -72,7 +88,9 @@ class _RecentModel(QAbstractListModel):
                 if os.path.isfile(image_path) and os.path.getsize(image_path) < 4 * 1024 * 1024:
                     pixmap = QPixmap(image_path)
                     if not pixmap.isNull():
-                        icon = QIcon(pixmap)
+                        # The picture is twice the size it is shown at: the radius is scaled with it.
+                        scale = pixmap.width() / _RECENT_THUMB.width()
+                        icon = QIcon(_rounded(pixmap, fluent.theme().radius("control") * scale))
                 self._icons[entry["path"]] = icon
             return icon
         return None
@@ -219,7 +237,10 @@ class ViewerWindow(fluent.FluentWindow):
         button.setFixedHeight(32)
         if action.icon().isNull():
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-            button.setText(text or action.text())
+            # The short word is the action's icon text: a button takes its text from it again whenever the action
+            # changes (checked, enabled), and would show the long text cut short; menus keep the long text.
+            action.setIconText(text or action.text())
+            button.setText(action.iconText())
         else:
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             button.setIconSize(QSize(16, 16))

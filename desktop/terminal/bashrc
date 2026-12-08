@@ -19,14 +19,17 @@ case "$-" in
 	*) return 0 2>/dev/null || exit 0 ;;
 esac
 
-# Prompt: user@host in Boswas gold, directory in silver; the exit status of a
-# failed command is shown in orange (text, not only colour).
+# Prompt in the colours of the brand: user@host in bold green, the directory
+# in signal grey (the text, faint), the exit status of a failed command in the
+# warning colour, yellow (text, not only colour). They are the terminal's own
+# colours, not fixed RGB values, so the colour scheme draws them in its shades
+# for a dark or a light background and they stay readable on both.
 __boswas_status() {
 	local rc=$?
 	[ "$rc" -eq 0 ] || printf '[%s] ' "$rc"
 }
 if [ -z "${NO_COLOR:-}" ]; then
-	PS1='\[\e[38;2;240;150;74m\]$(__boswas_status)\[\e[0m\]\[\e[1;38;2;227;191;126m\]\u@\h\[\e[0m\] \[\e[38;2;174;183;199m\]\w\[\e[0m\] \$ '
+	PS1='\[\e[33m\]$(__boswas_status)\[\e[0m\]\[\e[1;32m\]\u@\h\[\e[0m\] \[\e[2m\]\w\[\e[0m\] \$ '
 else
 	PS1='$(__boswas_status)\u@\h \w \$ '
 fi

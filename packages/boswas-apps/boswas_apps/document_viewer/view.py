@@ -529,22 +529,33 @@ class PdfView(QAbstractScrollArea):
             x, y, w, h = lay.rect_from_page(area, rect, size, self.rotation)
             return QRectF(x - ox, y - oy, w, h)
 
+        def mark(rect: QRectF) -> None:
+            # Marks on the text are rounded like everything else, a little rounder the larger the text is.
+            radius = min(limit, rect.height() / 4, rect.width() / 2)
+            painter.drawRoundedRect(rect, radius, radius)
+
+        limit = float(fluent.theme().radius("control"))
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         if self._hit_source is not None:
-            painter.setBrush(_tint("warning", 0.38))
+            # A highlighter on the paper, which is white in every scheme, so the same yellow in each: the role
+            # "warning" is dark brown in the light scheme and the text colour (white) in a dark contrast theme.
+            painter.setBrush(_tint("sun.400", 0.38))
             for rectangles in self._hit_source(page):
                 for area in rectangles:
-                    painter.drawRect(box(area))
+                    mark(box(area))
         if self._current_hit is not None and self._current_hit[0] == page:
             painter.setBrush(_tint("accent", 0.42))
             painter.setPen(QPen(fluent.qcolor("accent"), 1.5))
             for area in self._current_hit[1]:
-                painter.drawRect(box(area).adjusted(-1, -1, 1, 1))
+                mark(box(area).adjusted(-1, -1, 1, 1))
             painter.setPen(Qt.PenStyle.NoPen)
         if self._selection_page == page and self._selection_rects:
             painter.setBrush(_tint("accent", 0.30))
             for area in self._selection_rects:
-                painter.drawRect(box(area))
+                mark(box(area))
+        painter.restore()
 
     # --- search marks ---
     def set_hit_source(self, source) -> None:

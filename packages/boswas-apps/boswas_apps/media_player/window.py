@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QFileDialog, QFormLayout, QLineEdit, QStackedWidget, QWidget
 
 import boswas_fluent as fluent
@@ -20,6 +20,7 @@ from .model import PlaylistStore, Settings, Track, format_time
 from .pages import HomePage, MusicPage, PlaylistsPage, QueuePage, SettingsPage, VideoPage, url_dialog_content
 from .services import LibraryManager
 from .transport import MiniPlayer, NowPlayingBar, NowPlayingPage
+from .widgets import ambient_picture, paint_ambient
 
 HIDE_CONTROLS_MS = 3000
 _AUDIO = " ".join(f"*{extension}" for extension in model.AUDIO_EXTENSIONS)
@@ -45,6 +46,20 @@ class _Shell(QWidget):
         self.toast: fluent.InfoBar | None = None
         self.bar_overlays = False
         self.bar_wanted = True
+        self._ambient: QImage | None = None
+
+    def set_ambient(self, picture: QImage | None) -> None:
+        """The colours of the cover behind the now-playing page and the bar (None: the window's own backdrop)."""
+        if picture is not self._ambient:
+            self._ambient = picture
+            self.update()
+
+    def ambient(self) -> QImage | None:
+        return self._ambient
+
+    def paintEvent(self, _event) -> None:
+        if self._ambient is not None:
+            paint_ambient(QPainter(self), self.rect(), self._ambient)
 
     def arrange(self) -> None:
         width, height = self.width(), self.height()
@@ -85,6 +100,7 @@ class MainWindow(fluent.FluentWindow):
         self._mini = False
         self._normal_geometry = None
         self._cover_key = ""
+        self._ambient_for: tuple[int, QImage | None] = (0, None)
 
         config, state, cache = fluent.config_dir(APP_ID), fluent.state_dir(APP_ID), fluent.cache_dir(APP_ID)
         self.settings_path = config / "settings.json"
@@ -124,6 +140,7 @@ class MainWindow(fluent.FluentWindow):
         self.mini_player = MiniPlayer(self.controller, self.shell)
         for page in (nav, self.now_playing, self.mini_player):
             self.shell.pages.addWidget(page)
+        self.shell.pages.currentChanged.connect(self._sync_ambient)
         self.bar = NowPlayingBar(self.controller, self.shell)
         self.shell.bar = self.bar
         self.toast = fluent.InfoBar("info", parent=self.shell)
@@ -493,6 +510,20 @@ class MainWindow(fluent.FluentWindow):
                 pixmap = QPixmap.fromImage(self.controller.backend_cover)
         for view in (self.bar.cover, self.now_playing.cover, self.mini_player.cover):
             view.set_pixmap(pixmap)
+        self._sync_ambient()
+
+    def _sync_ambient(self, *_changed) -> None:
+        """The now-playing page of a song lies on the colours of its cover (and so does the bar under it)."""
+        pixmap = self.now_playing.cover.pixmap()
+        wanted = (self.showing_now_playing() and not self._mini and pixmap is not None
+                  and not self.controller.has_video())
+        if not wanted:
+            self.shell.set_ambient(None)
+            return
+        key = pixmap.cacheKey()
+        if self._ambient_for[0] != key:
+            self._ambient_for = (key, ambient_picture(pixmap))
+        self.shell.set_ambient(self._ambient_for[1])
 
     def _artwork_loaded(self, key: str) -> None:
         if key == self._cover_key:

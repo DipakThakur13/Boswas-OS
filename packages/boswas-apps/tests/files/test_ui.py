@@ -10,7 +10,7 @@ import zipfile
 
 from ui_support import FilesCase, testing
 
-from PySide6.QtCore import QMimeData, QPoint, Qt
+from PySide6.QtCore import QMimeData, QPoint, QRect, Qt
 from PySide6.QtGui import QGuiApplication, QImage, QKeySequence
 
 
@@ -253,6 +253,49 @@ class BrowsingTest(FilesCase):
         self.assertEqual([entry.name for entry in window.tab().selected_entries()],
                          ["File1.txt", "file2.txt", "file10.txt", "notes.md"])
         self.assertIsNotNone(start)
+
+    def test_rubber_band_in_the_grid_is_round_and_in_the_accent(self):
+        """The grid views draw the selection rectangle themselves, as the Details view's band: the accent, round
+        corners (QListView's own would be square, in the style's colours)."""
+        import boswas_fluent as fluent
+        from PySide6.QtCore import QEvent, QPointF
+        from PySide6.QtGui import QColor, QMouseEvent
+        from PySide6.QtWidgets import QApplication
+
+        window = self.window()
+        window.set_view_mode("icons-medium")
+        self.settle(window)
+        grid = window.tab().view.grid
+        viewport = grid.viewport()
+        self.assertFalse(grid.isSelectionRectVisible())
+
+        def send(kind, point, buttons):
+            QApplication.sendEvent(viewport, QMouseEvent(
+                kind, QPointF(point), QPointF(viewport.mapToGlobal(point)), Qt.MouseButton.LeftButton, buttons,
+                Qt.KeyboardModifier.NoModifier))
+            testing.process()
+
+        # Below the one row of items, so that the rectangle touches none of them.
+        start, end = QPoint(viewport.width() - 20, viewport.height() - 20), QPoint(viewport.width() - 260, 220)
+        plain = viewport.grab().toImage()
+        send(QEvent.Type.MouseButtonPress, start, Qt.MouseButton.LeftButton)
+        send(QEvent.Type.MouseMove, QPoint(start.x() - 100, start.y() - 100), Qt.MouseButton.LeftButton)
+        send(QEvent.Type.MouseMove, end, Qt.MouseButton.LeftButton)
+        band = grid.band_rect()                 # from the press to the pointer (QRect: give or take a pixel)
+        self.assertLessEqual(abs(band.left() - end.x()) + abs(band.top() - end.y())
+                             + abs(band.right() - start.x()) + abs(band.bottom() - start.y()), 4, band)
+        image = viewport.grab().toImage()
+        accent = QColor(fluent.theme().color("accent"))
+        edge = image.pixelColor(band.center().x(), band.top())
+        self.assertLess(abs(edge.red() - accent.red()) + abs(edge.green() - accent.green())
+                        + abs(edge.blue() - accent.blue()), 24, edge.name())
+        self.assertNotEqual(image.pixelColor(band.center()).name(), plain.pixelColor(band.center()).name())
+        self.assertEqual(image.pixelColor(band.topLeft()).name(), plain.pixelColor(band.topLeft()).name())  # round
+        self.assertEqual(window.tab().selected_entries(), [])
+        send(QEvent.Type.MouseButtonRelease, end, Qt.MouseButton.NoButton)
+        self.assertTrue(grid.band_rect().isEmpty())
+        self.assertEqual(viewport.grab().toImage().pixelColor(band.center()).name(),
+                         plain.pixelColor(band.center()).name())
 
     def test_watcher_shows_changes_made_elsewhere(self):
         window = self.window()
@@ -970,6 +1013,28 @@ class OpeningTest(FilesCase):
         self.assertIsNotNone(pixmap)
         self.assertIsNone(thumbnailer.get(self.text, 0, 10, 96))
         testing.grab(window, self.tmp / "thumbnails.png")
+
+    def test_thumbnails_have_round_corners(self):
+        """NEW ERA: no square pictures; a thumbnail is drawn with the control radius."""
+        window = self.window()
+        big = os.path.join(self.docs, "big.png")
+        image = QImage(1200, 800, QImage.Format.Format_RGB32)
+        image.fill(0x993366)
+        image.save(big)
+        window.tab().refresh()
+        self.settle(window)
+        window.set_view_mode("icons-large")
+        grid = window.tab().view.grid
+        index = window.tab().model.index(window.tab().model.index_of(big).row(), 0)
+        rect = grid.visualRect(index)
+        box = QRect(rect.center().x() - 48 + 1, rect.top() + 8, 96, 96)            # the icon of icons-large
+        target = QRect(box.center().x() - 48, box.center().y() - 32, 96, 64)         # 1200 x 800 fitted into it
+        self.assertTrue(testing.wait_until(
+            lambda: grid.viewport().grab().toImage().pixelColor(target.center()).name() == "#993366", 10))
+        picture = grid.viewport().grab().toImage()
+        self.assertEqual(picture.pixelColor(target.left() + 12, target.top() + 1).name(), "#993366")
+        for corner in (target.topLeft(), target.topRight(), target.bottomLeft(), target.bottomRight()):
+            self.assertNotEqual(picture.pixelColor(corner).name(), "#993366", corner)
 
     def test_properties(self):
         window = self.window()

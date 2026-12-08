@@ -39,7 +39,7 @@ PRIMARY = fluent.ContentDialog.Result.PRIMARY
 SECONDARY = fluent.ContentDialog.Result.SECONDARY
 CLOSE = fluent.ContentDialog.Result.NONE
 GREY = (200, 200, 200)
-RED = (0xEE, 0x4B, 0x66)                     # coral.500, the first colour of the bar
+PEN = (0x18, 0x92, 0x4A)                     # green.500, the first colour of the bar (the brand's green)
 
 
 def rgb(image: QImage, x: int, y: int) -> tuple[int, int, int]:
@@ -322,13 +322,13 @@ class OpenAndDrawTest(SnipCase):
         self.assertEqual(len(state.items), 1)
         item = state.items[0]
         self.assertEqual((item.kind, item.width), ("pen", 4.0))
-        self.assertEqual(item.colour, "#EE4B66")
+        self.assertEqual(item.colour, "#18924A")
         self.assertAlmostEqual(item.points[0][0], 200, delta=2)
         self.assertAlmostEqual(item.points[-1][0], 700, delta=2)
         self.assertGreater(len(item.points), 5)
         self.assertEqual(window.windowTitle(), "*screen.png - Snipping Tool")
         exported = self.export(window)
-        self.assertTrue(near(rgb(exported, 450, 500), RED), rgb(exported, 450, 500))
+        self.assertTrue(near(rgb(exported, 450, 500), PEN), rgb(exported, 450, 500))
         self.assertEqual(rgb(exported, 450, 520), GREY)
         testing.key(window, Qt.Key.Key_Z, CTRL)
         self.assertEqual(window.history.state.items, ())
@@ -518,7 +518,7 @@ class CropTest(SnipCase):
         testing.click(window.edit_bar.apply_crop_button)
         exported = self.export(window)
         crop = window.history.state.crop
-        self.assertTrue(near(rgb(exported, int(950 - crop.x), int(400 - crop.y)), RED))
+        self.assertTrue(near(rgb(exported, int(950 - crop.x), int(400 - crop.y)), PEN))
         # cropping again works inside the crop
         self.choose_tool(window, "crop")
         frame = window.canvas.crop_frame()
@@ -604,7 +604,7 @@ class SaveCopyTest(SnipCase):
         self.assertEqual(self.suggested[-1], str(self.folder / "screen (edited).png"))
         saved = QImage(str(target))
         self.assertEqual((saved.width(), saved.height()), (1600, 900))
-        self.assertTrue(near(rgb(saved, 450, 500), RED))
+        self.assertTrue(near(rgb(saved, 450, 500), PEN))
         self.assertFalse(window.history.is_modified())
         self.assertEqual(window.windowTitle(), "out.png - Snipping Tool")
         self.assertEqual(window.status.severity(), "success")
@@ -618,7 +618,7 @@ class SaveCopyTest(SnipCase):
         self.assertEqual(jpeg.read_bytes()[:3], b"\xff\xd8\xff")
         saved = QImage(str(jpeg))
         self.assertEqual((saved.width(), saved.height()), (1600, 900))
-        self.assertTrue(near(rgb(saved, 450, 500), RED, 50))
+        self.assertTrue(near(rgb(saved, 450, 500), PEN, 50))
         self.assertEqual(sorted(p.name for p in self.tmp.glob("out.*")), ["out.jpg", "out.png"])
 
     def test_cancelled_and_failed_saves(self):
@@ -664,7 +664,7 @@ class SaveCopyTest(SnipCase):
         self.choose_tool(window, "pen")
         self.draw_line(window, (200, 500), (700, 500))
         self.assertTrue(testing.wait_until(lambda: len(self.clipboard.images) == 1, 5))
-        self.assertTrue(near(rgb(self.clipboard.images[0], 450, 500), RED))
+        self.assertTrue(near(rgb(self.clipboard.images[0], 450, 500), PEN))
         window.show_settings()
         testing.click(window.auto_copy_switch)
         self.assertFalse(window.settings.auto_copy)
@@ -1160,9 +1160,9 @@ class LookAndAccessTest(SnipCase):
             self.grab(window, f"narrow-{scheme}.png")
             testing.click(bar.colour_button)
             self.assertTrue(bar.flyout.isVisible())
-            testing.click(bar.flyout_palette.swatches["mint.500"])
-            self.assertEqual(window.colour_token, "mint.500")
-            self.assertTrue(bar.flyout_palette.swatches["mint.500"].isChecked())
+            testing.click(bar.flyout_palette.swatches["coral.500"])
+            self.assertEqual(window.colour_token, "coral.500")
+            self.assertTrue(bar.flyout_palette.swatches["coral.500"].isChecked())
             self.grab(bar.flyout, f"narrow-flyout-{scheme}.png")
             bar.flyout.close()
             window.show_settings()

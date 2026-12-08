@@ -552,7 +552,7 @@ class _Swatch(QAbstractButton):
 class CalendarDialog(fluent.ContentDialog):
     """The name and colour of a calendar."""
 
-    def __init__(self, parent: QWidget, calendar: model.Calendar | None, suggested: str = "iris") -> None:
+    def __init__(self, parent: QWidget, calendar: model.Calendar | None, suggested: str = model.COLORS[0]) -> None:
         super().__init__(parent, "Edit calendar" if calendar else "Add a calendar", primary="Save", close="Cancel")
         holder = QWidget(self)
         layout = QFormLayout(holder)

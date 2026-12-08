@@ -611,12 +611,12 @@ fn weather_icon(f: &mut Frame, name: &str, x: f32, y: f32, size: f32, color: Rgb
 
 /// A calendar's colour from the palette.
 fn calendar_color(st: &State, calendar: &str) -> Rgba {
-    let family = st.board.colors.iter().find(|(id, _)| id == calendar).map_or("iris", |(_, c)| c.as_str());
+    let family = st.board.colors.iter().find(|(id, _)| id == calendar).map_or("green", |(_, c)| c.as_str());
     tokens().color(&format!("{family}.500")).unwrap_or(st_accent())
 }
 
 fn st_accent() -> Rgba {
-    tokens().color("iris.500").unwrap_or(Rgba::WHITE)
+    tokens().color("green.500").unwrap_or(Rgba::WHITE)
 }
 
 /// "Today", "Tomorrow" or the weekday of an occurrence.

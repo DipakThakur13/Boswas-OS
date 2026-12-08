@@ -10,7 +10,7 @@ import boswas_fluent as fluent
 
 from .. import numeric, units
 from .calc_page import BACKSPACE, SIGN
-from .widgets import NUMBER, OPERATOR, FitLabel, KeyButton, copy_paste_menu
+from .widgets import KEY_GAP, NUMBER, OPERATOR, PAGE_MARGIN, FitLabel, KeyButton, copy_paste_menu
 
 TOP, BOTTOM = 0, 1
 
@@ -36,8 +36,8 @@ class ConverterPage(QWidget):
         self.entry = units.ConverterInput()
         self._loading = False
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 0, 4, 4)
-        layout.setSpacing(2)
+        layout.setContentsMargins(PAGE_MARGIN, 0, PAGE_MARGIN, PAGE_MARGIN)
+        layout.setSpacing(KEY_GAP)
         fields = QVBoxLayout()
         fields.setContentsMargins(8, 0, 8, 8)
         fields.setSpacing(4)
@@ -64,7 +64,7 @@ class ConverterPage(QWidget):
 
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(2)
+        grid.setSpacing(KEY_GAP)
         self.keys: dict[str, KeyButton] = {}
 
         def key(label: str, command: str, kind: str, row: int, column: int, tooltip: str = "") -> None:

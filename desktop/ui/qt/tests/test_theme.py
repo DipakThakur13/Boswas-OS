@@ -350,6 +350,32 @@ class PolishTest(Base):
         self.assertFalse(polish.scrolls_page(bar))
         self.assertIsNone(polish.page_under(area))
 
+    def test_icon_buttons_are_round(self):
+        from PySide6.QtWidgets import QToolButton
+        from boswas_fluent import qss
+        window = self.show(QWidget(), 200, 100)
+        icon_only = QToolButton(window)
+        icon_only.setFixedSize(32, 32)
+        texted = QToolButton(window)
+        texted.setText("Open")
+        texted.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        growing = QToolButton(window)                      # (the style makes a tool button at least 32 x 32)
+        for button in (icon_only, texted, growing):
+            button.show()
+        testing.process(10)
+        self.assertEqual(icon_only.property("fluentRadius"), "16")
+        self.assertIsNone(texted.property("fluentRadius"), "a button with text keeps the control radius")
+        growing.resize(48, 48)
+        testing.process(10)
+        self.assertEqual(growing.property("fluentRadius"), "24", "follows its size")
+        # Rounded by the application style sheet, never by a style sheet of the button's own.
+        for button in (icon_only, texted, growing):
+            self.assertEqual(button.styleSheet(), "")
+        sheet = QApplication.instance().styleSheet()
+        self.assertIn('QToolButton[fluentRadius="16"] { border-radius: 16px; }', sheet)
+        self.assertIn('QToolButton[fluentRadius="24"] { border-radius: 24px; }', sheet)
+        self.assertEqual(len(qss.ROUND_RADII), 25)
+
     def test_ring_rules(self):
         window = self.show(QWidget(), 100, 100)
         self.assertFalse(polish.wants_ring(window))

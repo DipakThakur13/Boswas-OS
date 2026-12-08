@@ -1,16 +1,60 @@
-"""Widgets the pages of Clock share: the ring, the big time, the grid of cards, the ticker."""
+"""Widgets the pages of Clock share: the ring, the big time, the grid of cards, the ticker, round buttons."""
 
 from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPen
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QFont, QFontMetricsF, QIcon, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QGridLayout, QHBoxLayout, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 import boswas_fluent as fluent
 
 from ...reminders import textfmt
+
+
+def display_font(style: str = "title-large") -> QFont:
+    """The display face of the brand (``type.display-family`` of the token file: Orbitron SemiBold) at a step of
+    the type ramp, for the big times of Clock; Inter where Orbitron is not installed."""
+    font = QFont(fluent.font(style))
+    theme = fluent.theme()
+    family = theme.tokens.get("type", {}).get("display-family")
+    if isinstance(family, str) and family:
+        font.setFamilies([family, *theme.families])
+        font.setWeight(QFont.Weight.DemiBold)
+    return font
+
+
+class RoundButton(fluent.IconButton):
+    """An icon button drawn as a circle (NEW ERA: round icon buttons): the accent colour for the main action
+    (``accent``), else the control fill with its outline. Hover and press are the layers of the scheme."""
+
+    def __init__(self, icon: QIcon | str | None = None, tooltip: str = "", parent: QWidget | None = None, *,
+                 size: int = 44, icon_size: int = 20, accent: bool = False) -> None:
+        super().__init__(icon, tooltip, parent, size=size, icon_size=icon_size)
+        self.accent = accent
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        box = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        enabled, down, hovered = self.isEnabled(), self.isDown(), self.underMouse()
+        if self.accent:
+            fill = ("accent-disabled" if not enabled else "accent-fill-pressed" if down
+                    else "accent-fill-hover" if hovered else "accent")
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(fluent.qcolor(fill))
+            painter.drawEllipse(box)
+        else:
+            painter.setPen(QPen(fluent.qcolor("stroke-control"), 1))
+            painter.setBrush(fluent.qcolor("fill-disabled" if not enabled else "fill-control-pressed" if down
+                                           else "fill-control-hover" if hovered else "fill-control"))
+            painter.drawEllipse(box)
+        side = self.iconSize().width()
+        target = QRect((self.width() - side) // 2, (self.height() - side) // 2, side, side)
+        self.icon().paint(painter, target, Qt.AlignmentFlag.AlignCenter,
+                          QIcon.Mode.Normal if enabled else QIcon.Mode.Disabled)
 
 
 class Ticker(QObject):
@@ -117,8 +161,8 @@ class RingProgress(QWidget):
         elif self._fraction > 0 and self._state != "idle":
             painter.setPen(QPen(fluent.qcolor(colour), stroke, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             painter.drawArc(box, 90 * 16, round(-360 * 16 * self._fraction))
-        font = QFont(fluent.font("title"))
-        font.setPixelSize(max(18, int(side / (4.6 if len(self._text) <= 5 else 5.6))))
+        font = display_font("title")
+        font.setPixelSize(max(18, int(side / (5.4 if len(self._text) <= 5 else 6.8))))
         painter.setFont(font)
         painter.setPen(fluent.qcolor("text"))
         inner = box.adjusted(stroke, stroke, -stroke, -stroke)
@@ -175,7 +219,7 @@ class TimeDisplay(QWidget):
     def font_size(self) -> int:
         """The pixel size of the figures at the current size of the widget."""
         size = max(16, int(self.height() * 0.78))
-        font = QFont(fluent.font("title-large"))
+        font = display_font("title-large")
         for _ in range(3):
             font.setPixelSize(size)
             small = QFont(font)
@@ -190,7 +234,7 @@ class TimeDisplay(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         size = self.font_size()
-        font = QFont(fluent.font("title-large"))
+        font = display_font("title-large")
         font.setPixelSize(size)
         small = QFont(font)
         small.setPixelSize(max(10, int(size * 0.6)))
@@ -279,12 +323,18 @@ class DayButton(QAbstractButton):
         self.setAccessibleName(textfmt.WEEKDAYS[day])
         self.setToolTip(textfmt.WEEKDAYS[day])
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.dimmed = False                  # the days of an alarm that is off: chosen, but not in the accent
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         box = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        if self.isChecked():
+        if self.isChecked() and self.dimmed:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(fluent.qcolor("accent-disabled"))
+            painter.drawEllipse(box)
+            painter.setPen(fluent.qcolor("text-secondary"))
+        elif self.isChecked():
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(fluent.qcolor("accent"))
             painter.drawEllipse(box)
@@ -324,6 +374,12 @@ class DayPicker(QWidget):
 
     def days(self) -> list[int]:
         return sorted(day for day, button in self.buttons.items() if button.isChecked())
+
+    def set_dimmed(self, dimmed: bool) -> None:
+        """Show the chosen days without the accent (an alarm that is off)."""
+        for button in self.buttons.values():
+            button.dimmed = dimmed
+        self.update()
 
     def set_days(self, days) -> None:
         for day, button in self.buttons.items():

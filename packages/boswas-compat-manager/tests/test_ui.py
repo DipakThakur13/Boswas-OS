@@ -221,6 +221,26 @@ class MainWindowTest(UiTestCase):
             self.assertEqual(label.textFormat(), Qt.TextFormat.PlainText, label.text())
 
 
+class LookTest(UiTestCase):
+    """NEW ERA: what runs is shown in the accent colour (the brand's green) with a halo, not in blue."""
+
+    def test_the_running_dot_is_the_accent_with_a_halo(self):
+        import boswas_fluent as fluent
+        from PySide6.QtCore import QSize
+        from boswas_manager.ui import common
+        self.window()
+        self.assertEqual(common.DOT_COLOURS["active"], "accent")
+        self.assertNotIn("info", common.DOT_COLOURS.values())
+        accent = fluent.qcolor("accent")
+        image = common.status_dot("active", 12).pixmap(QSize(24, 24)).toImage()
+        middle = image.pixelColor(image.width() // 2, image.height() // 2)
+        halo = image.pixelColor(2, image.height() // 2)
+        self.assertEqual((middle.red(), middle.green(), middle.blue()), (accent.red(), accent.green(), accent.blue()))
+        self.assertTrue(0 < halo.alpha() < 255, "the halo is a translucent ring around the dot")
+        plain = common.status_dot("ok", 12).pixmap(QSize(24, 24)).toImage()
+        self.assertEqual(plain.pixelColor(2, plain.height() // 2).alpha(), 0)       # no halo
+
+
 class InstallTest(UiTestCase):
     def test_32bit_installer_shows_the_fixed_message_and_never_installs(self):
         self.backend.inspection = fx.INSPECT_32

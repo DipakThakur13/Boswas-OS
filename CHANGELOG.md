@@ -1166,6 +1166,18 @@ Verification status of the native desktop
   instead of being deleted.
 
 ### Changed
+- **Every Boswas app in the NEW ERA design** ([ADR-0085](docs/architecture/decisions.md#adr-0085-new-era-the-design-language-the-animated-boot-screen-a-developer-first-image)):
+  the apps' own painting follows the brand. Terminal: a green prompt and
+  welcome, the brand's ANSI green and greys, a green cursor. Files,
+  Archive Manager, Document Viewer: rounded thumbnails, a rounded accent
+  selection band, rounded search marks. Photos, Media Player, Camera,
+  Snipping Tool, Scanner: floating glass pills and panels over pictures and
+  video, round buttons, green default pens. Calendar (green first, rounded
+  day tiles), Clock (Orbitron times, round timer buttons), Calculator
+  (rounded keys), Weather (readable scales in light), Task Manager (CPU in
+  the accent, rounded graphs and rows), Compatibility Manager. Icon-only
+  buttons are round in every app (the toolkit). The shell's agenda knows
+  the green calendar colour.
 - **NEW ERA design** ([ADR-0085](docs/architecture/decisions.md#adr-0085-new-era-the-design-language-the-animated-boot-screen-a-developer-first-image)):
   boot black and graphite with terminal green as the default accent (deep
   green in the light theme); a floating rounded glass taskbar whose Start

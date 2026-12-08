@@ -10,7 +10,7 @@ import boswas_fluent as fluent
 from ...reminders import textfmt
 from .. import model
 from .common import ClickCard, Context
-from .widgets import CardGrid, DayPicker, Ticker, scroll_page
+from .widgets import CardGrid, DayPicker, Ticker, display_font, scroll_page
 
 
 class AlarmDialog(fluent.ContentDialog):
@@ -69,6 +69,7 @@ class AlarmCard(ClickCard):
         self.alarm_id = alarm["id"]
         top = QHBoxLayout()
         self.time_label = fluent.Label("", "title-large", self)
+        self.time_label.setFont(display_font("title-large"))
         self.switch = fluent.ToggleSwitch("", self, show_state=False)
         self._showing = False
         self.switch.toggled.connect(lambda on: None if self._showing else page.set_enabled(self.alarm_id, on))
@@ -92,6 +93,7 @@ class AlarmCard(ClickCard):
         self.time_label.set_tone(None if alarm["enabled"] else "muted")
         self.name_label.setText(name)
         self.days.set_days(alarm["days"])
+        self.days.set_dimmed(not alarm["enabled"])
         self.days.setVisible(bool(alarm["days"]))
         self.once_label.setVisible(not alarm["days"])
         self._showing = True                # the switch animates through its signal: it is not blocked

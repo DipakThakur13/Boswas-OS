@@ -12,7 +12,7 @@ import boswas_fluent as fluent
 from ...reminders import textfmt, timeutil
 from .. import cities, model
 from .common import Context
-from .widgets import Ticker, scroll_page
+from .widgets import Ticker, display_font, scroll_page
 
 STEP_MINUTES = 15
 RANGE_STEPS = 24 * 60 // STEP_MINUTES          # a day back and a day ahead
@@ -90,6 +90,7 @@ class ClockRow(fluent.Card):
         texts.addWidget(self.name_label)
         texts.addWidget(self.detail_label)
         self.time_label = fluent.Label("", "title", self)
+        self.time_label.setFont(display_font("title"))
         row.addWidget(self.icon)
         row.addLayout(texts, 1)
         row.addWidget(self.time_label)

@@ -65,14 +65,19 @@ def rate_text(rate: float) -> str:
 
 
 class NowPlayingBar(QWidget):
-    """Seek slider with times above; cover and title, the transport buttons, volume and view buttons below."""
+    """Seek slider with times above; cover and title, the transport buttons, volume and view buttons below.
+
+    The bar floats: a panel of glass with round corners, a little inside the window's edges (in full screen,
+    over the video, the flyout glass, which stays legible on any picture).
+    """
 
     show_now_playing = Signal()
     fullscreen_requested = Signal()
     mini_requested = Signal()
     activity = Signal()                   # the pointer is over the bar (keeps it visible in full screen)
 
-    HEIGHT = 108
+    HEIGHT = 116
+    INSET = (12, 2, 12, 12)               # the panel inside the bar's rectangle: left, top, right, bottom
 
     def __init__(self, controller: PlayerController, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -82,7 +87,8 @@ class NowPlayingBar(QWidget):
         self.setMouseTracking(True)
         self.setAccessibleName("Now playing")
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 6, 16, 10)
+        left, top, right, bottom = self.INSET
+        outer.setContentsMargins(left + 16, top + 6, right + 16, bottom + 8)
         outer.setSpacing(2)
 
         seek = QHBoxLayout()
@@ -122,7 +128,7 @@ class NowPlayingBar(QWidget):
         text.addStretch(1)
         left.addWidget(self.cover)
         left.addLayout(text, 1)
-        self.stream_badge = fluent.Badge("Network stream", self, kind="info")
+        self.stream_badge = fluent.Badge("Network stream", self, kind="accent")
         self.stream_badge.hide()
         left.addWidget(self.stream_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         row.addLayout(left, 0, 0)
@@ -315,10 +321,18 @@ class NowPlayingBar(QWidget):
         self.activity.emit()
         super().enterEvent(event)
 
+    def panel_rect(self) -> QRectF:
+        """Where the floating panel lies in the bar."""
+        left, top, right, bottom = self.INSET
+        return QRectF(self.rect()).adjusted(left, top, -right, -bottom)
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        painter.fillRect(self.rect(), fluent.qcolor("chrome" if self.overlay else "surface"))
-        painter.fillRect(0, 0, self.width(), 1, fluent.qcolor("stroke-divider"))
+        box = self.panel_rect()
+        radius = fluent.theme().radius("panel")
+        if self.overlay:
+            paint.shadow(painter, box, radius, "flyout")
+        paint.glass(painter, box, "flyout" if self.overlay else "card", radius=radius)
 
 
 class NowPlayingPage(QWidget):
@@ -351,7 +365,7 @@ class NowPlayingPage(QWidget):
         self.cover = CoverView(280, self.audio)
         self.title = ElidedLabel("", "title", "text", self.audio, centred=True)
         self.artist = ElidedLabel("", "body-large", "text-secondary", self.audio, centred=True)
-        self.album = ElidedLabel("", "body", "text-muted", self.audio, centred=True)
+        self.album = ElidedLabel("", "body", "text-secondary", self.audio, centred=True)
         audio.addStretch(1)
         audio.addWidget(self.cover, 0, Qt.AlignmentFlag.AlignHCenter)
         audio.addSpacing(16)
@@ -392,9 +406,6 @@ class NowPlayingPage(QWidget):
 
     def set_fullscreen(self, fullscreen: bool) -> None:
         self.header.setVisible(not fullscreen)
-
-    def paintEvent(self, _event) -> None:
-        QPainter(self).fillRect(self.rect(), fluent.qcolor("background"))
 
 
 class MiniPlayer(QWidget):
@@ -475,7 +486,3 @@ class MiniPlayer(QWidget):
         self.stack.setCurrentIndex(1 if has_video else 0)
         if not has_video:
             self.video.set_frame(None)
-
-    def paintEvent(self, _event) -> None:
-        QPainter(self).fillRect(self.rect(), fluent.qcolor("surface"))
-

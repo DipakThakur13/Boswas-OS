@@ -14,22 +14,34 @@ import datetime as dt
 import os
 
 import boswas_fluent as fluent
-from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QIcon, QImage, QPixmap
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+from boswas_fluent import paint
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPixmap
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QProgressBar, QSizePolicy, QVBoxLayout, QWidget)
 
 from . import APP_ID, DISPLAY_NAME, output, sane
 
 VERSION = "1.0"
-PANEL_WIDTH = 320
+PANEL_WIDTH = 344
 THUMB = 96
 POLL_MS = 120
 FILE_TYPES = (("pdf", "PDF document"), ("png", "PNG picture"), ("jpeg", "JPEG picture"))
 
 
+class GlassCard(QWidget):
+    """A card of glass (with glass off, the opaque card) with the card radius; its content is laid out inside."""
+
+    def paintEvent(self, _event) -> None:
+        paint.glass(QPainter(self), QRectF(self.rect()), "card", radius=fluent.theme().radius("card"))
+
+
 class Preview(QLabel):
-    """The preview: the last preview or page, scaled to fit, or a hint while there is none."""
+    """The preview: the last preview or page, scaled to fit with round corners and a soft shadow, or the scanner
+    icon and a hint while there is none."""
+
+    MARGIN = 24
+    ICON = 48
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -38,6 +50,7 @@ class Preview(QLabel):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setAccessibleName("Preview")
         self.image: QImage | None = None
+        self._page: QPixmap | None = None
         self.hint = "Put a document on the scanner's glass and choose Preview, or choose Scan."
         self.setText(self.hint)
         self.setWordWrap(True)
@@ -46,21 +59,77 @@ class Preview(QLabel):
         self.image = image
         self._fit()
 
+    def page_pixmap(self) -> QPixmap | None:
+        """What is shown of the page, scaled to fit (None while the hint is shown)."""
+        return self._page
+
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._fit()
 
     def _fit(self) -> None:
         if self.image is None or self.image.isNull():
-            self.setPixmap(QPixmap())
+            self._page = None
             self.setText(self.hint)
+            self.update()
             return
         ratio = self.devicePixelRatioF()
-        size = QSize(max(1, int((self.width() - 24) * ratio)), max(1, int((self.height() - 24) * ratio)))
+        room = 2 * self.MARGIN
+        size = QSize(max(1, int((self.width() - room) * ratio)), max(1, int((self.height() - room) * ratio)))
         pixmap = QPixmap.fromImage(self.image.scaled(size, Qt.AspectRatioMode.KeepAspectRatio,
                                                      Qt.TransformationMode.SmoothTransformation))
         pixmap.setDevicePixelRatio(ratio)
-        self.setPixmap(pixmap)
+        self._page = pixmap
+        self.setText("")
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if self._page is not None:
+            ratio = self._page.devicePixelRatio()
+            width, height = self._page.width() / ratio, self._page.height() / ratio
+            box = QRectF((self.width() - width) / 2, (self.height() - height) / 2, width, height)
+            radius = fluent.theme().radius("control")
+            paint.shadow(painter, box, radius, "tooltip")
+            clip = QPainterPath()
+            clip.addRoundedRect(box, radius, radius)
+            painter.save()
+            painter.setClipPath(clip)
+            painter.drawPixmap(box, self._page, QRectF(self._page.rect()))
+            painter.restore()
+            paint.rounded_rect(painter, box, radius, None, "stroke-surface")
+            return
+        metrics = QFontMetrics(fluent.font("body"))
+        text_width = min(self.width() - 2 * self.MARGIN, 360)
+        flags = int(Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap)
+        text = metrics.boundingRect(0, 0, text_width, 1000, flags, self.hint)
+        total = self.ICON + 16 + text.height()
+        top = (self.height() - total) / 2
+        icon_box = QRectF((self.width() - self.ICON) / 2, top, self.ICON, self.ICON)
+        fluent.icon("boswas-scanner", "scanner").paint(painter, icon_box.toRect())
+        painter.setFont(fluent.font("body"))
+        painter.setPen(fluent.qcolor("text-secondary"))
+        painter.drawText(QRectF((self.width() - text_width) / 2, icon_box.bottom() + 16, text_width, text.height()),
+                         flags, self.hint)
+
+
+def rounded_thumbnail(image: QImage, side: int = THUMB) -> QPixmap:
+    """A page reduced to fit ``side`` pixels, with round corners (the control radius)."""
+    small = image.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    pixmap = QPixmap(small.size())
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    radius = fluent.theme().radius("control")
+    clip = QPainterPath()
+    clip.addRoundedRect(QRectF(pixmap.rect()), radius, radius)
+    painter.setClipPath(clip)
+    painter.drawImage(0, 0, small)
+    painter.end()
+    return pixmap
 
 
 class ScannerWindow(fluent.FluentWindow):
@@ -98,12 +167,12 @@ class ScannerWindow(fluent.FluentWindow):
     def _build(self) -> None:
         body = QWidget(self)
         row = QHBoxLayout(body)
-        row.setContentsMargins(16, 8, 16, 16)
+        row.setContentsMargins(16, 12, 16, 16)
         row.setSpacing(16)
-        left = QFrame(body)
+        left = GlassCard(body)
         left.setObjectName("scannerStage")
         stage = QVBoxLayout(left)
-        stage.setContentsMargins(0, 0, 0, 0)
+        stage.setContentsMargins(8, 8, 8, 8)
         stage.setSpacing(8)
         self.preview = Preview(left)
         stage.addWidget(self.preview, 1)
@@ -119,10 +188,10 @@ class ScannerWindow(fluent.FluentWindow):
         stage.addWidget(self.strip)
         row.addWidget(left, 1)
 
-        panel = QWidget(body)
+        panel = GlassCard(body)
         panel.setFixedWidth(PANEL_WIDTH)
         side = QVBoxLayout(panel)
-        side.setContentsMargins(0, 0, 0, 0)
+        side.setContentsMargins(20, 16, 20, 20)
         side.setSpacing(6)
 
         def field(label: str, widget: QWidget) -> QWidget:
@@ -371,8 +440,7 @@ class ScannerWindow(fluent.FluentWindow):
 
     def _add_thumbnail(self, page: output.Page) -> None:
         image = self._image(page)
-        icon = QIcon(QPixmap.fromImage(image.scaled(THUMB, THUMB, Qt.AspectRatioMode.KeepAspectRatio,
-                                                    Qt.TransformationMode.SmoothTransformation))) if image else QIcon()
+        icon = QIcon(rounded_thumbnail(image)) if image else QIcon()
         item = QListWidgetItem(icon, f"Page {self.strip.count() + 1}")
         self.strip.addItem(item)
         self.strip.show()

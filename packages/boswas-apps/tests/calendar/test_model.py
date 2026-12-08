@@ -181,7 +181,7 @@ class ValidationTest(unittest.TestCase):
                 {"uid": "aware", "calendar": "c1", "start": "2026-11-17T09:00:00+01:00", "end": ""},
                 {"uid": "x\ny", "calendar": "c1", "start": "2026-11-17", "end": "2026-11-18"}, "junk"]})
         self.assertEqual([(c.id, c.name, c.color, c.visible) for c in data.calendars],
-                         [("c1", "A B", "iris", True), ("c2", "Calendar", "iris", True)])
+                         [("c1", "A B", "green", True), ("c2", "Calendar", "green", True)])
         ok = data.get("ok")
         self.assertEqual((ok.end, len(ok.summary), ok.tz, ok.rrule, ok.reminders, ok.extra, ok.sequence, ok.created),
                          ("2026-11-17T09:00:00", model.MAX_SUMMARY, "", "", (15,), ("STATUS:CONFIRMED",), 0, 0))
@@ -204,6 +204,7 @@ class ValidationTest(unittest.TestCase):
         data = model.CalendarData()
         self.assertTrue(data.ensure_default())
         self.assertFalse(data.ensure_default())
+        self.assertEqual(data.calendars[0].color, "green")                       # the brand's green (NEW ERA)
         work = data.add_calendar("  Work ")
         self.assertEqual((work.name, work.color), ("Work", "azure"))               # the first colour not in use
         self.assertEqual(data.update_calendar(work.id, name="Job", color="coral", visible=False),

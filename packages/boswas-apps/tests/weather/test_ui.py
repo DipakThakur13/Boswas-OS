@@ -631,6 +631,17 @@ class AppearanceTest(WeatherCase):
                 if name.startswith(("weather-", "daytime-", "temperature", "boswas-weather"))}
         self.assertEqual(ours, set())
 
+    def test_the_scales_stand_out_from_the_cards_in_both_schemes(self):
+        """The temperature and UV scales take lighter shades on dark glass and deeper ones on light glass: every
+        stop keeps 3:1 against a card (a graphic that carries meaning, WCAG 1.4.11)."""
+        from boswas_apps.weather.ui.widgets import TEMPERATURE_STOPS, UV_STOPS, stop_colour
+        for scheme in ("dark", "light"):
+            testing.set_scheme(scheme)
+            card = fluent.theme().color("card")
+            for stop in TEMPERATURE_STOPS + UV_STOPS:
+                colour = stop_colour(stop).name().upper()
+                self.assertGreaterEqual(fluent.contrast(colour, card), 3.0, f"{scheme}: {stop}")
+
     def test_no_colour_or_size_of_its_own(self):
         root = Path(window_module.__file__).resolve().parent
         pattern = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b|QColor\(\s*[\d\"']|setStyleSheet|rgba?\(|"

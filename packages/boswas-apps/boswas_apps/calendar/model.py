@@ -37,7 +37,10 @@ from ..reminders import timeutil
 from . import recurrence
 
 VERSION = 1
-COLORS = ("iris", "azure", "mint", "sun", "coral", "sky", "orchid", "slate")
+# The colours a calendar can have (palette families of the token file). The first is the default and the brand's
+# own green (NEW ERA); a new calendar takes the first one not in use, so the hues that are easiest to tell apart
+# come first and mint, the nearest to green, late.
+COLORS = ("green", "azure", "coral", "sun", "orchid", "sky", "iris", "mint", "slate")
 MAX_CALENDARS = 64
 MAX_EVENTS = 200_000
 MAX_SUMMARY = 500
@@ -113,7 +116,7 @@ def fold(text: str) -> str:
 class Calendar:
     id: str
     name: str
-    color: str = "iris"
+    color: str = COLORS[0]
     visible: bool = True
 
     def to_json(self) -> dict:
@@ -404,7 +407,7 @@ class CalendarData:
         """Make sure there is at least one calendar; True when one was created."""
         if self.calendars:
             return False
-        self.calendars.append(Calendar("personal", "Personal", "iris"))
+        self.calendars.append(Calendar("personal", "Personal", COLORS[0]))
         self.revision += 1
         return True
 

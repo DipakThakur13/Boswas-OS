@@ -653,7 +653,7 @@ class CalendarsTest(CalendarCase):
         def fill(dialog):
             self.assertFalse(dialog.primary_button.isEnabled())                    # a calendar needs a name
             dialog.name.setText("Holidays")
-            self.assertTrue(dialog.swatches["mint"].isChecked())                   # the first colour not in use
+            self.assertTrue(dialog.swatches["green"].isChecked())                  # the first colour not in use
             testing.click(dialog.swatches["coral"])
             return PRIMARY
         self.answers.append(fill)

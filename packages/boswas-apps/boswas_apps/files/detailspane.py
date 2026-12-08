@@ -183,7 +183,7 @@ class DetailsPane(QScrollArea):
             width = max(120, self.viewport().width() - 40)
             if pixmap.width() > width:
                 pixmap = pixmap.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation)
-            self.picture.setPixmap(pixmap)
+            self.picture.setPixmap(uiicons.rounded(pixmap, fluent.theme().radius("card")))
         elif "text" in result:
             self.text_preview.setPlainText(result["text"])
             self.text_preview.show()

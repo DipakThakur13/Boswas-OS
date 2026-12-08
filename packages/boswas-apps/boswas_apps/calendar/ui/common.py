@@ -103,5 +103,5 @@ def color_dot(name: str, size: int = 14) -> QPixmap:
     return pixmap
 
 
-COLOR_NAMES = {"iris": "Iris", "azure": "Azure", "mint": "Mint", "sun": "Sun", "coral": "Coral", "sky": "Sky",
-               "orchid": "Orchid", "slate": "Slate"}
+COLOR_NAMES = {"green": "Green", "azure": "Azure", "coral": "Coral", "sun": "Sun", "orchid": "Orchid", "sky": "Sky",
+               "iris": "Iris", "mint": "Mint", "slate": "Slate"}

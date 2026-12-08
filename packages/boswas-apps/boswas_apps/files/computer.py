@@ -49,12 +49,13 @@ class _Delegate(QStyledItemDelegate):
         text_y = rect.top() + 38
         if volume.mounted and volume.total:
             bar = QRectF(x, rect.top() + 40, width, 8)
-            paint.rounded_rect(painter, bar, 2, "fill-control-hover", "stroke-control")
+            pill = fluent.theme().radius("pill")              # clamped to half the height: a pill
+            paint.rounded_rect(painter, bar, pill, "fill-control-hover", "stroke-control")
             used = max(0.0, min(1.0, volume.used / volume.total))
             if used > 0:
                 fill = "danger" if volume.free / volume.total < 0.1 else "accent"
-                paint.rounded_rect(painter, QRectF(bar.left(), bar.top(), max(4.0, bar.width() * used), bar.height()),
-                                   2, fill)
+                paint.rounded_rect(painter, QRectF(bar.left(), bar.top(), max(bar.height(), bar.width() * used),
+                                                   bar.height()), pill, fill)
             text_y = rect.top() + 54
         paint.elided(painter, QRectF(x, text_y, width, 18), volume.space_text, fluent.font("caption"),
                      "text-secondary")

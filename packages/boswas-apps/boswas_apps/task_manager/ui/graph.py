@@ -10,7 +10,11 @@ memory bar. ``paint_mini`` draws the small graph of the list on the left.
 
 Every resource has its own hue, the same in the list and on its page; the
 steps were chosen so that neighbours in the list are told apart with any
-colour vision, in both schemes. Text is always in text colours.
+colour vision, in both schemes. The CPU, the first and busiest graph, is
+drawn in the accent colour (the brand's green unless the desktop chose
+another); a resource whose own hue is the accent's takes green instead, so
+no two resources share a hue. Text is always in text colours. Frames, tiles
+and bars have round corners (NEW ERA: nothing is square).
 """
 
 from __future__ import annotations
@@ -27,22 +31,52 @@ from boswas_fluent import paint
 from .. import history
 from ..history import Graph, format_value
 
-# kind -> palette reference in the dark and in the light scheme
+# kind -> the colour role, or the palette family and its shades in the dark and in the light scheme
 SERIES = {
-    "cpu": ("azure.500", "azure.600"), "memory": ("orchid.500", "orchid.600"), "disk": ("mint.500", "mint.600"),
-    "net": ("sun.700", "sun.700"), "gpu": ("iris.500", "iris.600"), "battery": ("sky.500", "sky.600"),
+    "cpu": ("accent", "", ""), "memory": ("orchid", "500", "600"), "disk": ("sky", "500", "600"),
+    "net": ("sun", "700", "700"), "gpu": ("iris", "500", "600"), "battery": ("azure", "500", "600"),
 }
+# The hue a resource takes instead of its own when its own is the accent's (the accent is never the brand's green
+# then, so green is free), with its shades in the dark and in the light scheme.
+SPARE = ("green", "500", "600")
 _GRID_COLUMNS = 6            # samples between two vertical grid lines
 _GRID_ROWS = 4
 
 
+def series_reference(kind: str, theme=None) -> str:
+    """The colour of a resource as a token name: ``accent`` (the CPU) or a palette reference like ``orchid.500``."""
+    theme = theme or fluent.theme()
+    family, dark, light = SERIES.get(kind, SERIES["cpu"])
+    if not dark:
+        return family
+    if family == theme.accent and not theme.contrast:
+        family, dark, light = SPARE
+    return f"{family}.{dark if theme.is_dark else light}"
+
+
 def series_colour(kind: str, alpha: float = 1.0) -> QColor:
-    theme = fluent.theme()
-    dark, light = SERIES.get(kind, SERIES["cpu"])
-    colour = QColor(theme.color(dark if theme.is_dark else light))
+    colour = QColor(fluent.theme().color(series_reference(kind)))
     if alpha < 1.0:
         colour.setAlphaF(alpha)
     return colour
+
+
+def frame_radius(box: QRectF) -> float:
+    """The corner radius of a graph's frame: a control's (8), smaller for little graphs."""
+    return min(float(fluent.theme().radius("control")), min(box.width(), box.height()) / 5)
+
+
+def _rounded(box: QRectF, radius: float) -> QPainterPath:
+    path = QPainterPath()
+    path.addRoundedRect(box, radius, radius)
+    return path
+
+
+def _frame(painter: QPainter, box: QRectF, colour: QColor, radius: float) -> None:
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setPen(QPen(colour, 1))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
 
 
 def _paths(values, box: QRectF, top: float) -> tuple[QPainterPath, QPainterPath]:
@@ -77,10 +111,12 @@ def _paths(values, box: QRectF, top: float) -> tuple[QPainterPath, QPainterPath]
 
 def paint_series(painter: QPainter, box: QRectF, graph: Graph, kind: str, *, grid: bool = True, phase: int = 0,
                  width: float = 1.6) -> None:
-    """Frame, grid and series of ``graph`` inside ``box``."""
+    """Frame, grid and series of ``graph`` inside ``box``: a frame with round corners, nothing beyond it."""
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
     colour = series_colour(kind)
+    radius = frame_radius(box)
+    painter.setClipPath(_rounded(box, radius), Qt.ClipOperation.IntersectClip)
     if grid:
         faint = series_colour(kind, 0.16)        # hairlines as one-pixel fills: the cheapest way to draw them
         length = max((len(series.values) for series in graph.series), default=history.LENGTH)
@@ -94,7 +130,6 @@ def paint_series(painter: QPainter, box: QRectF, graph: Graph, kind: str, *, gri
         for row in range(1, _GRID_ROWS):
             painter.fillRect(QRectF(box.left(), round(box.top() + row * box.height() / _GRID_ROWS), box.width(), 1),
                              faint)
-    painter.setClipRect(box)
     top = graph.top()
     for number, series in enumerate(graph.series):
         line, area = _paths(series.values, box, top)
@@ -112,10 +147,7 @@ def paint_series(painter: QPainter, box: QRectF, graph: Graph, kind: str, *, gri
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(line)
     painter.setClipping(False)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-    painter.setPen(QPen(colour, 1))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawRect(QRectF(box.left() + 0.5, box.top() + 0.5, box.width() - 1, box.height() - 1))
+    _frame(painter, box, colour, radius)
     painter.restore()
 
 
@@ -123,8 +155,7 @@ def paint_mini(painter: QPainter, box: QRectF, graph: Graph | None, kind: str) -
     """The little graph of the list: frame and series, no grid."""
     if graph is None:
         painter.save()
-        painter.setPen(QPen(series_colour(kind), 1))
-        painter.drawRect(QRectF(box.left() + 0.5, box.top() + 0.5, box.width() - 1, box.height() - 1))
+        _frame(painter, box, series_colour(kind), frame_radius(box))
         painter.restore()
         return
     paint_series(painter, box, graph, kind, grid=False, width=1.2)
@@ -267,9 +298,13 @@ class CoreGrid(QWidget):
                     paint_series(painter, rect, Graph("", [history.Series("", values)]), "cpu", grid=False, width=1.2)
             return
         values = dict(self._values)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
         for number, rect in cells:
             level = max(0.0, min(1.0, values[number] / 100))
-            painter.fillRect(rect, series_colour("cpu", 0.10 + 0.80 * level))
+            radius = min(4.0, min(rect.width(), rect.height()) / 4)
+            painter.setBrush(series_colour("cpu", 0.10 + 0.80 * level))
+            painter.drawRoundedRect(rect, radius, radius)
 
 
 class CompositionBar(QWidget):
@@ -309,17 +344,17 @@ class CompositionBar(QWidget):
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-        for index, (_label, _size, rect) in enumerate(self.rects()):
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rects = self.rects()
+        for index, (_label, _size, rect) in enumerate(rects):
             alpha = self.ALPHAS[index] if index < len(self.ALPHAS) else 0.0
-            inner = rect.adjusted(1 if index else 0, 0, -1, 0)           # a gap between neighbours
+            inner = rect.adjusted(1 if index else 0, 0, -1 if index < len(rects) - 1 else 0, 0)   # a gap between
             if inner.width() < 1:
                 continue
-            if alpha:
-                painter.fillRect(inner, series_colour("memory", alpha))
+            radius = min(float(fluent.theme().radius("control")), inner.width() / 2, inner.height() / 2)
             painter.setPen(QPen(series_colour("memory"), 1))
-            painter.drawRect(QRectF(inner.left() + 0.5, inner.top() + 0.5, max(0.0, inner.width() - 1),
-                                    inner.height() - 1))
+            painter.setBrush(series_colour("memory", alpha) if alpha else Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(inner.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
 
 
 class Legend(QWidget):
@@ -350,10 +385,11 @@ class Legend(QWidget):
         for label, style, alpha in self._entries:
             if style == "fill":
                 swatch = QRectF(x, middle - 5, 14, 10)
-                if alpha:
-                    painter.fillRect(swatch, series_colour(self._kind, alpha))
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
                 painter.setPen(QPen(series_colour(self._kind), 1))
-                painter.drawRect(swatch.adjusted(0.5, 0.5, -0.5, -0.5))
+                painter.setBrush(series_colour(self._kind, alpha) if alpha else Qt.BrushStyle.NoBrush)
+                painter.drawRoundedRect(swatch.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
             else:
                 pen = QPen(series_colour(self._kind), 2)
                 if style == "dashed":
