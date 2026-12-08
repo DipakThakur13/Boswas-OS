@@ -276,6 +276,7 @@ impl Shell {
                     return;
                 }
                 self.st.windows = windows;
+                self.st.task_order = crate::taskbar::task_order(&self.st.apps, &self.st.config.taskbar, &self.st.windows, &self.st.task_order);
                 let live: Vec<u64> = self.st.windows.iter().map(|w| w.id).collect();
                 self.st.thumbnails.retain(|id, _| live.contains(id));
                 if let Some(preview) = self.st.preview.as_mut() {

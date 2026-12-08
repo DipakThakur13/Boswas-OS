@@ -654,6 +654,7 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
         config: if mode == Mode::Desktop { ShellConfig::load() } else { ShellConfig::default() },
         run_history: if mode == Mode::Desktop { RunHistory::load() } else { RunHistory::default() },
         windows: Vec::new(),
+        task_order: Vec::new(),
         workspace: 0,
         status: Status::read(false),
         sys: Sys::default(),

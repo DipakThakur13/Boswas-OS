@@ -71,8 +71,11 @@ pub struct Task {
 
 /// The buttons of the application group: the pinned applications in their
 /// order, then other applications with windows on this desktop (`None`: on
-/// any desktop).
-pub fn tasks(apps: &[App], pinned: &[String], windows: &[WindowInfo], workspace: Option<usize>) -> Vec<Task> {
+/// any desktop), in `order` (see [`task_order`]) and then in the order their
+/// first window opened. Giving an application the focus never moves its
+/// button: the compositor lists windows in stacking order, which changes with
+/// every click, so the list is put in opening order first (window ids grow).
+pub fn tasks(apps: &[App], pinned: &[String], windows: &[WindowInfo], workspace: Option<usize>, order: &[String]) -> Vec<Task> {
     let mut out: Vec<Task> = pinned
         .iter()
         .filter_map(|id| apps.iter().position(|a| &a.id == id))
@@ -87,7 +90,9 @@ pub fn tasks(apps: &[App], pinned: &[String], windows: &[WindowInfo], workspace:
             pinned: true,
         })
         .collect();
-    for window in windows.iter().filter(|w| workspace.is_none_or(|current| w.workspace == current) || w.urgent) {
+    let mut shown: Vec<&WindowInfo> = windows.iter().filter(|w| workspace.is_none_or(|current| w.workspace == current) || w.urgent).collect();
+    shown.sort_by_key(|w| w.id);
+    for window in shown {
         let owner = apps.iter().position(|a| a.owns_window(&window.app_id));
         let slot = out.iter().position(|t| match owner {
             Some(index) => t.app == Some(index),
@@ -122,7 +127,18 @@ pub fn tasks(apps: &[App], pinned: &[String], windows: &[WindowInfo], workspace:
         out[slot].active |= window.active;
         out[slot].attention |= window.urgent && !window.active;
     }
+    let first_unpinned = out.iter().position(|t| !t.pinned).unwrap_or(out.len());
+    out[first_unpinned..].sort_by_key(|t| order.iter().position(|id| *id == t.id).unwrap_or(usize::MAX));
     out
+}
+
+/// The order of the buttons of running applications that are not pinned, to
+/// keep from one window list to the next: the ones already there keep their
+/// places (wherever their windows are stacked), a new one goes at the end, a
+/// closed one leaves. Counted over every desktop, so switching desktops keeps
+/// it too.
+pub fn task_order(apps: &[App], pinned: &[String], windows: &[WindowInfo], previous: &[String]) -> Vec<String> {
+    tasks(apps, pinned, windows, None, previous).into_iter().filter(|t| !t.pinned).map(|t| t.id).collect()
 }
 
 /// The window a click on a task goes to: the only window, or the one after
@@ -876,7 +892,7 @@ mod tests {
             window(5, "firefox-esr", false, 0),
             urgent,
         ];
-        let list = tasks(&apps, &pinned, &windows, Some(0));
+        let list = tasks(&apps, &pinned, &windows, Some(0), &[]);
         assert_eq!(list.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["Files", "Firefox", "Terminal", "Window 3"]);
         assert!(list[0].pinned && list[0].windows.is_empty(), "the window on another desktop is not shown");
         assert_eq!(list[1].windows, [2, 5]);
@@ -885,23 +901,64 @@ mod tests {
         assert!(list[2].attention && !list[2].pinned);
         assert_eq!((list[3].app, list[3].id.as_str()), (None, "foot"));
         // Multitasking > "show windows of all desktops on the taskbar".
-        let all = tasks(&apps, &pinned, &windows, None);
+        let all = tasks(&apps, &pinned, &windows, None, &[]);
         assert_eq!(all[0].windows, [4], "the window on desktop 2 is there too");
         assert_eq!(all.len(), list.len());
+    }
+
+    #[test]
+    fn a_button_keeps_its_place_when_its_application_gets_the_focus() {
+        // The Dell G15 5520 (3.0~alpha1): Terminal was the last button; a
+        // click on Firefox raised it, the compositor listed its window last,
+        // and Firefox's button moved behind Terminal's.
+        let apps = vec![app("firefox-esr", "Firefox"), app("org.kde.konsole", "Terminal"), app("org.kde.dolphin", "Files")];
+        let names = |list: &[Task]| list.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        // Opened: Firefox (1), Terminal (2); stacked with Terminal on top.
+        let mut windows = vec![window(1, "firefox-esr", false, 0), window(2, "org.kde.konsole", true, 0)];
+        let mut order = task_order(&apps, &[], &windows, &[]);
+        assert_eq!(names(&tasks(&apps, &[], &windows, Some(0), &order)), ["Firefox", "Terminal"]);
+        // A click on Firefox raises it: the compositor now lists it last.
+        windows = vec![window(2, "org.kde.konsole", false, 0), window(1, "firefox-esr", true, 0)];
+        order = task_order(&apps, &[], &windows, &order);
+        assert_eq!(names(&tasks(&apps, &[], &windows, Some(0), &order)), ["Firefox", "Terminal"]);
+        // A second Firefox window, then the first one closes: Firefox's only
+        // window is now younger than Terminal's, and its button stays first.
+        windows = vec![window(2, "org.kde.konsole", false, 0), window(1, "firefox-esr", false, 0), window(7, "firefox-esr", true, 0)];
+        order = task_order(&apps, &[], &windows, &order);
+        windows.retain(|w| w.id != 1);
+        order = task_order(&apps, &[], &windows, &order);
+        assert_eq!(names(&tasks(&apps, &[], &windows, Some(0), &order)), ["Firefox", "Terminal"]);
+        // A new application goes at the end; a closed one leaves.
+        windows.push(window(9, "org.kde.dolphin", true, 0));
+        order = task_order(&apps, &[], &windows, &order);
+        assert_eq!(names(&tasks(&apps, &[], &windows, Some(0), &order)), ["Firefox", "Terminal", "Files"]);
+        windows.retain(|w| w.app_id != "org.kde.konsole");
+        order = task_order(&apps, &[], &windows, &order);
+        assert_eq!(order, ["firefox-esr", "org.kde.dolphin"]);
+        // Pinned applications keep the pinned order, before the others,
+        // whatever is focused.
+        let pinned = vec!["org.kde.dolphin".to_owned()];
+        assert_eq!(names(&tasks(&apps, &pinned, &windows, Some(0), &order)), ["Files", "Firefox"]);
+        // The order holds across desktops: Terminal on desktop 2 keeps its
+        // place while desktop 1 is shown.
+        let windows = vec![window(3, "org.kde.konsole", false, 1), window(1, "firefox-esr", false, 0), window(4, "org.kde.dolphin", true, 0)];
+        let order = task_order(&apps, &[], &windows, &["org.kde.dolphin".to_owned(), "org.kde.konsole".to_owned(), "firefox-esr".to_owned()]);
+        assert_eq!(order, ["org.kde.dolphin", "org.kde.konsole", "firefox-esr"]);
+        assert_eq!(names(&tasks(&apps, &[], &windows, Some(0), &order)), ["Files", "Firefox"]);
     }
 
     #[test]
     fn a_click_goes_to_the_only_window_or_cycles() {
         let apps = vec![app("firefox-esr", "Firefox")];
         let windows = vec![window(2, "firefox-esr", false, 0), window(5, "firefox-esr", true, 0), window(7, "firefox-esr", false, 0)];
-        let list = tasks(&apps, &[], &windows, Some(0));
+        let list = tasks(&apps, &[], &windows, Some(0), &[]);
         assert_eq!(click_target(&list[0], &windows), Some(7), "the window after the active one");
         let inactive: Vec<WindowInfo> = windows.iter().cloned().map(|mut w| { w.active = false; w }).collect();
         assert_eq!(click_target(&list[0], &inactive), Some(2));
         let single = vec![window(9, "firefox-esr", true, 0)];
-        let list = tasks(&apps, &[], &single, Some(0));
+        let list = tasks(&apps, &[], &single, Some(0), &[]);
         assert_eq!(click_target(&list[0], &single), Some(9), "the caller minimises an active single window");
-        let pinned = tasks(&apps, &["firefox-esr".to_owned()], &[], Some(0));
+        let pinned = tasks(&apps, &["firefox-esr".to_owned()], &[], Some(0), &[]);
         assert_eq!(click_target(&pinned[0], &[]), None);
     }
 

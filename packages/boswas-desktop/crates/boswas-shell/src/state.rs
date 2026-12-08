@@ -72,6 +72,9 @@ pub struct State {
     pub config: ShellConfig,
     pub run_history: RunHistory,
     pub windows: Vec<WindowInfo>,
+    /// The order of the taskbar's running, unpinned applications
+    /// ([`crate::taskbar::task_order`]): kept from one window list to the next.
+    pub task_order: Vec<String>,
     pub workspace: usize,
     pub status: Status,
     pub sys: Sys,
@@ -181,6 +184,7 @@ impl State {
             config: ShellConfig::default(),
             run_history: RunHistory::default(),
             windows: vec![window(1, "firefox-esr", true), window(2, "firefox-esr", false), window(3, "foot", false)],
+            task_order: Vec::new(),
             workspace: 0,
             status: Status {
                 time: "09:41".into(),
@@ -247,7 +251,7 @@ impl State {
     /// The buttons of the taskbar's application group.
     pub fn tasks(&self) -> Vec<crate::taskbar::Task> {
         let workspace = (!self.desktop.taskbar.all_desktops).then_some(self.workspace);
-        crate::taskbar::tasks(&self.apps, &self.config.taskbar, &self.windows, workspace)
+        crate::taskbar::tasks(&self.apps, &self.config.taskbar, &self.windows, workspace, &self.task_order)
     }
 
     /// The applications pinned to Start, as ids, in order.
