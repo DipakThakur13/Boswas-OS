@@ -93,6 +93,9 @@ EXECUTABLES = {
     "boswas-compat-manager": "/usr/bin/boswas-compat-manager",    # Windows applications
     "boswas-android": "/usr/bin/boswas-android",                  # Android runtime manager (boswas-android)
     "boswas-files": "/usr/bin/boswas-files",                      # Files (boswas-apps): browse a folder
+    "boswas-terminal": "/usr/bin/boswas-terminal",                # Boswas Terminal (boswas-apps): the Store's agent installers
+    "boswas-control-center": "/usr/bin/boswas-control-center",    # the Store opens settings in Control Center
+    "boswas-store": "/usr/bin/boswas-store",                      # Boswas Store (Settings > AI agents: Get AI Agents)
     "gio": "/usr/bin/gio",                                        # libglib2.0-bin: only `gio launch <entry>`
     "ip": "/usr/bin/ip",                                          # iproute2: only the JSON queries of IP_QUERIES
     "timedatectl": "/usr/bin/timedatectl",                        # systemd: time zone, NTP, clock (polkit)

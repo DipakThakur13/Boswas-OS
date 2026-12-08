@@ -150,8 +150,9 @@ rm -rf "$ctl"
 
 # Boswas Control Center (settings hub; Security, Software and Update Centers)
 cc_deb="$debs/boswas-control-center_${BOSWAS_VERSION_ID}_all.deb"
-check "Control Center: command and its four desktop entries shipped (no Install entry: live sessions only)" \
+check "Control Center and Boswas Store: commands and the four desktop entries shipped (no Install entry: live sessions only)" \
 	bash -c "grep -qE '^-rwxr-xr-x root/root .* \./usr/bin/boswas-control-center$' <\"\$1\" &&
+		grep -qE '^-rwxr-xr-x root/root .* \./usr/bin/boswas-store$' <\"\$1\" &&
 		for e in ControlCenter SecurityCenter SoftwareCenter UpdateCenter; do
 			grep -q \"\\./usr/share/applications/com.boswas.\$e.desktop$\" <\"\$1\" || exit 1; done &&
 		! grep -q 'InstallBoswasOS' <\"\$1\"" _ "$listing_file"
@@ -159,6 +160,13 @@ check "Control Center depends on PySide6, the CLI, the device agent and the bran
 	bash -c "d=\$(dpkg-deb -f '$cc_deb' Depends); for p in python3-pyside6.qtwidgets boswas-cli boswas-device-agent boswas-branding; do
 		grep -q \"\$p\" <<<\"\$d\" || exit 1; done
 		! dpkg-deb -f '$cc_deb' Depends Recommends | grep -qiE '(^|[ ,|:(])(libkf[0-9]|kde-cli-tools|systemsettings|plasma|kwin)'"
+check "Boswas Store is its own application: the Software Center entry starts boswas-store; its browser is recommended" \
+	bash -c "c=\$(mktemp -d) && dpkg-deb -x '$cc_deb' \"\$c\" &&
+		grep -qx 'Exec=boswas-store' \"\$c/usr/share/applications/com.boswas.SoftwareCenter.desktop\" &&
+		grep -qx 'Name=Boswas Store' \"\$c/usr/share/applications/com.boswas.SoftwareCenter.desktop\" &&
+		test -s \"\$c/usr/share/man/man1/boswas-store.1.gz\" &&
+		dpkg-deb -f '$cc_deb' Recommends | grep -q python3-pyside6.qtwebenginewidgets;
+		r=\$?; rm -rf \"\$c\"; exit \$r"
 check "Control Center recommends what its printers, scanners, security keys and web apps pages run (cups-pk-helper for printer administration; never cups-browsed)" \
 	bash -c "r=\$(dpkg-deb -f '$cc_deb' Recommends); for p in cups-client cups-bsd cups-pk-helper sane-utils opensc p11-kit chromium; do
 		grep -qE \"(^|[ ,])\$p([ ,(]|\$)\" <<<\"\$r\" || { echo \"\$p\"; exit 1; }; done

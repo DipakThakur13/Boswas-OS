@@ -1,0 +1,35 @@
+.TH BOSWAS-STORE 1 "December 2026" "Boswas OS 3.0~alpha1" "Boswas OS"
+.SH NAME
+boswas-store \- the app store of Boswas OS
+.SH SYNOPSIS
+.B boswas-store
+[\fB\-\-page\fR \fIPLACE\fR]
+.SH DESCRIPTION
+Boswas Store finds and installs applications, each the safe way for its kind:
+Debian packages from Debian's signed repositories (with the administrator's
+password), Flatpak apps from approved remotes, AppImages into your
+Applications folder, Android apps through Waydroid, Windows programs in their
+own sandbox (the Compatibility Manager), and AI coding agents with their
+makers' installers in Boswas Terminal, as you.
+.PP
+\fBDiscover\fR lists collections for developers, AI agents, students,
+security work and everyday use, and sets what AI agents may do on this device
+(\fBboswas agents\fR). \fBWeb\fR is a private browser that starts at
+DuckDuckGo; what it downloads is saved in \fI~/Downloads/Boswas Store\fR and
+offered for installation. \fBDownloads\fR lists those files and installs one
+with the tool that matches its content. A Debian package from a file is
+installed only after a warning that its origin is not verified.
+.PP
+Settings stay in Boswas Control Center. Starting the Store again shows the
+window that is open.
+.SH OPTIONS
+.TP
+\fB\-\-page\fR \fIPLACE\fR
+discover, applications, android, web or downloads.
+.SH FILES
+.TP
+\fI~/Downloads/Boswas Store\fR
+What the Store's browser downloaded.
+.SH SEE ALSO
+.BR boswas-control-center (1),
+.BR boswas (1)

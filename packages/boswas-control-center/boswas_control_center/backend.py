@@ -35,7 +35,7 @@ from boswas_agent.localapi import ApiClient, ApiError
 from . import (android, commands, device, filetypes, hardware, jobs, peripherals, probes, software, sysinfo,
                userfiles)
 from . import viewmodel as vm
-from .catalog import PROGRAM_IDS, PROGRAMS, Program
+from .catalog import PAGE_KEYS, PROGRAM_IDS, PROGRAMS, Program
 from .commands import CommandRunner, android_argv, argv, sysops_argv
 from .errors import CommandFailed, CommandUnavailable, Failed, ServiceRefused, ServiceUnavailable, Unavailable
 
@@ -449,6 +449,31 @@ class Backend:
         if kind.kind not in (filetypes.WINDOWS, filetypes.MSI):
             raise Failed(f"This file is not a Windows program ({kind.description}).")
         self._start(argv("boswas-compat-manager", "--install", kind.path))
+
+    # --- Boswas Store -------------------------------------------------------------------------------------------
+    def agents_access(self, level: str | None = None) -> str:
+        """`boswas agents` (what AI agents may do here), or `boswas agents LEVEL` to choose: its one-line answer."""
+        if level is not None and level not in ("off", "read", "admin"):
+            raise ValueError("level is off, read or admin")
+        command = argv("boswas", "agents", *((level,) if level else ()))
+        if not self.commands.available(command[0]):
+            raise CommandUnavailable("boswas")
+        result = self.commands.run(command, 30)
+        if result.code != 0:
+            raise Failed(result.stderr.strip()[-300:] or "boswas agents failed.")
+        return result.stdout.strip()
+
+    def open_in_terminal(self, words: list[str]) -> None:
+        """Boswas Terminal running `bash -lc SCRIPT` as the user, in plain view (the Store's agent installers)."""
+        if len(words) != 4 or words[:3] != ["--", "bash", "-lc"]:
+            raise ValueError("a terminal runs one visible bash script")
+        self._start(argv("boswas-terminal", *words))
+
+    def open_settings_page(self, page: str) -> None:
+        """Control Center at one of its pages (the Store keeps no settings)."""
+        if page not in PAGE_KEYS:
+            raise ValueError(f"unknown page {page!r}")
+        self._start(argv("boswas-control-center", "--page", page))
 
     # --- Android (boswas-android) ---------------------------------------------------------------------------
     def _android(self, words: tuple[str, ...], timeout: float) -> dict:

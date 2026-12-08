@@ -1,0 +1,10 @@
+#!/usr/bin/python3 -IB
+"""Boswas Store: the app store of Boswas OS. See boswas-store(1)."""
+
+import sys
+
+sys.path.insert(0, "/usr/lib/boswas/python")
+
+from boswas_control_center.ui.store_window import main  # noqa: E402
+
+sys.exit(main())

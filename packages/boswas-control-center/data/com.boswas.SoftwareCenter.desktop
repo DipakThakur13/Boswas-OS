@@ -1,11 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=Boswas Software Center
-GenericName=Installed Applications
-Comment=Find and open the applications installed on this device
-Exec=boswas-control-center --page applications
-Icon=boswas-software-center
+Name=Boswas Store
+GenericName=App Store
+Comment=Find and install apps: Linux, Flatpak, AppImage, Android, Windows and AI agents, or from the web
+Exec=boswas-store
+Icon=boswas-store
 Terminal=false
 StartupNotify=true
-Categories=System;Qt;
-Keywords=applications;apps;software;programs;Windows applications;default applications;autostart;
+StartupWMClass=com.boswas.SoftwareCenter
+Categories=System;PackageManager;Qt;
+Keywords=store;app store;applications;apps;software;install;programs;Windows applications;Android;AI;agents;developer;security;students;

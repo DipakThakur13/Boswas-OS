@@ -1041,6 +1041,39 @@ def install_web_app(environ, app_id: str, name: str, url: str, icon=None):
                           icon_value)
 
 
+def store_downloads(environ, create: bool = True) -> str | None:
+    """Boswas Store's download folder, ~/Downloads/Boswas Store (made 0700 when missing, never through a link); None
+    when it is missing and not ``create``."""
+    from . import storefront
+    home = environ.get("HOME") or os.path.expanduser("~")
+    folder = _open_below(home, list(storefront.DOWNLOADS), create=create)
+    if folder is None:
+        return None
+    os.close(folder)
+    return storefront.downloads_dir(environ)
+
+
+def remove_store_download(environ, path: str) -> None:
+    """Delete one file the Store downloaded: a regular file directly in its download folder, never a link."""
+    from . import storefront
+    folder_path = storefront.downloads_dir(environ)
+    name = os.path.basename(path)
+    if os.path.dirname(os.path.abspath(path)) != folder_path or name in ("", ".", ".."):
+        raise UserFileError(f"{path} is not in {folder_path}.")
+    home = environ.get("HOME") or os.path.expanduser("~")
+    folder = _open_below(home, list(storefront.DOWNLOADS), create=False)
+    if folder is None:
+        raise UserFileError(f"{folder_path} does not exist.")
+    try:
+        if _kind(name, folder) != "file":
+            raise UserFileError(f"{name} is not a downloaded file.")
+        os.unlink(name, dir_fd=folder)
+    except OSError as exc:
+        raise UserFileError(f"{name} could not be deleted ({_reason(exc)}).") from None
+    finally:
+        os.close(folder)
+
+
 def remove_web_app(environ, app_id: str) -> None:
     """Delete a web app's desktop entry and its profile (cookies, sign-in, cache): never through a link."""
     from . import webapps

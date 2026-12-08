@@ -25,6 +25,7 @@ Depends: python3 (>= 3.11),
          xkb-data,
          ${misc:Depends}
 Recommends: boswas-desktop,
+            python3-pyside6.qtwebenginewidgets,
             boswas-apps,
             fontconfig,
             accountsservice,

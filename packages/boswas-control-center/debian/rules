@@ -20,6 +20,7 @@ endif
 
 override_dh_auto_install:
 	install -D -m 0755 bin/boswas-control-center $(PKG)/usr/bin/boswas-control-center
+	install -D -m 0755 bin/boswas-store $(PKG)/usr/bin/boswas-store
 	install -d -m 0755 $(PYDIR) $(PYDIR)/ui $(PYDIR)/ui/settings $(APPS)
 	install -m 0644 boswas_control_center/*.py $(PYDIR)/
 	install -m 0644 boswas_control_center/ui/*.py $(PYDIR)/ui/

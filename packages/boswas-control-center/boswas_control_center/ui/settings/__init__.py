@@ -48,7 +48,7 @@ log = logging.getLogger("boswas_control_center.settings")
 MODULES = ("connectivity", "sound_power", "accounts", "system", "display", "input", "personalize", "maintenance",
            "cleanup", "peripherals", "netadmin", "fonts", "apps", "permissions", "updates", "colors", "taskbar",
            "multitasking", "notifications", "accessibility", "clipboard", "workaccess", "printing",
-           "securitykeys", "webapps", "deviceencryption", "shortcuts", "x11apps")
+           "securitykeys", "webapps", "deviceencryption", "shortcuts", "x11apps", "agents")
 
 _sections: list[type] | None = None
 _problems: dict[str, str] = {}
@@ -56,7 +56,9 @@ _problems: dict[str, str] = {}
 
 def _import(name: str):
     """The module ``name`` of this package (each import is written out: nothing is imported by a computed name)."""
-    if name == "connectivity":
+    if name == "agents":
+        from . import agents as module
+    elif name == "connectivity":
         from . import connectivity as module
     elif name == "sound_power":
         from . import sound_power as module

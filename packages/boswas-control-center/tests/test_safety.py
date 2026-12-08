@@ -46,7 +46,7 @@ from boswas_control_center import backend, catalog, commands, jobs, servicebridg
 
 PACKAGE = Path(__file__).resolve().parents[1]
 CODE = sorted(p for p in (PACKAGE / "boswas_control_center").rglob("*.py") if "__pycache__" not in p.parts)
-SCRIPTS = [PACKAGE / "bin" / "boswas-control-center"]
+SCRIPTS = [PACKAGE / "bin" / "boswas-control-center", PACKAGE / "bin" / "boswas-store"]
 ALL = CODE + SCRIPTS
 DATA = sorted((PACKAGE / "data").iterdir())
 SHIPPED = ALL + DATA + [PACKAGE / "man" / "boswas-control-center.1"]
@@ -60,6 +60,8 @@ QT_MODULES: tuple[str, ...] = ()
 EXPECTED_EXECUTABLES = {
     "boswas": "/usr/bin/boswas", "boswas-preset": "/usr/bin/boswas-preset",
     "boswas-compat-manager": "/usr/bin/boswas-compat-manager", "boswas-files": "/usr/bin/boswas-files",
+    "boswas-terminal": "/usr/bin/boswas-terminal", "boswas-control-center": "/usr/bin/boswas-control-center",
+    "boswas-store": "/usr/bin/boswas-store",
     "gio": "/usr/bin/gio", "ip": "/usr/bin/ip", "timedatectl": "/usr/bin/timedatectl",
     "localectl": "/usr/bin/localectl", "locale": "/usr/bin/locale", "busctl": "/usr/bin/busctl",
     "passwd": "/usr/bin/passwd",
@@ -669,9 +671,8 @@ class DataTest(unittest.TestCase):
                                                  "boswas-control-center"),
             "com.boswas.SecurityCenter.desktop": ("Boswas Security Center", "boswas-control-center --page security",
                                                   "boswas-security-center"),
-            "com.boswas.SoftwareCenter.desktop": ("Boswas Software Center",
-                                                  "boswas-control-center --page applications",
-                                                  "boswas-software-center"),
+            # Boswas Store, an application of its own (the entry keeps the Software Center's id: pins carry over).
+            "com.boswas.SoftwareCenter.desktop": ("Boswas Store", "boswas-store", "boswas-store"),
             "com.boswas.UpdateCenter.desktop": ("Boswas Update Center", "boswas-control-center --page updates",
                                                 "boswas-update-center"),
             "com.boswas.DeviceEncryption.desktop": ("Device encryption",
