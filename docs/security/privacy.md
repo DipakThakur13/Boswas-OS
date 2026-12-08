@@ -182,7 +182,15 @@ it when it starts.
 - **Web apps** (ADR-0067): each installed web app has its own Chromium
   profile (`~/.local/share/boswas/web-apps/ID`), with its own cookies
   and sign-in, removed with the app. The managed Chromium policy turns
-  browser sign-in, sync and usage statistics off.
+  browser sign-in, sync and usage statistics off. When the user installs
+  a web app, Control Center asks that website for the icon it publishes
+  (ADR-0074): its page at the web app's address, its manifest and at most
+  eight icon files, over https, with no cookie or sign-in and a generic
+  user agent (`BoswasWebApps/1`), as a browser does when it installs a
+  site as an app; the website sees one visit from the device's address.
+  The icon is kept as `~/.local/share/boswas/web-app-icons/ID.png` (or
+  `.svg`) and removed with the app. Nothing is asked for when the page
+  only lists the suggestions.
 - **The Boswas applications** keep their settings and state in the
   user's home, under `~/.config/<application id>/` and
   `~/.local/state/<application id>/` (for example

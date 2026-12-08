@@ -16,6 +16,10 @@ entry's StartupWMClass, so the taskbar puts the window under the entry. Nothing 
 user asking: Control Center lists suggestions (SUGGESTIONS) and installs one when the user clicks Install.
 Uninstalling removes the entry and the profile (userfiles.install_web_app() and remove_web_app() write).
 
+The entry's icon is the one the website publishes, asked for when the user installs it (webicon.py) and kept as
+<data>/boswas/web-app-icons/<id>.png or .svg; Icon= names that file. Without one (no network, no icon that can
+be used) Icon= is Boswas's own boswas-web-app. Boswas OS itself ships no company's logo (ADR-0067, ADR-0074).
+
 Addresses are https only, of a public-looking host name (no user name or password in them, no IP address
 literals, no spaces or quotes), at most 512 characters; they are quoted for the Exec line as the Desktop
 Entry Specification says.
@@ -32,6 +36,8 @@ APPLICATIONS_DIR = ".local/share/applications"            # below the home direc
 PROFILES_DIR = ".local/share/boswas/web-apps"             # below the home directory
 CHROMIUM = "/usr/bin/chromium"
 ICON = "boswas-web-app"
+ICONS_DIR = ".local/share/boswas/web-app-icons"           # below the home directory
+ICON_SUFFIXES = (".png", ".svg")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 HOST_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 NAME_MAX = 60
@@ -53,7 +59,8 @@ class Suggestion:
 
 
 # Services people sign in to; installed only when the user clicks Install. Product names name the service the
-# user connects to; no logo of theirs is used (the entries show the Boswas web-app icon).
+# user connects to; no logo of theirs ships with Boswas OS: the suggestions show the Boswas web-app icon, and an
+# installed web app the icon its website publishes (webicon.py).
 SUGGESTIONS = (
     Suggestion("outlook", "Outlook (web)", "https://outlook.office.com/mail/",
                "Mail and calendar of Microsoft 365 and Exchange Online", "Microsoft 365"),
@@ -155,10 +162,22 @@ def exec_line(app_id: str, url: str, profile: str) -> str:
                      _quote(f"--class={ENTRY_PREFIX}{app_id}"), "--no-first-run", "--no-default-browser-check"])
 
 
-def desktop_entry(app_id: str, name: str, url: str, profile: str) -> str:
+def check_icon(icon: str) -> str:
+    """Icon= of a web app: boswas-web-app, or the absolute path of a PNG or SVG file that a desktop entry can
+    hold without escapes."""
+    if icon == ICON:
+        return icon
+    if (isinstance(icon, str) and icon.startswith("/") and icon.endswith(ICON_SUFFIXES) and len(icon) <= 1024
+            and icon.isprintable() and not any(ch in icon for ch in "\"'`$\\%;")):
+        return icon
+    raise ValueError("not a web app icon")
+
+
+def desktop_entry(app_id: str, name: str, url: str, profile: str, icon: str = ICON) -> str:
     """The text of a web app's desktop entry."""
     name = check_name(name)
     url = check_url(url)
+    icon = check_icon(icon)
     host = urllib.parse.urlsplit(url).hostname
     return "\n".join([
         "[Desktop Entry]",
@@ -167,7 +186,7 @@ def desktop_entry(app_id: str, name: str, url: str, profile: str) -> str:
         f"Name={name}",
         f"Comment=Web app: {host}",
         f"Exec={exec_line(app_id, url, profile)}",
-        f"Icon={ICON}",
+        f"Icon={icon}",
         "Terminal=false",
         "StartupNotify=true",
         f"StartupWMClass={window_class(url)}",
@@ -185,6 +204,7 @@ class WebApp:
     name: str
     url: str
     entry: str                 # the desktop entry's file name
+    icon: str = ICON           # boswas-web-app, or the file of the icon the website published
 
 
 def parse_entry(app_id: str, text: str) -> WebApp | None:
@@ -208,7 +228,11 @@ def parse_entry(app_id: str, text: str) -> WebApp | None:
         name = check_name(keys.get("Name", ""))
     except ValueError:
         return None
-    return WebApp(app_id, name, url, entry_name(app_id))
+    try:
+        icon = check_icon(keys.get("Icon", ICON))
+    except ValueError:
+        icon = ICON
+    return WebApp(app_id, name, url, entry_name(app_id), icon)
 
 
 def id_of_entry(file_name: str) -> str:

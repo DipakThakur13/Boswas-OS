@@ -10,7 +10,9 @@ Page "web-apps":
              clicks Install. Each web app gets its own window, its own entry in
              Start and on the taskbar, and its own sign-in. Camera, microphone
              and screen sharing in meetings go through the desktop's portal,
-             which asks first.
+             which asks first. Installing asks the website for the icon it
+             publishes (webicon.py), which Start, the taskbar and this list
+             show; without one the web app has the Boswas web-app icon.
 
 Without Chromium (/usr/bin/chromium) the page says so and installs nothing.
 """
@@ -20,13 +22,31 @@ from __future__ import annotations
 import os
 
 import boswas_fluent as fluent
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QWidget
 
-from ... import commands, userfiles, webapps
+from ... import commands, userfiles, webapps, webicon
 from ...errors import CommandFailed, CommandUnavailable, Failed, user_message
 from . import context
 from .system import FilesSection
 from .widgets import RowList, ask
+
+
+def app_icon(app: webapps.WebApp) -> QIcon:
+    """The icon the website published, kept when the web app was installed; else the Boswas web-app icon."""
+    if app.icon != webapps.ICON and os.path.isfile(app.icon):
+        icon = QIcon(app.icon)
+        if not icon.isNull():
+            return icon
+    return fluent.icon(webapps.ICON, "web-browser")
+
+
+def find_icon(url: str):
+    """webicon.find_icon(), and None for anything it did not foresee: a web app is never refused for its icon."""
+    try:
+        return webicon.find_icon(url)
+    except Exception:                  # noqa: BLE001 - the icon is a nicety; the installation goes on without it
+        return None
 
 
 class WebAppsSection(FilesSection):
@@ -107,6 +127,9 @@ class WebAppsSection(FilesSection):
 
         def update(app_id: str, card: fluent.SettingsCard) -> None:
             app = by_id[app_id]
+            if getattr(card, "icon_source", None) != app.icon:
+                card.icon_source = app.icon
+                card.set_icon(app_icon(app))
             card.set_title(app.name)
             card.set_description(app.url)
             card.open_button.setAccessibleName(f"Open {app.name}")
@@ -155,8 +178,9 @@ class WebAppsSection(FilesSection):
                 raise Failed(str(exc)) from None
             if any(app.url == clean_url for app in userfiles.list_web_apps(environ)):
                 raise Failed(f"{clean_url} is installed already.")
+            icon = find_icon(clean_url)            # this runs on the worker thread: the page stays usable
             try:
-                userfiles.install_web_app(environ, webapps.make_id(clean_name, taken), clean_name, clean_url)
+                userfiles.install_web_app(environ, webapps.make_id(clean_name, taken), clean_name, clean_url, icon)
             except userfiles.UserFileError as exc:
                 raise Failed(str(exc)) from None
 

@@ -44,6 +44,7 @@ if PYSIDE:
     from boswas_control_center import commands
     from boswas_control_center import compositorconfig as cc
     from boswas_control_center import servicebridge as sb
+    from boswas_control_center import webicon
     from boswas_control_center.commands import EXECUTABLES as E
     from boswas_control_center.ui import bridgeclient
     from boswas_control_center.ui.main_window import MainWindow
@@ -507,17 +508,37 @@ class WebAppsTest(PageCase):
         self.assertEqual(section.list.keys(), [])
         self.assertFalse(section.empty.isHidden())
         self.assertEqual(section.suggested.keys()[:3], ["outlook", "teams", "word"])
+        # The website publishes its icon in its manifest (ADR-0074); a stand-in answers for it.
+        icon = webicon._png_rgba(64, 64, [bytes((70, 71, 200, 255)) * 64] * 64)
+        self.rig.websites.update({
+            "https://teams.microsoft.com/": ("https://teams.microsoft.com/", "text/html",
+                                             b'<link rel="manifest" href="/manifest.json">'),
+            "https://teams.microsoft.com/manifest.json": ("https://teams.microsoft.com/manifest.json",
+                                                          "application/json",
+                                                          b'{"icons": [{"src": "/i/64.png", "sizes": "64x64"}]}'),
+            "https://teams.microsoft.com/i/64.png": ("https://teams.microsoft.com/i/64.png", "image/png", icon),
+        })
         section.suggested.row("teams").control().click()
         self.settle(w)
         entry = self.home / ".local/share/applications/com.boswas.WebApp.teams-web.desktop"
         self.assertTrue(entry.is_file())
+        kept = self.home / ".local/share/boswas/web-app-icons/teams-web.png"
+        self.assertEqual(kept.read_bytes(), icon)
+        self.assertEqual(self.rig.web_requests, ["https://teams.microsoft.com/",
+                                                 "https://teams.microsoft.com/manifest.json",
+                                                 "https://teams.microsoft.com/i/64.png"])
         text = entry.read_text(encoding="utf-8")
+        self.assertIn(f"Icon={kept}\n", text)
         self.assertIn('Exec=/usr/bin/chromium "--app=https://teams.microsoft.com/"', text)
         self.assertIn("StartupWMClass=chrome-teams.microsoft.com__-Default", text)
         self.assertTrue((self.home / ".local/share/boswas/web-apps/teams-web").is_dir())
         section.reload()
         self.settle(w)
         self.assertEqual(section.list.keys(), ["teams-web"])
+        shown = section.list.row("teams-web").icon_widget
+        self.assertFalse(shown.icon().isNull())
+        self.assertEqual(shown.icon().pixmap(16, 16).toImage().pixelColor(8, 8).name(), "#4647c8",
+                         "the website's icon, not the Boswas one")
         self.assertEqual(section.suggested.row("teams").control().text(), "Installed")
         self.assertFalse(section.suggested.row("teams").control().isEnabled())
         section.list.row("teams-web").open_button.click()
@@ -533,6 +554,19 @@ class WebAppsTest(PageCase):
         self.assertEqual(self.questions[-1][0], "Uninstall Teams (web)?")
         self.assertFalse(entry.exists())
         self.assertFalse((self.home / ".local/share/boswas/web-apps/teams-web").exists())
+        self.assertFalse(kept.exists())
+
+    def test_offline_the_boswas_icon(self):
+        w = self.window()
+        section = self.section(w, "web-apps", "web-apps")
+        section.suggested.row("gmail").control().click()
+        self.settle(w)
+        entry = self.home / ".local/share/applications/com.boswas.WebApp.gmail.desktop"
+        self.assertIn("Icon=boswas-web-app\n", entry.read_text(encoding="utf-8"))
+        self.assertEqual(self.rig.web_requests, ["https://mail.google.com/", "https://mail.google.com/favicon.ico"])
+        section.reload()
+        self.settle(w)
+        self.assertFalse(section.list.row("gmail").icon_widget.icon().isNull())
 
     def test_without_chromium(self):
         os.unlink(self.rig.root / "usr/bin/chromium")

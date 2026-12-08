@@ -111,7 +111,7 @@ Verification status of the native desktop
 
 ### Fixed
 - **Programs that draw their own title bar showed a close button only**
-  (Chromium on the same laptop): Chromium and its web apps, Firefox,
+  ([ADR-0074](docs/architecture/decisions.md#adr-0074-the-first-run-on-a-laptop-the-reports-owner-every-title-bars-buttons-web-apps-own-icons)) (Chromium on the same laptop): Chromium and its web apps, Firefox,
   Thunderbird, LibreOffice, Electron and GTK programs take the buttons from
   `org.gnome.desktop.wm.preferences` `button-layout`, which Debian 13
   leaves at GNOME's `appmenu:close`. `boswas-desktop` installs a schema
@@ -122,7 +122,7 @@ Verification status of the native desktop
   for the person at every start, with the colour scheme, so a value left
   in their settings does not take the buttons away. The compositor
   already offered minimize, maximize and fullscreen to every window.
-- **`sudo boswas hwreport -o DIR` left the report to root** (found on the
+- **`sudo boswas hwreport -o DIR` left the report to root** ([ADR-0074](docs/architecture/decisions.md#adr-0074-the-first-run-on-a-laptop-the-reports-owner-every-title-bars-buttons-web-apps-own-icons)) (found on the
   first run on a laptop, a Dell G15 5520, 2026-12-08, Live USB of build
   `BOS-3.0~alpha1-20261207T141203Z`): with `-o ~/boswas-report` the
   directory and the three files were root's, 0700 and 0600, so the person
@@ -1086,6 +1086,22 @@ Verification status of the native desktop
   instead of being deleted.
 
 ### Changed
+- **Web apps show their website's own icon** ([ADR-0074](docs/architecture/decisions.md#adr-0074-the-first-run-on-a-laptop-the-reports-owner-every-title-bars-buttons-web-apps-own-icons)):
+  every web app showed the Boswas web-app icon in Start, on the taskbar
+  and in Control Center (seen on the Dell G15 5520). When the user
+  installs one, Control Center now asks the website for the icon it
+  publishes, as a browser does when it installs a site as an app: the
+  icons of its web app manifest, its touch icon, its page icons, then the
+  web app host's `/favicon.ico` (only that when the address leads to a
+  sign-in page on another host). https only, no cookie, size limits, at
+  most eight icon files and 20 seconds. A PNG is kept as sent, an ICO's
+  largest image is converted to PNG in plain Python (checked pixel for
+  pixel against Pillow), an SVG only without script or outside
+  references; the file is `~/.local/share/boswas/web-app-icons/ID.png`
+  or `.svg`, named by the entry's `Icon=`, and removed with the web app.
+  Offline, or without a usable icon, the Boswas icon as before. Boswas OS
+  still ships no vendor's logo; the suggestions keep the Boswas icon, and
+  web apps installed before keep it until they are installed again.
 - **The image build** ([ADR-0072](docs/architecture/decisions.md#adr-0072-the-real-image-built-from-debian-13s-mirrors-booted-with-secure-boot-and-a-tpm-installed-with-disk-encryption-and-a-hardware-certification-kit)): `build.sh` moves the ISO out of the
   work tree instead of copying it (unless `--keep-work`), and the image
   check also requires CUPS, avahi, SSSD, realmd, Orca, speech-dispatcher,

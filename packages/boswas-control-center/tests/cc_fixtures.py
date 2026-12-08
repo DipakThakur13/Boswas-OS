@@ -846,12 +846,22 @@ def use_rig_for_settings(rig):
 
     Returns a function that puts the real ones back (for addCleanup).
     """
+    from boswas_control_center import webicon
     from boswas_control_center.ui.settings import context
-    saved = (context.environ, context.runner, context.root)
+    saved = (context.environ, context.runner, context.root, webicon.fetch)
     context.environ = lambda: rig.environ
     context.runner = lambda: rig.commands
     context.root = str(rig.root)
+    # No test reaches the network: websites (a web app's icon) answer from rig.websites, {url: (final url,
+    # content type, body)}; every address asked for is recorded in rig.web_requests.
+    rig.websites, rig.web_requests = {}, []
+
+    def offline(url, limit, timeout):
+        rig.web_requests.append(url)
+        answer = rig.websites.get(url)
+        return webicon.Answer(*answer) if answer is not None and len(answer[2]) <= limit else None
+    webicon.fetch = offline
 
     def restore():
-        context.environ, context.runner, context.root = saved
+        context.environ, context.runner, context.root, webicon.fetch = saved
     return restore

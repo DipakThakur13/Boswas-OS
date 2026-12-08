@@ -5215,7 +5215,10 @@ without thinking should work.
   on `libglib2.0-bin` (the `gsettings` program), `dconf-gsettings-backend`
   (so that the values are stored and seen by other programs) and
   `gsettings-desktop-schemas` (the schema); the package stage checks the
-  three.
+  three. *(Changed by ADR-0074: with them the shell writes
+  `org.gnome.desktop.wm.preferences` `button-layout`,
+  `:minimize,maximize,close`, and `boswas-desktop` makes it the default
+  with a schema override.)*
 - **`[keyboard] numlock`.** Num Lock is set when the session starts and
   whenever the setting changes; a reload that leaves the setting as it
   was keeps Num Lock as the user left it. The compositor presses and
@@ -6596,7 +6599,10 @@ for, and nothing on the image opened an office document.
   IP address, no user name or password, no characters a desktop entry or
   a shell would read specially); uninstalling removes the entry and the
   profile without following links. The icon is Boswas's own
-  `boswas-web-app`, never a vendor's logo.
+  `boswas-web-app`, never a vendor's logo. *(Changed by ADR-0074: an
+  installed web app shows the icon its website publishes, asked for when
+  the user installs it and kept in the user's data folder; Boswas OS still
+  ships no vendor's logo, and the suggestions keep the Boswas icon.)*
 - **Windows applications: a compatibility report kit** (`boswas-compat`,
   `boswas-compat-report`): for each installer the person tests (their top
   20 applications, say), it inspects it, installs it into a fresh sandbox
@@ -8243,7 +8249,9 @@ whether a given laptop model works, short of trying everything by hand.
     with `--json`. With `-o DIR` it is three new files (JSON, Markdown,
     HTML) named after the model and the time, mode 0600, created with
     `O_EXCL|O_NOFOLLOW` in a directory made 0700 if missing; a directory
-    that is a symbolic link is refused.
+    that is a symbolic link is refused. *(Changed by ADR-0074: run through
+    `sudo`, the files and the directories it makes belong to the person
+    who ran `sudo`.)*
   - **Private by default:** never a host name, user name, network name or
     IP address; serial numbers, MAC addresses and the system UUID only
     with `--include-serials`. Text read from devices and firmware is
@@ -8686,3 +8694,162 @@ program crashes the same way under emulation (then: `QT_NO_CPU_FEATURE`
 in `boswas-session` under QEMU, or KVM for the boot tests), a computer's
 display has no driver in its installed initramfs, or the owner decides
 about the microcode.
+
+## ADR-0074 The first run on a laptop: the report's owner, every title bar's buttons, web apps' own icons
+
+Changes ADR-0062 (the shell also writes the title bar's buttons),
+ADR-0067 (an installed web app's icon) and ADR-0072 (`boswas hwreport
+-o` under `sudo`). 2026-12-08. **No image has been built with these
+fixes.**
+
+**Context.** An image built after ADR-0073's fixes,
+`BOS-3.0~alpha1-20261207T141203Z` (Debian 13.8, kernel 6.12.121), ran
+for the first time on a laptop: a Dell G15 5520, the tester's own, from
+the Live USB with Secure Boot on. The live desktop came up; Chromium,
+Control Center and the terminal ran; `boswas info` reported the build and
+`COMPLIANT_WITH_WARNINGS` (11 pass, 1 warning); the welcome text said the
+device agent was `DEGRADED` (its reason not yet known);
+`sudo boswas hwreport --checklist` found 0 blockers and 2 findings, and
+the tester passed seven of the twelve manual checks (keyboard backlight,
+brightness, volume, airplane mode, the other function keys, the touchpad,
+the lid) and skipped five (the microphone mute key, speakers and
+headphones, the microphone, the camera, an external monitor). Three
+things were wrong:
+
+1. `sudo boswas hwreport --checklist -o ~/boswas-report` made the
+   directory and the three files root's, 0700 and 0600: the tester could
+   neither open the report nor write `displays.md` beside it, the test
+   plan's next step ("Permission denied").
+2. Chromium's own title bar had a close button only. Chromium and its web
+   apps, Firefox, Thunderbird, LibreOffice, Electron and GTK programs draw
+   their own title bar and take its buttons from
+   `org.gnome.desktop.wm.preferences` `button-layout`, through the
+   settings portal or GSettings; Debian 13 leaves it at GNOME's
+   `appmenu:close`. The compositor was not the cause: Smithay's
+   xdg-shell offers fullscreen, maximize, minimize and the window menu to
+   every window, the compositor handles the requests, and its own frames
+   (Qt programs, X11 programs) draw all three buttons.
+3. Every web app showed the Boswas web-app icon (in Start, on the
+   taskbar, in Control Center), as ADR-0067 decided; the tester asked for
+   each web app's own icon.
+
+**Decision.**
+
+- **The report belongs to the person who ran `sudo`**
+  (`packages/boswas-cli/boswas_cli/hwreport.py`). Run as root with sudo's
+  `SUDO_UID` and `SUDO_GID` (a uid above 0), `write_files()` gives the
+  three files and every directory it made to that user; a directory that
+  was there before keeps its owner. The files are written through the
+  opened directory (`O_NOFOLLOW`, `dir_fd`), and the directories are
+  handed over after them, one component at a time from the first that
+  existed, never through a link. A file system without owners (a FAT
+  stick, where the mount decides) refuses `fchown`; the report is
+  written all the same.
+- **Minimize, maximize and close in every title bar.** `boswas-desktop`
+  installs `/usr/share/glib-2.0/schemas/90_boswas-desktop.gschema.override`
+  with `button-layout=':minimize,maximize,close'` (GLib's trigger compiles
+  it), and the shell writes the same value with the colour scheme
+  (ADR-0062) at every start, only when it differs, so a value left in the
+  person's dconf database does not take the buttons away. The shell's
+  GSettings writer now names each key's schema. The package stage checks
+  the installed override and, where the system has the schemas, compiles
+  it with `--strict` and reads the key back.
+- **Web apps' own icons** (`boswas_control_center/webicon.py`, plain
+  Python, no Qt). When the user installs a web app, the page's worker
+  thread asks the website for the icon it publishes, as a browser does
+  when it installs a site as an app: the page at the web app's address
+  (1 MiB at most), the icons of its manifest whose purpose includes
+  `any`, its `apple-touch-icon` and its `icon` links, large ones
+  (96 pixels or more) first, by where they were found and nearest 256;
+  then `/favicon.ico` of the web app's host. When the address leads to
+  another host (a sign-in page), only that favicon is asked for: the
+  sign-in page's icon is the sign-in provider's. Every address is https
+  on port 443 of a host name `webapps.check_url()` accepts, redirects
+  included (at most 5); no cookie; each answer has a size limit and at
+  most 10 seconds; at most eight icon files and 20 seconds in all. A PNG
+  of 32 to 1024 pixels on its longer side (at least half that on the
+  other) is kept as sent; an ICO gives its largest image, a PNG inside it
+  as it is or a 24- or 32-bit bitmap converted to PNG (transparency from
+  the alpha channel, else from the AND mask); an SVG only when it parses
+  with an `<svg>` root and holds no document type, script, foreign
+  object, style import or reference outside itself. JPEG, GIF and WebP
+  are passed over. `userfiles.install_web_app()` keeps the icon as
+  `<data>/boswas/web-app-icons/ID.png` or `.svg` (0644, never through a
+  link) before it writes the entry, whose `Icon=` names the file;
+  `webapps.check_icon()` allows only `boswas-web-app` or an absolute
+  PNG or SVG path without characters a desktop entry reads specially.
+  Any failure leaves `Icon=boswas-web-app`: a web app is never refused
+  for its icon. Uninstalling removes the icon. Control Center's list
+  shows the kept icon. The suggestions keep the Boswas icon: nothing is
+  asked of any website before the user installs.
+
+**Alternatives rejected.**
+
+- Shipping the suggestions' logos: other companies' marks in the image,
+  which ADR-0067 kept out, and they change without notice.
+- Taking the icon from the web app's Chromium profile after the first
+  sign-in (Chromium's favicon database): 16 and 32 pixel images, and only
+  after the first use.
+- Letting Chromium install the site as its own web app: Chromium's own
+  entries, icons and profile layout, in place of ADR-0067's profile per
+  web app and the entry the taskbar matches.
+- Decoding the images with Qt on the worker thread: the three formats
+  worth keeping are read in plain Python, which keeps the backend free of
+  Qt, lets the shell and Qt draw the file as any icon, and tests without
+  a display.
+- Only the schema override, without the shell writing the key: a value
+  left in the person's settings by an earlier desktop would keep a close
+  button only. Locking the key in dconf: more than the problem needs.
+- Chromium's "Use system title bar and borders" (the compositor's frame
+  for Chromium): a preference of each profile, with no policy to set it,
+  and every web app has a profile of its own.
+
+**Consequences.**
+
+- The laptop still runs an image without these fixes; they need a rebuilt
+  image.
+- Installing a web app visits its website once (privacy.md); offline the
+  installation waits until the name lookup fails, at most 20 seconds.
+- Web apps installed before keep the Boswas icon until they are
+  installed again.
+- For services whose address leads to a sign-in page on another host
+  (Outlook, Word, Excel and PowerPoint on the web, OneDrive and Gmail
+  probably do), the icon is the web app host's `/favicon.ico`: often
+  32 pixels, and for some a company's general icon rather than the
+  product's. What each of the eleven suggestions gives has not been seen:
+  the build environment cannot reach those services.
+
+**Verification.**
+
+- **Verified in the development sandbox:** the CLI suite (77, five new
+  tests for the owner of the report) and a run as root with `SUDO_UID`
+  and `SUDO_GID` set (the directory made and the files uid 1000, the
+  directory that existed root's); the shell's suite (290, 9 ignored; two
+  new tests: the buttons are written and agree with the override); the
+  override compiled with Debian 13's `gsettings-desktop-schemas` 48.0-1
+  and `glib-compile-schemas --strict` (`':minimize,maximize,close'`
+  with it, `'appmenu:close'` without), `gsettings set` taking the value
+  as the shell passes it, and the new package check passing on the
+  override and failing on a wrong one; `test_webicon.py` (24: addresses
+  and redirects, pages, manifests, the order, PNG, ICO, SVG, the search
+  with a stand-in network, the deadline, the files) and two of its rules
+  broken on purpose (each caught); the ICO conversion equal pixel for
+  pixel to Pillow 13's for PyPI's real favicon (32 by 30) and for 24-bit
+  masked, 32-bit and non-square bitmaps; the whole search against the
+  real pypi.org through the network code; Control Center's page tests
+  with PySide6 6.12.1 on the offscreen platform (the website's icon in
+  the list, the files and requests, offline the Boswas icon), where the
+  test rig now answers for every website so that no test reaches the
+  network; Control Center's whole suite, 852 (6 skipped; 827 before), and
+  the static stage, 97.
+- **Not verified:** any of it in an image or on the laptop; the shell's
+  Start and taskbar drawing a kept icon (the icon library's absolute-path
+  rule was read, not run); Chromium, Firefox and a GTK program showing
+  three buttons after the change; the real services' icons (see above);
+  Debian 13's Qt drawing an SVG icon in Control Center's list.
+
+**Revisit when** the next image has run on the laptop (the three buttons
+in Chromium, the report in the home folder, a web app's icon in Start), a
+service's icon is wrong or missing in practice (then: a per-suggestion
+icon address on the service's own host), or a site's icon is in a format
+passed over here.

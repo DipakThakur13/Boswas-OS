@@ -974,12 +974,46 @@ def list_web_apps(environ) -> list:
     return found
 
 
-def install_web_app(environ, app_id: str, name: str, url: str):
-    """Write the desktop entry of a web app (mode 0644) and create its empty profile folder (mode 0700)."""
+WEB_APP_ICONS = ["boswas", "web-app-icons"]                # below the data directory
+
+
+def _write_web_app_icon(environ, app_id: str, icon) -> str:
+    """Keep the icon the website published (("png" or "svg", bytes), mode 0644) as <data>/boswas/web-app-icons/
+    <id>.png or .svg; its path, or webapps.ICON when there is none or it cannot be written: a web app is
+    installed with the Boswas icon rather than not at all."""
+    from . import webapps
+    if (not isinstance(icon, tuple) or len(icon) != 2 or icon[0] not in ("png", "svg")
+            or not isinstance(icon[1], bytes) or not webapps.valid_id(app_id)):
+        return webapps.ICON
+    suffix, data = icon
+    shown = os.path.join(data_dir(environ), *WEB_APP_ICONS, f"{app_id}.{suffix}")
+    try:
+        path = webapps.check_icon(shown)
+        folder = _open_below(data_dir(environ), WEB_APP_ICONS, create=True)
+        try:
+            _remove_web_app_icons(folder, app_id)
+            _replace_file(folder, f"{app_id}.{suffix}", data, 0o644, shown)
+        finally:
+            os.close(folder)
+    except (UserFileError, ValueError, OSError):
+        return webapps.ICON
+    return path
+
+
+def _remove_web_app_icons(folder: int, app_id: str) -> None:
+    from . import webapps
+    for suffix in webapps.ICON_SUFFIXES:
+        if _kind(f"{app_id}{suffix}", folder) in ("file", "link"):
+            os.unlink(f"{app_id}{suffix}", dir_fd=folder)
+
+
+def install_web_app(environ, app_id: str, name: str, url: str, icon=None):
+    """Write the desktop entry of a web app (mode 0644) and create its empty profile folder (mode 0700).
+    ``icon``: ("png" or "svg", bytes), the icon the website published (webicon.find_icon()), or None."""
     from . import webapps
     profile = web_app_profile(environ, app_id)
     try:
-        text = webapps.desktop_entry(app_id, name, url, profile)
+        webapps.desktop_entry(app_id, name, url, profile)
     except ValueError as exc:
         raise UserFileError(str(exc)) from None
     entries = _open_below(data_dir(environ), ["applications"], create=True)
@@ -987,6 +1021,8 @@ def install_web_app(environ, app_id: str, name: str, url: str):
         file_name = webapps.entry_name(app_id)
         if _kind(file_name, entries) != "missing":
             raise UserFileError(f"A web app named {name} is installed already.")
+        icon_value = _write_web_app_icon(environ, app_id, icon)
+        text = webapps.desktop_entry(app_id, name, url, profile, icon_value)
         profiles = _open_below(data_dir(environ), ["boswas", "web-apps"], create=True)
         try:
             if _kind(app_id, profiles) == "missing":
@@ -1001,7 +1037,8 @@ def install_web_app(environ, app_id: str, name: str, url: str):
                       os.path.join(data_dir(environ), "applications", file_name))
     finally:
         os.close(entries)
-    return webapps.WebApp(app_id, webapps.check_name(name), webapps.check_url(url), webapps.entry_name(app_id))
+    return webapps.WebApp(app_id, webapps.check_name(name), webapps.check_url(url), webapps.entry_name(app_id),
+                          icon_value)
 
 
 def remove_web_app(environ, app_id: str) -> None:
@@ -1019,6 +1056,14 @@ def remove_web_app(environ, app_id: str) -> None:
             raise UserFileError(f"The web app's entry could not be removed ({_reason(exc)}).") from None
         finally:
             os.close(entries)
+    icons = _open_below(data_dir(environ), WEB_APP_ICONS, create=False)
+    if icons is not None:
+        try:
+            _remove_web_app_icons(icons, app_id)
+        except OSError as exc:
+            raise UserFileError(f"The web app's icon could not be removed ({_reason(exc)}).") from None
+        finally:
+            os.close(icons)
     profiles = _open_below(data_dir(environ), ["boswas", "web-apps"], create=False)
     if profiles is None:
         return
