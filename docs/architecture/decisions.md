@@ -9169,3 +9169,105 @@ parser; the preset and SBOM tests and the static stage pass.
 
 **Revisit when** a component needs another licence (a dependency's terms,
 a contributor agreement), or Boswas Group writes its trademark policy.
+
+## ADR-0080 The image's sources are built with it
+
+Changes ADR-0003 (live-build's `--source false`). 2026-12-08, the owner's
+request after ADR-0079: Boswas OS is for public use, and whoever
+distributes an image with GPL software must offer its corresponding
+sources.
+
+**Decision.** `config/live-build/auto/config` turns live-build's source
+stage on (`--source true --source-images tar`, uncompressed: source
+packages are compressed already). During `lb build` live-build fetches,
+with `apt-get source` in the chroot (its source pass keeps the `deb-src`
+lines that `--apt-source-archives false` hides from the image), the
+source package and version of every package installed in the image, and
+of the boot loaders, live-build and xorriso. `build.sh` collects
+`<image>.source-debian.tar`, `.source-live-build.tar` (live-build's
+configuration as built) and `.source-missing.txt`, adds
+`.source-boswas.tar.xz` (this repository at the built commit, `git
+archive`; the working tree, with a warning, when it has uncommitted
+changes), writes `.source.sha256` and names them in the manifest.
+`build/scripts/check-sources.py` lets only Boswas's own packages (not in
+Debian; their source is the repository tar) be without a Debian source:
+any other package fails the build. `--no-source` skips all of it for
+quick development builds, with a warning that the image is not for anyone
+else; the free-space check asks for 60 GB with the sources, 25 without.
+`tests/build/test_artifacts.sh` verifies the checksums, that the Debian
+tar holds more than 500 source packages with the kernel's and GRUB's, that
+the Boswas tar is the repository, and the missing list.
+
+**Not covered.** The Debian Installer's own components on the medium (its
+images and udebs, unmodified from Debian) and the non-free firmware (no
+source exists in Debian): their versions are in the manifest, and
+snapshot.debian.org keeps every Debian version. The Rust crates compiled
+into the Boswas programs are pinned by `Cargo.lock` in the repository tar
+and published on crates.io; they are not vendored into it.
+
+**Consequences.** A full build takes about an hour and 15 GB more and
+needs about 60 GB free. Verified here: the checker's tests, the artifact
+checks on stand-in files (passing, and failing with a Debian package
+missing), the static stage. Not verified: a full build with the sources
+(no build ran in this environment).
+
+**Revisit when** the installer's sources should be included (a
+debian-installer source image), or the sources are published by the
+update server (ADR-0081).
+
+## ADR-0081 One update server, and updates installed by themselves
+
+Changes ADR-0069 (the Boswas suite was left out of unattended upgrades).
+2026-12-08, the owner asked for "one server from which new updates of
+Boswas OS come, as Windows does".
+
+**Context.** ADR-0069 built the signed repository's tooling and the
+devices' side (`boswas-apt-sources`, the channel's pin), but devices
+installed only Debian's security updates by themselves, no guide said how
+to run the server, and nothing uploaded a published repository to one.
+
+**Decision.**
+
+- **Updates install by themselves.** `52boswas-unattended-upgrades`
+  allows `origin=Boswas,label=Boswas OS` beside Debian's security
+  archive: every Boswas update of the device's channel is installed in
+  the background daily, as Windows Update installs quality updates. The
+  pin `boswas-apt-sources` writes (every other Boswas release at -1)
+  keeps a device on its channel; still no automatic restart. Without a
+  repository configured nothing matches. The image's security check
+  accepts exactly these two origins.
+- **One server, plain files.** Any HTTPS static web host serves the
+  repository (`/boswas/`) and the release downloads (`/images/<version>/`);
+  nothing runs on it, and only the public key is anywhere but the signing
+  host. `docs/deployment/update-server.md` is the guide: the host and
+  HTTPS (Caddy or nginx), the key ceremony, `BOSWAS_REPOSITORY`, every
+  release (publish to `dev`, promote to `qa` and `stable`), weekly
+  re-signing, and what a device does.
+- **Uploading safely:** `build/scripts/upload-updates.sh` verifies every
+  channel's signature with the public key first; sends the packages with
+  `--ignore-existing`, then compares checksums and stops if a published
+  package differs (published files are immutable); then sends `dists/`
+  with `--delay-updates --delete-delay`, so the new indexes appear
+  together after their packages; and, if asked, a release's files to
+  `images/<version>/`.
+
+**Alternatives rejected.** A service of our own on the server (an update
+API like Windows Update's): APT, signed indexes and a static host already
+give the integrity, channels and rollback, and a static host is cheaper
+and harder to break into. Pushing updates to devices: devices pull, so
+the server never needs to reach them. Installing Debian's point releases
+automatically from Debian: they go through the Boswas channels, as
+designed.
+
+**Consequences.** A bad update in a channel reaches that channel's devices
+within a day: that is what `dev` and `qa` are for, and rolling back is
+republishing the previous state (ADR-0069). Verified: four new tests of
+`upload-updates.sh` (a throwaway key, a published repository uploaded to a
+local "server", apt reading it over HTTP with only that key; a changed
+package refused and the server's copy kept; a repository signed by another
+key never uploaded; release files to `images/`), apt parsing the new
+origins; the release tool's existing tests. Not verified: a real server,
+unattended-upgrades installing from it on a device.
+
+**Revisit when** the server exists and the first update has reached the
+laptop, or a "restart to finish updating" prompt is written.

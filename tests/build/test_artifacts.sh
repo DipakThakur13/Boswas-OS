@@ -17,6 +17,21 @@ check "ISO volume label is BOSWAS_OS_*" bash -c "file -b '$iso' | grep -q \"'BOS
 check "SHA-256 checksum file exists" test -s "$base.sha256"
 check "SHA-256 checksum verifies" bash -c "cd '$(dirname "$iso")' && sha256sum --quiet -c '$(basename "$base").sha256'"
 
+# The sources (ADR-0080): a public image must come with them.
+if [ -s "$base.source.sha256" ]; then
+	check "source checksums verify" bash -c "cd '$(dirname "$iso")' && sha256sum --quiet -c '$(basename "$base").source.sha256'"
+	check "the Debian source tar holds the image's source packages (more than 500 .dsc)" \
+		bash -c "[ \"\$(tar -tf '$base.source-debian.tar' | grep -c '\.dsc\$')\" -gt 500 ]"
+	check "the kernel's and GRUB's sources are among them" \
+		bash -c "t=\$(tar -tf '$base.source-debian.tar'); grep -q '/linux_[^/]*\.dsc\$' <<<\"\$t\" && grep -q '/grub2_[^/]*\.dsc\$' <<<\"\$t\""
+	check "the Boswas source is this repository" bash -c "xz -dc '$base.source-boswas.tar.xz' | tar -t | grep -q '/build.sh\$'"
+	check "only Boswas's own packages lack a Debian source" \
+		python3 "$BOSWAS_REPO_ROOT/build/scripts/check-sources.py" "$base.source-missing.txt"
+	contains "manifest names the sources" "$base.manifest.txt" "source-debian.tar"
+else
+	skip "no sources next to the image (built with --no-source: not for anyone else)"
+fi
+
 manifest="$base.manifest.txt"
 check "build manifest exists" test -s "$manifest"
 for field in "Build ID:" "Git commit:" "Config hash:" "live-build:" "Debian suite:        trixie" "Architecture:        amd64" "Kernel:"; do

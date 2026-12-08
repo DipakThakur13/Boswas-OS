@@ -270,10 +270,9 @@ default, and a test plan for certifying a laptop model
 - **One laptop so far:** the Live USB ran on a Dell G15 5520; no model is
   certified yet, and the fixes made after the image's boots and after the
   laptop run (ADR-0073 to ADR-0078) need a rebuilt image.
-- **Before public downloads:** a public image must come with the
-  corresponding Debian sources, as the GPL requires (live-build's
-  `--source true`), and releases are not signed yet. Boswas's own code is
-  under the MIT License since ADR-0079.
+- **Before public downloads:** releases are not signed yet. Every build
+  now writes the image's sources next to it (ADR-0080), to publish with
+  it; Boswas's own code is under the MIT License (ADR-0079).
 - **No external security review or penetration test** (the review of
   round 8 was internal), no service agreement (the support terms are
   placeholders), no CIS certification.
@@ -347,8 +346,10 @@ git clone <boswas-os repository> && cd boswas-os
 
 On Windows, run this from Git Bash or WSL with Docker Desktop running.
 
-A first build takes roughly 30–60 minutes, depending on the network; later
-builds reuse the package cache. Results:
+A first build takes roughly 1–2 hours with the sources (about 15 GB of
+Debian source packages; `./build.sh --no-source` skips them for quick
+development builds, never for an image given to anyone), and about 60 GB
+of free space; later builds reuse the package cache. Results:
 
 ```
 build/output/
@@ -356,6 +357,8 @@ build/output/
   Boswas-OS-v3-alpha-amd64.sha256         checksum (sha256sum -c)
   Boswas-OS-v3-alpha-amd64.manifest.txt   build facts + full package list
   Boswas-OS-v3-alpha-amd64.sbom.cdx.json  software bill of materials (CycloneDX 1.5)
+  Boswas-OS-v3-alpha-amd64.source-*.tar*  its sources: the Debian packages, live-build's configuration,
+                                          this repository (.source.sha256; publish them with the ISO)
   boswas-control-plane_<version>_all.deb  the Control Plane server package (not part of the ISO)
 build/manifest/<build-id>.json            machine-readable build record
 build/logs/                               build and test logs
@@ -439,6 +442,7 @@ claude mcp add boswas -- boswas mcp              # connect Claude Code (Gemini C
 | Privacy | [docs/security/privacy.md](docs/security/privacy.md) |
 | Hardening benchmark, EDR, release signing, support lifecycle | [benchmark.md](docs/security/benchmark.md), [edr.md](docs/security/edr.md), [release-signing.md](docs/security/release-signing.md), [support-lifecycle.md](docs/security/support-lifecycle.md) |
 | Installation | [docs/deployment/installation.md](docs/deployment/installation.md) |
+| The update server (updates as Windows Update delivers them) | [docs/deployment/update-server.md](docs/deployment/update-server.md) |
 | Hardware Compatibility List | [docs/deployment/hardware-compatibility.md](docs/deployment/hardware-compatibility.md) |
 | Certifying a laptop model | [docs/deployment/certification.md](docs/deployment/certification.md) |
 | CLI reference | [docs/administration/cli.md](docs/administration/cli.md) |

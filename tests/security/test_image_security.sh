@@ -65,8 +65,10 @@ contains "journal retention bounded" "$root/usr/lib/systemd/journald.conf.d/50-b
 uu="$(chroot "$root" apt-config dump 2>/dev/null)"
 check "automatic security updates enabled" grep -q 'APT::Periodic::Unattended-Upgrade "1"' <<<"$uu"
 origins="$(grep 'Unattended-Upgrade::Origins-Pattern::' <<<"$uu")"
-if [ -n "$origins" ] && ! grep -v 'label=Debian-Security' <<<"$origins" | grep -q .; then
-	pass "unattended-upgrades limited to Debian-Security"
+# Debian's security updates and the Boswas repository (its channel only, by the pin; ADR-0081): nothing else.
+if grep -q 'label=Debian-Security' <<<"$origins" && grep -q 'origin=Boswas,label=Boswas OS' <<<"$origins" &&
+	! grep -v -e 'label=Debian-Security' -e 'origin=Boswas,label=Boswas OS' <<<"$origins" | grep -q .; then
+	pass "unattended-upgrades limited to Debian-Security and the Boswas channel"
 else
 	fail "unattended-upgrades origins: $(tr '\n' ' ' <<<"$origins")"
 fi

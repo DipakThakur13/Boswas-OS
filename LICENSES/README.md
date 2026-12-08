@@ -12,10 +12,18 @@ the full list of packages and versions of an image is in its build manifest.
 
 - **Source availability.** Sources for every Debian package version are
   available from Debian (https://sources.debian.org/ and
-  https://snapshot.debian.org/). If images are ever distributed outside
-  Boswas Group, enable source images in live-build (`--source true`) or
-  otherwise provide the corresponding sources, as the GPL and other copyleft
-  licences require.
+  https://snapshot.debian.org/). Since ADR-0080 every build also writes the
+  corresponding sources next to the image, as the GPL and other copyleft
+  licences require of whoever distributes it: the source packages of every
+  Debian package installed in the image (live-build's `--source true`),
+  live-build's configuration, and this repository at the built commit.
+  Publish them with the image (the same place, for as long as the image
+  is offered). The build fails when a Debian package's source is missing.
+  Not in them: the Debian Installer's own components on the medium (the
+  installer images and their udebs, unmodified from Debian) and the
+  non-free firmware, whose sources Debian does not have; their versions
+  are in the build manifest, and Debian keeps every version on
+  https://snapshot.debian.org/.
 - **Non-free firmware** comes from Debian's `non-free-firmware` archive
   area. It is redistributable firmware, the same Debian ships on its
   official installation media. Its terms are in each firmware package's

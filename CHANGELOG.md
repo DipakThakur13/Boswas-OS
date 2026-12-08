@@ -464,6 +464,22 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **Updates from one server, installed by themselves** ([ADR-0081](docs/architecture/decisions.md#adr-0081-one-update-server-and-updates-installed-by-themselves)):
+  devices now install every Boswas update of their channel in the
+  background daily, besides Debian's security updates (never restarting
+  by themselves); `build/scripts/upload-updates.sh` uploads the signed
+  repository to any HTTPS static host safely (verified first, published
+  packages never replaced, indexes swapped in together) and a release's
+  files to `images/<version>/`; `docs/deployment/update-server.md` is the
+  guide to the server, the key, publishing, promoting and weekly
+  re-signing.
+- **The image's sources, built with it** ([ADR-0080](docs/architecture/decisions.md#adr-0080-the-images-sources-are-built-with-it)):
+  every build writes `.source-debian.tar` (the source packages of every
+  Debian package in the image), `.source-live-build.tar`,
+  `.source-boswas.tar.xz` (this repository at the built commit) and their
+  checksums next to the ISO, to publish with it as the GPL requires; a
+  Debian package without its source fails the build. `--no-source` skips
+  them for quick development builds.
 - **AI agents: the Boswas Agent Connector** ([ADR-0078](docs/architecture/decisions.md#adr-0078-ai-agents-on-boswas-os-the-boswas-agent-connector)):
   `boswas mcp`, a Model Context Protocol server that Claude Code, Gemini
   CLI, Codex and other agents connect to with one line, with tools for

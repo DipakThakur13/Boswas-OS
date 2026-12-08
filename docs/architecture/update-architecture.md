@@ -41,16 +41,23 @@ The image default comes from `BOSWAS_CHANNEL` in
 repository, `<Debian codename>-<channel>`: `trixie-dev`, `trixie-qa`,
 `trixie-stable`.
 
-## v1 alpha (interim)
+## What devices do (ADR-0081)
 
-No Boswas repository exists yet. Devices therefore:
+Devices install updates by themselves every day, as Windows Update does:
 
-1. use Debian's archive for APT sources, as set by the installer;
-2. apply **Debian security updates only**, automatically through
-   unattended-upgrades (`boswas-security`: `21boswas-periodic`,
-   `52boswas-unattended-upgrades`), without automatic reboots;
-3. receive everything else (point releases, Boswas packages) only by
-   installing a newer image or through administrator action.
+1. Debian's archive for Debian's packages, as set by the installer, and,
+   once `REPOSITORY` is set, the Boswas repository's channel;
+2. unattended-upgrades (`boswas-security`: `21boswas-periodic`,
+   `52boswas-unattended-upgrades`) installs **Debian's security updates
+   and every Boswas update of the device's channel**, without automatic
+   restarts; the channel's pin keeps every other Boswas release out;
+3. everything else from Debian (point releases) reaches devices through
+   the Boswas channels or a newer image.
+
+Until the server exists (`BOSWAS_REPOSITORY` is empty in this tree), the
+Boswas part matches nothing and devices get Debian's security updates
+only. Setting the server up, publishing, promoting and re-signing:
+[docs/deployment/update-server.md](../deployment/update-server.md).
 
 ## The signed repository (ADR-0069)
 
@@ -83,9 +90,12 @@ commands: [docs/security/release-signing.md](../security/release-signing.md).
   never the address or the key. Without a repository, without the keyring,
   or with any invalid value the source is removed and Debian's archive
   stays the only one. `config/apt/boswas.sources.example` shows the file.
-- **Not done yet:** the key ceremony, a repository server, the release
-  steps in `build.sh`, and unattended upgrades for the Boswas suite
-  (they still install Debian security updates only).
+- **Uploading:** `build/scripts/upload-updates.sh` verifies every channel
+  with the public key, then sends new packages (never replacing or
+  deleting a published one) and puts the new indexes in place together
+  (ADR-0081).
+- **Not done yet:** the key ceremony, the server itself, and the release
+  steps in `build.sh` (signing stays on the signing host).
 
 ## Rollback
 

@@ -17,6 +17,10 @@ set -e
 # independent of the build mirrors above, which may be a local cache.
 : "${BOSWAS_MIRROR_BINARY:=http://deb.debian.org/debian/}"
 : "${BOSWAS_MIRROR_BINARY_SECURITY:=http://deb.debian.org/debian-security/}"
+# The sources of the image's Debian packages, built with it (ADR-0080): a
+# public image must come with them (the GPL). build.sh --no-source turns it
+# off for quick development builds.
+: "${BOSWAS_SOURCE:=true}"
 
 lb config noauto \
 	--mode debian \
@@ -56,5 +60,6 @@ lb config noauto \
 	--win32-loader false \
 	--checksums sha256 \
 	--zsync false \
-	--source false \
+	--source "${BOSWAS_SOURCE}" \
+	--source-images tar \
 	"${@}"

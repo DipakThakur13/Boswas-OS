@@ -1,12 +1,22 @@
-// Boswas OS v1: restrict unattended-upgrades to Debian security updates.
+// Boswas OS: automatic updates, installed in the background as Windows Update
+// installs them (ADR-0081):
+//   - Debian's security updates;
+//   - the updates of the Boswas repository, from the device's own update
+//     channel (dev, qa or stable): boswas-apt-sources writes the channel's
+//     source and pins every other Boswas release to -1
+//     (/etc/apt/preferences.d/boswas-channel.pref), so only what that channel
+//     published can be installed. Without a Boswas repository nothing matches.
+// Nothing else from Debian is installed by itself: the rest reaches devices
+// through the Boswas channels (docs/architecture/update-architecture.md).
 // Replaces (not extends) the origin list from 50unattended-upgrades.
 #clear Unattended-Upgrade::Origins-Pattern;
 Unattended-Upgrade::Origins-Pattern {
 	"origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+	"origin=Boswas,label=Boswas OS";
 };
 
-// Never reboot an employee's machine automatically; the desktop notifies
-// instead. Do not remove packages automatically either.
+// Never restart the computer by itself; the desktop says when a restart is
+// needed. Do not remove packages automatically either.
 Unattended-Upgrade::Automatic-Reboot "false";
 Unattended-Upgrade::Remove-Unused-Dependencies "false";
 Unattended-Upgrade::Remove-New-Unused-Dependencies "false";

@@ -1,9 +1,9 @@
-// Boswas OS v1: automatic security updates (installed by boswas-security).
+// Boswas OS: automatic updates (installed by boswas-security).
 //
-// Policy-controlled: this file is the alpha policy. Devices refresh package
-// lists daily and apply updates from the Debian security archive only (see
-// 52boswas-unattended-upgrades). Everything else flows through the Boswas
-// promotion pipeline (docs/architecture/update-architecture.md).
+// Devices look for updates daily and install Debian's security updates and
+// the Boswas repository's updates of their channel by themselves (see
+// 52boswas-unattended-upgrades, ADR-0081); Boswas Update in Settings shows
+// them and can look at once.
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 APT::Periodic::AutocleanInterval "7";

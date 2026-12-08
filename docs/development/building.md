@@ -4,6 +4,7 @@
 
 ```sh
 ./build.sh     # → build/output/Boswas-OS-v3-alpha-amd64.{iso,sha256,manifest.txt,sbom.cdx.json}
+               #   and its sources: .source-debian.tar, .source-live-build.tar, .source-boswas.tar.xz
 ./test.sh      # static, package, image and QEMU boot tests
 ```
 
@@ -73,7 +74,19 @@ crates.io only where the packages are built.
    `--keep-work`), writes the SHA-256 file, the human-readable manifest,
    `build/manifest/<build-id>.json` and the **SBOM**,
    `Boswas-OS-v3-alpha-amd64.sbom.cdx.json` (see [The SBOM](#the-sbom)),
-   and copies the Control Plane's package next to them.
+   and copies the Control Plane's package next to them. With the sources
+   (the default, ADR-0080) it also writes
+   `Boswas-OS-v3-alpha-amd64.source-debian.tar` (the source packages of
+   every Debian package installed in the image, and of the boot loaders,
+   live-build and xorriso, which live-build fetched with `apt-get source`
+   during `lb build`), `.source-live-build.tar` (live-build's configuration
+   as built), `.source-boswas.tar.xz` (this repository at the built commit,
+   `git archive`; the working tree when it has uncommitted changes),
+   `.source-missing.txt` (live-build's list of binary packages whose source
+   it could not fetch) and `.source.sha256`. Only the Boswas packages may be
+   on that list, whose source is the repository tar
+   (`build/scripts/check-sources.py`); any other package fails the build,
+   because the image could not be given to anyone.
 8. **Cleanup.** Removes the chroot and binary trees. The package cache is
    kept to speed up the next build.
 
@@ -135,10 +148,11 @@ the cache and the volume. `./clean.sh --all` also removes the builder image.
 |-------------------|--------|
 | `--keep-work` | Keep the live-build tree (chroot, binary) after the build; the ISO is then copied out of it, not moved |
 | `--clean-cache` | Drop cached packages and the bootstrap before building |
+| `--no-source` | Do not fetch the sources (about 15 GB and an hour more): for quick development builds only. An image given to anyone must come with its sources (ADR-0080); the build says so, and the manifest records "not built" |
 | `--debs=DIR` | Build the image from the packages `build/scripts/build-packages.sh DIR` built beforehand (the Control Plane's in `DIR/server`) instead of building them; in container mode `DIR` must be inside the repository, given relative to it. Package CI and the image build become separate steps |
 | `BOSWAS_MIRROR`, `BOSWAS_MIRROR_SECURITY` | The Debian mirrors the build reads (bootstrap, chroot, the firmware index): a local Debian mirror or caching proxy (e.g. apt-cacher-ng), HTTP or HTTPS. Never written into the image |
 | `BOSWAS_MIRROR_BINARY`, `BOSWAS_MIRROR_BINARY_SECURITY` | The Debian mirrors the image's own APT sources name, which installed devices use (default `http://deb.debian.org/debian/` and `http://deb.debian.org/debian-security/`; APT checks the signed Release files either way). Set them for HTTPS sources or an organisation's mirror |
-| `BOSWAS_MIN_FREE_GB` | Free space the build requires in the work directory before it starts, a whole number of GB (default 25). The round-8 build ran with 14; at its lowest point 7 GB were left, with the package cache deleted by hand during the build |
+| `BOSWAS_MIN_FREE_GB` | Free space the build requires in the work directory before it starts, a whole number of GB (default 60 with the sources, 25 with `--no-source`). The round-8 build ran with 14; at its lowest point 7 GB were left, with the package cache deleted by hand during the build |
 | `BOSWAS_ALLOW_UNSUPPORTED_HOST=1` | Allow `--native` on a host that is not Debian 13, at your own risk |
 | `BOSWAS_CONTAINER_RUNTIME` | `docker` or `podman` |
 | `BOSWAS_BUILDER_IMAGE` | Builder image tag; pin a digest for release builds |

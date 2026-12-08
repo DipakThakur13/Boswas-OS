@@ -8,6 +8,8 @@
 # Options:
 #   --keep-work      keep the live-build working tree after the build
 #   --clean-cache    drop the live-build package/bootstrap cache first
+#   --no-source      skip the source tars (quick development builds only: an
+#                    image given to anyone must come with its sources)
 #   --debs=DIR       use the Boswas packages already built into DIR by
 #                    build/scripts/build-packages.sh (the server package in
 #                    DIR/server) instead of building them; in container mode
@@ -18,13 +20,19 @@
 #   BOSWAS_MIRROR / BOSWAS_MIRROR_SECURITY   Debian mirrors used during the build
 #   BOSWAS_MIRROR_BINARY / BOSWAS_MIRROR_BINARY_SECURITY
 #                                            Debian mirrors the image's APT sources name
-#   BOSWAS_MIN_FREE_GB                       free space required in the work directory (25)
+#   BOSWAS_MIN_FREE_GB                       free space required in the work directory
+#                                            (60 with the sources, 25 without)
 #   BOSWAS_WORK_DIR, BOSWAS_CACHE_DIR        native-mode work and cache locations
 #   BOSWAS_CONTAINER_RUNTIME                 docker | podman (auto-detected)
 #   BOSWAS_BUILDER_IMAGE                     builder image tag (boswas-os-builder:trixie)
 #
 # Output (build/output/):
 #   Boswas-OS-v3-alpha-amd64.iso, .sha256, .manifest.txt, .sbom.cdx.json (CycloneDX SBOM)
+#   Boswas-OS-v3-alpha-amd64.source-debian.tar      the sources of its Debian packages
+#   Boswas-OS-v3-alpha-amd64.source-live-build.tar  live-build's configuration, as built
+#   Boswas-OS-v3-alpha-amd64.source-boswas.tar.xz   this repository at the built commit
+#   Boswas-OS-v3-alpha-amd64.source-missing.txt     binary packages without their source
+#   Boswas-OS-v3-alpha-amd64.source.sha256          their checksums
 #   boswas-control-plane_<version>_all.deb (server package, not in the ISO)
 # Build records: build/manifest/   Logs: build/logs/
 set -Eeuo pipefail
@@ -32,15 +40,16 @@ set -Eeuo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/build/scripts/lib.sh"
 load_release
 
-mode="auto" keep_work=false clean_cache=false prebuilt_debs=""
+mode="auto" keep_work=false clean_cache=false prebuilt_debs="" with_source=true
 for arg in "$@"; do
 	case "$arg" in
 		--container) mode="container" ;;
 		--native) mode="native" ;;
 		--keep-work) keep_work=true ;;
 		--clean-cache) clean_cache=true ;;
+		--no-source) with_source=false ;;
 		--debs=?*) prebuilt_debs="${arg#--debs=}" ;;
-		-h|--help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) die "unknown option: $arg (see ./build.sh --help)" ;;
 	esac
 done
@@ -69,6 +78,7 @@ if [ "$mode" = "container" ]; then
 	pass=()
 	$keep_work && pass+=(--keep-work)
 	$clean_cache && pass+=(--clean-cache)
+	$with_source || pass+=(--no-source)
 	[ -n "$prebuilt_debs" ] && pass+=("--debs=$prebuilt_debs")
 	log "starting containerised build (privileged: live-build needs mounts inside its chroot)"
 	# Keep Git Bash on Windows from rewriting container paths.
@@ -100,7 +110,9 @@ else
 fi
 mkdir -p "$WORK" "$CACHE"
 
-min_free_gb="${BOSWAS_MIN_FREE_GB:-25}"
+# The sources need about 35 GB more: the downloaded source packages and the
+# tar made of them.
+if $with_source; then min_free_gb="${BOSWAS_MIN_FREE_GB:-60}"; else min_free_gb="${BOSWAS_MIN_FREE_GB:-25}"; fi
 case "$min_free_gb" in ''|*[!0-9]*) die "BOSWAS_MIN_FREE_GB must be a whole number of GB" ;; esac
 free_gb=$(( $(df -Pk "$WORK" | awk 'NR==2 {print $4}') / 1024 / 1024 ))
 [ "$free_gb" -ge "$min_free_gb" ] || die "need at least $min_free_gb GB free in $WORK (have ${free_gb} GB)"
@@ -180,11 +192,16 @@ fi
 ln -sfn "$CACHE" "$lbdir/cache"
 
 # 5. live-build ---------------------------------------------------------------------------
-export BOSWAS_BASE_CODENAME BOSWAS_ARCH BOSWAS_IMAGE_TAG BOSWAS_MIRROR_BINARY BOSWAS_MIRROR_BINARY_SECURITY
+BOSWAS_SOURCE="$with_source"
+export BOSWAS_BASE_CODENAME BOSWAS_ARCH BOSWAS_IMAGE_TAG BOSWAS_MIRROR_BINARY BOSWAS_MIRROR_BINARY_SECURITY BOSWAS_SOURCE
 export BOSWAS_ISO_VOLUME="BOSWAS_OS_$(echo "$BOSWAS_IMAGE_TAG" | tr 'a-z-' 'A-Z_')"
 log "lb config"
 (cd "$lbdir" && lb config)
-log "lb build (this takes a while: bootstrap, ~1400 packages, squashfs, ISO)"
+if $with_source; then
+	log "lb build (this takes a while: bootstrap, ~1400 packages, squashfs, ISO, then the sources of every package)"
+else
+	log "lb build (this takes a while: bootstrap, ~1400 packages, squashfs, ISO; no sources: --no-source)"
+fi
 (cd "$lbdir" && lb build)
 
 iso_src="$lbdir/Boswas-OS-${BOSWAS_IMAGE_TAG}-${BOSWAS_ARCH}.hybrid.iso"
@@ -212,6 +229,44 @@ if $keep_work; then cp "$iso_src" "$iso"; else mv "$iso_src" "$iso"; fi
 # The Control Plane is a server package: delivered next to the ISO, never in it.
 cp "$debs"/server/boswas-control-plane_*.deb "$OUT/"
 
+# The sources (ADR-0080): what a public image must come with. live-build
+# fetched the source of every package installed in the image (and of the
+# boot loaders, live-build and xorriso) with apt-get source; the Boswas
+# packages are not in Debian, so their source is this repository at the built
+# commit. A Debian package without its source fails the build: the image
+# could not be given to anyone.
+source_files=()
+if $with_source; then
+	log "collecting the sources"
+	lb_name="Boswas-OS-${BOSWAS_IMAGE_TAG}"
+	[ -s "$lbdir/${lb_name}-source.debian.tar" ] || die "live-build made no source tar ($lbdir/${lb_name}-source.debian.tar)"
+	mv "$lbdir/${lb_name}-source.debian.tar" "$OUT/${BOSWAS_IMAGE_BASENAME}.source-debian.tar"
+	source_files+=("${BOSWAS_IMAGE_BASENAME}.source-debian.tar")
+	if [ -s "$lbdir/${lb_name}-source.live.tar" ]; then
+		mv "$lbdir/${lb_name}-source.live.tar" "$OUT/${BOSWAS_IMAGE_BASENAME}.source-live-build.tar"
+		source_files+=("${BOSWAS_IMAGE_BASENAME}.source-live-build.tar")
+	fi
+	missing="$OUT/${BOSWAS_IMAGE_BASENAME}.source-missing.txt"
+	if [ -s "$lbdir/source/missing-source.txt" ]; then cp "$lbdir/source/missing-source.txt" "$missing"; else : > "$missing"; fi
+	source_files+=("$(basename "$missing")")
+	not_ours="$(python3 "$BOSWAS_REPO_ROOT/build/scripts/check-sources.py" "$missing")" \
+		|| die "Debian packages in the image without their source (see $(basename "$missing")):
+$not_ours"
+	boswas_src="$OUT/${BOSWAS_IMAGE_BASENAME}.source-boswas.tar.xz"
+	g=(git -c safe.directory='*' -C "$BOSWAS_REPO_ROOT")
+	if [ "$BOSWAS_GIT_COMMIT" != "none" ] && [ "$BOSWAS_GIT_DIRTY" = "false" ]; then
+		"${g[@]}" archive --format=tar --prefix="boswas-os-${BOSWAS_VERSION_ID}/" "$BOSWAS_GIT_COMMIT" | xz -T0 -6 > "$boswas_src"
+	else
+		# An uncommitted tree: its tracked and new files as they were built.
+		warn "the source tree has uncommitted changes: source-boswas is the working tree, not a commit"
+		"${g[@]}" ls-files -z --cached --others --exclude-standard \
+			| tar -C "$BOSWAS_REPO_ROOT" --null -T - --transform "s,^,boswas-os-${BOSWAS_VERSION_ID}/," -cf - \
+			| xz -T0 -6 > "$boswas_src"
+	fi
+	source_files+=("$(basename "$boswas_src")")
+	(cd "$OUT" && sha256sum "${source_files[@]}" > "${BOSWAS_IMAGE_BASENAME}.source.sha256")
+fi
+
 kernel="$(basename "$(ls "$lbdir"/chroot/boot/vmlinuz-* | sort -V | tail -1)" | sed 's/^vmlinuz-//')"
 python3 "$BOSWAS_REPO_ROOT/build/scripts/generate-manifest.py" \
 	--image-info "$image_info" \
@@ -222,7 +277,8 @@ python3 "$BOSWAS_REPO_ROOT/build/scripts/generate-manifest.py" \
 	--set "debian_version=$(cat "$lbdir/chroot/etc/debian_version")" \
 	--set "kernel=$kernel" \
 	--set "debootstrap=$(dpkg-query -W -f='${Version}' debootstrap)" \
-	--set "builder=${BOSWAS_BUILDER_IMAGE:-native $(. /etc/os-release && echo "$PRETTY_NAME")}"
+	--set "builder=${BOSWAS_BUILDER_IMAGE:-native $(. /etc/os-release && echo "$PRETTY_NAME")}" \
+	--set "sources=$($with_source && echo "${source_files[*]}" || echo "not built (--no-source)")"
 
 # Software bill of materials, from the image's own package database (before
 # the chroot is removed): Debian packages with licences, the Boswas packages
@@ -252,5 +308,10 @@ ok "ISO:       build/output/$(basename "$iso") ($(du -h "$iso" | cut -f1))"
 ok "SHA-256:   build/output/${BOSWAS_IMAGE_BASENAME}.sha256"
 ok "Manifest:  build/output/${BOSWAS_IMAGE_BASENAME}.manifest.txt, build/manifest/${BUILD_ID}.json"
 ok "SBOM:      build/output/${BOSWAS_IMAGE_BASENAME}.sbom.cdx.json"
+if $with_source; then
+	ok "Sources:   build/output/${BOSWAS_IMAGE_BASENAME}.source-*.tar* ($(du -ch "${source_files[@]/#/$OUT/}" | tail -1 | cut -f1)), checksums in ${BOSWAS_IMAGE_BASENAME}.source.sha256"
+else
+	warn "Sources:   not built (--no-source): do not give this image to anyone"
+fi
 ok "Server:    build/output/$(basename "$(ls "$OUT"/boswas-control-plane_*.deb)") (Control Plane, not in the image)"
 ok "Next:      ./test.sh"

@@ -12,7 +12,7 @@ file owned by another Debian package; every setting is a drop-in.
 | sudo defaults | `/etc/sudoers.d/boswas` | grants no privileges |
 | Password quality | `/etc/security/pwquality.conf.d/50-boswas.conf` | pam_pwquality |
 | SSH server policy | `/etc/ssh/sshd_config.d/50-boswas.conf` | only if SSH is provisioned |
-| Security updates | `/etc/apt/apt.conf.d/{21boswas-periodic,52boswas-unattended-upgrades}` | unattended-upgrades, Debian security only |
+| Automatic updates | `/etc/apt/apt.conf.d/{21boswas-periodic,52boswas-unattended-upgrades}` | unattended-upgrades: Debian's security updates and the Boswas repository's channel (ADR-0081) |
 | Audit rules | `/etc/audit/rules.d/50-boswas.rules` | augenrules |
 | Journal retention | `/usr/lib/systemd/journald.conf.d/50-boswas.conf` | journald |
 | USB policy | `/etc/boswas/usb-policy/policy.conf` | framework only in v3 alpha |

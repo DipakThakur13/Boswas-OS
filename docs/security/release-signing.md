@@ -90,10 +90,11 @@ Properties of the repository the tool enforces:
     the source is removed: there is never an unsigned or `trusted=yes`
     Boswas source. `boswas status` (`apt-trust`) fails for any `trusted=yes`
     source.
-- Unattended upgrades still install Debian security updates only
-  (`52boswas-unattended-upgrades`, owned by `boswas-security`). Adding the
-  Boswas suite to the allowed origins is a decision for the update policy
-  (`origin=Boswas,label=Boswas OS,codename=${distro_codename}-stable`).
+- Unattended upgrades install Debian's security updates and the Boswas
+  repository's updates (`origin=Boswas,label=Boswas OS`,
+  `52boswas-unattended-upgrades`, owned by `boswas-security`; ADR-0081),
+  of the device's channel only: the channel's pin gives every other
+  Boswas release priority -1.
 
 ## Key custody
 
