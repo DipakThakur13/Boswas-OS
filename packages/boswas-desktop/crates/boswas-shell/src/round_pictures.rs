@@ -219,6 +219,13 @@ fn shell_round_pictures() {
             let mut s = st.clone_for_pictures();
             s.start.reset();
             shot.compose(&s, "start-picture", (((w - sw) / 2.0).floor(), h - bar - sh), (sw, sh), &|f| start::draw(f, &s, Rect::new(PAD, PAD, pw, ph)));
+            // Start searching: applications, settings and the web with
+            // DuckDuckGo (ADR-0077).
+            let mut q = st.clone_for_pictures();
+            q.start.reset();
+            q.start.query.insert("fire");
+            q.start.results = start::search(&q.apps, &std::collections::HashMap::new(), q.start.query.text());
+            shot.compose(&q, "start-search", (((w - sw) / 2.0).floor(), h - bar - sh), (sw, sh), &|f| start::draw(f, &q, Rect::new(PAD, PAD, pw, ph)));
             // The lock screen: the clock with the volume level, the sign-in
             // view with the account picture and the brightness level.
             let mut l = st.clone_for_pictures();

@@ -1137,6 +1137,14 @@ Verification status of the native desktop
   is for public use. The Boswas OS and Boswas Group names and logos remain
   trademarks (`LicenseRef-Boswas-Trademark`), which the MIT License does not
   cover. Debian components keep their own licences.
+- **README rewritten for the public:** a header with the Boswas Group and
+  Boswas OS logos (`docs/readme/header.png`) and a picture for each
+  section, from the desktop and search to sign-in, Settings, the apps, the
+  Windows apps, AI agents and the build, each marked with its version
+  (`docs/screenshots/3.0-alpha1/`). The pictures are drawn by the
+  repository's own picture tests with sample data (the shell's
+  `round_pictures` gained a Start search picture); the terminal pictures
+  show the real output of the commands they name.
 - **No squares under the pointer: icons grow instead** ([ADR-0076](docs/architecture/decisions.md#adr-0076-no-squares-under-the-pointer-icons-grow-instead)):
   Start's pinned applications, rows, search results and footer buttons,
   every taskbar button (Start, Task View, applications, tray, status,
