@@ -4,10 +4,13 @@
 //! SVG, font or image file. What is embedded is vector geometry, drawn at run
 //! time at the exact size of the display:
 //!
-//! * the official mark: its filled paths, flattened to line segments with
-//!   sub-pixel precision in its 256-unit view box, with their paints (linear
-//!   and radial gradients with their stops, or a plain colour), and the
-//!   geometry of its three parts that the intro animates (stem, bowl, dot);
+//! * the official mark: its four filled paths (the gear, the arc, the
+//!   command prompt and the cursor, in that order), flattened to line
+//!   segments with sub-pixel precision in its 256-unit view box, each with
+//!   its flat colour and fill rule (the gear's ring is even-odd), and the
+//!   geometry of the parts that the intro animates: the gear's centre and
+//!   radii, the arc's centre, radius and the angles it covers, the bounds of
+//!   the prompt and of the cursor;
 //! * the outlines of the printable ASCII glyphs of two weights of the
 //!   typeface, flattened the same way in em units, with their advances and
 //!   the pair kerning of the font's `kern` feature;
@@ -61,22 +64,26 @@ const REFERENCE_PX: u32 = 240;
 /// Where Debian's `fonts-inter` installs the static fonts.
 const INTER_DIRS: &[&str] = &["/usr/share/fonts/opentype/inter", "/usr/share/fonts/truetype/inter"];
 
-/// Palette colours the boot screen uses: (Rust constant, token, what it is).
-/// A token is `family.shade`, a plain colour name, or `@role` for a role of
-/// the dark theme (`semantic.dark`).
+/// Palette colours the boot screen uses: (Rust constant, token). A token is
+/// `brand.NAME` for a colour of the Boswas OS brand (`brand` in the token
+/// file), `family.shade`, a plain colour name, or `@role` for a role of the
+/// dark theme (`semantic.dark`).
 const COLOURS: &[(&str, &str)] = &[
-    ("BACKGROUND", "neutral.950"),
-    ("TEXT", "@text"),
-    ("TEXT_SECONDARY", "@text-secondary"),
-    ("TEXT_MUTED", "@text-muted"),
-    ("ACCENT", "@accent"),
+    // The brand: boot black behind white text and the mark, signal grey for
+    // what is secondary, terminal green for the accents (the ring, the focus
+    // line of the text box).
+    ("BACKGROUND", "brand.boot-black"),
+    ("TEXT", "brand.white"),
+    ("TEXT_SECONDARY", "brand.signal-grey"),
+    ("TEXT_MUTED", "brand.signal-grey"),
+    ("ACCENT", "brand.terminal-green"),
     ("DANGER", "@danger"),
     ("WARNING", "@warning"),
-    // The bloom behind the mark, as on the boot menu (boot-splash.svg).
-    ("BLOOM_AZURE", "azure.500"),
-    ("BLOOM_IRIS", "iris.500"),
-    // The light of the mark's dot.
-    ("GLOW", "sun.400"),
+    // The faint bloom behind the mark, as on the boot menu (boot-splash.svg).
+    ("BLOOM_GREEN", "brand.terminal-green"),
+    ("BLOOM_DEEP", "brand.deep-green"),
+    // The light round the mark's cursor.
+    ("GLOW", "brand.terminal-green"),
 ];
 
 /// Type styles of the ramp the boot screen uses: (Rust constant, ramp entry).
@@ -106,7 +113,11 @@ fn main() {
     for (name, token) in COLOURS {
         let (r, g, b) = token_colour(&tokens, token);
         let token = token.strip_prefix('@').map(|role| format!("semantic.dark.{role}")).unwrap_or(token.to_string());
-        writeln!(code, "/// Boswas UI token `{token}`.\npub const {name}: Rgb = Rgb::new({r}, {g}, {b});").unwrap();
+        writeln!(
+            code,
+            "/// Token `{token}` (`#{r:02X}{g:02X}{b:02X}`).\npub const {name}: Rgb = Rgb::new({r}, {g}, {b});"
+        )
+        .unwrap();
     }
     // Controls are a translucent fill with a translucent outline over
     // whatever lies beneath: a colour and two opacities.
@@ -365,41 +376,15 @@ fn outline_code(points: &[[f32; 2]], ends: &[usize], decimals: usize) -> String 
     s
 }
 
-/// Which part of the mark a path belongs to, from the id of its gradient
-/// (`boswas-mark-bowl`, `boswas-mark-bowl-shadow`, `boswas-mark-stem-sheen`,
-/// ...). A path the intro does not know appears with the mark as a whole.
-fn part_of(id: &str) -> &'static str {
-    match id.strip_prefix("boswas-mark-").and_then(|rest| rest.split('-').next()) {
-        Some("stem") => "Stem",
-        Some("bowl") => "Bowl",
-        Some("dot") => "Dot",
-        _ => "Other",
-    }
-}
-
-fn stops_code(stops: &[usvg::Stop]) -> String {
-    let mut s = String::from("&[");
-    for stop in stops {
-        let c = stop.color();
-        write!(
-            s,
-            "Stop {{ offset: {:?}, colour: Rgb::new({}, {}, {}), opacity: {:?} }},",
-            stop.offset().get(),
-            c.red,
-            c.green,
-            c.blue,
-            stop.opacity().get()
-        )
-        .unwrap();
-    }
-    s.push(']');
-    s
-}
+/// The parts of the mark, in the order of its paths: the format of the mark
+/// (`desktop/branding/tools/build_mark.py`) has the gear, the arc, the
+/// command prompt and the cursor, in that order.
+const PARTS: [&str; 4] = ["Gear", "Arc", "Prompt", "Cursor"];
 
 struct MarkShape {
-    part: &'static str,
-    paint: String,
+    colour: Colour,
     opacity: f32,
+    even_odd: bool,
     points: Vec<[f32; 2]>,
     ends: Vec<usize>,
 }
@@ -414,40 +399,8 @@ fn collect_paths(group: &usvg::Group, shapes: &mut Vec<MarkShape>, tolerance: f3
             usvg::Node::Path(path) => {
                 assert!(path.stroke().is_none(), "the mark is filled paths only (no strokes)");
                 let Some(fill) = path.fill() else { continue };
-                assert!(fill.rule() == usvg::FillRule::NonZero, "the mark's paths use the non-zero fill rule");
-                let (part, paint) = match fill.paint() {
-                    usvg::Paint::Color(c) => {
-                        ("Other", format!("Paint::Solid(Rgb::new({}, {}, {}))", c.red, c.green, c.blue))
-                    }
-                    usvg::Paint::LinearGradient(g) => {
-                        assert!(g.transform().is_identity(), "{}: gradients in the mark have no transform", g.id());
-                        (
-                            part_of(g.id()),
-                            format!(
-                                "Paint::Linear {{ from: [{:?}, {:?}], to: [{:?}, {:?}], stops: {} }}",
-                                g.x1(),
-                                g.y1(),
-                                g.x2(),
-                                g.y2(),
-                                stops_code(g.stops())
-                            ),
-                        )
-                    }
-                    usvg::Paint::RadialGradient(g) => {
-                        assert!(g.transform().is_identity(), "{}: gradients in the mark have no transform", g.id());
-                        assert!(g.fx() == g.cx() && g.fy() == g.cy(), "{}: radial gradients are centred", g.id());
-                        (
-                            part_of(g.id()),
-                            format!(
-                                "Paint::Radial {{ centre: [{:?}, {:?}], radius: {:?}, stops: {} }}",
-                                g.cx(),
-                                g.cy(),
-                                g.r().get(),
-                                stops_code(g.stops())
-                            ),
-                        )
-                    }
-                    usvg::Paint::Pattern(_) => panic!("the mark has no patterns"),
+                let usvg::Paint::Color(c) = fill.paint() else {
+                    panic!("the mark's paths are flat colours (no gradients, no patterns: format of the mark)")
                 };
                 let t = path.abs_transform();
                 let map = |p: usvg::tiny_skia_path::Point| {
@@ -466,7 +419,13 @@ fn collect_paths(group: &usvg::Group, shapes: &mut Vec<MarkShape>, tolerance: f3
                     }
                 }
                 let (points, ends) = flat.finish();
-                shapes.push(MarkShape { part, paint, opacity: fill.opacity().get(), points, ends });
+                shapes.push(MarkShape {
+                    colour: (c.red, c.green, c.blue),
+                    opacity: fill.opacity().get(),
+                    even_odd: fill.rule() == usvg::FillRule::EvenOdd,
+                    points,
+                    ends,
+                });
             }
             usvg::Node::Image(_) | usvg::Node::Text(_) => panic!("the mark is filled paths only (no images, no text)"),
         }
@@ -479,7 +438,53 @@ fn clock_angle(p: [f32; 2], centre: [f32; 2]) -> f32 {
     (p[0] - centre[0]).atan2(centre[1] - p[1]).to_degrees().rem_euclid(360.0)
 }
 
-/// The mark: its paths with their paints, and the geometry of its parts.
+fn distance(p: [f32; 2], centre: [f32; 2]) -> f32 {
+    (p[0] - centre[0]).hypot(p[1] - centre[1])
+}
+
+/// The nearest and the farthest of `points` from `centre`.
+fn radii(points: &[[f32; 2]], centre: [f32; 2]) -> (f32, f32) {
+    points.iter().map(|&p| distance(p, centre)).fold((f32::MAX, 0.0), |(near, far), d| (near.min(d), far.max(d)))
+}
+
+/// The arc: a band round a centre, open on one side. Its outer radius is
+/// half its larger extent; of the centres that radius allows (the band
+/// reaching its full extent on the three closed sides), the one the band's
+/// points are farthest from no more than the radius. Returns the centre, the
+/// radius of the band's middle, and the angles it covers: from `start`
+/// over `span` degrees, clockwise or not, beginning at its upper end (the
+/// sweep of the intro starts there).
+fn arc_geometry(points: &[[f32; 2]]) -> ([f32; 2], f32, f32, f32, bool) {
+    let b = bounds(points);
+    let outer = (b[2] - b[0]).max(b[3] - b[1]) / 2.0;
+    let (mx, my) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+    let candidates = [[b[0] + outer, my], [b[2] - outer, my], [mx, b[1] + outer], [mx, b[3] - outer]];
+    let centre = candidates
+        .into_iter()
+        .min_by(|a, c| radii(points, *a).1.total_cmp(&radii(points, *c).1))
+        .expect("four candidates");
+    let (near, far) = radii(points, centre);
+    // The angles its points cover: all but the widest gap between them.
+    let mut angles: Vec<f32> = points.iter().map(|&p| clock_angle(p, centre)).collect();
+    angles.sort_by(f32::total_cmp);
+    let mut gap = (angles[0] + 360.0 - angles[angles.len() - 1], angles[angles.len() - 1], angles[0]);
+    for pair in angles.windows(2) {
+        if pair[1] - pair[0] > gap.0 {
+            gap = (pair[1] - pair[0], pair[0], pair[1]);
+        }
+    }
+    // Clockwise from the end of the gap (gap.2) round to its start (gap.1).
+    let span = 360.0 - gap.0;
+    let height = |angle: f32| centre[1] - far * angle.to_radians().cos();
+    if height(gap.1) < height(gap.2) {
+        // The upper end is where the clockwise run ends: the sweep runs back.
+        (centre, (near + far) / 2.0, gap.1, span, false)
+    } else {
+        (centre, (near + far) / 2.0, gap.2, span, true)
+    }
+}
+
+/// The mark: its paths with their colours, and the geometry of its parts.
 fn mark(code: &mut String, out: &Path, svg: &Path) {
     let tree = usvg::Tree::from_str(&read_text(svg), &usvg::Options::default())
         .unwrap_or_else(|e| panic!("{}: {e}", svg.display()));
@@ -489,39 +494,22 @@ fn mark(code: &mut String, out: &Path, svg: &Path) {
     let largest_px = MARK_MAX * MAX_UNIT;
     let mut shapes = Vec::new();
     collect_paths(tree.root(), &mut shapes, FLATNESS_PX * size.height() / largest_px);
-    assert!(!shapes.is_empty(), "{}: no filled paths", svg.display());
+    assert!(
+        shapes.len() == PARTS.len() && shapes.iter().all(|s| !s.points.is_empty()),
+        "{}: the mark is four filled paths, gear, arc, prompt and cursor (format of the mark); found {}",
+        svg.display(),
+        shapes.len()
+    );
+    let [gear, arc, prompt, cursor] = &shapes[..] else { unreachable!() };
 
     let ink = shapes.iter().map(|s| bounds(&s.points)).reduce(union).unwrap();
-    let part_bounds =
-        |part: &'static str| shapes.iter().filter(|s| s.part == part).map(|s| bounds(&s.points)).reduce(union);
-    let part_points =
-        |part: &'static str| shapes.iter().filter(move |s| s.part == part).flat_map(|s| s.points.iter().copied());
-
-    // The stem rises from its foot: the points of its upper half move down
-    // by up to the length of its straight middle, which leaves a disc.
-    let stem = part_bounds("Stem").map(|b| {
-        let split = (b[1] + b[3]) / 2.0;
-        let above = part_points("Stem").filter(|p| p[1] < split).map(|p| p[1]).fold(f32::MIN, f32::max);
-        let below = part_points("Stem").filter(|p| p[1] >= split).map(|p| p[1]).fold(f32::MAX, f32::min);
-        (b, split, (below - above).max(0.0))
-    });
-    // The bowl sweeps round its centre from one cut to the other: its
-    // centre and radius from its extent (it is round, its right side
-    // whole), and the arc its points cover (all but the widest gap).
-    let bowl = part_bounds("Bowl").map(|b| {
-        let radius = (b[3] - b[1]) / 2.0;
-        let centre = [b[2] - radius, (b[1] + b[3]) / 2.0];
-        let mut angles: Vec<f32> = part_points("Bowl").map(|p| clock_angle(p, centre)).collect();
-        angles.sort_by(f32::total_cmp);
-        let mut gap = (angles[0] + 360.0 - angles[angles.len() - 1], angles[0]);
-        for pair in angles.windows(2) {
-            if pair[1] - pair[0] > gap.0 {
-                gap = (pair[1] - pair[0], pair[1]);
-            }
-        }
-        (centre, radius, gap.1, 360.0 - gap.0)
-    });
-    let dot = part_bounds("Dot").map(|b| ([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], (b[2] - b[0]) / 2.0));
+    // The gear is round: its centre is the middle of its extent, its radii
+    // the nearest and the farthest of its points (the inner edge of its
+    // ring and the corners of its teeth).
+    let gb = bounds(&gear.points);
+    let gear_centre = [(gb[0] + gb[2]) / 2.0, (gb[1] + gb[3]) / 2.0];
+    let (gear_inner, gear_outer) = radii(&gear.points, gear_centre);
+    let (arc_centre, arc_radius, arc_start, arc_span, clockwise) = arc_geometry(&arc.points);
 
     writeln!(code, "\n/// The official Boswas OS mark (`desktop/branding/boswas-os-mark.svg`), as vector geometry.")
         .unwrap();
@@ -532,43 +520,28 @@ fn mark(code: &mut String, out: &Path, svg: &Path) {
         ink
     )
     .unwrap();
-    let mut previous: Option<&MarkShape> = None;
-    for shape in &shapes {
-        let same = previous.is_some_and(|p| p.points == shape.points && p.ends == shape.ends && p.part == shape.part);
+    for (shape, part) in shapes.iter().zip(PARTS) {
+        let (r, g, b) = shape.colour;
         writeln!(
             code,
-            "        Shape {{ part: Part::{}, paint: {}, opacity: {:?}, same_outline: {same}, outline: {} }},",
-            shape.part,
-            shape.paint,
+            "        Shape {{ part: Part::{part}, colour: Rgb::new({r}, {g}, {b}), opacity: {:?}, even_odd: {}, \
+             outline: {} }},",
             shape.opacity,
+            shape.even_odd,
             outline_code(&shape.points, &shape.ends, 3)
         )
         .unwrap();
-        previous = Some(shape);
     }
     writeln!(code, "    ],").unwrap();
-    match stem {
-        Some((b, split, travel)) => writeln!(
-            code,
-            "    stem: Some(Stem {{ top: {:?}, bottom: {:?}, split: {split:?}, travel: {travel:?} }}),",
-            b[1], b[3]
-        ),
-        None => writeln!(code, "    stem: None,"),
-    }
+    writeln!(code, "    gear: Gear {{ centre: {gear_centre:?}, inner: {gear_inner:?}, outer: {gear_outer:?} }},")
+        .unwrap();
+    writeln!(
+        code,
+        "    arc: Arc {{ centre: {arc_centre:?}, radius: {arc_radius:?}, start: {arc_start:?}, span: {arc_span:?}, \
+         clockwise: {clockwise} }},"
+    )
     .unwrap();
-    match bowl {
-        Some((centre, radius, start, span)) => writeln!(
-            code,
-            "    bowl: Some(Bowl {{ centre: {centre:?}, radius: {radius:?}, start: {start:?}, span: {span:?} }}),"
-        ),
-        None => writeln!(code, "    bowl: None,"),
-    }
-    .unwrap();
-    match dot {
-        Some((centre, radius)) => writeln!(code, "    dot: Some(Dot {{ centre: {centre:?}, radius: {radius:?} }}),"),
-        None => writeln!(code, "    dot: None,"),
-    }
-    .unwrap();
+    writeln!(code, "    prompt: {:?},\n    cursor: {:?},", bounds(&prompt.points), bounds(&cursor.points)).unwrap();
     writeln!(code, "}};").unwrap();
 
     // The reference rendering for the tests: premultiplied RGBA8, the whole
@@ -687,8 +660,9 @@ fn hex_colour(token: &str, hex: &str) -> Colour {
     (channel(0), channel(2), channel(4))
 }
 
-/// Resolve a colour in the token file: `family.shade` (for example
-/// `neutral.950`), a plain name (`white`), or `@role` of the dark theme.
+/// Resolve a colour in the token file: `brand.NAME` (for example
+/// `brand.boot-black`), `family.shade` (`neutral.950`), a plain name
+/// (`white`), or `@role` of the dark theme.
 fn token_colour(tokens: &serde_json::Value, token: &str) -> Colour {
     if let Some(role) = token.strip_prefix('@') {
         let reference = tokens["semantic"]["dark"][role]
@@ -697,6 +671,7 @@ fn token_colour(tokens: &serde_json::Value, token: &str) -> Colour {
         return token_colour(tokens, reference);
     }
     let value = match token.split_once('.') {
+        Some(("brand", name)) => &tokens["brand"][name],
         Some((family, shade)) => &tokens["color"][family][shade],
         None => &tokens["color"][token],
     };

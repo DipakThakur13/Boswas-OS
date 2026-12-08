@@ -14,12 +14,12 @@ Depends: initramfs-tools,
 Conflicts: plymouth
 Description: Boswas OS boot, disk-unlock and shutdown screen
  The whole Boswas OS boot screen as one small program written in Rust: the
- Boswas OS mark, which assembles itself as the screen opens, on a dark
- background lit softly in the brand's blues, with a progress ring under it
- while the system starts; the passphrase prompt for an encrypted disk, which
- slides in as the mark glides up; and the shutdown and restart screens, all
- in the Fluent design language of the Boswas desktop. It takes the place of
- Plymouth.
+ Boswas OS mark, which draws itself as the screen opens and whose terminal
+ cursor blinks while the system starts, on boot black, with a progress ring
+ under it; the passphrase prompt for an encrypted disk, which slides in as
+ the mark glides up; and the shutdown and restart screens, where the mark
+ signs off, all in the colours of the Boswas OS brand. It takes the place
+ of Plymouth.
  .
   * boswas-bootsplashd draws directly on the display (kernel mode setting
     with dumb buffers, or a legacy frame buffer), at the display's refresh

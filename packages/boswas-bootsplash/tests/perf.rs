@@ -4,8 +4,9 @@
 //! must cost next to nothing. While the system starts only the ring's
 //! rectangle is redrawn (its arc on the background) and copied to the
 //! display; during a prompt only the text box is. The ring turns at the
-//! display's refresh rate, up to 240 frames a second. The intro, the glide
-//! to the unlock screen and the fade at the end redraw the mark's
+//! display's refresh rate, up to 240 frames a second; a step of the
+//! cursor's blink redraws the cursor and the light round it. The intro, the
+//! glide to the unlock screen and the fade at the end redraw the mark's
 //! rectangle (and the prompt's) for a second and a half at most.
 //!
 //! The time limits here are deliberately loose (they must hold in an
@@ -100,16 +101,20 @@ fn an_animation_frame_is_cheap() {
         let ring = layout.ring.area();
         let share = ring as f64 * 100.0 / screen;
 
-        // A step of the glow's breath: its own small rectangle.
-        let (_, _, glow) = layout.mark_pose.glow().unwrap();
-        let mut breaths = Vec::new();
+        // A step of the cursor's blink: the cursor and its light, a small
+        // rectangle of their own.
+        let glow = layout.mark_pose.glow().rect;
+        let mut blinks_of_the_cursor = Vec::new();
         for i in 0..50 {
-            view.motion.glow = motion::GLOW_REST + motion::GLOW_BREATH * ((i + 1) % 2) as f32;
-            breaths.push(frame(&mut scene, &view, &mut target));
-            assert_eq!(scene.damage(), [glow]);
+            view.motion.cursor = motion::blink(i as f32 * 0.03);
+            let took = frame(&mut scene, &view, &mut target);
+            if !scene.damage().is_empty() {
+                assert_eq!(scene.damage(), [glow], "a step of the blink redraws the cursor and its light");
+                blinks_of_the_cursor.push(took);
+            }
         }
-        let breath = median(breaths);
-        view.motion.glow = motion::GLOW_REST;
+        let cursor_step = median(blinks_of_the_cursor);
+        view.motion.cursor = 1.0;
 
         // The glide to the unlock screen, at the most frames a second.
         view.prompt = Some(PromptView::new(PROMPT));
@@ -156,7 +161,7 @@ fn an_animation_frame_is_cheap() {
             "{w}x{h}: first frame {first_frame:?}; intro {intro:?} for {} frames at {MAX_FPS} a second (median \
              {:?}, at most {intro_pixels} pixels, {intro_share:.2} % of the screen); ring frame {animation:?}, \
              slowest {slowest:?} ({ring} pixels, {share:.3} %), {second:?} a second at {MAX_FPS} frames a second; \
-             breath of the glow {breath:?} ({} pixels); glide {glide:?} ({glide_share:.2} %); keystroke {key:?}, \
+             step of the cursor's blink {cursor_step:?} ({} pixels); glide {glide:?} ({glide_share:.2} %); keystroke {key:?}, \
              caret {blink:?}, shake frame {shake:?} ({} pixels, {field_share:.3} %)",
             (motion::INTRO * fps) as u32,
             median(intro_frames),
@@ -171,7 +176,7 @@ fn an_animation_frame_is_cheap() {
             second < Duration::from_millis(500),
             "a second of the ring at {MAX_FPS} frames takes {second:?} of processor time at {w}x{h}"
         );
-        assert!(breath < Duration::from_millis(40), "a breath took {breath:?} at {w}x{h}");
+        assert!(cursor_step < Duration::from_millis(40), "a step of the blink took {cursor_step:?} at {w}x{h}");
         assert!(key < Duration::from_millis(40), "keystroke redraw took {key:?} at {w}x{h}");
         assert!(blink < Duration::from_millis(40), "caret redraw took {blink:?} at {w}x{h}");
         assert!(shake < Duration::from_millis(40), "shake frame took {shake:?} at {w}x{h}");

@@ -193,9 +193,18 @@ impl Frame {
         self.count(&self.layout().text_box, assets::ACCENT) > 300
     }
 
+    /// The pixels of the ring's arc in the accent colour, fully faded in.
+    /// The accent line of the text box, which can pass through the ring's
+    /// rectangle on a small display, is not counted.
+    pub fn ring_pixels(&self) -> usize {
+        let l = self.layout();
+        let line = Rect::new(l.field.x, l.text_box.bottom() - 2, l.field.w, 2);
+        self.count(&l.ring, assets::ACCENT) - self.count(&l.ring.intersect(&line), assets::ACCENT)
+    }
+
     /// Whether the ring of the boot screen is shown: its arc, fully faded in.
     pub fn ring_shown(&self) -> bool {
-        self.count(&self.layout().ring, assets::TEXT) >= 6
+        self.ring_pixels() >= 6
     }
 
     /// Number of pixels that differ from `other` outside all of `allowed`.

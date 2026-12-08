@@ -7,8 +7,9 @@
 //! `OUTDIR/WIDTHxHEIGHT-NAME.png`:
 //!
 //!     boot                    after the intro: the mark, the ring turning
-//!     boot-static             `boswas.splash=static`: the assembled mark, a still ring
-//!     intro-T                 the intro T seconds in (0.00 to 1.60)
+//!     boot-static             `boswas.splash=static`: the whole mark, a still ring
+//!     intro-T                 the intro T seconds in (0.00 to 1.40)
+//!     cursor-on, -fading, -off  the cursor's blink: on, half out, out
 //!     ring-1 ... ring-6       the ring over one cycle, a sixth apart
 //!     ring-next-1 ... -3      three consecutive frames of the ring at 60 Hz
 //!     boot-message            a message under the ring
@@ -27,10 +28,15 @@
 //!     recovery-passphrase     a disk with a passphrase too: dots, the key's ID
 //!     shutdown-fade-in        the shutdown screen a tenth of a second in
 //!     shutdown, reboot        the mark, the ring and the status line
+//!     sign-off-T              the mark signing off on the shutdown screen, T
+//!                             seconds into its sign-off (0.00 to 1.20)
+//!     shutdown-signed-off     after it: the ring and the status line
 //!     fade-1, fade-2          `quit`: a third and two thirds into the fade
 //!     fade-end                its last frame: the background
 //!     retain                  `quit --retain`: the last frame left behind
 //!     contact                 a contact sheet of the motion, frame by frame
+//!                             (the intro, the blink, the ring, the glide, the
+//!                             sign-off)
 //!
 //! and `OUTDIR/WIDTHxHEIGHT-motion.gif`, an animated preview of a scripted
 //! boot at 25 frames a second (intro, ring, a passphrase typed, rejected
@@ -103,9 +109,16 @@ fn stills(dir: &Path, w: u32, h: u32) {
     scene.render(&View::new(Mode::Boot));
     save(scene.canvas(), dir, &format!("{tag}-boot-static.png"));
 
-    for t in [0.0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6] {
+    for t in [0.0, 0.1, 0.2, 0.3, 0.45, 0.6, 0.75, 0.9, 1.0, 1.1, 1.25, 1.4] {
         scene.render(&at(&boot, t, Mode::Boot));
         save(scene.canvas(), dir, &format!("{tag}-intro-{t:.2}.png"));
+    }
+    // The cursor's blink, a while after the intro: on, half out, out.
+    let on = (motion::CURSOR_ON + 8.0 * motion::BLINK_PERIOD) as f64;
+    let out = on + (motion::BLINK_HALF - motion::BLINK_EASE / 2.0) as f64;
+    for (name, t) in [("cursor-on", on), ("cursor-fading", out), ("cursor-off", on + 0.8)] {
+        scene.render(&at(&boot, t, Mode::Boot));
+        save(scene.canvas(), dir, &format!("{tag}-{name}.png"));
     }
     for n in 0..6 {
         let mut view = at(&boot, settled, Mode::Boot);
@@ -196,12 +209,19 @@ fn stills(dir: &Path, w: u32, h: u32) {
     let down = Choreography::new(Opening::FadeIn, true, 0.0);
     scene.render(&at(&down, 0.1, Mode::Shutdown));
     save(scene.canvas(), dir, &format!("{tag}-shutdown-fade-in.png"));
-    scene.render(&at(&down, 3.0, Mode::Shutdown));
+    scene.render(&at(&down, 0.5, Mode::Shutdown));
     save(scene.canvas(), dir, &format!("{tag}-shutdown.png"));
-    let mut view = at(&down, 3.6, Mode::Reboot);
+    let mut view = at(&down, 0.6, Mode::Reboot);
     view.phase = 0.13;
     scene.render(&view);
     save(scene.canvas(), dir, &format!("{tag}-reboot.png"));
+    let off = down.sign_off_at().expect("the shutdown screen signs off");
+    for t in [0.0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.2] {
+        scene.render(&at(&down, off + t, Mode::Shutdown));
+        save(scene.canvas(), dir, &format!("{tag}-sign-off-{t:.2}.png"));
+    }
+    scene.render(&at(&down, off + 5.0, Mode::Shutdown));
+    save(scene.canvas(), dir, &format!("{tag}-shutdown-signed-off.png"));
 
     let mut quit = Choreography::new(Opening::Intro, true, 0.0);
     quit.leave(false, 20.0);
@@ -240,10 +260,16 @@ fn sheet(dir: &Path, w: u32, h: u32) {
     let mut scene = Scene::new(w, h);
     let boot = Choreography::new(Opening::Intro, true, 0.0);
     let mut t = 0.0;
-    while t <= 1.65 {
+    while t <= motion::INTRO as f64 + 0.05 {
         scene.render(&at(&boot, t, Mode::Boot));
         frames.push((format!("intro {t:.2} s"), copy(scene.canvas(), area)));
         t += 0.1;
+    }
+    for n in 0..6 {
+        let on = (motion::CURSOR_ON + 8.0 * motion::BLINK_PERIOD) as f64;
+        let t = on + n as f64 * motion::BLINK_PERIOD as f64 / 6.0;
+        scene.render(&at(&boot, t, Mode::Boot));
+        frames.push((format!("blink {:.2} s", t - on), copy(scene.canvas(), area)));
     }
     for n in 0..8 {
         let t = 9.0 + n as f64 * motion::RING_SECS as f64 / 8.0;
@@ -258,6 +284,14 @@ fn sheet(dir: &Path, w: u32, h: u32) {
         view.prompt = Some(PromptView::new(PROMPT));
         scene.render(&view);
         frames.push((format!("glide {:.2} s", t - 10.0), copy(scene.canvas(), area)));
+    }
+    let down = Choreography::new(Opening::FadeIn, true, 0.0);
+    let off = down.sign_off_at().expect("the shutdown screen signs off");
+    let mut t = off - 0.1;
+    while t <= off + motion::SIGN_OFF as f64 + 0.05 {
+        scene.render(&at(&down, t, Mode::Shutdown));
+        frames.push((format!("sign-off {:.2} s", t - off), copy(scene.canvas(), area)));
+        t += 0.1;
     }
     let columns = 6u32;
     let rows = (frames.len() as u32).div_ceil(columns);

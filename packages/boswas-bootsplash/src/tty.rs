@@ -6,8 +6,14 @@
 //! console's terminal settings during boot (systemd does when it starts), so
 //! the daemon checks them again and again with [`Console::ensure_raw`].
 //! While the boot screen is shown the console is in graphics mode so the
-//! kernel does not draw text over it. Everything changed here is put back by
-//! [`Console::restore`], which also runs on drop.
+//! kernel does not draw text over it. systemd also switches the console it
+//! takes back to text mode when it starts in the real root (its terminal
+//! reset includes `KDSETMODE KD_TEXT`), and the kernel's frame buffer console
+//! then takes the display back from whatever program drives it and draws
+//! its text and its cursor, a character cell with a black background; so
+//! the daemon checks the mode too, with [`Console::ensure_graphics`].
+//! Everything changed here is put back by [`Console::restore`], which also
+//! runs on drop.
 //!
 //! Once another program runs a graphical session on the console (see
 //! [`Console::taken_by_another`]) its text/graphics mode is no longer ours
@@ -100,6 +106,13 @@ fn is_raw(settings: &Termios) -> bool {
         && !settings.input_modes.intersects(cooked_input())
         && settings.special_codes[SpecialCodeIndex::VMIN] == 1
         && settings.special_codes[SpecialCodeIndex::VTIME] == 0
+}
+
+/// Whether the console must be put back into graphics mode: the boot screen
+/// set it (`ours`) and it is now in another mode (`mode`, from `KDGETMODE`;
+/// an error says nothing).
+pub fn graphics_lost(ours: bool, mode: io::Result<i32>) -> bool {
+    ours && mode.is_ok_and(|mode| mode != sys::KD_GRAPHICS)
 }
 
 /// Whether a console with this switching mode (`VT_GETMODE`) and keyboard
@@ -274,6 +287,22 @@ impl Console {
         self.graphics
     }
 
+    /// Put the console back into graphics mode if another program switched
+    /// it to text mode since [`Console::set_graphics`] (systemd does when
+    /// it starts in the real root). Not on a console another program runs a
+    /// graphical session on. Returns true when the mode had to be put back:
+    /// the kernel's console may have taken the display meanwhile. One
+    /// ioctl when nothing changed, so it can be asked every frame.
+    pub fn ensure_graphics(&mut self) -> bool {
+        if self.vt.is_none() || !graphics_lost(self.graphics, sys::kd_get_mode(self.file.as_fd())) {
+            return false;
+        }
+        if self.taken_by_another() {
+            return false;
+        }
+        self.set_mode(sys::KD_GRAPHICS)
+    }
+
     /// Leave the console in graphics mode when this value is dropped: the
     /// program that takes the display next owns the console from here on.
     pub fn disown_graphics(&mut self) {
@@ -388,6 +417,18 @@ mod tests {
         sane.local_modes.insert(LocalModes::ICANON | LocalModes::ECHO | LocalModes::ISIG);
         sane.input_modes.insert(InputModes::ICRNL);
         termios::tcsetattr(master, OptionalActions::Now, &sane).unwrap();
+    }
+
+    #[test]
+    fn graphics_mode_is_put_back_only_when_it_was_ours_and_is_gone() {
+        assert!(graphics_lost(true, Ok(sys::KD_TEXT)), "systemd's reset");
+        assert!(!graphics_lost(true, Ok(sys::KD_GRAPHICS)));
+        assert!(!graphics_lost(false, Ok(sys::KD_TEXT)), "hidden, or handed over: the console is not ours");
+        assert!(!graphics_lost(true, Err(io::Error::from_raw_os_error(libc::EIO))), "a hung-up console says nothing");
+        // A terminal that is not a virtual console has no such mode.
+        let (_master, mut console) = pty();
+        console.set_graphics(true);
+        assert!(!console.graphics() && !console.ensure_graphics());
     }
 
     #[test]

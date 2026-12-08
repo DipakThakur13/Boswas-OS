@@ -4,10 +4,11 @@
 //! accumulation buffer, the signed area it sweeps to the right of itself on
 //! each pixel row; a running sum along each row then gives every pixel the
 //! exact share of it that the polygon covers. Edges going down count
-//! positive and edges going up negative, so the sum is the winding number,
-//! and its magnitude, clamped to one, is the coverage under the non-zero
-//! rule. No supersampling, no tables: anti-aliasing is exact for edges that
-//! do not cross inside one pixel.
+//! positive and edges going up negative, so the sum is the winding number:
+//! its magnitude, clamped to one, is the coverage under the non-zero rule;
+//! folded back from every odd number (1 is covered, 2 is not, 3 is), it is
+//! the coverage under the even-odd rule. No supersampling, no tables:
+//! anti-aliasing is exact for edges that do not cross inside one pixel.
 //!
 //! The mark and the glyphs are drawn with it, at the exact pixel size and
 //! position the display needs. The buffers are kept between uses, so once
@@ -15,6 +16,17 @@
 //! nothing.
 
 use crate::gfx::Rect;
+
+/// How a pixel's winding number becomes its coverage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FillRule {
+    /// Covered where the outline winds round at all.
+    #[default]
+    NonZero,
+    /// Covered where it winds round an odd number of times: a contour inside
+    /// another cuts a hole whichever way it runs.
+    EvenOdd,
+}
 
 /// Coverage of one area of the canvas.
 #[derive(Default)]
@@ -93,9 +105,14 @@ impl Rasteriser {
         }
     }
 
-    /// Turn what was added since [`Rasteriser::begin`] into coverage, row by
-    /// row from the top, and return it.
+    /// Turn what was added since [`Rasteriser::begin`] into coverage under
+    /// the non-zero rule, row by row from the top, and return it.
     pub fn finish(&mut self) -> &mut [f32] {
+        self.finish_with(FillRule::NonZero)
+    }
+
+    /// The same under `rule`.
+    pub fn finish_with(&mut self, rule: FillRule) -> &mut [f32] {
         let (w, h) = (self.area.w.max(0) as usize, self.area.h.max(0) as usize);
         self.cov.clear();
         self.cov.resize(w * h, 0.0);
@@ -105,7 +122,17 @@ impl Rasteriser {
             let acc = &self.acc[row * stride..row * stride + w];
             for (cell, out) in acc.iter().zip(&mut self.cov[row * w..(row + 1) * w]) {
                 sum += cell;
-                *out = sum.abs().min(1.0);
+                *out = match rule {
+                    FillRule::NonZero => sum.abs().min(1.0),
+                    FillRule::EvenOdd => {
+                        let folded = sum.abs() % 2.0;
+                        if folded > 1.0 {
+                            2.0 - folded
+                        } else {
+                            folded
+                        }
+                    }
+                };
             }
         }
         &mut self.cov
@@ -224,6 +251,38 @@ mod tests {
         assert_eq!(ring[4 * 8 + 4], 0.0);
         assert_eq!(ring[8 + 1], 1.0);
         assert_eq!(ring.iter().sum::<f32>(), 64.0 - 16.0);
+    }
+
+    #[test]
+    fn even_odd_cuts_a_hole_whichever_way_the_inner_contour_runs() {
+        let outer: &[(f32, f32)] = &[(0.0, 0.0), (8.0, 0.0), (8.0, 8.0), (0.0, 8.0)];
+        let same_way: &[(f32, f32)] = &[(2.0, 2.0), (6.0, 2.0), (6.0, 6.0), (2.0, 6.0)];
+        let other_way: &[(f32, f32)] = &[(2.0, 2.0), (2.0, 6.0), (6.0, 6.0), (6.0, 2.0)];
+        // A third contour inside the hole is covered again.
+        let island: &[(f32, f32)] = &[(3.0, 3.0), (5.0, 3.0), (5.0, 5.0), (3.0, 5.0)];
+        let mut r = Rasteriser::new();
+        for inner in [same_way, other_way] {
+            r.begin(Rect::new(0, 0, 8, 8));
+            r.contour(outer.iter().copied());
+            r.contour(inner.iter().copied());
+            let ring = r.finish_with(FillRule::EvenOdd).to_vec();
+            assert_eq!((ring[4 * 8 + 4], ring[8 + 1]), (0.0, 1.0));
+            assert_eq!(ring.iter().sum::<f32>(), 64.0 - 16.0);
+        }
+        r.begin(Rect::new(0, 0, 8, 8));
+        for contour in [outer, same_way, island] {
+            r.contour(contour.iter().copied());
+        }
+        let cov = r.finish_with(FillRule::EvenOdd).to_vec();
+        assert_eq!((cov[4 * 8 + 4], cov[2 * 8 + 2], cov[0]), (1.0, 0.0, 1.0));
+        // Partly covered pixels keep their share at the edges of the hole.
+        let inner: &[(f32, f32)] = &[(2.5, 2.5), (5.5, 2.5), (5.5, 5.5), (2.5, 5.5)];
+        r.begin(Rect::new(0, 0, 8, 8));
+        r.contour(outer.iter().copied());
+        r.contour(inner.iter().copied());
+        let cov = r.finish_with(FillRule::EvenOdd).to_vec();
+        assert!((cov[2 * 8 + 3] - 0.5).abs() < 1e-5 && (cov[2 * 8 + 2] - 0.75).abs() < 1e-5, "{cov:?}");
+        assert!((cov.iter().sum::<f32>() - (64.0 - 9.0)).abs() < 1e-4);
     }
 
     #[test]

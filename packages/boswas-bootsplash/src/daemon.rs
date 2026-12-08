@@ -546,8 +546,8 @@ impl Daemon {
         probe: Probe,
     ) -> Daemon {
         let now = Instant::now();
-        // The boot screen opens with the mark assembling itself; shutdown
-        // and restart with a short fade-in.
+        // The boot screen opens with the mark drawing itself; shutdown and
+        // restart with a short fade-in, after which the mark signs off.
         let opening = if opts.mode == Mode::Boot { Opening::Intro } else { Opening::FadeIn };
         let choreo = Choreography::new(opening, opts.animate, 0.0);
         let mut daemon = Daemon {
@@ -603,7 +603,7 @@ impl Daemon {
         }
         let now = Instant::now();
         let clock = self.clock(now);
-        // Without animation nothing moves: the assembled mark, a still
+        // Without animation nothing moves: the whole mark, its cursor on, a still
         // ring, a caret that stays and a box that does not shake.
         let animate = self.opts.animate;
         let caret = !animate || scene::caret_visible(now.duration_since(self.caret_from));
@@ -855,6 +855,15 @@ impl Daemon {
                 }
             }
         }
+        // systemd's reset also switches the console back to text mode, and
+        // the kernel's console then takes the display and draws its text and
+        // its cursor (a black cell) where the boot screen was. Checked every
+        // turn while the screen is shown (one ioctl), so that it is put back
+        // within a frame.
+        let reset = !self.hidden && self.console.as_mut().is_some_and(Console::ensure_graphics);
+        if reset {
+            self.console_was_reset();
+        }
         if self.shake_from.is_some_and(|since| now.duration_since(since) >= scene::SHAKE) {
             self.shake_from = None;
         }
@@ -1031,6 +1040,9 @@ impl Daemon {
             }
             Request::Mode(mode) => {
                 self.mode = mode;
+                // Shutting down, the mark signs off after a few blinks of
+                // its cursor (motion.rs); back on the boot screen, it stays.
+                self.choreo.closing(mode != Mode::Boot, self.clock(Instant::now()));
                 Some(Response::Ok)
             }
             Request::Hide => {
@@ -1141,6 +1153,17 @@ impl Daemon {
         }
         self.fading = Some((ask.prompt, dots));
         self.begin_prompt();
+    }
+
+    /// The console was switched back to text mode under the boot screen and
+    /// is in graphics mode again: put the picture back, whole, with the next
+    /// frame, where the kernel's console may have taken the display or drawn
+    /// over it.
+    fn console_was_reset(&mut self) {
+        if let Some(output) = self.output.as_mut() {
+            output.reclaim();
+        }
+        self.scenes.iter_mut().for_each(Scene::invalidate);
     }
 
     fn hide(&mut self) {
@@ -1401,6 +1424,10 @@ mod tests {
         }
         fn taken_over(&mut self) -> bool {
             self.0.lock().unwrap().taken_over
+        }
+        fn reclaim(&mut self) -> bool {
+            self.0.lock().unwrap().log.push("reclaim");
+            true
         }
         fn abandon(&mut self) {
             self.0.lock().unwrap().log.push("abandon");
@@ -1767,6 +1794,47 @@ mod tests {
         let Rig { mut daemon, dir, .. } = rig("quit-later");
         assert_eq!(daemon.handle(4, Request::Quit { retain: None }), None);
         assert_eq!((daemon.quit, daemon.quit_from), (Some(None), Some(4)));
+        drop(daemon);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_console_put_back_into_text_mode_gets_the_whole_picture_back() {
+        // systemd switched the console to text mode under the boot screen
+        // (Console::ensure_graphics notices and puts graphics mode back):
+        // the display is reclaimed and the next frame is the whole picture.
+        let Rig { mut daemon, shared, dir, .. } = rig("console-reset");
+        daemon.render();
+        daemon.render();
+        assert_eq!(shared.lock().unwrap().presents, 1, "nothing changed, nothing sent");
+        daemon.console_was_reset();
+        assert_eq!(shared.lock().unwrap().log, ["reclaim"]);
+        daemon.render();
+        let shared = shared.lock().unwrap();
+        assert_eq!((shared.presents, shared.damage.as_slice()), (2, &[crate::gfx::Rect::new(0, 0, 640, 480)][..]));
+        drop(shared);
+        // A pseudo-terminal is no virtual console: a turn of the loop finds
+        // nothing to put back.
+        daemon.tick();
+        drop(daemon);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn told_it_is_a_shutdown_the_mark_signs_off_after_its_cursor_blinked() {
+        use crate::motion::BLINK_PERIOD;
+        let Rig { mut daemon, dir, .. } = rig_with("sign-off", true);
+        assert_eq!(daemon.choreo.sign_off_at(), None, "the boot screen keeps its mark");
+        assert_eq!(daemon.handle(3, Request::Mode(Mode::Shutdown)), Some(Response::Ok));
+        let now = daemon.clock(Instant::now());
+        let at = daemon.choreo.sign_off_at().expect("the shutdown screen signs off");
+        let blinks = 2.0 * BLINK_PERIOD as f64;
+        assert!(at >= now + blinks && at < now + blinks + BLINK_PERIOD as f64 + 0.01, "{at} at {now}");
+        // Restarting instead keeps the time; the boot screen again keeps its mark.
+        daemon.handle(3, Request::Mode(Mode::Reboot));
+        assert_eq!(daemon.choreo.sign_off_at(), Some(at));
+        daemon.handle(3, Request::Mode(Mode::Boot));
+        assert_eq!(daemon.choreo.sign_off_at(), None);
         drop(daemon);
         let _ = std::fs::remove_dir_all(dir);
     }

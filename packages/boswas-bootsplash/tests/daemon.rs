@@ -69,7 +69,7 @@ fn control_requests_change_the_picture() {
     splash.ok(Request::Mode(Mode::Shutdown));
     let frame = splash.snapshot();
     assert!(frame.ink(&l.status) > 200, "shutdown shows its status line");
-    assert!(frame.count(&l.ring, assets::TEXT) >= 6, "and the ring above it");
+    assert!(frame.ring_pixels() >= 6, "and the ring above it");
     let drawn = frame.ink(&l.mark) + frame.ink(&l.ring) + frame.ink(&l.status) + frame.ink(&l.busy_message);
     assert_eq!(frame.ink(&screen), drawn, "and nothing else");
     splash.ok(Request::Mode(Mode::Reboot));
@@ -95,8 +95,8 @@ fn the_intro_and_the_ring_stay_in_their_boxes() {
     let mut last = splash.snapshot();
     let l = last.layout();
     assert!(l.ring.area() < 40 * 40, "the ring is small: {:?}", l.ring);
-    let (_, _, glow) = l.mark_pose.glow().unwrap();
-    // The intro: the mark assembles in its box, then the ring fades in.
+    let glow = l.mark_pose.glow().rect;
+    // The intro: the mark draws itself in its box, then the ring fades in.
     let (mut assembling, mut samples) = (0, 0);
     while started.elapsed() < Duration::from_secs_f32(motion::INTRO) {
         std::thread::sleep(Duration::from_millis(60));
@@ -114,14 +114,14 @@ fn the_intro_and_the_ring_stay_in_their_boxes() {
     // start-up eats into it): half of those taken must show it moving.
     assert!(assembling >= (samples / 2).min(8), "the mark changed in {assembling} of {samples} frames of the intro");
     // Then the ring turns: whatever changes between two frames is the ring
-    // (or the glow of the dot breathing), and it does change.
+    // (or the cursor blinking, in the light round it), and it does change.
     std::thread::sleep(Duration::from_millis(100));
     let mut last = splash.snapshot();
     let mut moved = 0;
     for _ in 0..15 {
         std::thread::sleep(Duration::from_millis(100));
         let frame = splash.snapshot();
-        assert_eq!(frame.changed_outside(&last, &[l.ring, glow]), 0, "pixels changed outside the ring and the glow");
+        assert_eq!(frame.changed_outside(&last, &[l.ring, glow]), 0, "pixels changed outside the ring and the cursor");
         moved += usize::from(!l.ring.intersect(&frame.changed(&last)).is_empty());
         last = frame;
     }
@@ -195,7 +195,7 @@ fn passphrase_through_the_plymouth_compatible_client() {
     assert_eq!(later.changed_outside(&frame, &[l.prompt_mark, l.field]), 0, "and nothing else moved");
     // (The text box covers part of where the ring was; with nothing typed
     // nothing of it is white.)
-    assert_eq!(frame.count(&l.ring, assets::TEXT), 0, "the ring gives way to the prompt");
+    assert_eq!(frame.ring_pixels(), 0, "the ring gives way to the prompt");
     assert!(matches!(frame.typed(), Some((0, _))), "an empty box: {:?}", frame.typed());
 
     // Typing shows dots, never characters; editing keys work.

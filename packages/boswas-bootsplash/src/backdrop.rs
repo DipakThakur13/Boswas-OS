@@ -1,7 +1,8 @@
-//! The background: `neutral.950` with a soft bloom of the brand hues behind
-//! the mark, as on the boot menu (`desktop/branding/boot-splash.svg`): azure
-//! up and to the left of the mark, where the light comes from, and iris
-//! below it to the right.
+//! The background: the brand's boot black (`brand.boot-black`) with a faint
+//! bloom of the brand's greens behind the mark, as on the boot menu
+//! (`desktop/branding/boot-splash.svg`): terminal green up and to the left of
+//! the mark, where the light comes from, and deep green below it to the
+//! right.
 //!
 //! Each bloom fades smoothly from its centre to nothing at its edge. The
 //! change from one shade to the next is far less than the step between two
@@ -9,7 +10,7 @@
 //! fixed pattern of noise of less than half a step is added before the
 //! colour is rounded (dithering). The noise depends on the pixel only, so
 //! any part of the background is painted the same every time, and a flat
-//! area stays exactly `neutral.950`.
+//! area stays exactly boot black.
 //!
 //! The background is painted once with the first frame; after that only
 //! the parts under things that change are painted again.
@@ -17,12 +18,14 @@
 use crate::assets;
 use crate::gfx::{Canvas, Rect, Rgb};
 
-/// Peak opacity of the azure and the iris bloom, their distance from the
-/// mark's centre and their radius, in sides of the mark's square box (the
-/// boot menu's proportions, with the azure raised a little towards the
-/// light).
-const AZURE: Bloom = Bloom { peak: 0.2, at: (-0.5, -0.2), radius: 3.75 };
-const IRIS: Bloom = Bloom { peak: 0.13, at: (0.8, 0.68), radius: 3.4 };
+/// Peak opacity of the terminal-green and the deep-green bloom, their
+/// distance from the mark's centre and their radius, in sides of the mark's
+/// square box (the boot menu's proportions, with the terminal green raised
+/// a little towards the light). Half the boot menu's strength: the screen
+/// reads as boot black, with a breath of green behind the mark, and the
+/// cursor's light stands out from it.
+const GREEN: Bloom = Bloom { peak: 0.05, at: (-0.5, -0.2), radius: 3.75 };
+const DEEP: Bloom = Bloom { peak: 0.065, at: (0.8, 0.68), radius: 3.4 };
 
 #[derive(Clone, Copy)]
 struct Bloom {
@@ -94,8 +97,8 @@ impl Backdrop {
         Self {
             base: assets::BACKGROUND,
             lights: [
-                Light::new(AZURE, centre, side, assets::BLOOM_AZURE),
-                Light::new(IRIS, centre, side, assets::BLOOM_IRIS),
+                Light::new(GREEN, centre, side, assets::BLOOM_GREEN),
+                Light::new(DEEP, centre, side, assets::BLOOM_DEEP),
             ],
         }
     }
@@ -170,10 +173,12 @@ mod tests {
         for (x, y) in [(0, 0), (1919, 0), (0, 1079), (1919, 1079), (100, 540)] {
             assert_eq!(b.pixel(x, y), assets::BACKGROUND, "{x},{y}");
         }
-        // Behind the mark: brighter, and blue.
+        // Behind the mark: a little brighter, and green, never far from
+        // boot black.
         let p = b.pixel(900, 450);
         let bg = assets::BACKGROUND;
-        assert!(p.b > bg.b + 25 && p.g > bg.g + 8 && p.r >= bg.r, "{p:?}");
+        assert!(p.g > bg.g + 6 && p.g > p.r + 4 && p.g > p.b + 2 && p.r >= bg.r, "{p:?}");
+        assert!(p.g < 40 && p.r < 20 && p.b < 30, "faint: {p:?}");
     }
 
     #[test]

@@ -1,13 +1,14 @@
 # boswas-bootsplash
 
-The Boswas OS boot screen: the mark, which assembles itself as the screen
-opens, on a dark background lit softly behind it in the brand's blues, with
-a progress ring close under it while the system starts; the passphrase
+The Boswas OS boot screen: the Boswas OS mark (the Boswas Group gear, the
+arc, a command prompt `>` and its cursor `_`), which draws itself as the
+screen opens and whose terminal-green cursor then blinks while the system
+starts, on boot black, with a progress ring close under it; the passphrase
 prompt for an encrypted disk, which slides in as the mark glides up; and the
-shutdown and restart screens. Everything is drawn at run time from vector
-outlines at the exact size of the display, and moves at its refresh rate.
-It follows Boswas UI, the Fluent design language of the desktop
-(`desktop/ui/tokens.json`). Two small Rust
+shutdown and restart screens, where the mark signs off. Everything is drawn
+at run time from vector outlines at the exact size of the display, and
+moves at its refresh rate. Its colours are the Boswas OS brand's and its
+type and motion Boswas UI's (`desktop/ui/tokens.json`). Two small Rust
 programs take the place of Plymouth and of the Plymouth theme in
 `desktop/branding/plymouth/`.
 
@@ -29,37 +30,43 @@ with the passphrase and recovery-key prompts on an encrypted disk
 
 | Screen | Content |
 |--------|---------|
-| Boot | The official mark, unchanged in shape and colour, and nothing written: no name. Its ink is 16 % of the display's shorter side high (200 logical pixels at most), its middle at 44 % of the height. Behind it the background is lit by a soft bloom (see below), and a warm glow surrounds the mark's dot. Close under the mark (three tenths of its height below it) a progress ring 34 pixels across: a white arc with round ends, 3.5 pixels wide, that lengthens from a short dash to three quarters of the ring and shortens again while it turns, once round in two seconds. When the boot reports a percentage, the ring shows it instead: an arc from 12 o'clock over that share of the ring, on a faint full ring (white at 16 %), gliding to each new value in a quarter of a second. While the ring turns, the dot's glow rises and falls gently, once every four seconds. A message from the boot scripts, when one is sent, is one line 14 pixels under the ring (body text, `text-secondary`; an error in `danger`) and goes away after six seconds (an error after thirty, or with the next passphrase); a reported progress is also a percentage on that line |
-| Intro | Once, when the boot screen starts (1.6 seconds): the mark fades in and grows from 94 % to its size; its stem rises from a disc at its foot, its bowl sweeps round from the upper cut over the top to the lower cut with a soft leading edge, and its dot pops in with a small overshoot and a warm glow that settles. Then the ring fades in under it. Only the mark's rectangle (and at the end the ring's) is redrawn |
-| Disk unlock | The mark glides up and shrinks to three quarters while the ring fades out, and the prompt fades in and rises the last 12 pixels into place (0.32 seconds; the mark moves first, the prompt comes in once the mark is nearly there). The mark then heads a column centred a little above the middle: "Unlock your disk" (subtitle), the name of the disk (body, `text-secondary`), and a text box: 320 by 36, corners rounded by 4, the translucent white fill and one-pixel outline of a control (`fill.dark.control` and `stroke.dark.control` over the background), and the two-pixel accent line (`iris.400`) of a focused one along its bottom edge. One dot per character typed, from the left with 12 pixels of padding (24 at most, so a long passphrase does not show its length), then a caret that blinks. Under the box a hint (caption, `text-muted`): "Press Enter to unlock", or "Caps Lock is on" in `warning`. When the prompt is answered or withdrawn, the reverse: it fades out with its dots, and the mark glides back down to the ring |
+| Boot | The official mark, unchanged in shape and colour (white, the cursor terminal green; the gear never green, never turned, never stretched), and nothing written: no name. Its ink is 16 % of the display's shorter side high and as wide (200 logical pixels at most), its middle at 44 % of the height. Behind it boot black, warmed by a faint bloom (see below), and a faint terminal-green light round the cursor. The cursor blinks like a terminal's: on for 530 ms, off for 530 ms, each change a soft fade of 0.14 seconds, its light with it. Close under the mark (three tenths of its height below it) a progress ring 34 pixels across: a terminal-green arc with round ends, 3.5 pixels wide, that lengthens from a short dash to three quarters of the ring and shortens again while it turns, once round in two seconds. When the boot reports a percentage, the ring shows it instead: an arc from 12 o'clock over that share of the ring, on a faint full ring (white at 16 %), gliding to each new value in a quarter of a second. A message from the boot scripts, when one is sent, is one line 14 pixels under the ring (body text, signal grey; an error in `danger`) and goes away after six seconds (an error after thirty, or with the next passphrase); a reported progress is also a percentage on that line |
+| Intro | Once, when the boot screen starts (1.4 seconds): the gear fades in (0 to 0.5 s) and settles from 94 % to its size about its centre (0 to 0.9 s), never turning; the arc is drawn by a soft-edged sweep from its upper end over the top and the left round to its lower end (0.2 to 0.85 s); the prompt `>` fades in as it slides the last 10 units (of the mark's 256) from the left (0.6 to 1.0 s); the cursor comes on (fully at 1.15 s) and from then on blinks. The ring fades in under the mark (0.9 to 1.3 s). Only the mark's rectangle (and at the end the ring's) is redrawn |
+| Disk unlock | The mark glides up and shrinks to three quarters while the ring fades out, and the prompt fades in and rises the last 12 pixels into place (0.32 seconds; the mark moves first, the prompt comes in once the mark is nearly there). The mark's cursor stays on there: the caret of the text box blinks instead. The mark then heads a column centred a little above the middle: "Unlock your disk" (subtitle, white), the name of the disk (body, signal grey), and a text box: 320 by 36, corners rounded by 8 (`radius.control`), the translucent white fill and one-pixel outline of a control (`fill.dark.control` and `stroke.dark.control` over the background), and a two-pixel focus line in terminal green along its bottom edge. One dot per character typed, from the left with 12 pixels of padding (24 at most, so a long passphrase does not show its length), then a caret that blinks. Under the box a hint (caption, signal grey): "Press Enter to unlock", or "Caps Lock is on" in `warning`. When the prompt is answered or withdrawn, the reverse: it fades out with its dots, and the mark glides back down to the ring |
 | Rejected passphrase | The prompt returns with "That passphrase did not work. Try again." in `danger` under the box (the hint moves down a line), and the box shakes sideways for 0.4 seconds |
 | Recovery key | When the TPM did not unlock the disk (the initramfs reports it with `RECOVERY`, see [Device encryption](#device-encryption-tpm-and-recovery-key)): "Enter the recovery key", under it "Recovery key ID: 1A2B3C4D" (the first 8 hex digits of the key's ID, like BitLocker's, so the helpdesk finds the key), and a wider box (500 by 36) that takes digits only and shows them as they are typed, in groups of six with a dash between groups (`482019-376512-90…`), like BitLocker's recovery screen. Under the box why the TPM did not unlock the disk ("The TPM did not unlock the disk: the start-up changed since it was set up.") and "Type the 48 digits; the dashes are added for you". Enter before the 48th digit sends nothing: "The recovery key has 48 digits." in `warning`, and the box shakes. A rejected key: "That recovery key did not work. Check its ID and try again." The key is sent with its dashes, as its keyslot holds it. A disk that also has a passphrase keeps the ordinary box with dots, names the key ID next to the disk, and takes either; 48 digits typed with or without separators are sent as the recovery key |
-| Shutdown, restart | The mark and the ring where they are at boot, and under the ring one line (body-large): "Shutting down" or "Restarting"; a message, when sent, under that. No intro: everything fades in together in a quarter of a second |
-| The end | `quit`: everything fades to the background in a fifth of a second, then the text console returns. `quit --retain` (the hand-over to the login screen): only the ring and the text fade; the mark stays, its glow calm (and complete, should the intro still be running), and that is the frame left for the next program |
+| Shutdown, restart | The mark and the ring where they are at boot, and under the ring one line (body-large): "Shutting down" or "Restarting"; a message, when sent, under that. No intro: everything fades in together in a quarter of a second, the mark whole with its cursor on. The cursor blinks twice; as it goes out the third time the mark signs off, its intro in reverse (1.2 seconds): the cursor stays out, the prompt slides back to the left as it fades (0.1 to 0.45 s), the arc is wiped back to its upper end (0.3 to 0.9 s), the gear fades as it shrinks to 94 % (0.5 to 1.2 s). The ring and the status line stay until the machine is off. A boot screen told to show the shutdown or restart screen (`MODE`) signs off the same way after two more blinks; told to show the boot screen again, it keeps its mark |
+| The end | `quit`: everything fades to the background in a fifth of a second, then the text console returns. `quit --retain` (the hand-over to the login screen): only the ring and the text fade; the mark stays, whole (should the intro still be running) and with its cursor on, and that is the frame left for the next program |
 
-The background is `neutral.950` with two soft blooms, as on the boot menu
-(`desktop/branding/boot-splash.svg`): `azure.500` up and to the left of the
-mark, where the light comes from (20 % at its centre), and `iris.500` below
-it to the right (13 %), each fading smoothly to nothing over 3.75 and 3.4
-times the side of the mark's square box. To keep the gentle shading free
-of bands on 8-bit displays it is dithered: noise of just under half a step,
-fixed for each pixel, is added before the colour is rounded, so the average
-of a few pixels follows the exact shade and a flat area stays exactly
-`neutral.950`. The glow round the dot is `sun.400`, at most 2.1 times the
-dot's radius (it fills the counter and stops at the bowl), 20 % at rest and
-30 % at the top of a breath. The text is white (`text` of the dark theme)
-in Inter, the Boswas UI typeface. Colours, the type ramp (caption 12, body
-14, body-large 16, subtitle 20 semibold), the control radius, the control
-fill and outline, and the motion curves and durations come from
-`desktop/ui/tokens.json` at build time; the mark's colours from its SVG.
+The background is the brand's boot black (`brand.boot-black`, `#0A0A0A`)
+with two faint blooms, placed as on the boot menu
+(`desktop/branding/boot-splash.svg`) at half its strength:
+`brand.terminal-green` up and to the left of the mark, where the light comes
+from (5 % at its centre), and `brand.deep-green` below it to the right
+(6.5 %), each fading smoothly to nothing over 3.75 and 3.4 times the side of
+the mark's square box. The screen reads as boot black, with a breath of
+green behind the mark. To keep the gentle shading free of bands on 8-bit
+displays it is dithered: noise of just under half a step, fixed for each
+pixel, is added before the colour is rounded, so the average of a few pixels
+follows the exact shade and a flat area stays exactly boot black. The light
+round the cursor is terminal green, 30 % where it meets the cursor's edge,
+falling off smoothly to nothing 1.4 times the cursor's height beyond it.
+The text is white (`brand.white`), what is secondary signal grey
+(`brand.signal-grey`), in Inter, the Boswas UI typeface; the accents (the
+ring, the focus line of the text box) are terminal green
+(`brand.terminal-green`); errors and warnings keep the dark theme's `danger`
+and `warning`. Colours, the type ramp (caption 12, body 14, body-large 16,
+subtitle 20 semibold), the control radius, the control fill and outline,
+and the motion curves and durations come from `desktop/ui/tokens.json` at
+build time; the mark's colours from its SVG.
 
 Motion is eased with the timing curves of the token file: `decelerate` for
-what appears and settles (the mark's fade, its growth, the stem, the glide,
-the prompt, a progress), `accelerate` for what leaves (the fade at the end),
-`standard` for the bowl's sweep and the glow settling, and a small overshoot
-for the dot. Everything that moves is a function of the clock
-(`src/motion.rs`), so a busy machine shows fewer frames, never slower or
-uneven motion.
+what appears and settles (the gear's fade and growth, the prompt's slide,
+the ring's fade, the glide, a progress), the same reversed in time for the
+mark's sign-off, `accelerate` for the fade at the end; the arc's sweep and
+the cursor's blink are a smooth step (slow at both ends, never still for
+long). Everything that moves is a function of the clock (`src/motion.rs`),
+so a busy machine shows fewer frames, never slower or uneven motion.
 
 Sizes are logical pixels. A logical pixel is one display pixel up to 1080
 lines on the shorter side and grows with it above that (1.33 at 2560x1440,
@@ -90,10 +97,11 @@ between the boot screen and the text console at any time.
 
 Kernel command line: the boot screen runs only with `splash`. `nosplash`
 (or `boswas.splash=off`, or `plymouth.enable=0`) turns it off;
-`boswas.splash=static` keeps the screen without animation: the mark is
-whole at once, the ring stands still (a three-quarter arc, or the reported
-share), nothing glides or fades, the glow does not breathe, the caret does
-not blink and the box does not shake.
+`boswas.splash=static` keeps the screen without animation (reduced motion):
+the mark is whole at once with its cursor on and stays (it does not sign
+off at shutdown), the cursor does not blink, the ring stands still (a
+three-quarter arc, or the reported share), nothing glides or fades, the
+caret does not blink and the box does not shake.
 
 Review frames and an animated preview:
 
@@ -102,11 +110,13 @@ cargo run --release --example frames -- /tmp/frames 1920x1080 1366x768 3840x2160
 ```
 
 For each size it writes the states as PNG files (boot, boot-static,
-boot-message, boot-progress, twelve frames of the intro, six of the ring's
-cycle and three consecutive ones, three of the glide, the unlock screen
-empty, typed, rejected and shaking, shutdown, its fade-in and restart, two
-frames of the fade at the end and its last one, and the retained frame), a
-contact sheet of the intro, the ring and the glide (`WxH-contact.png`), and,
+boot-message, boot-progress, twelve frames of the intro, the cursor on, half
+out and out, six of the ring's cycle and three consecutive ones, three of
+the glide, the unlock screen empty, typed, rejected and shaking, the
+recovery-key screens, shutdown, its fade-in and restart, nine frames of the
+mark's sign-off and the screen after it, two frames of the fade at the end
+and its last one, and the retained frame), a contact sheet of the intro,
+the blink, the ring, the glide and the sign-off (`WxH-contact.png`), and,
 where `ffmpeg` is installed, `WxH-motion.gif`: a scripted boot (intro, ring,
 a passphrase typed, rejected and typed again, the hand-over) at 25 frames a
 second, the middle of the screen scaled to 720 pixels across.
@@ -117,17 +127,19 @@ Nothing is parsed at boot, and nothing is a picture scaled to fit: what is
 embedded is vector geometry, drawn at run time at the exact pixel size of
 each display.
 
-* **Assets** (`build.rs`). The mark's SVG is read with usvg: its filled
-  paths, flattened to line segments (no segment strays more than 0.02 of a
-  pixel from the curve at the largest size the mark is ever drawn), with
-  their paints (linear and radial gradients with their stops and
-  opacities, in the mark's 256-unit view box), and the geometry of the
-  three parts the intro moves, worked out from the paths: the stem's
-  straight length, the bowl's centre, radius and the arc between its cuts,
-  the dot's centre and radius. Paths are assigned to parts by the ids of
-  their gradients (`boswas-mark-stem…`, `-bowl…`, `-dot…`; anything else
-  appears with the mark as a whole), so a future change of the mark is
-  followed automatically. The printable ASCII glyphs of Inter Regular and
+* **Assets** (`build.rs`). The mark's SVG is read with usvg: its four
+  filled paths, flattened to line segments (no segment strays more than
+  0.02 of a pixel from the curve at the largest size the mark is ever
+  drawn), each with its flat colour and fill rule (the gear's ring is
+  `evenodd`: an outline and the hole in it, both the same way round), in
+  the mark's 256-unit view box, and the geometry of the parts the intro
+  moves, worked out from the paths: the gear's centre and radii, the arc's
+  centre, the radius of its middle and the angles it covers (from its upper
+  end, the way it runs), the bounds of the prompt and of the cursor. The
+  parts are known by their order, as the format of the mark
+  (`desktop/branding/tools/build_mark.py`) has them: gear, arc, prompt,
+  cursor; anything else (a gradient, a stroke, a fifth path) stops the
+  build. The printable ASCII glyphs of Inter Regular and
   SemiBold are read with ttf-parser: outlines flattened the same way (in em
   units), advances and the pair kerning of the font's `kern` feature
   (GPOS). The colours, the type ramp, the control radius and layers and the
@@ -135,20 +147,22 @@ each display.
 * **Rasteriser** (`src/raster.rs`). Exact-area coverage, as font
   rasterisers compute it: every edge adds the signed area it sweeps on each
   pixel row to an accumulation buffer, and a running sum along each row
-  gives each pixel the exact share of it the shape covers (non-zero
-  winding). No supersampling. Its buffers are kept, so drawing allocates
-  nothing once they have grown.
-* **The mark** (`src/mark.rs`) is filled path by path, back to front, with
-  its gradients evaluated in its own units at every pixel (from a table of
-  256 premultiplied colours per gradient), the shading overlays reusing the
-  coverage of the shape below them. A test compares it with resvg's
-  rendering of the same SVG: on average less than a third of a colour level
-  apart, at most a few levels inside the shapes. During the intro the parts
-  are moved as the geometry allows: the upper half of the stem moves down
-  (the stem rises from a disc, its gradient stretched over its length), a
-  soft-edged sweep round the bowl's centre reveals the bowl, the dot is
-  scaled about its centre. Once drawn for a pose, the mark is kept and only
-  copied until the pose changes.
+  gives each pixel the exact share of it the shape covers, by the non-zero
+  or the even-odd rule. No supersampling. Its buffers are kept, so drawing
+  allocates nothing once they have grown.
+* **The mark** (`src/mark.rs`) is filled path by path, back to front, each
+  in its flat colour. A test compares it with resvg's rendering of the same
+  SVG: as much ink to a tenth of a percent (the gear's hole is a hole), the
+  same colours inside the shapes, and the edges within the difference
+  between resvg's supersampled anti-aliasing and this exact one (under 12
+  levels on average at the edge pixels). During the intro and the sign-off
+  the parts are moved as the geometry allows: the gear by the opacity and
+  the size of the whole mark (scaled about the gear's centre, never turned
+  or stretched), the arc by a soft-edged sweep round its centre from its
+  upper end, the prompt by moving it along and fading it. The cursor is
+  drawn on its own, as its own item on screen, so that its blink repaints
+  the cursor and its light and not the mark. Once drawn for a pose, the
+  mark (and the cursor) is kept and only copied until the pose changes.
 * **Text** (`src/text.rs`): each glyph is rasterised from its outline at
   the exact size (sizes are not rounded to whole pixels) and at four
   sub-pixel positions the first time it is needed, and kept; pairs are
@@ -161,42 +175,42 @@ each display.
 * **Ring**: an arc with round ends from its signed distance, anti-aliased,
   over its track when it shows a percentage.
 
-`src/scene.rs` keeps the picture as ten items in fixed slots (the dot's
-glow, the mark, the ring, the status line, the message, title, name of the
-disk, text box, caret, hint), each with its rectangle, its state and its
-opacity in 256 steps. A frame compares the new items with the ones on
+`src/scene.rs` keeps the picture as eleven items in fixed slots (the light
+round the cursor, the mark, its cursor, the ring, the status line, the
+message, title, name of the disk, text box, caret, hint), each with its
+rectangle, its state and its opacity in 256 steps. A frame compares the new items with the ones on
 screen and repaints only the rectangles of items that changed, into an
 XRGB8888 canvas; the output copies those rectangles to the display and
 tells the driver which ones changed. A frame of the ring is the ring's
-rectangle (its background and the arc); a step of the glow's breath is the
-glow's square inside the mark's box; a blink of the caret is the caret's
-own pixels; a keystroke or a frame of the shake is the text box; an intro
+rectangle (its background and the arc); a step of the cursor's blink is
+the rectangle of the cursor's light inside the mark's box; a blink of the
+caret is the caret's own pixels; a keystroke or a frame of the shake is the text box; an intro
 frame is the mark's rectangle (and, as it fades in, the ring's). Nothing
 else is touched, and a frame that changes nothing is not sent to the
 display at all.
 
 | Release build, this machine | 1920x1080 | 3840x2160 |
 |---|---|---|
-| First frame (background, mark, everything) | 20 ms | 82 ms |
-| Frame of the ring | 10 µs: 1,296 pixels (36 by 36), 0.062 % of the screen | 34 µs: 4,900 pixels, 0.059 % |
-| A second of the ring at 240 frames a second | 2.4 ms | 8.1 ms |
-| Step of the glow's breath (at most about 30 a second) | 25 µs: 3,481 pixels | 90 µs: 12,996 pixels |
-| Intro frame | 0.35 ms (median): at most 23,824 pixels, 1.15 % | 1.4 ms: at most 93,292 pixels, 1.12 % |
-| The whole intro at 240 frames a second (384 frames) | 0.11 to 0.18 s | 0.43 to 0.45 s (about 0.11 s at 60 Hz) |
-| The glide to the unlock screen at 240 frames a second | 34 ms | 0.13 s |
-| Keystroke in the text box, or a frame of its shake | 0.18 ms: 12,844 pixels, 0.62 % | 0.72 ms: 49,876 pixels, 0.60 % |
-| Blink of the caret | 1.2 µs: 18 pixels | 2.5 µs |
+| First frame (background, mark, everything) | 19 ms | 78 ms |
+| Frame of the ring | 11 µs: 1,296 pixels (36 by 36), 0.062 % of the screen | 36 µs: 4,900 pixels, 0.059 % |
+| A second of the ring at 240 frames a second | 2.6 ms | 8.6 ms |
+| Step of the cursor's blink (during its fades only, about a quarter of the time) | 44 µs: 2,508 pixels | 0.16 ms: 9,017 pixels |
+| Intro frame | 0.39 ms (median): at most 32,272 pixels, 1.56 % | 1.5 ms: at most 126,004 pixels, 1.52 % |
+| The whole intro at 240 frames a second (336 frames) | 0.10 s | 0.38 s (about 0.1 s at 60 Hz) |
+| The glide to the unlock screen at 240 frames a second | 38 ms | 0.15 s |
+| Keystroke in the text box, or a frame of its shake | 0.27 ms: 12,844 pixels, 0.62 % | 1.1 ms: 49,876 pixels, 0.60 % |
+| Blink of the caret | 1.4 µs: 18 pixels | 2.5 µs |
 
 At 1366x768 a frame of the ring is the same 1,296 pixels (0.124 % of the
 screen). `tests/perf.rs` prints these (`cargo test --release --test perf --
 --nocapture`) and fails if a frame of the ring redraws anything but the
-ring, a step of the breath anything but the glow, a blink anything but the
-caret, a keystroke or a shake anything but the text box, an intro frame
-anything but the mark and the ring; if the ring is a quarter of a percent
-of the screen or more, an intro frame five percent, a keystroke two; or if a
-second of the ring at 240 frames costs half a second of processor time. The
-limits are loose enough for an unoptimised build (there, a frame of the
-ring is 64 µs at 1080p and the intro at 4K 3.9 s at 240 frames a second).
+ring, a step of the cursor's blink anything but the cursor's light, a blink
+of the caret anything but the caret, a keystroke or a shake anything but the
+text box, an intro frame anything but the mark and the ring; if the ring is
+a quarter of a percent of the screen or more, an intro frame five percent,
+a keystroke two; or if a second of the ring at 240 frames costs half a
+second of processor time. The limits are loose enough for an unoptimised
+build.
 Rendering a frame of the ring allocates no memory (the picture borrows the
 prompt and the message; the list of changed rectangles, the line of text
 being drawn and the rasteriser's buffers are reused).
@@ -234,7 +248,7 @@ installed or copied into the initramfs.
 
 | Embedded in the daemon | Points | Bytes (about) |
 |---|---|---|
-| The mark: six paths, their gradients, the geometry of its parts | 1,250 | 10 KB |
+| The mark: four paths, their colours and fill rules, the geometry of its parts | 620 | 5 KB |
 | Inter Regular: 95 glyphs, 1,047 kerning pairs | 6,235 | 64 KB |
 | Inter SemiBold: 95 glyphs, 1,232 kerning pairs | 6,711 | 69 KB |
 
@@ -372,6 +386,7 @@ What happens when something goes wrong:
 | The display disappears for more than two seconds | The prompt moves to the text console (typing is not echoed); the boot screen returns with the display |
 | The real graphics driver replaces the firmware frame buffer | The boot screen continues on the new device, which its supervisor opens for it |
 | Another program resets the console's terminal settings (systemd does, about two seconds after the switch to the real root) | Raw, no-echo input is put back: within a quarter of a second while the screen is shown, on every turn of the loop while a prompt is open, and always before a prompt opens |
+| The same reset switches the console to text mode (systemd's reset of the console it takes includes `KDSETMODE KD_TEXT`). The kernel's frame buffer console then takes the display back from the boot screen, which still holds it (a rule kept for old X servers), and draws its text and its blinking cursor, a character cell with a black background | Graphics mode is put back on the next turn of the loop (it is checked every frame while the screen is shown: one `ioctl`), and the boot screen sets its own buffer on every display that no longer shows it and repaints the whole picture. Not on a console another program runs a graphical session on, and not while the boot screen is hidden |
 | The boot screen is started while one is running that does not answer | Nothing is started and nothing of the running one is touched |
 | The boot screen does not answer `quit` | The client terminates it (`SIGTERM`, then `SIGKILL`); the supervisor restores the text console. The process is the one listening on the socket, as the kernel reports it; no pid file is needed. If the socket itself is gone, the process named by the pid file is ended the same way, provided it is a boot screen |
 | The initramfs gives up (panic) | `scripts/panic/boswas-bootsplash` quits the boot screen so the emergency shell is visible |
@@ -516,11 +531,11 @@ cargo test --locked
 
 | Where | What |
 |-------|------|
-| Unit tests (`src/`) | The rasteriser (exact coverage of whole and partial pixels, total coverage equal to a polygon's area, non-zero winding, clipping, reused buffers); the mark drawn by it against resvg's rendering of the same SVG, at any size and position, and each stage of its assembly (the stem from a disc at its foot, the bowl's sweep in order round its centre, the dot growing and overshooting); the geometry of the mark's parts read from its SVG; flattening (the dot's area to 0.3 %); glyph outlines, kerning, and glyphs covering exactly their outline's area at any size and sub-pixel position; text fitting and fading; the background (flat away from the mark, the same however often it is painted, dithered so that its average follows the exact shade where rounding alone would band); the timing curves of the token file, the intro (in order, eased, ending exactly at rest), the fade-in, breathing, the glide there and back, a progress, the farewell with and without the kept frame, nothing moving with `--static`; the layout on eleven display sizes, portrait included (everything on the display, in order, on one axis; the mark, the ring and the text box at their sizes; the ring close under the mark; the unlock column); what each screen is made of, with the styles and colours of the token file; the ring's arc (both ends always moving clockwise, never jumping, once round a cycle) and a progress filling it from the top; damage (a frame of the ring only changes the ring, a breath only the glow, intro frames only the mark and the ring, the glide only the mark, the ring and the prompt, a blink only the caret, typing and the shake only the text box) and that a frame reached through any others is the frame painted from nothing; the prompt never over the mark during the glide; the fade to the background and the kept frame; the translucent text box over the bloom; dots, not characters, capped at 24; the rejected-passphrase line and the shake; Caps Lock; hostile text; the passphrase editor and key decoder; the protocol with malformed and random input; both command line dialects; the kernel command line; the frame buffer formats, and that nothing is written to a frame buffer that stopped answering; which rectangles go to a DRM buffer that was just put on its display; the password agent's parser; the lock, and removing files through the open runtime directory; passing graphics devices from supervisor to worker (order, a device directory that is made again, late and missing answers, only device nodes); raw mode put back after a reset of the terminal, a hung-up terminal opened again, how a console run by a graphical session is recognised; and the daemon on a mock display: what it presents for a frame of the ring, the intro, the glide in and out of a prompt (and that the loop then rests until the caret), a blink and a shake, a progress, the farewell before `quit` is answered, when its loop wakes, loss of the display, fallback to the console, recovery, the console settings while shown, hidden and prompting, and the hand-over on `quit --retain`, including a display that another program holds when the time is up |
-| `tests/daemon.rs` | The real programs, headless, with a pseudo-terminal as the console: requests change the picture (message, error, progress on the line and the ring, shutdown, restart); the intro stays in the mark's and the ring's rectangles, then the ring (and the glow) in theirs; `quit` is answered after the fade, at once without animation; hostile input; passphrase entry through the client called `plymouth`, with the caret blinking, a prompt that arrives during the intro; a rejected passphrase is reported on the unlock screen, and the picture is the same for any passphrase of a length; prompts queue and are withdrawn when a client dies; Escape; raw mode returns after the terminal was reset, and a passphrase typed after a reset is not echoed; launcher, supervisor and worker (a killed worker leaves a restored console and no socket, also when the supervisor's paths no longer lead to them); a second start, and a worker in the foreground, leave a stopped boot screen untouched; `quit` ends a stopped boot screen; the sandbox; the systemd password agent |
+| Unit tests (`src/`) | The rasteriser (exact coverage of whole and partial pixels, total coverage equal to a polygon's area, non-zero winding, the even-odd rule with holes either way round and partial pixels at their edges, clipping, reused buffers); the mark drawn by it against resvg's rendering of the same SVG (as much ink, the same colours, the gear a ring with hollow teeth), at any size and position, and each stage of its intro (the arc drawn from its upper end over the top and the left to its lower end, the prompt sliding in from the left as it fades in, the cursor drawn on its own in terminal green); the four parts in their order and colours, and their geometry read from its SVG; flattening (the cursor's area to 0.3 %, the gear's ring by the even-odd rule); glyph outlines, kerning, and glyphs covering exactly their outline's area at any size and sub-pixel position; text fitting and fading; the background (flat away from the mark, the same however often it is painted, dithered so that its average follows the exact shade where rounding alone would band); the timing curves of the token file, the intro (in order, eased, the gear never turned, 1.2 to 1.6 seconds, ending exactly at rest), the cursor's blink (530 ms on and off, eased, continuing from the intro without a jump, steady on the unlock screen), the fade-in, the sign-off at shutdown (after two blinks, as the cursor goes out, the intro in reverse, the ring and the status line staying, the mark back above a prompt, the time kept when asked again and dropped back on the boot screen), the glide there and back, a progress, the farewell with and without the kept frame, nothing moving with `--static`; the layout on eleven display sizes, portrait included (everything on the display, in order, on one axis; the mark, the ring and the text box at their sizes; the ring close under the mark; the unlock column); what each screen is made of, with the styles and colours of the token file and the brand (the gear white, the cursor and the ring terminal green, boot black at the edges), before, during and after the sign-off; the ring's arc (both ends always moving clockwise, never jumping, once round a cycle) and a progress filling it from the top; damage (a frame of the ring only changes the ring, a step of the cursor's blink only the cursor's faint green light, intro frames only the mark and the ring, the sign-off only the mark, the glide only the mark, the ring and the prompt, a blink only the caret, typing and the shake only the text box) and that a frame reached through any others is the frame painted from nothing; the prompt never over the mark during the glide; the fade to the background and the kept frame; the translucent text box over the bloom; dots, not characters, capped at 24; the rejected-passphrase line and the shake; Caps Lock; hostile text; the passphrase editor and key decoder; the protocol with malformed and random input; both command line dialects; the kernel command line; the frame buffer formats, and that nothing is written to a frame buffer that stopped answering; which rectangles go to a DRM buffer that was just put on its display; the password agent's parser; the lock, and removing files through the open runtime directory; passing graphics devices from supervisor to worker (order, a device directory that is made again, late and missing answers, only device nodes); raw mode put back after a reset of the terminal, graphics mode put back only when it was the boot screen's and is gone, a hung-up terminal opened again, how a console run by a graphical session is recognised; and the daemon on a mock display: what it presents for a frame of the ring, the intro, the glide in and out of a prompt (and that the loop then rests until the caret), a blink and a shake, a progress, the farewell before `quit` is answered, when its loop wakes, loss of the display, fallback to the console, recovery, the console settings while shown, hidden and prompting, the whole picture put back after the console was switched to text mode under it, a shutdown or restart requested of a running boot screen scheduling the sign-off, and the hand-over on `quit --retain`, including a display that another program holds when the time is up |
+| `tests/daemon.rs` | The real programs, headless, with a pseudo-terminal as the console: requests change the picture (message, error, progress on the line and the ring, shutdown, restart); the intro stays in the mark's and the ring's rectangles, then the ring (and the cursor's blink) in theirs; `quit` is answered after the fade, at once without animation; hostile input; passphrase entry through the client called `plymouth`, with the caret blinking, a prompt that arrives during the intro; a rejected passphrase is reported on the unlock screen, and the picture is the same for any passphrase of a length; prompts queue and are withdrawn when a client dies; Escape; raw mode returns after the terminal was reset, and a passphrase typed after a reset is not echoed; launcher, supervisor and worker (a killed worker leaves a restored console and no socket, also when the supervisor's paths no longer lead to them); a second start, and a worker in the foreground, leave a stopped boot screen untouched; `quit` ends a stopped boot screen; the sandbox; the systemd password agent |
 | `tests/packaging.rs` | The unit files, the initramfs hook and scripts and `debian/rules` as text: the start unit's wait, no file condition on the hand-over, the emergency and rescue drop-ins, the hook copying the DRM drivers, no script behind an option Debian never sets |
 | `tests/askpass.rs` | Debian's real, unmodified `askpass` against the daemon, in a scratch root directory laid out like the initramfs (needs root and the helper; skipped otherwise): passphrase from the boot screen, FIFO next to it, daemon death, console fallback |
-| `tests/perf.rs` | Frame cost and damage size: the first frame, the intro, the ring, a breath of the glow, the glide, the caret, a keystroke, the shake |
+| `tests/perf.rs` | Frame cost and damage size: the first frame, the intro, the ring, a step of the cursor's blink, the glide, the caret, a keystroke, the shake |
 
 The askpass helper is not in this repository. To run that test:
 
@@ -538,16 +553,19 @@ device never contain such an entry.
 
 ## What is verified and what is not
 
-Verified by tests (187 tests, Rust 1.85 and 1.97, release and unoptimised
-builds; clippy clean):
+Verified by tests (202 tests with the mark of concept B4: Rust 1.97,
+release and unoptimised builds; clippy clean; the previous version was also
+built with Rust 1.85, this one has not been yet):
 
 * rendering, layout and damage, in tests and on review frames, looked at at
   1366x768, 1920x1080, 3840x2160 and 1080x1920 (portrait): every state, the
-  intro frame by frame, the ring's cycle, the glide, the fades; the bloom
-  checked for bands with its contrast raised; the motion seen as the
-  animated preview's frames and contact sheets;
-* the vector mark against resvg's rendering of the same SVG, and the
-  coverage of glyphs against their outlines' area;
+  intro frame by frame, the cursor's blink, the ring's cycle, the glide, the
+  fades, the sign-off; the motion seen as the animated preview's frames and
+  contact sheets (the bloom was checked for bands with its contrast raised
+  in its earlier colours, not again in green);
+* the vector mark against resvg's rendering of the same SVG (with the even-
+  odd ring of the gear), and the coverage of glyphs against their outlines'
+  area;
 * the control protocol, both client dialects, passphrase entry and editing
   through a terminal;
 * the unmodified Debian `askpass` (cryptsetup 2.7.5) obtaining the
@@ -608,11 +626,17 @@ these.
 
 Not verified:
 
-* this version of the picture (vector mark, bloom, ring, intro, glides and
-  fades) in a virtual machine or on a display at all: the boots above were
-  made with the previous one (a bitmap of the mark and a ring of dots). The
-  device layers and the start-up did not change; the hand-over now waits a
-  fifth of a second for the fade before `quit --retain` is answered;
+* this version of the picture (the mark of concept B4 drawn from vectors,
+  its intro, the cursor's blink, the sign-off at shutdown, the green bloom
+  and ring, glides and fades) in a virtual machine or on a display at all:
+  the boots above were made with earlier ones (a bitmap of the earlier mark
+  and a ring of dots, and the vector picture of that mark). The device
+  layers and the start-up did not change; the hand-over waits a fifth of a
+  second for the fade before `quit --retain` is answered;
+* that graphics mode put back after systemd's reset of the console, and
+  the boot screen's buffer set again on the display, keep the kernel's
+  console (and its cursor, a black character cell) off the screen on real
+  hardware: tested with a mock display and a pseudo-terminal only;
 * any real graphics hardware: i915, amdgpu, radeon, nouveau, hybrid
   graphics, multiple displays, and efifb or vesafb as the frame buffer;
 * that the frame buffer output is seen on a display: the test machine's

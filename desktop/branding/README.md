@@ -127,7 +127,7 @@ The package `boswas-branding` installs the mark as
 | Source | What it becomes |
 |--------|-----------------|
 | `boot-splash.svg` | The live and installation medium's boot menu (GRUB) |
-| `boswas-os-mark.svg` | The Boswas boot screen (boot, disk-unlock prompt; shutdown and restart show no mark), drawn by `boswas-bootsplash`: the mark and a ring of dots, with text in Inter. The glyphs come from Debian's `fonts-inter` at build time and are built into the program; Orbitron is used only when a plain `cargo build` finds no Inter. Its colours are Boswas UI tokens, and the mark keeps its own colours |
+| `boswas-os-mark.svg` | The Boswas boot screen, drawn by `boswas-bootsplash` from the mark's geometry: at start-up the gear settles in, the arc sweeps round, the prompt slides in and the cursor blinks like a terminal's while the system starts; at shutdown and restart the mark signs off (the intro reversed); a ring of dots, text in Inter. The glyphs come from Debian's `fonts-inter` at build time and are built into the program; Orbitron is used only when a plain `cargo build` finds no Inter. Its colours are Boswas UI tokens, and the mark keeps its own colours |
 | `login-logo.svg` | The horizontal lockup, inlined to `/usr/share/boswas/branding/boswas-login-logo.svg`. It was the SDDM login screen's logo; the Boswas login screen does not show it yet, so the file is installed but unused |
 
 The Plymouth theme (`plymouth/`), the session start-up splash (`splash/`,

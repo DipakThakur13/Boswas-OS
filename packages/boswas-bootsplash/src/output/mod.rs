@@ -49,6 +49,17 @@ pub trait Output {
         Ok(())
     }
 
+    /// The kernel's text console may have taken the display while this
+    /// output was showing: it does so, whichever program drives the
+    /// display, when the console is switched to text mode (a rule of the
+    /// kernel's frame buffer emulation, kept for old X servers). Make the
+    /// next frame put this output's picture back on every head it no longer
+    /// shows on. Returns whether any head had lost it. The caller repaints
+    /// the whole picture.
+    fn reclaim(&mut self) -> bool {
+        false
+    }
+
     /// Stop driving the display but leave the last frame on it, so the next
     /// program can take over without a blank screen in between. Returns
     /// false when this output cannot do that.

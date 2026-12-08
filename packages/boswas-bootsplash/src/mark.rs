@@ -1,30 +1,32 @@
 //! The mark, drawn from its vector geometry at the exact size and position
-//! of each frame, and at any stage of its assembly during the intro.
+//! of each frame, and at any stage of its intro and sign-off.
 //!
-//! Each path is rasterised with exact-area coverage ([`crate::raster`]) and
-//! filled with its gradient, evaluated in the mark's own units as the SVG
-//! defines it; the paths are composed back to front, as in the SVG. The
-//! shading overlays of the bowl and of the stem share their shape's outline,
-//! so that coverage is computed once.
+//! Each path is rasterised with exact-area coverage ([`crate::raster`]) by
+//! its own fill rule (the gear's ring is even-odd) and filled with its flat
+//! colour; the paths are composed back to front, as in the SVG.
 //!
-//! The assembly moves the parts as the SVG's geometry allows (see
-//! [`crate::assets::Mark`]): the upper half of the stem moves down, so the
-//! stem rises from a disc at its foot, its gradient stretched over its
-//! length; the bowl is revealed by a soft-edged sweep round its centre,
-//! from one cut to the other; the dot is scaled about its centre.
+//! The intro moves the parts as the geometry allows (see
+//! [`crate::assets::Mark`]): the gear comes in with the opacity and the size
+//! of the whole mark (the scene's, about the gear's centre; it is never
+//! turned); the arc is revealed by a soft-edged sweep round its centre from
+//! its upper end to its lower end; the prompt fades in as it moves the last
+//! [`PROMPT_SLIDE`] units from the left. The cursor is drawn on its own
+//! ([`MarkPainter::paint_cursor`]), so that its blink repaints its own few
+//! pixels and the light round it ([`Glow`]), not the mark.
 
-use crate::assets::{Paint, Part, Stop, MARK};
+use crate::assets::{Part, MARK};
 use crate::gfx::{bounding_rect, Image, Rect};
 use crate::motion::Assembly;
-use crate::raster::Rasteriser;
+use crate::raster::{FillRule, Rasteriser};
 
-/// Entries of a gradient's colour table.
-const RAMP: usize = 256;
-/// Width of the bowl's leading edge while it sweeps round, in degrees.
+/// Width of the arc's leading edge while it sweeps round, in degrees.
 const FEATHER: f32 = 14.0;
-/// How far the glow round the dot reaches, in radii of the dot: it fills the
-/// counter and stops at the band of the bowl.
-pub const GLOW_REACH: f32 = 2.1;
+/// How far the prompt slides in from the left, in the mark's units (the
+/// view box is 256).
+pub const PROMPT_SLIDE: f32 = 10.0;
+/// How far the light round the cursor reaches beyond its edge, in heights
+/// of the cursor.
+pub const GLOW_REACH: f32 = 1.4;
 
 /// Where the mark is drawn: a point (u, v) of its view box is at
 /// (x + u * scale, y + v * scale) on the display.
@@ -103,210 +105,148 @@ impl Pose {
         self.rect_of(MARK.ink)
     }
 
-    /// The glow round the dot: its centre and reach in pixels, and the
-    /// pixels it covers. `None` for a mark without a dot.
-    pub fn glow(&self) -> Option<((f32, f32), f32, Rect)> {
-        let dot = MARK.dot?;
-        let centre = self.map(dot.centre[0], dot.centre[1]);
-        let reach = GLOW_REACH * dot.radius * self.scale;
-        Some((centre, reach, bounding_rect(centre.0 - reach, centre.1 - reach, reach * 2.0, reach * 2.0, 1.0)))
+    /// The pixels the cursor covers in this pose.
+    pub fn cursor_rect(&self) -> Rect {
+        self.rect_of(MARK.cursor)
     }
-}
 
-/// A gradient as a table of premultiplied colours: red, green and blue
-/// times alpha, and alpha, all in 0..=255.
-type Ramp = [[f32; 4]; RAMP];
-
-fn ramp(stops: &[Stop], opacity: f32) -> Box<Ramp> {
-    let mut table = Box::new([[0.0f32; 4]; RAMP]);
-    for (i, entry) in table.iter_mut().enumerate() {
-        let t = i as f32 / (RAMP - 1) as f32;
-        let after = stops.iter().position(|s| s.offset >= t).unwrap_or(stops.len().saturating_sub(1));
-        let before = after.saturating_sub(1);
-        let (a, b) = (stops[before], stops[after]);
-        let f = if b.offset > a.offset { ((t - a.offset) / (b.offset - a.offset)).clamp(0.0, 1.0) } else { 1.0 };
-        let mix = |x: f32, y: f32| x + (y - x) * f;
-        let alpha = mix(a.opacity, b.opacity) * opacity;
-        *entry = [
-            mix(a.colour.r as f32, b.colour.r as f32) * alpha,
-            mix(a.colour.g as f32, b.colour.g as f32) * alpha,
-            mix(a.colour.b as f32, b.colour.b as f32) * alpha,
-            alpha * 255.0,
-        ];
-    }
-    table
-}
-
-/// How a pixel's position in the view box becomes a position in a
-/// gradient's table: t = (u - u0) * du + (v - v0) * dv for a linear one,
-/// t = |(u, v) - (u0, v0)| * du for a radial one.
-#[derive(Clone, Copy)]
-enum Ramping {
-    Flat,
-    Linear { u0: f32, v0: f32, du: f32, dv: f32 },
-    Radial { u0: f32, v0: f32, inv: f32 },
-}
-
-impl Ramping {
-    #[inline]
-    fn at(&self, u: f32, v: f32) -> usize {
-        let t = match *self {
-            Ramping::Flat => 0.0,
-            Ramping::Linear { u0, v0, du, dv } => (u - u0) * du + (v - v0) * dv,
-            Ramping::Radial { u0, v0, inv } => (u - u0).hypot(v - v0) * inv,
+    /// The light round the cursor in this pose.
+    pub fn glow(&self) -> Glow {
+        let [x0, y0, x1, y1] = MARK.cursor;
+        // The cursor is a bar with round ends: a line with a radius.
+        let radius = (x1 - x0).min(y1 - y0) / 2.0;
+        let (from, to) = if x1 - x0 >= y1 - y0 {
+            let y = (y0 + y1) / 2.0;
+            ((x0 + radius, y), (x1 - radius, y))
+        } else {
+            let x = (x0 + x1) / 2.0;
+            ((x, y0 + radius), (x, y1 - radius))
         };
-        (t.clamp(0.0, 1.0) * (RAMP - 1) as f32 + 0.5) as usize
+        let reach = GLOW_REACH * 2.0 * radius * self.scale;
+        let rect = self.rect_of([x0, y0, x1, y1]);
+        let rect = bounding_rect(
+            rect.x as f32 - reach,
+            rect.y as f32 - reach,
+            rect.w as f32 + 2.0 * reach,
+            rect.h as f32 + 2.0 * reach,
+            0.0,
+        );
+        Glow { from: self.map(from.0, from.1), to: self.map(to.0, to.1), radius: radius * self.scale, reach, rect }
     }
 }
 
-/// How a part of the mark moves while it assembles.
-#[derive(Clone, Copy)]
-enum Deform {
-    None,
-    /// The stem rising: the points above `split` move down by `shift`, and
-    /// the paint is stretched over the shorter length, up from `bottom`.
-    Rise {
-        split: f32,
-        shift: f32,
-        bottom: f32,
-        stretch: f32,
-    },
-    /// The dot growing about its centre.
-    Grow {
-        centre: (f32, f32),
-        size: f32,
-    },
+/// The light round the cursor, in display pixels: the middle line of the
+/// cursor (`from`, `to`) and its half height, how far the light reaches
+/// beyond its edge, and the pixels the light covers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glow {
+    pub from: (f32, f32),
+    pub to: (f32, f32),
+    pub radius: f32,
+    pub reach: f32,
+    pub rect: Rect,
 }
 
-impl Deform {
-    /// Where a point of the outline is drawn.
+impl Glow {
+    /// How strong the light is at a point: full at the cursor's edge (and
+    /// under it), falling off smoothly to nothing at `reach` beyond it.
     #[inline]
-    fn point(&self, u: f32, v: f32) -> (f32, f32) {
-        match *self {
-            Deform::None => (u, v),
-            Deform::Rise { split, shift, .. } => (u, if v < split { v + shift } else { v }),
-            Deform::Grow { centre: (cu, cv), size } => (cu + (u - cu) * size, cv + (v - cv) * size),
-        }
-    }
-
-    /// Where the paint of a drawn point comes from.
-    #[inline]
-    fn paint(&self, u: f32, v: f32) -> (f32, f32) {
-        match *self {
-            Deform::None => (u, v),
-            Deform::Rise { bottom, stretch, .. } => (u, bottom - (bottom - v) * stretch),
-            Deform::Grow { centre: (cu, cv), size } => (cu + (u - cu) / size, cv + (v - cv) / size),
+    pub fn at(&self, x: f32, y: f32) -> f32 {
+        let (dx, dy) = (self.to.0 - self.from.0, self.to.1 - self.from.1);
+        let length2 = dx * dx + dy * dy;
+        let t = if length2 > 0.0 {
+            (((x - self.from.0) * dx + (y - self.from.1) * dy) / length2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let (nx, ny) = (self.from.0 + dx * t, self.from.1 + dy * t);
+        let beyond = ((x - nx).hypot(y - ny) - self.radius).max(0.0);
+        let q = 1.0 - beyond / self.reach.max(f32::EPSILON);
+        if q > 0.0 {
+            q * q
+        } else {
+            0.0
         }
     }
 }
 
 /// Draws the mark.
+#[derive(Default)]
 pub struct MarkPainter {
     raster: Rasteriser,
-    ramps: Vec<(Box<Ramp>, Ramping)>,
     /// The picture being composed: premultiplied, in 0..=255.
     layer: Vec<[f32; 4]>,
 }
 
-impl Default for MarkPainter {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl MarkPainter {
     pub fn new() -> Self {
-        let ramps = MARK
-            .shapes
-            .iter()
-            .map(|shape| match shape.paint {
-                Paint::Solid(colour) => {
-                    (ramp(&[Stop { offset: 0.0, colour, opacity: 1.0 }], shape.opacity), Ramping::Flat)
-                }
-                Paint::Linear { from, to, stops } => {
-                    let (du, dv) = (to[0] - from[0], to[1] - from[1]);
-                    let length2 = (du * du + dv * dv).max(f32::EPSILON);
-                    let ramping = Ramping::Linear { u0: from[0], v0: from[1], du: du / length2, dv: dv / length2 };
-                    (ramp(stops, shape.opacity), ramping)
-                }
-                Paint::Radial { centre, radius, stops } => {
-                    let ramping = Ramping::Radial { u0: centre[0], v0: centre[1], inv: 1.0 / radius.max(f32::EPSILON) };
-                    (ramp(stops, shape.opacity), ramping)
-                }
-            })
-            .collect();
-        Self { raster: Rasteriser::new(), ramps, layer: Vec::new() }
+        Self::default()
     }
 
-    /// Draw the mark at `pose`, assembled as far as `assembly` says, into
-    /// `image` (premultiplied RGBA8), which then covers `pose.rect()`.
+    /// Draw the mark but its cursor at `pose`, drawn as far as `assembly`
+    /// says, into `image` (premultiplied RGBA8), which then covers
+    /// `pose.rect()`.
     pub fn paint(&mut self, pose: Pose, assembly: Assembly, image: &mut Image) {
-        let area = pose.rect();
+        self.compose(pose, pose.rect(), assembly, |part| part != Part::Cursor, image);
+    }
+
+    /// Draw the cursor alone at `pose` into `image`, which then covers
+    /// `pose.cursor_rect()`.
+    pub fn paint_cursor(&mut self, pose: Pose, image: &mut Image) {
+        self.compose(pose, pose.cursor_rect(), Assembly::DONE, |part| part == Part::Cursor, image);
+    }
+
+    fn compose(
+        &mut self,
+        pose: Pose,
+        area: Rect,
+        assembly: Assembly,
+        wanted: impl Fn(Part) -> bool,
+        image: &mut Image,
+    ) {
         let (w, h) = (area.w.max(0) as usize, area.h.max(0) as usize);
         self.layer.clear();
         self.layer.resize(w * h, [0.0; 4]);
         let inv = 1.0 / pose.scale.max(f32::EPSILON);
-
-        let stem_rise = assembly.stem.clamp(0.0, 1.0);
-        let bowl_sweep = assembly.bowl.clamp(0.0, 1.0);
-        let dot_size = assembly.dot.max(0.0);
-        let mut rasterised: Option<usize> = None;
-        for (i, shape) in MARK.shapes.iter().enumerate() {
-            let deform = match (shape.part, MARK.stem, MARK.dot) {
-                (Part::Stem, Some(stem), _) if stem_rise < 1.0 => {
-                    let shift = (1.0 - stem_rise) * stem.travel;
-                    let stretch = (stem.bottom - stem.top) / (stem.bottom - stem.top - shift).max(f32::EPSILON);
-                    Deform::Rise { split: stem.split, shift, bottom: stem.bottom, stretch }
-                }
-                (Part::Dot, _, Some(_)) if dot_size < 1e-3 => continue,
-                (Part::Dot, _, Some(dot)) if dot_size != 1.0 => {
-                    Deform::Grow { centre: (dot.centre[0], dot.centre[1]), size: dot_size }
-                }
-                (Part::Bowl, _, _) if bowl_sweep <= 0.0 => continue,
-                _ => Deform::None,
+        let arc = assembly.arc.clamp(0.0, 1.0);
+        let prompt = assembly.prompt.clamp(0.0, 1.0);
+        for shape in MARK.shapes.iter().filter(|shape| wanted(shape.part)) {
+            // The prompt slides in from the left as it fades in.
+            let (shift, fade) = match shape.part {
+                Part::Arc if arc <= 0.0 => continue,
+                Part::Prompt if prompt <= 0.0 => continue,
+                Part::Prompt => (-(1.0 - prompt) * PROMPT_SLIDE, prompt),
+                _ => (0.0, 1.0),
             };
-
-            if !(shape.same_outline && rasterised == Some(i.wrapping_sub(1))) {
-                let b = shape.outline.bounds;
-                let (x0, y0) = deform.point(b[0], b[1]);
-                let (x1, y1) = deform.point(b[2], b[3]);
-                let bounds = pose.rect_of([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)]).intersect(&area);
-                self.raster.begin(bounds);
-                for contour in shape.outline.contours() {
-                    self.raster.contour(contour.iter().map(|p| {
-                        let (u, v) = deform.point(p[0], p[1]);
-                        pose.map(u, v)
-                    }));
-                }
-                let coverage = self.raster.finish();
-                if let (Part::Bowl, Some(bowl)) = (shape.part, MARK.bowl) {
-                    if bowl_sweep < 1.0 {
-                        sweep(coverage, bounds, pose, inv, bowl_sweep * (bowl.span + FEATHER), bowl);
-                    }
-                }
+            let b = shape.outline.bounds;
+            let bounds = pose.rect_of([b[0] + shift, b[1], b[2] + shift, b[3]]).intersect(&area);
+            self.raster.begin(bounds);
+            for contour in shape.outline.contours() {
+                self.raster.contour(contour.iter().map(|p| pose.map(p[0] + shift, p[1])));
             }
-            rasterised = Some(i);
+            let rule = if shape.even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
+            let coverage = self.raster.finish_with(rule);
+            if shape.part == Part::Arc && arc < 1.0 {
+                sweep(coverage, bounds, pose, inv, arc * (MARK.arc.span + FEATHER));
+            }
 
-            // Fill: the gradient at each covered pixel, over what is beneath.
+            // Fill: the shape's colour at each covered pixel, over what is beneath.
+            let alpha = (shape.opacity * fade).clamp(0.0, 1.0);
+            let c = shape.colour;
+            let src = [c.r as f32 * alpha, c.g as f32 * alpha, c.b as f32 * alpha, 255.0 * alpha];
             let bounds = self.raster.area();
-            let (table, ramping) = (&self.ramps[i].0, self.ramps[i].1);
             let coverage = self.raster.coverage();
             for row in 0..bounds.h.max(0) as usize {
-                let y = bounds.y + row as i32;
-                let v = (y as f32 + 0.5 - pose.y) * inv;
                 let line = &coverage[row * bounds.w as usize..(row + 1) * bounds.w as usize];
-                let out = (y - area.y) as usize * w + (bounds.x - area.x) as usize;
-                for (col, &c) in line.iter().enumerate() {
-                    if c <= 0.0 {
+                let out = (bounds.y - area.y) as usize * w + row * w + (bounds.x - area.x) as usize;
+                for (col, &cover) in line.iter().enumerate() {
+                    if cover <= 0.0 {
                         continue;
                     }
-                    let u = ((bounds.x + col as i32) as f32 + 0.5 - pose.x) * inv;
-                    let (pu, pv) = deform.paint(u, v);
-                    let src = table[ramping.at(pu, pv)];
                     let dst = &mut self.layer[out + col];
-                    let keep = 1.0 - src[3] * c / 255.0;
+                    let keep = 1.0 - alpha * cover;
                     for k in 0..4 {
-                        dst[k] = src[k] * c + dst[k] * keep;
+                        dst[k] = src[k] * cover + dst[k] * keep;
                     }
                 }
             }
@@ -328,13 +268,17 @@ impl MarkPainter {
     }
 }
 
-/// Reveal the bowl up to `revealed` degrees clockwise from its first cut,
-/// with a soft leading edge.
-fn sweep(coverage: &mut [f32], bounds: Rect, pose: Pose, inv: f32, revealed: f32, bowl: crate::assets::Bowl) {
+/// Reveal the arc up to `revealed` degrees from its upper end, the way it
+/// runs, with a soft leading edge.
+fn sweep(coverage: &mut [f32], bounds: Rect, pose: Pose, inv: f32, revealed: f32) {
+    let arc = MARK.arc;
     let w = bounds.w.max(0) as usize;
     if w == 0 {
         return;
     }
+    // Angles in the opening count from the nearer end of the arc: the edge
+    // pixels just beyond the round end at the start come in with it.
+    let half_gap = (360.0 - arc.span) / 2.0;
     for (row, line) in coverage.chunks_mut(w).enumerate() {
         let v = ((bounds.y + row as i32) as f32 + 0.5 - pose.y) * inv;
         for (col, c) in line.iter_mut().enumerate() {
@@ -342,8 +286,9 @@ fn sweep(coverage: &mut [f32], bounds: Rect, pose: Pose, inv: f32, revealed: f32
                 continue;
             }
             let u = ((bounds.x + col as i32) as f32 + 0.5 - pose.x) * inv;
-            let angle = (u - bowl.centre[0]).atan2(bowl.centre[1] - v).to_degrees();
-            let along = (angle - bowl.start).rem_euclid(360.0);
+            let angle = (u - arc.centre[0]).atan2(arc.centre[1] - v).to_degrees();
+            let turned = if arc.clockwise { angle - arc.start } else { arc.start - angle };
+            let along = (turned + half_gap).rem_euclid(360.0) - half_gap;
             *c *= ((revealed - along) / FEATHER).clamp(0.0, 1.0);
         }
     }
@@ -355,12 +300,26 @@ mod tests {
     use crate::assets::{MARK_REFERENCE, MARK_REFERENCE_PX};
 
     /// The mark drawn so that its whole view box fills `side` pixels from
-    /// the origin, as the reference rendering does.
+    /// the origin, as the reference rendering does, with its cursor.
     fn draw(side: f32, assembly: Assembly) -> (Image, Rect) {
         let pose = Pose { x: 0.0, y: 0.0, scale: side / MARK.view };
-        let mut image = Image::default();
-        MarkPainter::new().paint(pose, assembly, &mut image);
-        (image, pose.rect())
+        let mut painter = MarkPainter::new();
+        let (mut image, mut cursor) = (Image::default(), Image::default());
+        painter.paint(pose, assembly, &mut image);
+        painter.paint_cursor(pose, &mut cursor);
+        // The cursor over the rest, as the scene draws it.
+        let (rect, at) = (pose.rect(), pose.cursor_rect());
+        for y in 0..at.h {
+            for x in 0..at.w {
+                let s = &cursor.data[((y * at.w + x) * 4) as usize..][..4];
+                let i = (((at.y + y - rect.y) * rect.w + (at.x + x - rect.x)) * 4) as usize;
+                let keep = 255 - s[3] as u32;
+                for (d, &c) in image.data[i..i + 4].iter_mut().zip(s) {
+                    *d = (c as u32 + (*d as u32 * keep + 127) / 255).min(255) as u8;
+                }
+            }
+        }
+        (image, rect)
     }
 
     /// Alpha of a pixel of an image that covers `rect`.
@@ -371,14 +330,25 @@ mod tests {
         image.data[(((y - rect.y) * rect.w + (x - rect.x)) * 4 + 3) as usize]
     }
 
+    /// The area the mark but its cursor covers, in its own units.
+    fn ink_area() -> f32 {
+        MARK.shapes
+            .iter()
+            .filter(|s| s.part != Part::Cursor)
+            .map(|s| if s.even_odd { s.outline.even_odd_area() } else { s.outline.area() })
+            .sum()
+    }
+
     #[test]
     fn the_mark_looks_as_the_system_renders_it() {
         // Compared with resvg's rendering of the same SVG at the same size:
-        // the same colours everywhere, and the same edges to within the
-        // difference between two ways of anti-aliasing.
+        // the same colours, as much ink, and the same edges to within the
+        // difference between two ways of anti-aliasing (resvg's is
+        // supersampled, this one exact). The gear's ring is a ring.
         let px = MARK_REFERENCE_PX as i32;
         let (image, rect) = draw(px as f32, Assembly::DONE);
-        let (mut total, mut worst, mut opaque) = (0u64, 0u8, 0);
+        let (mut total, mut worst, mut opaque, mut edges) = (0u64, 0u8, 0, 0);
+        let (mut ink, mut reference_ink) = (0u64, 0u64);
         for y in 0..px {
             for x in 0..px {
                 let reference = &MARK_REFERENCE[((y * px + x) * 4) as usize..][..4];
@@ -393,19 +363,29 @@ mod tests {
                     total += d as u64;
                     worst = worst.max(d);
                 }
+                ink += ours[3] as u64;
+                reference_ink += reference[3] as u64;
+                let partial = |a: u8| a > 0 && a < 255;
+                edges += usize::from(partial(ours[3]) || partial(reference[3]));
                 if reference[3] == 255 && ours[3] == 255 {
                     opaque += 1;
-                    // Inside the shapes, the gradients agree to a few levels.
+                    // Inside the shapes, the flat colours agree.
                     for k in 0..3 {
-                        assert!(ours[k].abs_diff(reference[k]) <= 3, "({x}, {y}): {ours:?} vs {reference:?}");
+                        assert!(ours[k].abs_diff(reference[k]) <= 1, "({x}, {y}): {ours:?} vs {reference:?}");
                     }
+                } else if reference[3] == 0 {
+                    assert!(ours[3] < 128, "({x}, {y}): ink where resvg has none: {ours:?}");
                 }
             }
         }
-        let mean = total as f64 / (px * px * 4) as f64;
-        assert!(mean < 0.3, "mean difference {mean:.3} levels");
-        assert!(worst < 60, "largest difference {worst} (anti-aliased edges)");
-        assert!(opaque > px * px / 4, "{opaque} opaque pixels");
+        // As much ink, to a tenth of a percent: the hole in the gear is a hole.
+        let share = ink as f64 / reference_ink as f64;
+        assert!((share - 1.0).abs() < 0.001, "{ink} vs {reference_ink}");
+        // The differences are at the edges, and small there.
+        let per_edge = total as f64 / (edges * 4) as f64;
+        assert!(per_edge < 12.0, "{per_edge:.2} levels on average at {edges} edge pixels");
+        assert!(worst < 70, "largest difference {worst} (anti-aliased edges)");
+        assert!(opaque > px * px / 6, "{opaque} opaque pixels");
         // The rest of the pixels are premultiplied.
         assert!(image.data.chunks_exact(4).all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]));
     }
@@ -417,55 +397,90 @@ mod tests {
             assert!((pose.height() - height).abs() < 1e-3);
             let (cx, cy) = pose.centre();
             assert!((cx - 500.3).abs() < 1e-3 && (cy - 400.7).abs() < 1e-3);
+            // The middle of the ink is the gear's centre.
+            let gear = pose.map(MARK.gear.centre[0], MARK.gear.centre[1]);
+            assert!((gear.0 - cx).abs() < 1e-3 && (gear.1 - cy).abs() < 1e-3);
             let mut image = Image::default();
             MarkPainter::new().paint(pose, Assembly::DONE, &mut image);
             let rect = pose.rect();
             assert_eq!((image.width, image.height), (rect.w as u32, rect.h as u32));
-            // Ink touches every side of the box but the margin stays clear.
+            // The teeth reach every side of the box.
             let a = |x: i32, y: i32| alpha_at(&image, rect, x, y);
-            assert!((rect.x..rect.right()).all(|x| a(x, rect.y) == 0), "top margin at {height}");
-            assert!((rect.y..rect.bottom()).any(|y| a(rect.x + 1, y) > 0 || a(rect.x + 2, y) > 0), "stem at {height}");
+            let mid = (rect.y + rect.h / 2, rect.x + rect.w / 2);
+            assert!((rect.y..rect.bottom()).any(|y| a(rect.x + 1, y) > 0), "left at {height}");
+            assert!((rect.y..rect.bottom()).any(|y| a(rect.right() - 2, y) > 0), "right at {height}");
+            assert!((rect.x..rect.right()).any(|x| a(x, rect.y + 1) > 0 && a(x, rect.bottom() - 2) > 0));
+            assert_eq!(a(mid.1, rect.y), 0, "a margin at the top at {height}");
+            // As much ink as the outlines enclose.
             let covered: f64 = image.data.chunks_exact(4).map(|p| p[3] as f64 / 255.0).sum();
-            let box_area = (pose.height() * pose.height() * 172.0 / 236.0) as f64;
-            assert!(covered > box_area * 0.35 && covered < box_area * 0.6, "{covered} of {box_area} at {height}");
+            let expected = (ink_area() * pose.scale * pose.scale) as f64;
+            assert!((covered - expected).abs() < expected * 0.02 + 2.0, "{covered} vs {expected} at {height}");
         }
     }
 
     #[test]
-    fn the_assembly_moves_the_parts() {
+    fn the_intro_moves_the_parts() {
         let side = 256.0; // one pixel per unit
-        let opaque = |a: Assembly, x: i32, y: i32| {
+        let alpha = |a: Assembly, x: i32, y: i32| {
             let (image, rect) = draw(side, a);
-            alpha_at(&image, rect, x, y) > 200
+            alpha_at(&image, rect, x, y)
         };
-        let nothing = Assembly { stem: 0.0, bowl: 0.0, dot: 0.0 };
-        // At first the stem is a disc at its foot: its lower end, not its top.
-        assert!(opaque(nothing, 63, 235) && !opaque(nothing, 63, 30) && !opaque(nothing, 63, 150));
-        let (image, _) = draw(side, nothing);
-        let stem_only: f64 = image.data.chunks_exact(4).map(|p| p[3] as f64 / 255.0).sum();
-        let disc = std::f64::consts::PI * 21.0 * 21.0;
-        assert!((stem_only - disc).abs() < disc * 0.02, "{stem_only} vs {disc}");
-        // Half risen.
-        let half = Assembly { stem: 0.5, ..nothing };
-        assert!(opaque(half, 63, 150) && !opaque(half, 63, 40));
-        // The bowl sweeps from its upper cut over the top: the top is shown
-        // before the right side, the right side before the bottom.
-        let sweeping = |bowl: f32| Assembly { stem: 1.0, bowl, dot: 0.0 };
-        let (top, right, bottom) = ((150, 84), (205, 160), (150, 236));
-        assert!(!opaque(sweeping(0.0), top.0, top.1));
-        assert!(opaque(sweeping(0.35), top.0, top.1) && !opaque(sweeping(0.35), right.0, right.1));
-        assert!(opaque(sweeping(0.6), right.0, right.1) && !opaque(sweeping(0.6), bottom.0, bottom.1));
-        assert!(opaque(sweeping(1.0), bottom.0, bottom.1));
-        // The dot grows from its centre.
-        let dot = |size: f32| Assembly { dot: size, ..Assembly::DONE };
-        assert!(!opaque(dot(0.0), 134, 160));
-        assert!(opaque(dot(0.3), 134, 160) && !opaque(dot(0.3), 148, 160));
-        assert!(opaque(dot(1.0), 148, 160) && !opaque(dot(1.0), 154, 160));
-        assert!(opaque(dot(1.15), 152, 160), "in the overshoot it is larger");
+        let opaque = |a: Assembly, x: i32, y: i32| alpha(a, x, y) > 200;
+        let nothing = Assembly::NOTHING;
+        // The gear is an outline: its body between the teeth and the tops of
+        // the teeth are ink; the hollow inside them and the hole inside the
+        // body are not.
+        assert!(opaque(nothing, 163, 42) && opaque(nothing, 16, 128) && opaque(nothing, 128, 16));
+        assert_eq!(alpha(nothing, 128, 36), 0, "a tooth is hollow");
+        assert!(alpha(Assembly::DONE, 128, 60) == 0 && alpha(Assembly::DONE, 75, 75) == 0, "even-odd: a hole");
+        // At first the gear alone (and the cursor, which the scene shows
+        // when it is its time).
+        let (image, rect) = draw(side, nothing);
+        let gear_only = MARK.shapes[0].outline.even_odd_area() + MARK.shapes[3].outline.area();
+        let covered: f32 = image.data.chunks_exact(4).map(|p| p[3] as f32 / 255.0).sum();
+        assert!((covered - gear_only).abs() < gear_only * 0.01, "{covered} vs {gear_only} in {rect:?}");
+        // The arc is drawn from its upper end over the top and the left
+        // round to its lower end, like a C.
+        let drawing = |arc: f32| Assembly { arc, prompt: 0.0 };
+        let (top, left, bottom) = ((128, 72), (72, 128), (128, 184));
+        let (upper_end, lower_end) = ((162, 84), (162, 171));
+        assert!(!opaque(drawing(0.02), top.0, top.1) && alpha(drawing(0.06), upper_end.0, upper_end.1) > 0);
+        assert!(alpha(drawing(0.9), lower_end.0, lower_end.1) == 0);
+        assert!(opaque(drawing(0.3), top.0, top.1) && !opaque(drawing(0.3), left.0, left.1));
+        assert!(opaque(drawing(0.6), left.0, left.1) && !opaque(drawing(0.6), bottom.0, bottom.1));
+        assert!(opaque(drawing(1.0), bottom.0, bottom.1) && opaque(drawing(1.0), lower_end.0, lower_end.1));
+        // The prompt slides in from the left as it fades in.
+        let entering = |prompt: f32| Assembly { arc: 1.0, prompt };
+        assert_eq!(alpha(entering(0.0), 124, 128), 0);
+        let half = alpha(entering(0.5), 124, 128);
+        assert!(half > 110 && half < 145, "{half}");
+        assert_eq!(alpha(entering(0.5), 130, 128), 0, "still to the left");
+        assert!(opaque(entering(1.0), 130, 128));
         // Assembled, it is the mark.
         let (whole, _) = draw(side, Assembly::DONE);
-        let (again, _) = draw(side, Assembly { stem: 1.0, bowl: 1.0, dot: 1.0 });
+        let (again, _) = draw(side, Assembly { arc: 1.0, prompt: 1.0 });
         assert_eq!(whole.data, again.data);
+        let (beyond, _) = draw(side, Assembly { arc: 7.0, prompt: 3.0 });
+        assert_eq!(whole.data, beyond.data);
+    }
+
+    #[test]
+    fn the_cursor_is_drawn_on_its_own_in_terminal_green() {
+        let pose = Pose::centred(200.0, 150.0, 173.0);
+        let mut painter = MarkPainter::new();
+        let mut cursor = Image::default();
+        painter.paint_cursor(pose, &mut cursor);
+        let rect = pose.cursor_rect();
+        assert_eq!((cursor.width, cursor.height), (rect.w as u32, rect.h as u32));
+        let middle = ((rect.h / 2 * rect.w + rect.w / 2) * 4) as usize;
+        assert_eq!(&cursor.data[middle..middle + 4], &[0x4A, 0xDE, 0x80, 0xFF]);
+        // The rest of the mark has no cursor in it.
+        let mut mark = Image::default();
+        painter.paint(pose, Assembly::DONE, &mut mark);
+        let whole = pose.rect();
+        let (x, y) = (rect.x + rect.w / 2 - whole.x, rect.y + rect.h / 2 - whole.y);
+        assert_eq!(mark.data[((y * whole.w + x) * 4 + 3) as usize], 0);
+        assert!(whole.contains(&rect));
     }
 
     #[test]
@@ -479,8 +494,16 @@ mod tests {
         assert!((grown.height() - 150.0).abs() < 1e-3);
         let (cx, cy) = grown.centre();
         assert!((cx - 100.0).abs() < 1e-3 && (cy - 100.0).abs() < 1e-3, "grows about its middle");
-        let (centre, reach, rect) = a.glow().unwrap();
-        assert!(a.rect().contains(&rect), "the glow stays inside the mark's box");
-        assert!(reach > 0.0 && rect.contains(&Rect::new(centre.0 as i32, centre.1 as i32, 1, 1)));
+        // The light round the cursor: inside the mark's box, full at the
+        // cursor, gone at its reach.
+        let glow = a.glow();
+        assert!(a.rect().contains(&glow.rect) && glow.rect.contains(&a.cursor_rect()), "{glow:?}");
+        let (x, y) = ((glow.from.0 + glow.to.0) / 2.0, glow.from.1);
+        assert_eq!(glow.at(x, y), 1.0);
+        assert!(glow.at(x, y - glow.radius) > 0.999);
+        let half_way = glow.at(x, y + glow.radius + glow.reach / 2.0);
+        assert!((half_way - 0.25).abs() < 1e-3, "{half_way}");
+        assert_eq!(glow.at(x, y - glow.radius - glow.reach - 0.5), 0.0);
+        assert_eq!(glow.at(glow.to.0 + glow.radius + glow.reach + 0.5, y), 0.0);
     }
 }

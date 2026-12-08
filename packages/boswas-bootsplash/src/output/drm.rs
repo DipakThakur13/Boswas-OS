@@ -377,6 +377,20 @@ impl Output for DrmOutput {
         self.card.acquire_master_lock()
     }
 
+    fn reclaim(&mut self) -> bool {
+        let DrmOutput { heads, card, .. } = self;
+        let mut lost = false;
+        for head in heads.iter_mut().filter(|head| head.shown) {
+            let ours = card.get_crtc(head.crtc).is_ok_and(|info| info.framebuffer() == Some(head.framebuffer));
+            if !ours {
+                // The next frame sets the CRTC to this buffer again.
+                head.shown = false;
+                lost = true;
+            }
+        }
+        lost
+    }
+
     fn retain(&mut self) -> bool {
         if !self.heads.iter().any(|h| h.shown) {
             return false;
