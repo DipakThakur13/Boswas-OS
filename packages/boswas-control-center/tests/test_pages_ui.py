@@ -563,7 +563,8 @@ class WebAppsTest(PageCase):
         self.settle(w)
         entry = self.home / ".local/share/applications/com.boswas.WebApp.gmail.desktop"
         self.assertIn("Icon=boswas-web-app\n", entry.read_text(encoding="utf-8"))
-        self.assertEqual(self.rig.web_requests, ["https://mail.google.com/", "https://mail.google.com/favicon.ico"])
+        self.assertEqual(self.rig.web_requests, ["https://mail.google.com/", "https://mail.google.com/favicon.ico",
+                                                 "https://icons.duckduckgo.com/ip3/mail.google.com.ico"])
         section.reload()
         self.settle(w)
         self.assertFalse(section.list.row("gmail").icon_widget.icon().isNull())

@@ -6,18 +6,24 @@ for the icon it gives browsers, as a browser does when it installs a site as an 
 1. the page at the web app's address (HTML, at most 1 MiB): the icons of its web app manifest
    (<link rel="manifest">, JSON, at most 256 KiB; those whose "purpose" includes "any"), its
    <link rel="apple-touch-icon"> and its <link rel="icon">, the ones of about 256 pixels first;
-2. /favicon.ico of the web app's host.
+2. /favicon.ico of the web app's host;
+3. only when none of these could be used: DuckDuckGo's icon service for the web app's host
+   (https://icons.duckduckgo.com/ip3/HOST.ico), the search engine Boswas OS uses by default. It learns the host
+   name and nothing else (no cookie). Large sites often keep their own icons behind a sign-in redirect or a
+   bot check (Microsoft 365 on the Dell G15 5520, 3.0~alpha1, kept the Boswas icon).
 
 The page counts only while the address did not lead to another host: a sign-in page on another host (Outlook's
 leads to Microsoft's sign-in) shows that host's icon, not the web app's, and then only the web app's own
 /favicon.ico is asked for. Every address is https on port 443 of a public-looking host name, as
 webapps.check_url() allows, redirects included (at most 5); nothing is sent but the request (no cookie, no
-sign-in); each answer has a size limit and at most 10 seconds, and the search stops after 20 seconds. Without
-a network, or without an icon this code can use, the web app keeps the Boswas web-app icon.
+sign-in); the request says it comes from Firefox, the browser Boswas OS ships, because such sites turn away
+clients they do not know. Each answer has a size limit and at most 10 seconds, and the search stops after 20
+seconds. Without a network, or without an icon this code can use, the web app keeps the Boswas web-app icon.
 
-What is kept is a PNG or SVG file of 32 to 1024 pixels on its longer side, at least half of that on the other:
-a PNG as the site sent it (after its header was read); of an ICO its largest image, a PNG inside it as it is
-and a 32- or 24-bit bitmap converted to PNG here; an SVG that parses as XML with an <svg> root and holds no
+What is kept is a PNG or SVG file of 32 to 1024 pixels on its longer side, at least half of that on the other
+(16 to 31 pixels only when no larger one could be used: a small icon drawn larger beats none): a PNG as the
+site sent it (after its header was read); of an ICO its largest image, a PNG inside it as it is and a 32-,
+24-, 8-, 4- or 1-bit bitmap converted to PNG here; an SVG that parses as XML with an <svg> root and holds no
 document type, script, foreign object, style import or reference outside itself (other than inline images).
 JPEG, GIF and WebP icons are passed over. The shell and Control Center draw the file as any other icon.
 """
@@ -47,13 +53,20 @@ DEADLINE = 20.0
 MAX_REDIRECTS = 5
 MAX_TRIES = 8                     # icon files asked for, at most
 MIN_SIDE, MAX_SIDE = 32, 1024
+SMALL_SIDE = 16                   # the smallest icon kept, when no icon of MIN_SIDE or more can be used
 WANT = 256                        # the side preferred: Start and the taskbar draw it smaller, sharp
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) BoswasWebApps/1"
+# Firefox ESR's own, as Boswas OS ships it: sites behind bot checks refuse clients they do not know.
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
+# Pages, manifests and the image formats this code reads; no WebP or AVIF, which it cannot use.
+ACCEPT = ("text/html,application/xhtml+xml,application/manifest+json,application/json;q=0.9,"
+          "image/png,image/svg+xml,image/x-icon,image/vnd.microsoft.icon;q=0.9,*/*;q=0.5")
+ICON_SERVICE = "https://icons.duckduckgo.com/ip3/{host}.ico"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 IMAGE_TYPES = ("image/png", "image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon", "image/ico")
 
-# Where an icon was found: the manifest's first, then Apple's touch icon, then the page's icons, /favicon.ico last.
-MANIFEST, TOUCH, LINK, FAVICON = 0, 1, 2, 3
+# Where an icon was found: the manifest's first, then Apple's touch icon, then the page's icons, /favicon.ico,
+# and DuckDuckGo's icon service last.
+MANIFEST, TOUCH, LINK, FAVICON, SERVICE = 0, 1, 2, 3, 4
 
 
 @dataclass(frozen=True)
@@ -202,11 +215,11 @@ def png_size(data: bytes) -> tuple[int, int] | None:
     return struct.unpack(">II", data[16:24])
 
 
-def _fits(width: int, height: int) -> bool:
-    """32 to 1024 pixels on the longer side, at least half of that on the shorter (favicons are not always
-    square: PyPI's is 32 by 30)."""
+def _fits(width: int, height: int, smallest: int = MIN_SIDE) -> bool:
+    """``smallest`` (32) to 1024 pixels on the longer side, at least half of that on the shorter (favicons are
+    not always square: PyPI's is 32 by 30)."""
     longer, shorter = max(width, height), min(width, height)
-    return MIN_SIDE <= longer <= MAX_SIDE and 2 * shorter >= longer
+    return smallest <= longer <= MAX_SIDE and 2 * shorter >= longer
 
 
 def _png_rgba(width: int, height: int, rows: list[bytes]) -> bytes:
@@ -217,32 +230,50 @@ def _png_rgba(width: int, height: int, rows: list[bytes]) -> bytes:
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
-def _bitmap_to_png(blob: bytes) -> bytes | None:
-    """An ICO's 32- or 24-bit bitmap (BITMAPINFOHEADER, bottom-up, colour rows then the AND mask) as PNG."""
+def _bitmap_to_png(blob: bytes, smallest: int = MIN_SIDE) -> bytes | None:
+    """An ICO's 32-, 24-, 8-, 4- or 1-bit bitmap (BITMAPINFOHEADER, a palette for 8 bits and fewer, bottom-up,
+    colour rows then the AND mask) as PNG."""
     if len(blob) < 40:
         return None
     header, width, double_height, _planes, bits, compression = struct.unpack("<IiiHHI", blob[:20])
+    used = struct.unpack("<I", blob[32:36])[0]
     height = abs(double_height) // 2
-    if header < 40 or compression != 0 or bits not in (24, 32) or not 0 < width <= 256 or not 0 < height <= 256:
+    if (header < 40 or compression != 0 or bits not in (1, 4, 8, 24, 32) or not 0 < width <= 256
+            or not 0 < height <= 256):
         return None
-    if not _fits(width, height):
+    if not _fits(width, height, smallest):
         return None
+    colours = (used or 1 << bits) if bits <= 8 else 0
+    if colours > 1 << bits:
+        return None
+    palette = blob[header:header + 4 * colours]
+    start = header + 4 * colours
     stride = ((width * bits + 31) // 32) * 4
     mask_stride = ((width + 31) // 32) * 4
-    colours_end = header + stride * height
+    colours_end = start + stride * height
     if len(blob) < colours_end:
         return None
     mask = blob[colours_end:colours_end + mask_stride * height]
     has_mask = len(mask) == mask_stride * height
-    step = bits // 8
     pixels = []
     for y in range(height):
-        row = blob[header + y * stride:header + y * stride + width * step]
+        row = blob[start + y * stride:start + (y + 1) * stride]
         line = bytearray(width * 4)
-        line[0::4], line[1::4], line[2::4] = row[2::step], row[1::step], row[0::step]
-        line[3::4] = row[3::4] if bits == 32 else b"\xff" * width
+        if bits >= 24:
+            step = bits // 8
+            row = row[:width * step]
+            line[0::4], line[1::4], line[2::4] = row[2::step], row[1::step], row[0::step]
+            line[3::4] = row[3::4] if bits == 32 else b"\xff" * width
+        else:
+            per_byte, top = 8 // bits, (1 << bits) - 1
+            for x in range(width):
+                index = (row[x // per_byte] >> (8 - bits * (x % per_byte + 1))) & top
+                if index >= colours:
+                    return None
+                blue, green, red = palette[4 * index:4 * index + 3]
+                line[4 * x:4 * x + 4] = bytes((red, green, blue, 255))
         pixels.append(line)
-    if (bits == 24 or not any(line[3::4].strip(b"\x00") for line in pixels)) and has_mask:
+    if (bits <= 24 or not any(line[3::4].strip(b"\x00") for line in pixels)) and has_mask:
         for y, line in enumerate(pixels):
             bits_row = mask[y * mask_stride:(y + 1) * mask_stride]
             for x in range(width):
@@ -255,8 +286,8 @@ def _bitmap_to_png(blob: bytes) -> bytes | None:
     return _png_rgba(width, height, top_down)
 
 
-def ico_image(data: bytes) -> bytes | None:
-    """The largest image of an ICO file that can be used, as PNG."""
+def ico_image(data: bytes, smallest: int = MIN_SIDE) -> bytes | None:
+    """The largest image of an ICO file that can be used (``smallest`` pixels or more), as PNG."""
     if len(data) < 6:
         return None
     reserved, kind, count = struct.unpack("<HHH", data[:6])
@@ -272,10 +303,10 @@ def ico_image(data: bytes) -> bytes | None:
     for _side_, _bits, blob in sorted(entries, key=lambda e: (e[0], e[1]), reverse=True):
         if blob.startswith(PNG_SIGNATURE):
             size = png_size(blob)
-            if size and _fits(*size):
+            if size and _fits(*size, smallest):
                 return blob
             continue
-        png = _bitmap_to_png(blob)
+        png = _bitmap_to_png(blob, smallest)
         if png is not None:
             return png
     return None
@@ -308,15 +339,16 @@ def svg_image(data: bytes) -> bytes | None:
     return data
 
 
-def usable(data: bytes) -> tuple[str, bytes] | None:
-    """("png" or "svg", the file to keep) for an icon answer this code can use; else None."""
+def usable(data: bytes, smallest: int = MIN_SIDE) -> tuple[str, bytes] | None:
+    """("png" or "svg", the file to keep) for an icon answer this code can use (``smallest`` pixels or more);
+    else None."""
     if len(data) > IMAGE_MAX:
         return None
     if data.startswith(PNG_SIGNATURE):
         size = png_size(data)
-        return ("png", data) if size and _fits(*size) else None
+        return ("png", data) if size and _fits(*size, smallest) else None
     if data[:4] == b"\x00\x00\x01\x00":
-        png = ico_image(data)
+        png = ico_image(data, smallest)
         return ("png", png) if png else None
     head = data[:1024].lstrip().lower()
     if head.startswith(b"<?xml") or head.startswith(b"<svg") or head.startswith(b"<!--"):
@@ -343,7 +375,8 @@ def fetch(url: str, limit: int, timeout: float) -> Answer | None:
     if checked(url) is None or timeout <= 0:
         return None
     opener = urllib.request.build_opener(_Redirects)
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": ACCEPT,
+                                                   "Accept-Language": "en-US,en;q=0.5"})
     try:
         with opener.open(request, timeout=timeout) as response:          # noqa: S310 - https only, checked
             final = response.geturl()
@@ -379,8 +412,12 @@ def find_icon(url: str, get=None, clock=time.monotonic) -> tuple[str, bytes] | N
             answer = get(manifest, MANIFEST_MAX, left())
             if answer is not None:
                 icons += manifest_icons(answer.body.decode("utf-8", errors="replace"), answer.url)
-    icons.append(Icon(f"https://{home}/favicon.ico", 0, FAVICON))
-    for icon in ordered(icons)[:MAX_TRIES]:
+    # The page's best few, then always the host's /favicon.ico and, last, DuckDuckGo's icon service; a small
+    # icon (16 to 31 pixels) only when none of them gives a larger one.
+    tries = ordered(icons)[:MAX_TRIES - 2]
+    tries += [Icon(f"https://{home}/favicon.ico", 0, FAVICON), Icon(ICON_SERVICE.format(host=home), 0, SERVICE)]
+    small = None
+    for icon in ordered(tries):
         if left() <= 0:
             break
         answer = get(icon.url, IMAGE_MAX, left())
@@ -389,4 +426,6 @@ def find_icon(url: str, get=None, clock=time.monotonic) -> tuple[str, bytes] | N
         image = usable(answer.body)
         if image is not None:
             return image
-    return None
+        if small is None:
+            small = usable(answer.body, SMALL_SIDE)
+    return small

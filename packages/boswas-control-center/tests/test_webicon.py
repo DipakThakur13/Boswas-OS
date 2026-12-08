@@ -16,6 +16,7 @@ import urllib.error
 import zlib
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -52,6 +53,25 @@ def bitmap(width: int, height: int, bits: int, pixel, mask_row: bytes | None = N
     row = (one * width).ljust(stride, b"\0")
     mask = (mask_row or b"").ljust(mask_stride, b"\0")[:mask_stride]
     return header + row * height + mask * height
+
+
+def palette_bitmap(width: int, height: int, bits: int, colours: list[tuple[int, int, int]], index_at,
+                   mask_row: bytes | None = None) -> bytes:
+    """A bottom-up 1-, 4- or 8-bit BITMAPINFOHEADER image of an ICO: the palette (B, G, R, 0), the colour rows as
+    palette indexes (``index_at(x, y)``, y counted from the bottom row), then the AND mask."""
+    stride = ((width * bits + 31) // 32) * 4
+    mask_stride = ((width + 31) // 32) * 4
+    header = struct.pack("<IiiHHIIiiII", 40, width, height * 2, 1, bits, 0, 0, 0, 0, len(colours), 0)
+    palette = b"".join(bytes((b, g, r, 0)) for r, g, b in colours)
+    rows = b""
+    for y in range(height):
+        row = bytearray(stride)
+        for x in range(width):
+            shift = 8 - bits * (x % (8 // bits) + 1)
+            row[x * bits // 8] |= index_at(x, y) << shift
+        rows += bytes(row)
+    mask = (mask_row or b"").ljust(mask_stride, b"\0")[:mask_stride]
+    return header + palette + rows + mask * height
 
 
 def ico(*images: tuple[int, bytes]) -> bytes:
@@ -177,9 +197,35 @@ class ImagesTest(unittest.TestCase):
         self.assertEqual(rows[0][:4], bytes((0, 0, 0, 255)))
 
     def test_broken_icos(self):
+        two = [(0, 0, 0), (255, 255, 255)]
         for data in (b"\0\0\1\0", b"\0\0\1\0\x05\0" + b"\0" * 16, ico((32, b"\0" * 12)),
-                     ico((32, bitmap(32, 32, 8, (0, 0, 0)))), ico((32, bitmap(32, 32, 32, (0, 0, 0))[:60]))):
+                     ico((32, bitmap(32, 32, 16, (0, 0, 0)))), ico((32, bitmap(32, 32, 32, (0, 0, 0))[:60])),
+                     ico((32, palette_bitmap(32, 32, 8, two, lambda x, y: 0)[:500])),          # cut off in its palette
+                     ico((32, palette_bitmap(32, 32, 4, two, lambda x, y: 7)))):              # beyond its palette
             self.assertIsNone(webicon.usable(data))
+
+    def test_palette_bitmaps(self):
+        # Older favicons keep 256, 16 or 2 colours in a palette; the AND mask says what is transparent.
+        colours = [(0, 0, 0), (217, 48, 37), (0, 120, 212), (255, 255, 255)]
+        for bits in (8, 4):
+            data = webicon.ico_image(ico((32, palette_bitmap(32, 32, bits, colours, lambda x, y: 1 if x < 16 else 2,
+                                                             mask_row=b"\x00\x00\x00\x01"))))
+            width, height, rows = read_png(data)
+            self.assertEqual((width, height), (32, 32))
+            self.assertEqual(rows[0][:4], bytes((217, 48, 37, 255)), f"{bits}-bit: the left half")
+            self.assertEqual(rows[0][4 * 20:4 * 21], bytes((0, 120, 212, 255)))
+            self.assertEqual(rows[0][-4:], bytes((0, 120, 212, 0)), "the last pixel is masked out")
+        # 1 bit: a 2-colour checkerboard, stored bottom row first.
+        data = webicon.ico_image(ico((32, palette_bitmap(32, 32, 1, [(255, 255, 255), (0, 0, 0)],
+                                                         lambda x, y: (x + y) % 2))))
+        _w, _h, rows = read_png(data)
+        self.assertEqual(rows[31][:8], bytes((255, 255, 255, 255, 0, 0, 0, 255)), "the bottom row, stored first")
+
+    def test_small_icons_only_when_asked_for(self):
+        sixteen = ico((16, bitmap(16, 16, 32, (0, 120, 212))))
+        self.assertIsNone(webicon.usable(sixteen))
+        self.assertEqual(read_png(webicon.usable(sixteen, webicon.SMALL_SIDE)[1])[:2], (16, 16))
+        self.assertIsNone(webicon.usable(png(8, 8), webicon.SMALL_SIDE), "never smaller than 16")
 
     def test_svg_that_refers_to_nothing_outside(self):
         self.assertEqual(webicon.usable(SVG), ("svg", SVG))
@@ -258,9 +304,53 @@ class FindIconTest(unittest.TestCase):
     def test_nothing_to_use(self):
         site = Site({})
         self.assertIsNone(webicon.find_icon("https://offline.example.com/", get=site))
-        self.assertEqual(site.asked, ["https://offline.example.com/", "https://offline.example.com/favicon.ico"])
+        self.assertEqual(site.asked, ["https://offline.example.com/", "https://offline.example.com/favicon.ico",
+                                      "https://icons.duckduckgo.com/ip3/offline.example.com.ico"])
         self.assertIsNone(webicon.find_icon("http://plain.example.com/", get=site))
-        self.assertEqual(len(site.asked), 2, "an address web apps do not use is not asked for")
+        self.assertEqual(len(site.asked), 3, "an address web apps do not use is not asked for")
+
+    def test_duckduckgo_only_when_the_site_gives_nothing_usable(self):
+        # Word (web) on the Dell G15 5520 (3.0~alpha1): the page went to a sign-in on another host and the
+        # site's own favicon could not be used; the web app kept the Boswas icon.
+        service = "https://icons.duckduckgo.com/ip3/www.office.example.com.ico"
+        site = Site({
+            "https://www.office.example.com/launch/word": ("https://login.example.com/", "text/html",
+                                                           b'<link rel="icon" href="/login.png" sizes="256x256">'),
+            "https://www.office.example.com/favicon.ico": ("https://www.office.example.com/favicon.ico",
+                                                           "image/x-icon", b"GIF89a not an icon"),
+            service: (service, "image/x-icon", ico((64, bitmap(64, 64, 32, (43, 87, 154))))),
+        })
+        kind, data = webicon.find_icon("https://www.office.example.com/launch/word", get=site)
+        self.assertEqual((kind, read_png(data)[:2]), ("png", (64, 64)))
+        self.assertEqual(site.asked[-1], service, "asked last")
+        # The site's own icon, when it has one, and DuckDuckGo is never asked.
+        site = Site({"https://docs.example.com/favicon.ico": ("https://docs.example.com/favicon.ico", "image/x-icon",
+                                                              ico((32, bitmap(32, 32, 32, (1, 2, 3)))))})
+        self.assertIsNotNone(webicon.find_icon("https://docs.example.com/", get=site))
+        self.assertNotIn("https://icons.duckduckgo.com/ip3/docs.example.com.ico", site.asked)
+
+    def test_a_small_icon_rather_than_none(self):
+        sixteen = ico((16, bitmap(16, 16, 32, (0, 120, 212))))
+        site = Site({"https://tiny.example.com/favicon.ico": ("https://tiny.example.com/favicon.ico", "image/x-icon",
+                                                              sixteen)})
+        kind, data = webicon.find_icon("https://tiny.example.com/", get=site)
+        self.assertEqual((kind, read_png(data)[:2]), ("png", (16, 16)))
+        self.assertIn("https://icons.duckduckgo.com/ip3/tiny.example.com.ico", site.asked,
+                      "a larger one was looked for first")
+
+    def test_requests_say_they_come_from_firefox(self):
+        sent = []
+
+        class Opener:
+            def open(self, request, timeout):
+                sent.append(request)
+                raise urllib.error.URLError("offline")
+        with mock.patch.object(webicon.urllib.request, "build_opener", lambda *_handlers: Opener()):
+            self.assertIsNone(webicon.fetch("https://mail.example.com/", 100, 5.0))
+        headers = dict(sent[0].header_items())
+        self.assertIn("Firefox/", headers["User-agent"])
+        self.assertNotIn("webp", headers["Accept"])
+        self.assertIn("image/x-icon", headers["Accept"])
 
     def test_the_search_stops_at_its_deadline(self):
         now = [0.0]
