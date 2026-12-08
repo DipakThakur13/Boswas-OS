@@ -33,7 +33,7 @@ class Collections(unittest.TestCase):
     def test_every_item_is_well_formed_and_unique(self):
         ids = [item.id for c in storefront.COLLECTIONS for item in c.items]
         self.assertEqual(len(ids), len(set(ids)), "an item is in one collection")
-        self.assertEqual([c.key for c in storefront.COLLECTIONS], ["developer", "ai", "students", "security",
+        self.assertEqual([c.key for c in storefront.COLLECTIONS], ["ai", "developer", "security", "students",
                                                                     "everyday"])
         for item in storefront.ITEMS.values():
             with self.subTest(item=item.id):

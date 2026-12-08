@@ -63,6 +63,19 @@ def _agent(key: str, name: str, description: str, command: str, *, connect: str 
 _NPM = "npm install --global --prefix \"$HOME/.local\" {package}"
 
 COLLECTIONS: tuple[Collection, ...] = (
+    Collection("ai", "AI agents", "Coding agents that work in Boswas Terminal and, if you allow it, with the device "
+               "itself through the Boswas Agent Connector (off until you turn it on in Settings or with `boswas "
+               "agents`).", ("boswas-ai", "utilities-terminal"), (
+        _agent("claude-code", "Claude Code", "Anthropic's coding agent. Installed with Anthropic's own installer "
+               "into your home folder.", "curl -fsSL https://claude.ai/install.sh | bash",
+               connect="claude mcp add boswas -- boswas mcp"),
+        _agent("gemini-cli", "Gemini CLI", "Google's coding agent (Node.js, from npm, into ~/.local; install "
+               "Node.js and npm from For developers first).", _NPM.format(package="@google/gemini-cli"),
+               note='In ~/.gemini/settings.json: "mcpServers": {"boswas": {"command": "boswas", "args": ["mcp"]}}'),
+        _agent("codex", "Codex CLI", "OpenAI's coding agent (Node.js, from npm, into ~/.local; install Node.js and "
+               "npm from For developers first).", _NPM.format(package="@openai/codex"),
+               note='In ~/.codex/config.toml: [mcp_servers.boswas] command = "boswas", args = ["mcp"]'),
+    )),
     Collection("developer", "For developers", "Everything for serious coding: version control, compilers, "
                "containers and the editor's companions.", ("applications-development", "utilities-terminal"), (
         _deb("git", "Git", "Version control", "git"),
@@ -87,32 +100,6 @@ COLLECTIONS: tuple[Collection, ...] = (
         _deb("tmux", "tmux", "Terminal multiplexer", "utilities-terminal"),
         _deb("sqlitebrowser", "DB Browser for SQLite", "Open and edit SQLite databases", "sqlitebrowser"),
     )),
-    Collection("ai", "AI agents", "Coding agents that work in Boswas Terminal and, if you allow it, with the device "
-               "itself through the Boswas Agent Connector (off until you turn it on in Settings or with `boswas "
-               "agents`).", ("boswas-ai", "utilities-terminal"), (
-        _agent("claude-code", "Claude Code", "Anthropic's coding agent. Installed with Anthropic's own installer "
-               "into your home folder.", "curl -fsSL https://claude.ai/install.sh | bash",
-               connect="claude mcp add boswas -- boswas mcp"),
-        _agent("gemini-cli", "Gemini CLI", "Google's coding agent (Node.js, from npm, into ~/.local; install "
-               "Node.js and npm from For developers first).", _NPM.format(package="@google/gemini-cli"),
-               note='In ~/.gemini/settings.json: "mcpServers": {"boswas": {"command": "boswas", "args": ["mcp"]}}'),
-        _agent("codex", "Codex CLI", "OpenAI's coding agent (Node.js, from npm, into ~/.local; install Node.js and "
-               "npm from For developers first).", _NPM.format(package="@openai/codex"),
-               note='In ~/.codex/config.toml: [mcp_servers.boswas] command = "boswas", args = ["mcp"]'),
-    )),
-    Collection("students", "For students", "Maths, science, writing and research.", ("applications-education",), (
-        _deb("geogebra", "GeoGebra", "Geometry, algebra and graphs", "geogebra"),
-        _deb("octave", "GNU Octave", "Numerical computing, MATLAB-compatible", "octave"),
-        _deb("maxima", "Maxima", "Computer algebra", "applications-science"),
-        _deb("jupyter-notebook", "Jupyter Notebook", "Code, notes and plots in the browser", "jupyter"),
-        _deb("r-base", "R", "Statistics", "applications-science"),
-        _deb("stellarium", "Stellarium", "A planetarium", "stellarium"),
-        _deb("kalzium", "Kalzium", "The periodic table and chemistry tools", "kalzium"),
-        _deb("marble", "Marble", "A virtual globe and atlas", "marble"),
-        _deb("texstudio", "TeXstudio", "Write LaTeX documents", "texstudio"),
-        _deb("kig", "Kig", "Interactive geometry", "kig"),
-        _deb("gnucash", "GnuCash", "Personal and small-business accounts", "gnucash"),
-    )),
     Collection("security", "Security and forensics", "Tools for security professionals and students. Use them only "
                "on systems you own or are allowed to test.", ("security-high", "network-wired"), (
         _deb("nmap", "Nmap", "Network discovery and port scanning", "nmap"),
@@ -134,6 +121,19 @@ COLLECTIONS: tuple[Collection, ...] = (
         _deb("lynis", "Lynis", "Security audit of this system", "security-high"),
         _deb("rkhunter", "rkhunter", "Rootkit scanner", "security-high"),
         _deb("socat", "socat", "Relay data between sockets", "utilities-terminal"),
+    )),
+    Collection("students", "For students", "Maths, science, writing and research.", ("applications-education",), (
+        _deb("geogebra", "GeoGebra", "Geometry, algebra and graphs", "geogebra"),
+        _deb("octave", "GNU Octave", "Numerical computing, MATLAB-compatible", "octave"),
+        _deb("maxima", "Maxima", "Computer algebra", "applications-science"),
+        _deb("jupyter-notebook", "Jupyter Notebook", "Code, notes and plots in the browser", "jupyter"),
+        _deb("r-base", "R", "Statistics", "applications-science"),
+        _deb("stellarium", "Stellarium", "A planetarium", "stellarium"),
+        _deb("kalzium", "Kalzium", "The periodic table and chemistry tools", "kalzium"),
+        _deb("marble", "Marble", "A virtual globe and atlas", "marble"),
+        _deb("texstudio", "TeXstudio", "Write LaTeX documents", "texstudio"),
+        _deb("kig", "Kig", "Interactive geometry", "kig"),
+        _deb("gnucash", "GnuCash", "Personal and small-business accounts", "gnucash"),
     )),
     Collection("everyday", "Everyday and creative", "Media, photos, video, music and passwords.",
                ("applications-multimedia",), (

@@ -21,8 +21,8 @@ import os
 
 import boswas_fluent as fluent
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
-                               QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+                               QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from .. import catalog, jobs, storefront, userfiles
 from ..errors import user_message
@@ -44,6 +44,7 @@ APP_NAME = "Boswas Store"
 APP_ID = "com.boswas.SoftwareCenter"   # the entry keeps the Software Center's id: pins carry over
 DESKTOP_ID = APP_ID
 PLACES = ("discover", "applications", "android", "web", "downloads")
+COLUMNS = 3                            # app tiles to a row on Discover
 LEVELS = (("off", "Off: agents get nothing from this device"),
           ("read", "Read: state, hardware, apps and logs; open apps and Settings"),
           ("admin", "Admin: also changes, each with the administrator's password"))
@@ -104,39 +105,65 @@ class DiscoverPage(_Scroll):
 
     # --- building ---
     def _collection(self, collection: storefront.Collection) -> Card:
+        """A collection: its title and description, then its apps as rounded tiles, three to a row."""
         card = Card(parent=self)
         card.setAccessibleName(collection.title)
         card.layout_.addWidget(title_label(collection.title, parent=card))
         card.layout_.addWidget(muted_label(collection.description, parent=card))
         if collection.key == "ai":
             card.layout_.addWidget(self._access_row(card))
-        for item in collection.items:
-            row = QWidget(card)
-            line = QHBoxLayout(row)
-            line.setContentsMargins(0, 4, 0, 4)
-            badge = QLabel(row)
-            badge.setPixmap(icon(*item.icons, "application-x-executable").pixmap(QSize(32, 32)))
-            line.addWidget(badge)
-            text = QVBoxLayout()
-            text.addWidget(plain_label(item.name, parent=row))
-            text.addWidget(muted_label(item.description, parent=row))
-            line.addLayout(text, 1)
-            install = QPushButton("Install" if item.kind == storefront.DEBIAN else "Get", row)
-            install.setAccessibleName(f"Install {item.name}")
-            install.clicked.connect(lambda _c=False, i=item: self.install(i))
-            line.addWidget(install)
-            if item.connect:
-                connect = QPushButton("Connect", row)
-                connect.setAccessibleName(f"Connect {item.name} to Boswas OS")
-                connect.setToolTip(" ".join(item.connect))
-                connect.clicked.connect(lambda _c=False, i=item: self.connect_agent(i))
-                line.addWidget(connect)
-            elif item.connect_note:
-                row.setToolTip(item.connect_note)
-            card.layout_.addWidget(row)
-            self.rows[item.id] = (row, item)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(12)
+        for index, item in enumerate(collection.items):
+            tile = self._tile(item, card)
+            grid.addWidget(tile, index // COLUMNS, index % COLUMNS)
+            self.rows[item.id] = (tile, item)
+        for column in range(COLUMNS):
+            grid.setColumnStretch(column, 1)
+        card.layout_.addLayout(grid)
         self.sections[collection.key] = card
         return card
+
+    def _tile(self, item: storefront.Item, parent: QWidget) -> QWidget:
+        """One app: its icon (or its initials on a coloured circle), name, what it is, and Install."""
+        tile = Card(parent=parent, margins=14, spacing=8)
+        tile.setAccessibleName(item.name)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        themed = next((name for name in item.icons if fluent.has_icon(name)), None)
+        if themed is not None:
+            badge = QLabel(tile)
+            badge.setPixmap(icon(themed).pixmap(QSize(40, 40)))
+        else:
+            badge = fluent.Avatar(item.name, tile, size=40)
+        top.addWidget(badge)
+        names = QVBoxLayout()
+        names.setSpacing(2)
+        names.addWidget(plain_label(item.name, parent=tile))
+        kind = "AI agent · runs in Boswas Terminal" if item.kind == storefront.AGENT else f"Debian · {item.package}"
+        names.addWidget(muted_label(kind, parent=tile))
+        top.addLayout(names, 1)
+        tile.layout_.addLayout(top)
+        description = muted_label(item.description, parent=tile)
+        description.setMinimumHeight(36)
+        tile.layout_.addWidget(description)
+        buttons = QHBoxLayout()
+        install = QPushButton("Install" if item.kind == storefront.DEBIAN else "Get", tile)
+        install.setAccessibleName(f"Install {item.name}")
+        install.clicked.connect(lambda _c=False, i=item: self.install(i))
+        buttons.addWidget(install)
+        if item.connect:
+            connect = QPushButton("Connect", tile)
+            connect.setAccessibleName(f"Connect {item.name} to Boswas OS")
+            connect.setToolTip(" ".join(item.connect))
+            connect.clicked.connect(lambda _c=False, i=item: self.connect_agent(i))
+            buttons.addWidget(connect)
+        elif item.connect_note:
+            tile.setToolTip(item.connect_note)
+        buttons.addStretch(1)
+        tile.layout_.addLayout(buttons)
+        return tile
 
     def _access_row(self, parent: QWidget) -> QWidget:
         row = QWidget(parent)
@@ -152,9 +179,13 @@ class DiscoverPage(_Scroll):
             button.clicked.connect(lambda _c=False, lv=level: self.set_access(lv))
             self.access_buttons[level] = button
             line.addWidget(button)
-        self.access_label = muted_label("", parent=row)
-        line.addWidget(self.access_label)
-        return row
+        holder = QWidget(parent)
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addWidget(row)
+        self.access_label = muted_label("", parent=holder)
+        column.addWidget(self.access_label)
+        return holder
 
     # --- the collections ---
     def filter(self, text: str) -> None:
