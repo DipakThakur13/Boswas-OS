@@ -664,6 +664,87 @@ fn a_window_is_mapped_listed_tiled_drawn_and_closed() {
     });
 }
 
+/// Fills a new `w` x `h` buffer with one colour, attaches it and commits.
+fn draw(conn: &Connection, queue: &mut wayland_client::EventQueue<Client>, client: &mut Client, surface: &wl_surface::WlSurface, w: i32, h: i32, argb: u32) {
+    let (globals, _globals_queue) = registry_queue_init::<Client>(conn).unwrap();
+    let qh = queue.handle();
+    let shm: wl_shm::WlShm = globals.bind(&qh, 1..=1, ()).unwrap();
+    let mut file = tempfile::tempfile().unwrap();
+    let row: Vec<u8> = std::iter::repeat_n(argb.to_le_bytes(), w as usize).flatten().collect();
+    for _ in 0..h {
+        file.write_all(&row).unwrap();
+    }
+    file.flush().unwrap();
+    use std::os::fd::AsFd;
+    let pool = shm.create_pool(file.as_fd(), w * h * 4, &qh, ());
+    let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &qh, ());
+    surface.attach(Some(&buffer), 0, 0);
+    surface.damage_buffer(0, 0, w, h);
+    surface.commit();
+    queue.roundtrip(client).unwrap();
+}
+
+#[test]
+fn a_window_that_maximizes_itself_stays_behind_the_focused_one() {
+    // The Dell G15 5520 (3.0~alpha1): Chromium came in front of Terminal,
+    // which kept the keyboard; a click on Terminal's taskbar button then
+    // minimized Terminal. Placing a window (a client asking to be
+    // maximized, refitting after a panel changed) raised it without the
+    // focus.
+    let config = "[shell]\ncommand = []\n[lock]\nidle_seconds = 0\ncommand = []\n[policy]\nlock_idle_max_seconds = 0\nprivileged_protocols = \"all\"\n[appearance]\nreduced_motion = true\n";
+    let compositor = Compositor::start(config, "none");
+    let mut control = compositor.control();
+    let conn = compositor.wayland();
+    let (mut back_queue, mut back_client, back, back_surface, _b) = open_drawn_window(&conn, "Behind", 0xFF00_C000);
+    let (mut front_queue, mut front_client, _front) = open_window(&conn, "In front", 0xFF00_00C0);
+    let windows = wait_for("both windows, the second one focused", || {
+        front_queue.roundtrip(&mut front_client).ok()?;
+        let list = control.ok(json!({"cmd": "windows"}));
+        let list = list.as_array()?.clone();
+        (list.len() == 2 && list.iter().any(|w| w["title"] == "In front" && w["active"] == true)).then_some(list)
+    });
+    let front = windows.iter().find(|w| w["title"] == "In front").unwrap().clone();
+    let (fx, fy) = (front["x"].as_i64().unwrap() + 160, front["y"].as_i64().unwrap() + 100);
+
+    let shot = compositor.runtime.path().join("stack.png");
+    let colour_at = |control: &mut Control, px: i64, py: i64| {
+        control.ok(json!({"cmd": "screenshot", "path": shot}));
+        let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&shot).unwrap()));
+        let mut reader = decoder.read_info().unwrap();
+        let mut pixels = vec![0u8; reader.output_buffer_size()];
+        reader.next_frame(&mut pixels).unwrap();
+        let i = ((py * 800 + px) * 4) as usize;
+        (pixels[i], pixels[i + 1], pixels[i + 2])
+    };
+    wait_for("the focused window drawn", || (colour_at(&mut control, fx, fy) == (0x00, 0x00, 0xC0)).then_some(()));
+
+    // The window behind asks to be maximized and draws itself over the
+    // whole screen.
+    back.set_maximized();
+    wait_for("the window behind maximized", || {
+        back_queue.roundtrip(&mut back_client).ok()?;
+        let list = control.ok(json!({"cmd": "windows"}));
+        list.as_array()?.iter().any(|w| w["title"] == "Behind" && w["tile"] == "maximized").then_some(())
+    });
+    draw(&conn, &mut back_queue, &mut back_client, &back_surface, 800, 600, 0xFF00_C000);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(colour_at(&mut control, fx, fy), (0x00, 0x00, 0xC0), "the focused window stays in front");
+    let list = control.ok(json!({"cmd": "windows"}));
+    let active: Vec<&Value> = list.as_array().unwrap().iter().filter(|w| w["active"] == true).collect();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0]["title"], "In front");
+    // The stacking order the shell is told matches what is drawn.
+    assert_eq!(list.as_array().unwrap().last().unwrap()["title"], "In front");
+
+    // Activating it still brings it in front.
+    let id = list.as_array().unwrap().iter().find(|w| w["title"] == "Behind").unwrap()["id"].clone();
+    control.ok(json!({"cmd": "activate", "window": id}));
+    wait_for("the activated window in front", || {
+        back_queue.roundtrip(&mut back_client).ok()?;
+        (colour_at(&mut control, fx, fy) == (0x00, 0xC0, 0x00)).then_some(())
+    });
+}
+
 #[test]
 fn the_input_method_gets_its_two_protocols_and_no_other_privilege() {
     let config = "[shell]\ncommand = []\n[input_method]\ncommand = @HELPER@\n[lock]\nidle_seconds = 0\ncommand = []\n[policy]\nlock_idle_max_seconds = 0\n";

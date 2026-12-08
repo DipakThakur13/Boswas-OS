@@ -131,14 +131,30 @@ impl Boswas {
         self.windows_changed();
     }
 
-    /// Moves a mapped window's frame to a new location.
+    /// Moves a mapped window's frame to a new location, where it is in the
+    /// stacking order: moving never raises (only activating does).
     pub fn move_window(&mut self, window: &WindowElement, location: Point<i32, Logical>) {
         window.data().location.set(location);
         if self.space.element_location(window).is_some() {
-            self.space.map_element(window.clone(), location, false);
+            self.relocate_in_space(window, location);
             self.schedule_redraw();
         }
         window.sync_x11_position(location);
+    }
+
+    /// Smithay's `map_element` puts an element it moves on top of the
+    /// stack. A client asking to be maximized, and refitting maximized
+    /// windows after a panel changed, moved a window that way: on the Dell
+    /// G15 5520 (3.0~alpha1) Chromium came in front of Terminal, which kept
+    /// the keyboard, and the next click on Terminal's taskbar button
+    /// minimized it. The windows that were above are raised again, in
+    /// their order, without touching which one is active.
+    fn relocate_in_space(&mut self, window: &WindowElement, location: Point<i32, Logical>) {
+        let above: Vec<WindowElement> = self.space.elements().skip_while(|w| *w != window).skip(1).cloned().collect();
+        self.space.map_element(window.clone(), location, false);
+        for other in &above {
+            self.space.raise_element(other, false);
+        }
     }
 
     /// Forgets a window whose toplevel is gone.
