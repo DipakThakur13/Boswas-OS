@@ -574,6 +574,10 @@ check "apps: Boswas Terminal is an x-terminal-emulator alternative; no KDE appli
 check_not "apps: no world-writable or setuid file" grep -qE '^-.......w|^-..[sS]|^-.....[sS]' <<<"$apps_listing"
 check "terminal: Boswas prompt and welcome (sources the user's ~/.bashrc first)" \
 	bash -c "grep -q '\\. \"\$HOME/.bashrc\"' '$extract/usr/share/boswas/terminal/bashrc' && test -x '$extract/usr/bin/boswas-welcome'"
+check "terminal: ~/.local/bin is on PATH once, even if it did not exist at login (per-user installers, AI agents)" \
+	bash -c "p=\$(env -i HOME=/nonexistent-home PATH=/usr/bin:/bin bash --rcfile '$extract/usr/share/boswas/terminal/bashrc' -i -c 'echo \$PATH' 2>/dev/null | tail -n 1) &&
+		case \"\$p\" in /nonexistent-home/.local/bin:*/usr/bin:/bin) ;; *) exit 1 ;; esac &&
+		case \":\${p#*:}:\" in *:/nonexistent-home/.local/bin:*) exit 1 ;; esac"
 check_not "branding: the retired teal accent and Boswas Group gear logo are gone" \
 	bash -c "grep -rqiE '#17C6C0|#2ED3CD|23,198,192' '$extract/usr/share/boswas' '$extract/usr/share/color-schemes' '$extract/usr/share/icons' ||
 		test -e '$extract/usr/share/boswas/branding/boswas-group-logo.svg'"

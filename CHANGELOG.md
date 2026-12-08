@@ -110,6 +110,12 @@ Verification status of the native desktop
   with real devices; screen sharing through the portal.
 
 ### Fixed
+- **Commands installed in `~/.local/bin` work at once in Boswas Terminal:**
+  on the Dell G15 5520's live session, Claude Code's installer put
+  `claude` in `~/.local/bin` and said it was not on PATH (Debian's
+  `~/.profile` adds that directory only if it existed at login). Boswas
+  Terminal's start-up now puts `~/.local/bin` on PATH, once, whether or
+  not it exists yet.
 - **Thin unblurred lines inside the edges of glass panels at scales like
   125 %** ([ADR-0075](docs/architecture/decisions.md#adr-0075-glass-at-fractional-scales-a-blur-regions-rectangles-are-rounded-at-their-edges)):
   the Start menu on the Dell G15 5520 showed the page title behind it as

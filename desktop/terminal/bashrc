@@ -6,6 +6,14 @@ if [ -f "$HOME/.bashrc" ]; then
 	. "$HOME/.bashrc"
 fi
 
+# ~/.local/bin, where per-user installers put commands (AI agents such as
+# Claude Code among them, ADR-0078), even when it did not exist yet at login:
+# Debian's ~/.profile adds it only if it was there then.
+case ":${PATH}:" in
+	*":$HOME/.local/bin:"*) ;;
+	*) PATH="$HOME/.local/bin${PATH:+:$PATH}"; export PATH ;;
+esac
+
 case "$-" in
 	*i*) ;;
 	*) return 0 2>/dev/null || exit 0 ;;
