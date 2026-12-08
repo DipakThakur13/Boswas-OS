@@ -1137,8 +1137,9 @@ Verification status of the native desktop
   is for public use. The Boswas OS and Boswas Group names and logos remain
   trademarks (`LicenseRef-Boswas-Trademark`), which the MIT License does not
   cover. Debian components keep their own licences.
-- **README rewritten for the public:** a header with the Boswas Group and
-  Boswas OS logos (`docs/readme/header.png`) and a picture for each
+- **README rewritten for the public:** a header with the Boswas Group logo
+  and the current Boswas OS mark and wordmark, as on the desktop and the
+  boot screen (`docs/readme/header.png`), and a picture for each
   section, from the desktop and search to sign-in, Settings, the apps, the
   Windows apps, AI agents and the build, each marked with its version
   (`docs/screenshots/3.0-alpha1/`). The pictures are drawn by the

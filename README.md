@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v3%20Alpha%20%C2%B7%203.0~alpha1-7C5CFF" alt="Version v3 Alpha, 3.0~alpha1">
+  <img src="https://img.shields.io/badge/version-v3%20Alpha%20%C2%B7%203.0~alpha1-2F7FF0" alt="Version v3 Alpha, 3.0~alpha1">
   <img src="https://img.shields.io/badge/base-Debian%2013%20trixie-A81D33?logo=debian&logoColor=white" alt="Base: Debian 13 trixie">
-  <img src="https://img.shields.io/badge/desktop-Rust%20%C2%B7%20Wayland-D9B26E?logo=rust&logoColor=white" alt="Desktop: Rust and Wayland">
+  <img src="https://img.shields.io/badge/desktop-Rust%20%C2%B7%20Wayland-7C5CFF?logo=rust&logoColor=white" alt="Desktop: Rust and Wayland">
   <img src="https://img.shields.io/badge/license-MIT-2EA043" alt="License: MIT">
-  <img src="https://img.shields.io/badge/status-alpha-F59E0B" alt="Status: alpha">
+  <img src="https://img.shields.io/badge/status-alpha-FFA91F" alt="Status: alpha">
 </p>
 
 <p align="center">
