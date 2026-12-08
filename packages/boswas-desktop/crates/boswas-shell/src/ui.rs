@@ -62,6 +62,16 @@ impl Rect {
 
 }
 
+/// A key for a growing icon from what it shows and where: the same button
+/// keeps its key from frame to frame.
+pub fn place_key(name: &str, rect: Rect) -> usize {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    name.hash(&mut hasher);
+    (rect.x.round() as i32, rect.y.round() as i32).hash(&mut hasher);
+    hasher.finish() as usize
+}
+
 /// Shared resources of the shell: fonts, icons, the theme and the blurred
 /// wallpaper the materials are drawn from.
 pub struct Resources {
@@ -812,6 +822,33 @@ impl Frame<'_> {
         }
     }
 
+    /// The look of a control that is an icon (ADR-0076): no square under the
+    /// pointer, the icon grows instead ([`Frame::grow_icon`], drawn by the
+    /// caller). What stays is what is needed: the keyboard focus ring (the
+    /// focus must be seen; it shows only when the keyboard moved it) and,
+    /// in a contrast theme, the outline under the pointer (it draws no
+    /// translucent layers, and its people need the edge).
+    pub fn icon_look(&mut self, rect: Rect, radius: f32, touch: Touch) {
+        if self.theme().is_contrast() && (touch.hovered || touch.pressed) {
+            let accent = self.theme().accent;
+            self.canvas.stroke_rounded_rect(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0, (radius - 1.0).max(0.0), 2.0, accent);
+        }
+        if touch.focused {
+            self.focus_ring(rect, radius);
+        }
+    }
+
+    /// The mark of an icon whose flyout is open (Start with Start open, the
+    /// status icons with Quick settings open): the taskbar's accent line
+    /// under it, where a square showed it before (ADR-0076).
+    pub fn open_mark(&mut self, rect: Rect) {
+        let t = tokens();
+        let (w, h) = t.shell_size("taskbar-indicator-active");
+        let (cx, _) = rect.center();
+        let accent = self.theme().accent;
+        self.canvas.fill_rounded_rect(cx - w / 2.0, rect.bottom() - h - 1.0, w, h, h / 2.0, accent);
+    }
+
     /// The keyboard focus mark: a two-pixel ring just outside the control.
     pub fn focus_ring(&mut self, rect: Rect, radius: f32) {
         let color = self.theme().focus;
@@ -894,27 +931,35 @@ impl Frame<'_> {
         touch
     }
 
-    /// A square button showing a symbolic icon.
+    /// A button showing a symbolic icon, which grows under the pointer (no
+    /// square, ADR-0076).
     pub fn icon_button(&mut self, rect: Rect, icon: &str, tip: &str, action: Action) -> Touch {
         let touch = self.hit(rect, action);
         self.tip(tip);
-        self.state_layer(rect, tokens().radius_control, touch, false);
-        let size = 16.0_f32.min(rect.w - 4.0);
-        self.icon(icon, rect.x + (rect.w - size) / 2.0, rect.y + (rect.h - size) / 2.0, size);
+        self.icon_look(rect, tokens().radius_control, touch);
+        let size = 16.0_f32.min(rect.w - 4.0) - if touch.pressed { 2.0 } else { 0.0 };
+        let (cx, cy) = rect.center();
+        let key = crate::magnify::Key("icon-button", place_key(icon, rect));
+        self.grow_icon(key, &[icon], Rect::new(cx - size / 2.0, cy - size / 2.0, size, size), rect, touch.focused, crate::magnify::Axis::Alone);
         touch
     }
 
-    /// A square button showing a drawn glyph.
+    /// A button showing a drawn glyph, which grows under the pointer (no
+    /// square, ADR-0076).
     pub fn glyph_button(&mut self, rect: Rect, glyph: Glyph, tip: &str, action: Action) -> Touch {
         let touch = self.hit(rect, action);
         if !tip.is_empty() {
             self.tip(tip);
         }
-        self.state_layer(rect, tokens().radius_control, touch, false);
-        let size = 16.0_f32.min(rect.w - 4.0);
+        self.icon_look(rect, tokens().radius_control, touch);
+        let size = 16.0_f32.min(rect.w - 4.0) - if touch.pressed { 2.0 } else { 0.0 };
         let color = self.theme().text;
         let (cx, cy) = rect.center();
-        self.glyph(glyph, Rect::new(cx - size / 2.0, cy - size / 2.0, size, size), color);
+        let icon = Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
+        let key = crate::magnify::Key("glyph-button", place_key(&format!("{glyph:?}"), rect));
+        let (factor, _, _) = self.growth(key, icon, rect, touch.focused, crate::magnify::Axis::Alone);
+        let side = size * factor;
+        self.glyph(glyph, Rect::new(cx - side / 2.0, cy - side / 2.0, side, side), color);
         touch
     }
 
@@ -1394,6 +1439,81 @@ pub mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pixels a drawing covered (alpha above 0) and their bounding box.
+    fn drawn(canvas: &Canvas) -> (usize, Option<(u32, u32, u32, u32)>) {
+        let (w, _) = canvas.pixel_size();
+        let mut count = 0;
+        let mut bounds: Option<(u32, u32, u32, u32)> = None;
+        for (i, px) in canvas.data().chunks_exact(4).enumerate() {
+            if px[3] > 0 {
+                count += 1;
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                bounds = Some(match bounds {
+                    None => (x, y, x, y),
+                    Some((a, b, c, d)) => (a.min(x), b.min(y), c.max(x), d.max(y)),
+                });
+            }
+        }
+        (count, bounds)
+    }
+
+    #[test]
+    fn a_control_that_is_an_icon_has_no_square_under_the_pointer() {
+        // ADR-0076: the Start menu on the Dell G15 5520 drew a square under
+        // the pointer; the icon grows instead.
+        let rect = Rect::new(10.0, 10.0, 40.0, 40.0);
+        let hovered = Touch { hovered: true, pressed: false, focused: false };
+        for scheme in [Scheme::Dark, Scheme::Light] {
+            let (canvas, _) = testing::render(60.0, 60.0, 1.0, scheme, None, None, |f| f.icon_look(rect, 8.0, hovered));
+            assert_eq!(drawn(&canvas).0, 0, "nothing under the pointer ({scheme:?})");
+            let pressed = Touch { pressed: true, ..hovered };
+            let (canvas, _) = testing::render(60.0, 60.0, 1.0, scheme, None, None, |f| f.icon_look(rect, 8.0, pressed));
+            assert_eq!(drawn(&canvas).0, 0, "nor while pressed ({scheme:?})");
+            // What the other controls keep: a square (the test can see one).
+            let (canvas, _) = testing::render(60.0, 60.0, 1.0, scheme, None, None, |f| f.state_layer(rect, 8.0, hovered, false));
+            assert!(drawn(&canvas).0 > 1000, "state_layer fills ({scheme:?})");
+        }
+        // The keyboard focus keeps its ring, outside the control.
+        let focused = Touch { focused: true, ..Default::default() };
+        let (canvas, _) = testing::render(60.0, 60.0, 1.0, Scheme::Dark, None, None, |f| f.icon_look(rect, 8.0, focused));
+        let (count, bounds) = drawn(&canvas);
+        assert!(count > 100, "a ring of {count} pixels");
+        let (x0, y0, x1, y1) = bounds.unwrap();
+        assert!((6..10).contains(&x0) && (6..10).contains(&y0) && (50..54).contains(&x1) && (50..54).contains(&y1), "just outside the control: {bounds:?}");
+        let inside = (canvas.pixel_size().0 * 30 + 30) as usize * 4;
+        assert_eq!(canvas.data()[inside + 3], 0, "a ring, not a square");
+        // A contrast theme keeps its outline under the pointer.
+        let contrast = crate::ui::Resources::new(Theme::contrast("starlight").expect("a contrast theme"));
+        let (canvas, _) = testing::render_with(contrast, 60.0, 60.0, 1.0, None, None, |f| f.icon_look(rect, 8.0, hovered));
+        let (count, _) = drawn(&canvas);
+        assert!(count > 100, "an outline of {count} pixels");
+        assert_eq!(canvas.data()[inside + 3], 0, "an outline, not a fill");
+    }
+
+    #[test]
+    fn an_icon_button_grows_its_icon_under_the_pointer() {
+        crate::magnify::set_enabled(true);
+        let rect = Rect::new(20.0, 20.0, 32.0, 32.0);
+        let extent = |pointer: Option<(f32, f32)>| {
+            let mut res = Resources::new(Theme::of(Scheme::Dark));
+            res.reduced_motion = true; // the size at once
+            let (canvas, _) = testing::render_with(res, 72.0, 72.0, 1.0, pointer, None, |f| {
+                f.glyph_button(rect, Glyph::Close, "Close", Action::None);
+            });
+            let (_, bounds) = drawn(&canvas);
+            let (x0, y0, x1, y1) = bounds.expect("the glyph is drawn");
+            (x1 - x0 + 1, y1 - y0 + 1, (x0 + x1) / 2, (y0 + y1) / 2)
+        };
+        let (w, h, cx, cy) = extent(None);
+        let (gw, gh, gcx, gcy) = extent(Some((36.0, 36.0)));
+        assert!(gw > w && gh > h, "grown: {gw}x{gh} against {w}x{h}");
+        assert!(gw <= 32 && gh <= 32, "within its button");
+        assert!(cx.abs_diff(gcx) <= 1 && cy.abs_diff(gcy) <= 1, "around its centre");
+        let (aw, ah, _, _) = extent(Some((2.0, 2.0)));
+        assert_eq!((aw, ah), (w, h), "the pointer elsewhere: its own size");
+        crate::magnify::set_enabled(false);
+    }
 
     #[test]
     fn larger_text_fills_fixed_rows_as_far_as_they_allow() {

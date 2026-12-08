@@ -519,10 +519,13 @@ fn card_frame(f: &mut Frame, st: &State, kind: Kind, rect: Rect) -> Rect {
     let button = menu_button(rect);
     let touch = f.hit(button, Action::Widgets(Act::Menu(kind)));
     f.tip("Widget options");
-    f.state_layer(button, tokens().radius_control, touch, false);
+    // An icon: no square under the pointer, the dots grow (ADR-0076).
+    f.icon_look(button, tokens().radius_control, touch);
     let (cx, cy) = button.center();
+    let (factor, _, _) =
+        f.growth(crate::magnify::Key("widget-menu", kind as usize), Rect::new(cx - 7.0, cy - 7.0, 14.0, 14.0), button, touch.focused, crate::magnify::Axis::Alone);
     for dx in [-5.0, 0.0, 5.0] {
-        f.canvas.fill_circle(cx + dx, cy, 1.4, theme.text);
+        f.canvas.fill_circle(cx + dx * factor, cy, 1.4 * factor, theme.text);
     }
     Rect::new(rect.x + 16.0, rect.y + 44.0, rect.w - 32.0, rect.h - 56.0)
 }
@@ -825,12 +828,20 @@ pub fn draw_button(f: &mut Frame, st: &State, rect: Rect) {
         Some(s) => f.tip(&format!("{} · {}\n{}", s.summary.temperature, s.summary.condition, s.summary.place)),
         None => f.tip("Widgets"),
     }
-    f.state_layer(rect, tokens().radius_control, touch, st.flyout == Some(Flyout::Widgets));
+    // On the taskbar like its other buttons: no square, the icon grows, the
+    // board open is the accent line under it (ADR-0076).
+    f.icon_look(rect, tokens().radius_control, touch);
+    if st.flyout == Some(Flyout::Widgets) {
+        f.open_mark(rect);
+    }
     match shown {
         Some(s) => {
             let icon = 24.0;
             let (cx, cy) = (rect.x + 8.0, rect.center().1);
-            weather_icon(f, &s.summary.icon, cx, cy - icon / 2.0, icon, theme.text);
+            let square = Rect::new(cx, cy - icon / 2.0, icon, icon);
+            let (factor, _, _) = f.growth(crate::magnify::Key("taskbar-widgets", 0), square, rect, touch.focused, crate::magnify::Axis::Row);
+            let side = (icon * factor).round();
+            weather_icon(f, &s.summary.icon, cx + (icon - side) / 2.0, cy - side / 2.0, side, theme.text);
             let x = cx + icon + 8.0;
             let w = rect.right() - x - 6.0;
             if rect.w >= 110.0 {
@@ -847,14 +858,15 @@ pub fn draw_button(f: &mut Frame, st: &State, rect: Rect) {
         None => {
             // Four tiles, two of them wide: a board of cards.
             let (cx, cy) = rect.center();
-            let s = 18.0;
+            let (k, _, _) = f.growth(crate::magnify::Key("taskbar-widgets", 0), Rect::new(cx - 9.0, cy - 9.0, 18.0, 18.0), rect, touch.focused, crate::magnify::Axis::Row);
+            let s = 18.0 * k;
             let (x, y) = (cx - s / 2.0, cy - s / 2.0);
             let color = theme.text;
-            let r = 2.0;
-            f.canvas.stroke_rounded_rect(x, y, 8.0, 10.0, r, 1.5, color);
-            f.canvas.stroke_rounded_rect(x + 10.0, y, 8.0, 6.0, r, 1.5, color);
-            f.canvas.stroke_rounded_rect(x, y + 12.0, 8.0, 6.0, r, 1.5, color);
-            f.canvas.stroke_rounded_rect(x + 10.0, y + 8.0, 8.0, 10.0, r, 1.5, color);
+            let r = 2.0 * k;
+            f.canvas.stroke_rounded_rect(x, y, 8.0 * k, 10.0 * k, r, 1.5, color);
+            f.canvas.stroke_rounded_rect(x + 10.0 * k, y, 8.0 * k, 6.0 * k, r, 1.5, color);
+            f.canvas.stroke_rounded_rect(x, y + 12.0 * k, 8.0 * k, 6.0 * k, r, 1.5, color);
+            f.canvas.stroke_rounded_rect(x + 10.0 * k, y + 8.0 * k, 8.0 * k, 10.0 * k, r, 1.5, color);
         }
     }
 }

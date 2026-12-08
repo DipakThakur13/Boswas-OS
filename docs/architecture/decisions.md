@@ -8914,3 +8914,65 @@ the laptop's scale.
 
 **Revisit when** the next image runs on the laptop, or glass shows lines
 or seams at another scale.
+
+## ADR-0076 No squares under the pointer: icons grow instead
+
+Changes ADR-0057 and ADR-0063 (the shell's hover look) and the taskbar of
+ADR-0026. 2026-12-08, asked for by the tester of ADR-0074 on the Dell G15
+5520. **No image has been built with this change.**
+
+**Context.** Start drew a translucent square under the pointer behind a
+pinned application's icon (the icon already grew, ADR-0057's
+magnification), and so did its rows, the taskbar's buttons (with a second
+square behind the active application) and the icon buttons of the panels.
+The tester asked for no square where it is not needed: glass, and the
+icon growing under the pointer.
+
+**Decision.**
+
+- **A control that is an icon has no square** (`Frame::icon_look`, the
+  shell's `ui.rs`): nothing under the pointer or while pressed; the icon
+  grows instead, around its centre and within its control
+  (`magnify::room`, at most 1.4 times; `Frame::grow_icon`, rasterised once
+  at its largest as Start's pinned grid already was). This covers Start's
+  pinned applications, its Recommended and All rows and search results,
+  the account picture, power and folder buttons in its footer; the
+  taskbar's Start, Task View, application, tray, hidden-tray, status,
+  capture and widgets buttons; every `icon_button` and `glyph_button` of
+  the panels; the clipboard history's pin and delete, the emoji panel's
+  cells and categories, the notifications' close cross and the widgets'
+  menu. In a row the neighbours grow a little as in a dock; buttons on
+  their own (`Axis::Alone`) grow alone.
+- **What carries meaning stays, without a square:** the active
+  application is the taskbar's long accent line under it (no tile
+  behind it), an application asking for attention that line in the
+  warning colour; a button whose flyout is open (Start, the status icons,
+  the hidden icons, widgets) has the accent line under it
+  (`Frame::open_mark`); the search result Enter opens keeps its accent
+  bar.
+- **What is needed stays:** the keyboard focus ring (it shows only when
+  the keyboard moved the focus, never on hover), and in a contrast theme
+  the outline under the pointer (contrast themes draw no translucent
+  layers, and their people need the edge).
+- **Reduced motion** takes the larger size at once instead of no
+  magnification, as the Qt toolkit already did: with no square the size is
+  the only sign of the pointer.
+- **Squares that stay:** controls that are text only (the clock, the
+  keyboard layout, Start's view selector and letters, menu rows, Quick
+  settings' lists, dialogs' rows, text buttons) keep the subtle layer
+  under the pointer: they have no icon to grow, and without it nothing
+  would show what is under the pointer. Quick settings' tiles, toggles and
+  cards keep their fills, which say on or off.
+
+**Consequences.** Control Center (Qt) is unchanged: its rows keep the grey
+hover with their growing icons. The shell's drawing tests now check that a
+hovered or active taskbar button looks like the bar at its corners, that
+its icon covers more under the pointer, that `icon_look` draws nothing
+under the pointer but keeps the focus ring and a contrast outline, and
+that an icon button's glyph grows around its centre; the taskbar test
+fails with the old active square put back. The shell's suite: 294 (9
+ignored). Not seen on the laptop or in an image.
+
+**Revisit when** a control turns out hard to find without the square (a
+row without an icon, a control on a busy wallpaper), or the tester wants
+the text controls changed too.

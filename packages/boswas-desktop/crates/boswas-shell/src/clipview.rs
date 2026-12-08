@@ -244,7 +244,7 @@ fn draw_card(f: &mut Frame, clip: &Clip, rect: Rect) {
     let pin = Rect::new(delete.x - BUTTON, delete.y, BUTTON, BUTTON);
     let touch = f.hit(pin, Action::Clip(Act::Pin(clip.id)));
     f.tip(if clip.pinned { "Unpin" } else { "Pin" });
-    f.state_layer(pin, tokens().radius_control, touch, false);
+    f.icon_look(pin, tokens().radius_control, touch);
     let color = if clip.pinned { theme.accent } else { theme.text_secondary };
     // Pin and Delete magnify like a dock's icons, within their buttons.
     let most = crate::magnify::limit(16.0, 6.0, BUTTON - 4.0);
@@ -252,7 +252,7 @@ fn draw_card(f: &mut Frame, clip: &Clip, rect: Rect) {
     symbol(f, "view-pin-symbolic", centred(pin, 16.0 * factor), color);
     let touch = f.hit(delete, Action::Clip(Act::Delete(clip.id)));
     f.tip("Delete");
-    f.state_layer(delete, tokens().radius_control, touch, false);
+    f.icon_look(delete, tokens().radius_control, touch);
     let factor = f.magnify(crate::magnify::Key("clip-delete", clip.id as usize), delete, touch.focused, most, crate::magnify::Axis::Row);
     symbol(f, "edit-delete-symbolic", centred(delete, 16.0 * factor), theme.text_secondary);
 }

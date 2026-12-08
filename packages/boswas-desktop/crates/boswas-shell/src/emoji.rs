@@ -579,16 +579,20 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
         };
         f.tip(label);
         let selected = !panel_state.searching() && panel_state.group == *group;
-        f.state_layer(rect.inset(2.0), tokens().radius_control, touch, false);
+        // Category marks are icons: no square, they grow (ADR-0076); the
+        // chosen one keeps its accent line.
+        f.icon_look(rect.inset(2.0), tokens().radius_control, touch);
+        let (cx, cy) = rect.center();
+        let (k, _, _) =
+            f.growth(crate::magnify::Key("emoji-group", slot), Rect::new(cx - 10.0, cy - 12.0, 20.0, 20.0), rect.inset(2.0), touch.focused, crate::magnify::Axis::Row);
         match mark {
             None => {
-                let size = 18.0;
-                let (cx, cy) = rect.center();
+                let size = 18.0 * k;
                 crate::clipview::symbol(f, "document-open-recent-symbolic", Rect::new(cx - size / 2.0, cy - size / 2.0 - 2.0, size, size), theme.text);
             }
-            Some(mark) if panel_state.tab == Tab::Emoji => draw_glyph(f, mark, Rect::new(rect.x, rect.y, rect.w, rect.h - 4.0), 20.0),
+            Some(mark) if panel_state.tab == Tab::Emoji => draw_glyph(f, mark, Rect::new(rect.x, rect.y, rect.w, rect.h - 4.0), (20.0 * k).round()),
             Some(mark) => {
-                let style = fit_line(&TextStyle::new(14.0, theme.text), rect.h - 8.0);
+                let style = fit_line(&TextStyle::new((14.0 * k).round(), theme.text), (rect.h - 8.0) * k);
                 f.text_centered(mark, Rect::new(rect.x, rect.y, rect.w, rect.h - 4.0), &style);
             }
         }
@@ -609,9 +613,10 @@ fn fit_width(f: &mut Frame, text: &str, style: &TextStyle, width: f32) -> TextSt
     fitted
 }
 
-/// An item's cell: the hover, pressed and focus look.
+/// An item's cell: its glyph grows under the pointer, no square under it
+/// (ADR-0076); the focus ring and a contrast theme's outline stay.
 fn cell(f: &mut Frame, rect: Rect, touch: Touch) {
-    f.state_layer(rect, tokens().radius_control, touch, false);
+    f.icon_look(rect, tokens().radius_control, touch);
 }
 
 /// An emoji, centred in `rect` at `size`.

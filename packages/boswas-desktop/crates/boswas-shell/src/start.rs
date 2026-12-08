@@ -862,26 +862,37 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
     let name_w = f.res.text.measure(&st.user_name, &name_style).0.min(geo.w - 120.0).max(0.0);
     let user = Rect::new(geo.x - 8.0, geo.footer.y + 12.0, 32.0 + 12.0 + name_w + 20.0, 40.0);
     let touch = f.hit(user, Action::Start(Act::User));
-    f.state_layer(user, radius, touch, false);
-    // The account picture, where there is one (accounts.rs).
-    if !crate::accounts::draw(f, st.pictures.get(&st.user), user.x + 24.0, user.y + 20.0, 16.0) {
-        f.canvas.fill_circle(user.x + 24.0, user.y + 20.0, 16.0, theme.surface_hover);
-        f.icon("avatar-default-symbolic", user.x + 16.0, user.y + 12.0, 16.0);
+    f.icon_look(user, radius, touch);
+    // The account picture, where there is one (accounts.rs); it grows under
+    // the pointer (ADR-0076).
+    let avatar = Rect::new(user.x + 8.0, user.y + 4.0, 32.0, 32.0);
+    let (factor, _, _) = f.growth(crate::magnify::Key("start-user", 0), avatar, user, touch.focused, crate::magnify::Axis::Alone);
+    let r = 16.0 * factor;
+    if !crate::accounts::draw(f, st.pictures.get(&st.user), user.x + 24.0, user.y + 20.0, r) {
+        f.canvas.fill_circle(user.x + 24.0, user.y + 20.0, r, theme.surface_hover);
+        let side = 16.0 * factor;
+        f.icon("avatar-default-symbolic", user.x + 24.0 - side / 2.0, user.y + 20.0 - side / 2.0, side);
     }
     f.text_left(&st.user_name, Rect::new(user.x + 52.0, user.y, name_w + 4.0, 40.0), &name_style);
     let power = Rect::new(geo.x + geo.w - 32.0, geo.footer.y + 12.0, 40.0, 40.0);
     let touch = f.hit(power, Action::Start(Act::Power));
     f.tip("Power");
-    f.state_layer(power, radius, touch, false);
-    f.icon("system-shutdown-symbolic", power.x + 12.0, power.y + 12.0, 16.0);
+    f.icon_look(power, radius, touch);
+    let side = if touch.pressed { 14.0 } else { 16.0 };
+    let (cx, cy) = power.center();
+    let icon = Rect::new(cx - side / 2.0, cy - side / 2.0, side, side);
+    f.grow_icon(crate::magnify::Key("start-footer", 0), &["system-shutdown-symbolic"], icon, power, touch.focused, crate::magnify::Axis::Row);
     // The folders chosen in Personalization > Start, next to the power
     // button, as long as they leave the user's name room.
     for (slot, folder) in folder_slots(&st.desktop.start.folders, power.x - (user.right() + 8.0)).into_iter().enumerate() {
         let rect = Rect::new(power.x - (slot as f32 + 1.0) * 44.0, power.y, 40.0, 40.0);
         let touch = f.hit(rect, Action::Start(Act::Folder(folder)));
         f.tip(folder.label());
-        f.state_layer(rect, radius, touch, false);
-        f.icon_or_placeholder(&[folder.icon(), "folder-symbolic"], rect.x + 12.0, rect.y + 12.0, 16.0);
+        f.icon_look(rect, radius, touch);
+        let side = if touch.pressed { 14.0 } else { 16.0 };
+        let (cx, cy) = rect.center();
+        let icon = Rect::new(cx - side / 2.0, cy - side / 2.0, side, side);
+        f.grow_icon(crate::magnify::Key("start-footer", slot + 1), &[folder.icon(), "folder-symbolic"], icon, rect, touch.focused, crate::magnify::Axis::Row);
     }
 }
 
@@ -986,7 +997,8 @@ fn draw_element(f: &mut Frame, st: &State, geo: &Geometry, element: &Element, re
             let app = &st.apps[*index];
             let button = rect.inset(2.0);
             let touch = f.hit(button, action.unwrap_or(Action::None));
-            f.state_layer(button, radius, touch, false);
+            // No square under the pointer: the icon grows (ADR-0076).
+            f.icon_look(button, radius, touch);
             let size = if touch.pressed { m.icon - 4.0 } else { m.icon };
             // Magnified under the pointer, growing into the room above it.
             let (x, y) = (rect.x + (rect.w - size) / 2.0, rect.y + 12.0 + (m.icon - size) / 2.0);
@@ -999,11 +1011,16 @@ fn draw_element(f: &mut Frame, st: &State, geo: &Geometry, element: &Element, re
         Piece::Row(index, why) => {
             let app = &st.apps[*index];
             let touch = f.hit(rect, action.unwrap_or(Action::None));
-            f.state_layer(rect, radius, touch, false);
+            // No square under the pointer: the row's icon grows (ADR-0076).
+            f.icon_look(rect, radius, touch);
+            let place = ((element.rect.y.max(0.0) as usize) << 16) | element.rect.x.max(0.0) as usize;
+            let key = crate::magnify::Key("start-row", place);
+            let names = [app.icon.as_str(), "application-x-executable"];
             match why {
                 Some(why) => {
-                    let icon = 32.0;
-                    f.icon_or_placeholder(&[&app.icon, "application-x-executable"], rect.x + 10.0, rect.y + (rect.h - icon) / 2.0, icon);
+                    let icon = 32.0 - if touch.pressed { 2.0 } else { 0.0 };
+                    let square = Rect::new(rect.x + 10.0 + (32.0 - icon) / 2.0, rect.y + (rect.h - icon) / 2.0, icon, icon);
+                    f.grow_icon(key, &names, square, rect, touch.focused, crate::magnify::Axis::Column);
                     let text_x = rect.x + 54.0;
                     let mid = rect.y + rect.h / 2.0;
                     let body = ramp("body", theme.text).line_height();
@@ -1012,7 +1029,9 @@ fn draw_element(f: &mut Frame, st: &State, geo: &Geometry, element: &Element, re
                 }
                 None => {
                     let icon = m.list_icon;
-                    f.icon_or_placeholder(&[&app.icon, "application-x-executable"], rect.x + 12.0, rect.y + (rect.h - icon) / 2.0, icon);
+                    let side = icon - if touch.pressed { 2.0 } else { 0.0 };
+                    let square = Rect::new(rect.x + 12.0 + (icon - side) / 2.0, rect.y + (rect.h - side) / 2.0, side, side);
+                    f.grow_icon(key, &names, square, rect, touch.focused, crate::magnify::Axis::Column);
                     f.text_left(&app.name, Rect::new(rect.x + 24.0 + icon, rect.y, rect.w - 36.0 - icon, rect.h), &ramp("body", theme.text));
                 }
             }
@@ -1074,27 +1093,35 @@ fn draw_results(f: &mut Frame, st: &State, geo: &Geometry) {
         let row = Rect::new(geo.x, y + 2.0, geo.w, height - 4.0);
         let mut touch = f.area(row, Action::Start(Act::Result(position)));
         touch.focused = false;
-        f.state_layer(row, radius, touch, st.start.selected == position);
-        if st.start.selected == position {
+        let selected = st.start.selected == position;
+        // No square: the result Enter opens has its accent bar, and the icon
+        // under the pointer grows (ADR-0076); a contrast theme keeps its
+        // outlines.
+        if theme.is_contrast() {
+            f.state_layer(row, radius, touch, selected);
+        }
+        if selected {
             f.canvas.fill_rounded_rect(row.x, row.y + (row.h - 16.0) / 2.0, 3.0, 16.0, 1.5, theme.accent);
         }
         let icon_size = if position == 0 { 40.0 } else { 24.0 };
         let (icon_x, icon_y) = (row.x + 14.0, row.y + (row.h - icon_size) / 2.0);
+        let square = Rect::new(icon_x, icon_y, icon_size, icon_size);
+        let key = crate::magnify::Key("start-result", position);
         let text_x = icon_x + icon_size + 12.0;
         let text_w = row.right() - text_x - 12.0;
         let (title, subtitle): (String, &str) = match result {
             ResultItem::App(index) => {
                 let app = &st.apps[*index];
-                f.icon_or_placeholder(&[&app.icon, "application-x-executable"], icon_x, icon_y, icon_size);
+                f.grow_icon(key, &[&app.icon, "application-x-executable"], square, row, selected, crate::magnify::Axis::Column);
                 (app.name.clone(), "App")
             }
             ResultItem::Setting(index) => {
                 let (_, label, icon, _) = SETTINGS[*index];
-                f.icon_or_placeholder(&[icon, "preferences-system"], icon_x, icon_y, icon_size);
+                f.grow_icon(key, &[icon, "preferences-system"], square, row, selected, crate::magnify::Axis::Column);
                 (label.to_owned(), "Settings")
             }
             ResultItem::Run(command) => {
-                f.icon_or_placeholder(&["utilities-terminal"], icon_x, icon_y, icon_size);
+                f.grow_icon(key, &["utilities-terminal"], square, row, selected, crate::magnify::Axis::Column);
                 (format!("Run “{command}”"), "Command")
             }
         };

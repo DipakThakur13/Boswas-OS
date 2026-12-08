@@ -307,6 +307,31 @@ pub fn split_tray(items: &[TrayItem]) -> (Vec<&TrayItem>, Vec<&TrayItem>) {
 }
 
 /// Draws a tray item's icon in a 16 px square.
+/// A tray icon at `factor` times its 16 pixels around (`cx`, `cy`), growing
+/// under the pointer (ADR-0076): a named icon rasterised once at `most`
+/// times, a picture the program sent scaled, the initial as a stand-in.
+pub fn draw_tray_icon_scaled(f: &mut Frame, item: &TrayItem, cx: f32, cy: f32, factor: f32, most: f32, moving: bool) {
+    if factor <= 1.0 + 1e-4 {
+        draw_tray_icon(f, item, cx - 8.0, cy - 8.0);
+        return;
+    }
+    if !item.icon_name.is_empty() && f.scaled_icon(&[&item.icon_name], cx, cy, 16.0, factor, most, moving) {
+        return;
+    }
+    let side = 16.0 * factor;
+    let (x, y) = (cx - side / 2.0, cy - side / 2.0);
+    if let Some(pixmap) = &item.icon_pixmap {
+        if let Some(converted) = pixmap_from_rgba(pixmap.width, pixmap.height, &pixmap.rgba) {
+            f.canvas.draw_pixmap(&converted, x, y, side, side, 1.0);
+            return;
+        }
+    }
+    let theme = f.theme();
+    f.canvas.fill_rounded_rect(x + factor, y + factor, side - 2.0 * factor, side - 2.0 * factor, 4.0 * factor, theme.surface_hover);
+    let initial: String = item.title.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    f.text_centered(&initial, Rect::new(x, y, side, side), &ramp("caption", theme.text));
+}
+
 pub fn draw_tray_icon(f: &mut Frame, item: &TrayItem, x: f32, y: f32) {
     if !item.icon_name.is_empty() && f.icon(&item.icon_name, x, y, 16.0) {
         return;
@@ -379,11 +404,19 @@ pub fn draw(f: &mut Frame, st: &State) {
     let touch = f.hit(lay.start, Action::Taskbar(Act::Start));
     f.tip("Start");
     f.expanded(st.flyout == Some(Flyout::Start));
-    f.state_layer(lay.start, radius, touch, st.flyout == Some(Flyout::Start));
+    // The taskbar's buttons are icons: no square under the pointer, the icon
+    // grows; an open flyout is the accent line under its button (ADR-0076).
+    f.icon_look(lay.start, radius, touch);
+    if st.flyout == Some(Flyout::Start) {
+        f.open_mark(lay.start);
+    }
     let size = if touch.pressed { 22.0 } else { 26.0 };
     let (cx, cy) = lay.start.center();
-    if !f.icon("boswas-logo", cx - size / 2.0, cy - size / 2.0, size) {
-        f.canvas.fill_rounded_rect(cx - 10.0, cy - 10.0, 20.0, 20.0, 4.0, theme.accent);
+    let logo = Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
+    let (factor, most, moving) = f.growth(crate::magnify::Key("taskbar-start", 0), logo, lay.start, touch.focused, crate::magnify::Axis::Row);
+    if !f.scaled_icon(&["boswas-logo"], cx, cy, size, factor, most, moving) {
+        let side = 20.0 * factor;
+        f.canvas.fill_rounded_rect(cx - side / 2.0, cy - side / 2.0, side, side, 4.0, theme.accent);
     }
 
     if let Some(rect) = lay.widgets {
@@ -394,9 +427,12 @@ pub fn draw(f: &mut Frame, st: &State) {
     if let Some(rect) = lay.task_view {
         let touch = f.hit(rect, Action::Taskbar(Act::TaskView));
         f.tip("Task View");
-        f.state_layer(rect, radius, touch, false);
+        f.icon_look(rect, radius, touch);
         let (cx, cy) = rect.center();
-        f.glyph(Glyph::TaskView, Rect::new(cx - 10.0, cy - 10.0, 20.0, 20.0), theme.text);
+        let side = if touch.pressed { 18.0 } else { 20.0 };
+        let (factor, _, _) = f.growth(crate::magnify::Key("taskbar-taskview", 0), Rect::new(cx - side / 2.0, cy - side / 2.0, side, side), rect, touch.focused, crate::magnify::Axis::Row);
+        let side = side * factor;
+        f.glyph(Glyph::TaskView, Rect::new(cx - side / 2.0, cy - side / 2.0, side, side), theme.text);
     }
 
     // Applications.
@@ -406,20 +442,19 @@ pub fn draw(f: &mut Frame, st: &State) {
     for (index, (task, rect)) in list.iter().zip(&lay.tasks).enumerate() {
         let touch = f.hit(*rect, Action::Taskbar(Act::Task(index)));
         f.tip(&task.name);
-        if task.attention {
-            f.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, theme.warning.alpha(0.28));
-        } else if task.active {
-            let fill = f.res.fill("control");
-            let stroke = f.res.stroke("control");
-            f.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, fill);
-            f.canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, 1.0, stroke);
-        }
-        f.state_layer(*rect, radius, touch, false);
+        // No square for the active application or under the pointer
+        // (ADR-0076): the active one has the long accent line under it, one
+        // asking for attention the long line in the warning colour, and the
+        // icon under the pointer grows.
+        f.icon_look(*rect, radius, touch);
         let size = if touch.pressed { icon_size - 4.0 } else { icon_size };
         let (cx, cy) = rect.center();
         let generic = if task.app.is_some() { "application-x-executable" } else { "" };
-        f.icon_or_placeholder(&[&task.icon, generic], cx - size / 2.0, cy - size / 2.0 - 1.0, size);
-        if !task.windows.is_empty() {
+        let square = Rect::new(cx - size / 2.0, cy - size / 2.0 - 1.0, size, size);
+        f.grow_icon(crate::magnify::Key("taskbar-task", index), &[&task.icon, generic], square, *rect, touch.focused, crate::magnify::Axis::Row);
+        if task.attention {
+            f.canvas.fill_rounded_rect(cx - active_w / 2.0, rect.bottom() - idle_h - 1.0, active_w, idle_h, idle_h / 2.0, theme.warning);
+        } else if !task.windows.is_empty() {
             let (pw, color) = if task.active { (active_w, theme.accent) } else { (idle_w, theme.text_muted) };
             f.canvas.fill_rounded_rect(cx - pw / 2.0, rect.bottom() - idle_h - 1.0, pw, idle_h, idle_h / 2.0, color);
         }
@@ -441,24 +476,31 @@ pub fn draw(f: &mut Frame, st: &State) {
         let touch = f.hit(rect, Action::Taskbar(Act::TrayOverflow));
         f.tip("Show hidden icons");
         f.expanded(st.flyout == Some(Flyout::TrayOverflow));
-        f.state_layer(rect, radius, touch, st.flyout == Some(Flyout::TrayOverflow));
+        f.icon_look(rect, radius, touch);
+        if st.flyout == Some(Flyout::TrayOverflow) {
+            f.open_mark(rect);
+        }
         let (cx, cy) = rect.center();
-        f.glyph(Glyph::ChevronUp, Rect::new(cx - 6.0, cy - 6.0, 12.0, 12.0), theme.text);
+        let (factor, _, _) = f.growth(crate::magnify::Key("taskbar-overflow", 0), Rect::new(cx - 6.0, cy - 6.0, 12.0, 12.0), rect, touch.focused, crate::magnify::Axis::Row);
+        let side = 12.0 * factor;
+        f.glyph(Glyph::ChevronUp, Rect::new(cx - side / 2.0, cy - side / 2.0, side, side), theme.text);
     }
     if let Some(rect) = lay.tray.first().filter(|_| marks > 0) {
         let touch = f.hit(*rect, Action::Taskbar(Act::StopCapture));
         f.tip(&capture_tip(&st.capturing));
-        f.state_layer(*rect, radius, touch, false);
+        f.icon_look(*rect, radius, touch);
         let (cx, cy) = rect.center();
-        f.canvas.fill_circle(cx, cy, 7.0, theme.danger.alpha(0.28));
-        f.canvas.fill_circle(cx, cy, 4.0, theme.danger);
+        let (factor, _, _) = f.growth(crate::magnify::Key("taskbar-capture", 0), Rect::new(cx - 7.0, cy - 7.0, 14.0, 14.0), *rect, touch.focused, crate::magnify::Axis::Row);
+        f.canvas.fill_circle(cx, cy, 7.0 * factor, theme.danger.alpha(0.28));
+        f.canvas.fill_circle(cx, cy, 4.0 * factor, theme.danger);
     }
-    for (item, rect) in inline.iter().zip(lay.tray.iter().skip(marks)) {
+    for (slot, (item, rect)) in inline.iter().zip(lay.tray.iter().skip(marks)).enumerate() {
         let touch = f.hit(*rect, Action::Taskbar(Act::Tray(item.key.clone())));
         f.tip(if item.tooltip.is_empty() { &item.title } else { &item.tooltip });
-        f.state_layer(*rect, radius, touch, false);
+        f.icon_look(*rect, radius, touch);
         let (cx, cy) = rect.center();
-        draw_tray_icon(f, item, cx - 8.0, cy - 8.0);
+        let (factor, most, moving) = f.growth(crate::magnify::Key("taskbar-tray", slot), Rect::new(cx - 8.0, cy - 8.0, 16.0, 16.0), *rect, touch.focused, crate::magnify::Axis::Row);
+        draw_tray_icon_scaled(f, item, cx, cy, factor, most, moving);
         if item.status == TrayStatus::NeedsAttention {
             f.canvas.fill_circle(rect.right() - 7.0, rect.y + 11.0, 3.0, theme.warning);
         }
@@ -483,11 +525,19 @@ pub fn draw(f: &mut Frame, st: &State) {
         tip.push_str(&battery);
     }
     f.tip(&tip);
-    f.state_layer(lay.status, radius, touch, st.flyout == Some(Flyout::Quick));
-    let cy = lay.status.y + (lay.status.h - 16.0) / 2.0;
+    f.icon_look(lay.status, radius, touch);
+    if st.flyout == Some(Flyout::Quick) {
+        f.open_mark(lay.status);
+    }
+    // One button: its icons grow together, each within its 24 pixels.
+    let cy = lay.status.y + lay.status.h / 2.0;
     let mut x = lay.status.x + 10.0;
+    let first = Rect::new(x, cy - 8.0, 16.0, 16.0);
+    let most = (22.0f32 / 16.0).min(crate::magnify::room(first, lay.status));
+    let factor = f.magnify(crate::magnify::Key("taskbar-status", 0), lay.status, touch.focused, most, crate::magnify::Axis::Alone);
+    let moving = f.res.magnifying.last() == Some(&lay.status);
     for icon in [Some(st.sys.network_icon()), Some(st.sys.volume_icon()), st.sys.battery_icon()].into_iter().flatten() {
-        f.icon(icon, x, cy, 16.0);
+        f.scaled_icon(&[icon], x + 8.0, cy, 16.0, factor, most, moving);
         x += 24.0;
     }
 
@@ -551,8 +601,11 @@ pub fn draw_overflow(f: &mut Frame, st: &State, panel: Rect) {
         let rect = Rect::new(panel.x + 4.0 + (index % 5) as f32 * 40.0, panel.y + 4.0 + (index / 5) as f32 * 40.0, 40.0, 40.0);
         let touch = f.hit(rect, Action::Taskbar(Act::Tray(item.key.clone())));
         f.tip(if item.tooltip.is_empty() { &item.title } else { &item.tooltip });
-        f.state_layer(rect.inset(2.0), radius, touch, false);
-        draw_tray_icon(f, item, rect.x + 12.0, rect.y + 12.0);
+        f.icon_look(rect.inset(2.0), radius, touch);
+        let (cx, cy) = rect.center();
+        let (factor, most, moving) =
+            f.growth(crate::magnify::Key("tray-hidden", index), Rect::new(cx - 8.0, cy - 8.0, 16.0, 16.0), rect.inset(2.0), touch.focused, crate::magnify::Axis::Row);
+        draw_tray_icon_scaled(f, item, cx, cy, factor, most, moving);
     }
 }
 
@@ -659,6 +712,63 @@ mod tests {
         assert_eq!(res.backdrop.as_ref().unwrap().renders(), filled, "a hover fills nothing again");
         eprintln!("a hover on the taskbar at 200 %: {each:?}");
         assert!(each < std::time::Duration::from_millis(60), "{each:?}");
+    }
+
+    /// No square behind the active application or under the pointer
+    /// (ADR-0076): a button's corner shows the taskbar as it is beside the
+    /// buttons, and the icon under the pointer is larger.
+    #[test]
+    fn taskbar_buttons_have_no_square_and_their_icons_grow() {
+        crate::magnify::set_enabled(true);
+        let mut st = State::for_tests();
+        st.apps = vec![app("firefox-esr", "Firefox"), app("org.kde.konsole", "Terminal")];
+        st.windows = vec![window(1, "firefox-esr", true, st.workspace), window(2, "org.kde.konsole", false, st.workspace)];
+        let (w, h) = (1280.0, 48.0);
+        let render = |pointer: Option<(f32, f32)>| {
+            let mut res = crate::ui::Resources::new(boswas_ui::Theme::of(boswas_ui::Scheme::Dark));
+            res.reduced_motion = true; // the size at once
+            crate::ui::testing::render_with(res, w, h, 1.0, pointer, None, |f| draw(f, &st))
+        };
+        let (plain, hits) = render(None);
+        let tasks: Vec<Rect> = hits
+            .iter()
+            .filter(|hit| matches!(hit.action, Action::Taskbar(Act::Task(_))))
+            .map(|hit| hit.rect)
+            .collect();
+        assert!(tasks.len() >= 2, "{tasks:?}");
+        let pixel = |canvas: &boswas_ui::Canvas, x: f32, y: f32| {
+            let px = canvas.pixmap().pixel(x as u32, y as u32).unwrap();
+            [px.red(), px.green(), px.blue(), px.alpha()]
+        };
+        // Three corners (the top right one may hold a notification count),
+        // and the bar beside the buttons at the same heights (it is shaded
+        // from top to bottom).
+        let points = |rect: Rect| [(rect.x + 3.0, rect.y + 4.0), (rect.x + 3.0, rect.bottom() - 4.0), (rect.right() - 4.0, rect.bottom() - 4.0)];
+        let corners = |canvas: &boswas_ui::Canvas, rect: Rect| points(rect).map(|(x, y)| pixel(canvas, x, y));
+        let beside = |rect: Rect| points(rect).map(|(_, y)| pixel(&plain, 4.0, y));
+        for rect in &tasks {
+            assert_eq!(corners(&plain, *rect), beside(*rect), "no square behind {rect:?} (one is the active application)");
+        }
+        for rect in &tasks {
+            let (cx, cy) = rect.center();
+            let (hovered, _) = render(Some((cx, cy)));
+            assert_eq!(corners(&hovered, *rect), beside(*rect), "no square under the pointer on {rect:?}");
+            // The icon is larger: more of the button differs from the bar
+            // around its centre.
+            let changed = |canvas: &boswas_ui::Canvas| {
+                let mut n = 0;
+                for y in (rect.y as u32 + 2)..(rect.bottom() as u32 - 6) {
+                    for x in (rect.x as u32 + 2)..(rect.right() as u32 - 2) {
+                        if pixel(canvas, x as f32, y as f32) != pixel(&plain, 4.0, y as f32) {
+                            n += 1;
+                        }
+                    }
+                }
+                n
+            };
+            assert!(changed(&hovered) > changed(&plain), "the icon grows under the pointer on {rect:?}");
+        }
+        crate::magnify::set_enabled(false);
     }
 
     fn app(id: &str, name: &str) -> App {

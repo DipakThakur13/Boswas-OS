@@ -362,8 +362,13 @@ fn draw_card(f: &mut Frame, note: &Notification, card: Rect, toast: bool, now_se
         let close_act = if toast { Act::ToastClose(id) } else { Act::Dismiss(id) };
         let t = f.hit(close, Action::Notify(close_act));
         f.tip(if toast { "Close" } else { "Clear" });
-        f.state_layer(close, radius, t, false);
-        f.glyph(Glyph::Close, close.inset(6.0), theme.text_secondary);
+        // An icon: no square under the pointer, the cross grows (ADR-0076).
+        f.icon_look(close, radius, t);
+        let mark = close.inset(6.0);
+        let (k, _, _) = f.growth(crate::magnify::Key("notify-close", id as usize), mark, close, t.focused, crate::magnify::Axis::Alone);
+        let (cx, cy) = mark.center();
+        let side = mark.w * k;
+        f.glyph(Glyph::Close, Rect::new(cx - side / 2.0, cy - side / 2.0, side, side), theme.text_secondary);
     } else {
         f.text_right(&time, Rect::new(card.right() - 90.0, card.y + 8.0, 76.0, 24.0), &ramp("caption", theme.text_muted));
     }

@@ -1096,6 +1096,16 @@ Verification status of the native desktop
   instead of being deleted.
 
 ### Changed
+- **No squares under the pointer: icons grow instead** ([ADR-0076](docs/architecture/decisions.md#adr-0076-no-squares-under-the-pointer-icons-grow-instead)):
+  Start's pinned applications, rows, search results and footer buttons,
+  every taskbar button (Start, Task View, applications, tray, status,
+  widgets) and the panels' icon buttons no longer draw a square under the
+  pointer or behind the active application; the icon grows around its
+  centre (at most 1.4 times, within its button), the active application
+  is the long accent line under it, and a button whose flyout is open has
+  the accent line under it. The keyboard focus ring and contrast themes'
+  outline stay; with reduced motion the icon takes its size at once.
+  Controls that are text only keep the subtle hover layer.
 - **Web apps show their website's own icon** ([ADR-0074](docs/architecture/decisions.md#adr-0074-the-first-run-on-a-laptop-the-reports-owner-every-title-bars-buttons-web-apps-own-icons)):
   every web app showed the Boswas web-app icon in Start, on the taskbar
   and in Control Center (seen on the Dell G15 5520). When the user
