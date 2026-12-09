@@ -99,6 +99,30 @@
     <annotate key="org.freedesktop.policykit.exec.argv1">journal-vacuum</annotate>
   </action>
 
+  <action id="com.boswas.sysops.journal-read">
+    <description>Read the system journal</description>
+    <message>Authentication is required to read the system journal.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">journal-read</annotate>
+  </action>
+
+  <action id="com.boswas.sysops.install-file">
+    <description>Install a file into the system</description>
+    <message>Authentication is required to install a file into the system.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">install-file</annotate>
+  </action>
+
   <action id="com.boswas.sysops.firmware-report">
     <description>Report missing hardware firmware</description>
     <message>Authentication is required to read the kernel messages.</message>

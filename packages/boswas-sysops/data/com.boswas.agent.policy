@@ -110,6 +110,30 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">journal-vacuum</annotate>
   </action>
+  <action id="com.boswas.agent.sysops.journal-read">
+    <description>Read the system journal, for an AI agent</description>
+    <message>An AI agent asks to read the system journal: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">journal-read</annotate>
+  </action>
+
+  <action id="com.boswas.agent.sysops.install-file">
+    <description>Install a file into the system, for an AI agent</description>
+    <message>An AI agent asks to install a file into the system: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">install-file</annotate>
+  </action>
+
   <action id="com.boswas.agent.sysops.firmware-report">
     <description>Report missing hardware firmware, for an AI agent</description>
     <message>An AI agent asks to report missing hardware firmware: $(command_line)</message>

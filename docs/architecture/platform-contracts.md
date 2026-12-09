@@ -131,6 +131,8 @@ its text (ADR-0070).
 | `apt-install-local` | `/abs/path/file.deb` | auth_admin_keep | policy `LOCAL_DEB` in `/etc/boswas/apps.conf` (`allow` default, `deny`); copied to a root-only directory before inspection; result says it was not verified by a signed repository |
 | `apt-clean` | – | auth_admin_keep | `apt-get clean`; `data.freed_bytes` |
 | `journal-vacuum` | – | auth_admin_keep | `journalctl --vacuum-size=200M`; `data.freed_bytes` |
+| `journal-read` | `[--unit=NAME] [--since=WHEN] [--until=WHEN] [--priority=LEVEL] [--lines=N] [--boot]` | auth_admin_keep | The system journal through `journalctl --output=short-iso`, at most 2000 lines and 256 KiB, the newest kept; `data.lines`, `data.truncated` (ADR-0090) |
+| `install-file` | `SOURCE DESTINATION [--mode=0644\|0640\|0600\|0755\|0750\|0700]` | auth_admin | Copies a regular file of the requesting user (at most 16 MiB, not a link) to DESTINATION under /etc, /usr/local or /opt as root:root; never accounts, sign-in, sudo, polkit, APT, /etc/boswas, SSH or the boot; every directory on the way must exist and be root's; a replaced file is kept in /var/backups/boswas-sysops; `data.destination`, `data.sha256`, `data.replaced_sha256`, `data.backup` (ADR-0090) |
 | `firmware-report` | – | yes | read-only, see below |
 | `flatpak-remote-enable` | `NAME` | auth_admin_keep | NAME must have `/usr/share/boswas/sysops/flatpak-remotes/NAME.flatpakrepo` and be allowed by `FLATPAK_REMOTES` in `/etc/boswas/apps.conf` |
 | `flatpak-remote-disable` | `NAME` | auth_admin_keep | |

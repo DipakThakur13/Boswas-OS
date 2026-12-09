@@ -75,6 +75,21 @@ Remove downloaded package files.
 .B journal-vacuum
 Reduce the system journal to at most 200 MB.
 .TP
+.B journal-read \fR[\fB\-\-unit=\fIname\fR] [\fB\-\-since=\fIwhen\fR] [\fB\-\-until=\fIwhen\fR] [\fB\-\-priority=\fIlevel\fR] [\fB\-\-lines=\fIn\fR] [\fB\-\-boot\fR]
+The system journal, every unit and user: at most 2000 lines (200 by
+default) and 256 KiB, the newest kept. \fIwhen\fR is today, yesterday, now,
+\-2h (s, min, h, d, w) or a date with an optional time. Needs an
+administrator.
+.TP
+.B install-file \fIsource destination\fR [\fB\-\-mode=\fImode\fR]
+Copy a regular file of the requesting user (at most 16 MB, not a link) to
+\fIdestination\fR under /etc, /usr/local or /opt, owned by root, with
+\fImode\fR 0644 (default), 0640, 0600, 0755, 0750 or 0700. Never where
+accounts, sign-in, sudo, polkit, APT, SSH, the boot or /etc/boswas live;
+every directory on the way must exist, be a real directory and belong to
+root. A file it replaces is kept in /var/backups/boswas-sysops first.
+Needs an administrator every time.
+.TP
 .B firmware-report
 List firmware files the kernel requested and did not find during this boot,
 with the Debian package that provides each one (read-only).

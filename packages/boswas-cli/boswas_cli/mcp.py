@@ -92,8 +92,12 @@ TOOLS = {
     "admin_operation": ("admin", "Run one of boswas-sysops' administrative operations, for example apt-refresh, "
                         "apt-upgrade, apt-install PACKAGE..., apt-remove PACKAGE..., apt-clean, journal-vacuum, "
                         "firmware-report, flatpak-remote-enable, android-runtime-install, realm-discover, "
-                        "realm-status, tpm-status. The person is asked for the administrator's password. Returns "
-                        "the operation's events and result.",
+                        "realm-status, tpm-status; journal-read [--unit=NAME] [--since=-2h|today|2026-12-09 10:00] "
+                        "[--until=...] [--priority=err] [--lines=N] [--boot] for the whole system journal; "
+                        "install-file SOURCE DESTINATION [--mode=0644] to copy a file you wrote in the person's home "
+                        "to /etc, /usr/local or /opt (never accounts, sudo, polkit, APT, SSH, the boot or "
+                        "/etc/boswas; a replaced file is backed up and its copy named in the result). The person is "
+                        "asked for the administrator's password. Returns the operation's events and result.",
                         _schema({"operation": {"type": "string"},
                                  "arguments": {"type": "array", "items": {"type": "string"}, "maxItems": 50}},
                                 ("operation",))),

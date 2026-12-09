@@ -9637,3 +9637,43 @@ published, signed, audited; bad values refused (122 pass). CLI and
 sysops: the stricter merge, including a lax managed file that does not
 loosen the device's own file. `node --check` for the dashboard.
 
+
+## ADR-0090 journal-read and install-file: checked operations instead of commands as root
+
+Phase 1 of the plan for AI agents (2026-12-09). On the laptop, the
+commands an agent most often asked to run as root were reading the
+system journal and copying a file it had written into the system
+(`install -m 0644 -o root ...`). Each needed `run_root_command`: an
+arbitrary command, with a password every time, where the person had to
+read and judge the command line.
+
+**Decision.** Two boswas-sysops operations, available to Control Center
+and to agents (through agent-sysops, ADR-0088):
+
+- `journal-read [--unit= --since= --until= --priority= --lines= --boot]`
+  (auth_admin_keep). Each option is checked against a pattern, and
+  journalctl gets nothing else. At most 2000 lines and 256 KiB are
+  returned, the newest kept.
+- `install-file SOURCE DESTINATION [--mode=]` (auth_admin, every time).
+  - The source must be a regular file of the requesting user, opened
+    without following a link, at most 16 MiB.
+  - The destination must be under /etc, /usr/local or /opt, never where
+    accounts, sign-in, sudo, polkit, APT, SSH, the boot, the dynamic
+    loader's preload, login shells or `/etc/boswas` (the agents' own
+    limits) live.
+  - Every directory on the way must exist as a real directory that only
+    root may change; the destination must be absent or a regular file.
+  - Modes are limited to 0644, 0640, 0600, 0755, 0750 and 0700, with no
+    setuid. The file is written as root:root and atomically.
+  - A replaced file is kept first in `/var/backups/boswas-sysops/<time>/`
+    (0700), and the result names that copy and both hashes, so the change
+    can be undone.
+
+`boswas mcp`'s `admin_operation` description names both, so agents reach
+for them before `run_root_command`.
+
+**Tested.** 9 unit tests: the exact journalctl arguments, refused options,
+truncation keeping the newest lines, modes, backup, refused destinations
+and paths, links at the source, on the way and at the destination,
+missing directories, another user's file and size. The polkit tests check
+both actions for both helpers. **Not yet:** run as root on the laptop.

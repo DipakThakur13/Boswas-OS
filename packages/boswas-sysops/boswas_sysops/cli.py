@@ -15,7 +15,7 @@ import os
 import sys
 from dataclasses import dataclass
 
-from . import agentpolicy, android, apt, audit, disk, firmware, flatpak, maintenance, realm, switchuser
+from . import agentpolicy, android, apt, audit, files, disk, firmware, flatpak, maintenance, realm, switchuser
 from .context import CancelRequest, Context, stdin_secret, watch_stdin
 from .protocol import EXIT_CODES, Emitter, SysopsError
 from .rootfs import Root
@@ -47,6 +47,12 @@ OPERATIONS = {
                            "Authentication is required to clean the software package cache."),
     "journal-vacuum": Operation(maintenance.journal_vacuum, False, False, "Reduce the size of the system journal",
                                 "Authentication is required to clean the system journal."),
+    # ADR-0090: what an AI agent otherwise asked a command as root for.
+    # Not "read_only" here: that means allowed without a password, and the whole journal holds every user's.
+    "journal-read": Operation(files.journal_read, False, False, "Read the system journal",
+                              "Authentication is required to read the system journal."),
+    "install-file": Operation(files.install_file, False, False, "Install a file into the system",
+                              "Authentication is required to install a file into the system."),
     "firmware-report": Operation(firmware.report, False, True, "Report missing hardware firmware",
                                  "Authentication is required to read the kernel messages."),
     "flatpak-remote-enable": Operation(flatpak.enable, False, False, "Enable an approved Flatpak remote",
