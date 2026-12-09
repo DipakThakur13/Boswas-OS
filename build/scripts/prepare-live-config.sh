@@ -44,6 +44,7 @@ art="$(mktemp -d)"
 trap 'rm -rf "$art"' EXIT
 "$scripts/render-branding.sh" "$art"
 install -m 0644 "$art/splash.png" "$grub/splash.png"
+install -m 0644 "$art"/orbitron-semibold-*.pf2 "$grub/live-theme/"
 
 # Debian Installer: Boswas preseed and banner (light and dark variants)
 inst="$work/config/includes.installer"

@@ -302,6 +302,27 @@ class ComposedArtwork(unittest.TestCase):
         self.assertLessEqual(vy + (menu["top"] + menu["height"]) / 100 * vh, y + h)
         self.assertIn("@BOSWAS_VERSION@", (BRANDING / "boot-splash.svg").read_text(encoding="utf-8"))
 
+    def test_boot_menu_fonts_are_made_and_loaded_under_the_names_the_theme_uses(self):
+        # The menu in Orbitron SemiBold, as on the lock screen's clock (ADR-0086): render-branding.sh makes
+        # each size with grub-mkfont under the family "Orbitron SemiBold" (GRUB then calls it
+        # "Orbitron SemiBold Regular <size>"), and config.cfg loads it; anything else is Unifont.
+        theme = THEME.read_text(encoding="utf-8")
+        render = (REPO / "build" / "scripts" / "render-branding.sh").read_text(encoding="utf-8")
+        config = (THEME.parent.parent / "config.cfg").read_text(encoding="utf-8")
+        self.assertIn('-n "Orbitron SemiBold"', render)
+        self.assertTrue((REPO / "desktop" / "fonts" / "orbitron" / "static" / "Orbitron-SemiBold.ttf").is_file())
+        made = {int(n) for n in re.search(r"for size in ([0-9 ]+); do", render).group(1).split()}
+        used = set()
+        for name in re.findall(r'font = "([^"]+)"', theme) + re.findall(r'^[a-z-]+-font: "([^"]+)"', theme, re.M):
+            if name.startswith("Orbitron"):
+                size = int(re.fullmatch(r"Orbitron SemiBold Regular (\d+)", name).group(1))
+                used.add(size)
+                self.assertIn(f"loadfont $prefix/live-theme/orbitron-semibold-{size}.pf2", config)
+            else:
+                self.assertEqual(name, "Unifont Regular 16")
+        self.assertTrue(used)
+        self.assertLessEqual(used, made)
+
     def test_the_traced_mark_is_retired_but_its_original_is_kept(self):
         self.assertFalse((BRANDING / "tools" / "trace_mark.py").exists())
         self.assertTrue((BRANDING / "source" / "boswas-os-logo.png").is_file())

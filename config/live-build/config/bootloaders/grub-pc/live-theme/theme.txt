@@ -5,7 +5,10 @@
 # x 21.875-78.125 % and y 47-88.7 % of the screen). GRUB runs at the display's own mode
 # (config.cfg) and fits the picture to it, so on a 16:9 display nothing is
 # stretched, and the menu stays on its panel on every display (ADR-0086).
-# Only the Unifont font is available on the ISO. Colours are Boswas UI tokens
+# Fonts: the menu in Orbitron SemiBold, the brand's display face as on the
+# lock screen's clock (orbitron-semibold-16/18.pf2, made by grub-mkfont at
+# build time and loaded in config.cfg); Unifont for the message and the
+# terminal, and for any character Orbitron does not have. Colours are Boswas UI tokens
 # and brand colours (desktop/ui/tokens.json), like the boot screen: boot black
 # background, neutral.50 text, neutral.400 for the other entries, terminal green
 # for the selection and the countdown.
@@ -21,13 +24,13 @@ terminal-font: "Unifont Regular 16"
 	top = 49%
 	width = 52.5%
 	height = 38%
-	item_font = "Unifont Regular 16"
+	item_font = "Orbitron SemiBold Regular 18"
 	item_color = "#9F9EAA"
-	selected_item_font = "Unifont Regular 16"
+	selected_item_font = "Orbitron SemiBold Regular 18"
 	selected_item_color = "#4ADE80"
-	item_height = 20
+	item_height = 26
 	item_padding = 4
-	item_spacing = 6
+	item_spacing = 8
 	icon_width = 0
 	icon_height = 0
 	item_icon_space = 0
@@ -37,10 +40,10 @@ terminal-font: "Unifont Regular 16"
 + progress_bar {
 	id = "__timeout__"
 	left = 21.875%
-	top = 100%-56
+	top = 100%-60
 	width = 56.25%
-	height = 16
-	font = "Unifont Regular 16"
+	height = 22
+	font = "Orbitron SemiBold Regular 16"
 	text_color = "#F3F3F5"
 	fg_color = "#4ADE80"
 	bg_color = "#2C2B32"
@@ -49,12 +52,12 @@ terminal-font: "Unifont Regular 16"
 }
 
 + label {
-	top = 100%-30
+	top = 100%-32
 	left = 0
 	width = 100%
-	height = 20
+	height = 22
 	text = "@KEYMAP_SHORT@"
 	align = "center"
 	color = "#9F9EAA"
-	font = "Unifont Regular 16"
+	font = "Orbitron SemiBold Regular 16"
 }

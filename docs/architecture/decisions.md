@@ -9506,12 +9506,19 @@ Not the console cursor.
   wider on 16:9 before), and the menu stays on its panel on every display
   because the theme places it in percentages of the screen (x 23.75 %,
   width 52.5 %; the countdown under the panel's width).
-- The menu text stays Unifont 16 (the only font on the ISO), now at the
-  display's pixels: smaller beside the panel than at 800x600, but sharp.
-  A larger font (grub-mkfont from Inter in the builder) is left for later.
+- The menu is in Orbitron SemiBold, the brand's display face and the one
+  of the lock screen's clock (the owner: "use the Boswas default font, the
+  bold one the lock screen shows the time in"). The builder makes GRUB
+  fonts of it with grub-mkfont (`render-branding.sh`, named "Orbitron
+  SemiBold", as the file calls itself "Orbitron Regular") and `config.cfg`
+  loads them: entries at 18 px (the longest, "... Live session (safe
+  graphics)", 514 px, fits the panel down to 1024x768; 20 px would not),
+  the countdown and the keymap line at 16 px. Unifont stays for the
+  message, the terminal and any character Orbitron does not have.
 
 **Verified.** The boot log above; the background rendered at 1920x1080
 before and after (the old one stretched, the new one in proportion, the
-menu inside its panel); `desktop/branding` tests; `test_iso_contents.sh`
+menu inside its panel), and with the menu drawn from the glyph bitmaps
+grub-mkfont made (GRUB 2.12, Debian 13); `desktop/branding` tests; `test_iso_contents.sh`
 checks `gfxmode=auto` and the 1920x1080 picture. **Not yet:** an ISO built
 and booted with it, in QEMU and on this laptop.
