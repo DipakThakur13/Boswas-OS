@@ -1,7 +1,7 @@
 """What a style sheet cannot do for standard widgets: popups with round corners, row heights, the focus ring.
 
-``Polisher`` is installed once by ``fluent.apply``. It is an application
-event filter that looks at three kinds of event only:
+``Polisher`` is installed once by ``fluent.apply``. It is an event filter
+on every widget of the application, and looks at these events only:
 
 * **Polish** (a widget is about to be shown for the first time): menus,
   combo box popups and tool tips get a translucent window so the 8 px
@@ -36,6 +36,17 @@ It is 2 px in the ``focus`` token colour with a 1 px inner line in the
 page colour, so it is visible on every surface of both schemes. Text
 boxes show focus with their accent underline instead and get no ring.
 
+The filter is put on each widget by the application's style (``PolishingStyle``,
+Fusion under a proxy), whose ``polish`` Qt calls for every widget while it
+handles the widget's Polish event (the Polish work is done there too), and
+not on the application: an application event
+filter written in Python also sees the objects that are not widgets, and
+PySide6 6.8 crashes when it meets one of Qt Quick's for the first time
+inside such a filter (making the Python wrapper sets a property, whose
+event comes back into the filter for the same half-made wrapper). Every
+page with a web view (Qt WebEngine draws through Qt Quick) crashed as
+soon as the view took the focus: the Boswas Store's Web page.
+
 A widget can say where its ring goes by defining
 ``fluent_focus_rect() -> (host_widget, QRect)``; setting the dynamic
 property ``fluentFocusRing`` to False turns the ring off for it.
@@ -46,9 +57,9 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen, QWheelEvent
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox, QApplication,
-                               QComboBox, QDateTimeEdit, QDialog, QLineEdit, QMenu, QPlainTextEdit, QPushButton,
-                               QScrollBar, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTabBar, QTableView,
-                               QTextEdit, QToolButton, QTreeView, QWidget)
+                               QComboBox, QDateTimeEdit, QDialog, QLineEdit, QMenu, QPlainTextEdit, QProxyStyle,
+                               QPushButton, QScrollBar, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTabBar,
+                               QTableView, QTextEdit, QToolButton, QTreeView, QWidget)
 
 from . import theming as _theme
 
@@ -318,8 +329,22 @@ def round_icon_button(button: QToolButton) -> None:
     button.update()
 
 
+class PolishingStyle(QProxyStyle):
+    """Fusion, which also gives every widget it polishes to the Polisher (see the module text)."""
+
+    def __init__(self, polisher: "Polisher") -> None:
+        super().__init__("Fusion")
+        self.polisher: Polisher | None = polisher
+
+    def polish(self, target):
+        result = super().polish(target)
+        if isinstance(target, QWidget) and self.polisher is not None:
+            self.polisher.adopt(target)
+        return result
+
+
 class Polisher(QObject):
-    """The application event filter described in the module text."""
+    """The event filter of every widget described in the module text."""
 
     def __init__(self, app: QApplication) -> None:
         super().__init__()
@@ -331,12 +356,30 @@ class Polisher(QObject):
         self._deferred.setSingleShot(True)
         self._deferred.setInterval(0)
         self._deferred.timeout.connect(self._show_ring)
-        app.installEventFilter(self)
+        self.style = PolishingStyle(self)   # setting it polishes the widgets that exist already
+        app.setStyle(self.style)
         app.focusChanged.connect(self._focus_changed)
 
+    def adopt(self, widget: QWidget) -> None:
+        """Polish ``widget`` and filter its events (the style calls this for every widget it polishes).
+
+        Qt polishes a widget while it handles the widget's Polish event, after the event filters: this
+        is the Polish of the module text. It may come again (a new style sheet): every step is idempotent.
+        """
+        widget.installEventFilter(self)   # installing it again changes nothing
+        polish_widget(widget)
+        if isinstance(widget, QToolButton):
+            round_icon_button(widget)
+        glass_kind = widget.property("_fluentGlass")
+        if glass_kind and not widget.property("_fluentGlassFilter"):
+            widget.setProperty("_fluentGlassFilter", True)
+            widget.installEventFilter(self.glass)
+
     def remove(self) -> None:
+        self.style.polisher = None
         try:
-            self._app.removeEventFilter(self)
+            for widget in self._app.allWidgets():
+                widget.removeEventFilter(self)
             self._app.focusChanged.disconnect(self._focus_changed)
         except (RuntimeError, TypeError):
             pass
@@ -347,15 +390,6 @@ class Polisher(QObject):
         kind = event.type()
         if kind == QEvent.Type.Resize and isinstance(obj, QToolButton):
             round_icon_button(obj)
-        elif kind == QEvent.Type.Polish:
-            if isinstance(obj, QWidget):
-                polish_widget(obj)
-                if isinstance(obj, QToolButton):
-                    round_icon_button(obj)
-                glass_kind = obj.property("_fluentGlass")
-                if glass_kind and not obj.property("_fluentGlassFilter"):
-                    obj.setProperty("_fluentGlassFilter", True)
-                    obj.installEventFilter(self.glass)
         elif kind == QEvent.Type.KeyPress:
             if event.key() in _NAVIGATION_KEYS and not self.keyboard:
                 self.keyboard = True

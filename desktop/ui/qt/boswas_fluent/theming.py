@@ -210,10 +210,9 @@ class ThemeManager(QObject):
         first = self._app is not app
         self._app = app
         if first:
-            app.setStyle("Fusion")
             _add_icon_search_paths()
             from .polish import Polisher
-            self._polisher = Polisher(app)
+            self._polisher = Polisher(app)       # sets the style: Fusion, under the Polisher's proxy
             app.aboutToQuit.connect(self._shutdown)
             from .glass import backdrop
             backdrop().notifier.changed.connect(self._repaint)
