@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import math
 import time
+import unicodedata
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QCursor, QFont, QFontDatabase, QFontMetricsF, QGuiApplication, QImage, QPainter,
@@ -35,6 +36,24 @@ from . import settings as settings_module
 from .emulator import (BOLD, DEFAULT_ATTR, DIM, INVERSE, INVISIBLE, ITALIC, MOUSE_ANY, MOUSE_BUTTON, MOUSE_OFF,
                        OVERLINE, RGB, STRIKE, UNDERLINE_MASK, UNDERLINE_SHIFT, Terminal)
 from .wcwidth import clusters, wcwidth
+
+# Scripts whose characters keep one cell each when a run of them is drawn at once. In the others
+# (Hebrew, Arabic, the Indic and South-East Asian scripts...) the shaper joins, reorders or reverses
+# characters, so a run's glyphs would not stay on the grid: those are placed cell by cell.
+_PLAIN_RANGES = ((0x0020, 0x058F),     # Latin, IPA, Greek, Cyrillic, Armenian
+                 (0x1D00, 0x2BFF),     # phonetic extensions, Latin and Greek extended, punctuation, symbols
+                 (0x2C00, 0x2E7F),     # Glagolitic, Latin extended-C, Coptic, supplemental punctuation
+                 (0xA640, 0xA69F),     # Cyrillic extended-B
+                 (0xA720, 0xA7FF),     # Latin extended-D
+                 (0xAB30, 0xAB6F))     # Latin extended-E
+
+
+def _plain(char: str) -> bool:
+    """True if ``char`` can be drawn in a run with its neighbours (see _PLAIN_RANGES); never a mark."""
+    code = ord(char)
+    return (any(low <= code <= high for low, high in _PLAIN_RANGES)
+            and unicodedata.category(char)[0] not in "MC")
+
 
 FRAME_MS = 16                    # the frame time when the screen reports no refresh rate
 SYNC_TIMEOUT = 0.15              # seconds a program may hold back drawing (synchronized output)
@@ -676,10 +695,11 @@ class TerminalView(QWidget):
         self._font_painter_state = (font_now, pen_now)
 
     def _kind(self, char: str) -> int:
-        """0: one cell wide and in the terminal font; 1: drawn as a shape; 2: anything else."""
+        """0: one cell wide, of a plain script and in the terminal font; 1: drawn as a shape; 2: anything else."""
         if boxdraw.handles(char):
             kind = 1
-        elif wcwidth(char) == 1 and self._metrics is not None and self._metrics.inFontUcs4(ord(char)):
+        elif (wcwidth(char) == 1 and _plain(char) and self._metrics is not None
+              and self._metrics.inFontUcs4(ord(char))):
             kind = 0
         else:
             kind = 2
