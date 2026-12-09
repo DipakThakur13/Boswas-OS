@@ -422,6 +422,13 @@ check "live session: another name on the kernel command line is followed" \
 	bash -c "[ \"\$(tests/static/live_session_user.sh 'boot=live components username=anita' anita)\" = anita ]"
 # Root asks for the password in the live session too (ADR-0087): the component removes live-config's
 # NOPASSWD sudo rule and its polkit rule that answers yes to everything.
+# AGENTS.md (ADR-0093) guides AI agents through the tree: every path it names must exist.
+check "AGENTS.md: every repository path it names exists" python3 -c "
+import os, re, sys
+text = open('AGENTS.md', encoding='utf-8').read()
+paths = {p.rstrip('/') for p in re.findall(r'\\x60([A-Za-z0-9_./-]+)\\x60', text) if '/' in p}
+missing = sorted(p for p in paths if not os.path.exists(p))
+sys.exit('missing: ' + ', '.join(missing) if missing else 0)"
 check "live session: no root without a password (live-config's sudo and polkit grants are removed)" \
 	bash -c "[ \"\$(BOSWAS_LIVE_REPORT=root tests/static/live_session_user.sh '$live_cmdline' '$live_user')\" = none ]"
 check "live session: no automatic sign-in for a user that does not exist, or with noautologin (the login screen is shown)" \

@@ -9788,3 +9788,47 @@ sandbox without network, and found `make test` for the repository and
 `cargo test --locked` for boswas-desktop. `boswas dev setup` has only been
 tried with `--dry-run` here.
 
+## ADR-0093 An OS that agents can read: connector resources and AGENTS.md
+
+Phase 6 of the plan for AI agents (2026-12-09, the owner: "phase 6").
+Every `boswas` command already gave `--json` (checked: info, status,
+version, agents, the four status groups, sandbox, dev). What was missing
+was a place where an agent learns how to work here, without guessing from
+`--help` or from the terminal.
+
+**Decision.**
+- **Connector resources.** `boswas mcp` announces the `resources`
+  capability.
+  - The resources are `boswas://guide` (markdown: reading, developing,
+    and changing the system here, worded for the person's access level
+    and whether commands as root are allowed), `boswas://info`,
+    `boswas://status`, `boswas://dev/doctor`, `boswas://agents/access` and
+    `boswas://agents/calls` (the last 50 calls, newest first).
+  - They are listed and read at read access, never while access is off
+    (-32001, with how to turn it on); an unknown URI gives -32002.
+  - Every read is recorded in `agent-calls.jsonl`, like a tool call, so it
+    shows on the AI agents page.
+  - The connector's instructions tell agents to read `boswas://guide`
+    first.
+  - A `dev_doctor` tool serves agents whose clients do not read resources.
+- **AGENTS.md** at the repository root, for agents changing Boswas OS
+  itself:
+  - the layout;
+  - how to test (the package suites, Qt offscreen, Rust 1.85, the static
+    checks, `boswas dev test`), and that some tests depend on the builder
+    container's environment;
+  - the rules that are easy to break: sysops' five places for a new
+    operation, no passwordless root, no secrets to agents, no
+    application-wide Qt event filter on PySide6 6.8, Rust 1.85, the
+    package manifest, version bumps, LF only;
+  - ADRs and commit messages.
+
+  A static check fails when a repository path it names no longer exists,
+  so the guide cannot quietly go stale.
+
+**Tested.** boswas-cli, 111 tests (3 new: listing and reading by access,
+the guide's wording by level and root policy, the access, call and doctor
+resources with the read recorded). A real `boswas mcp` session over stdio
+on the laptop listed the six resources and returned the guide. The
+AGENTS.md check passes, and fails with a path renamed.
+

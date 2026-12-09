@@ -108,7 +108,7 @@ class ProtocolTest(Case):
         self.assertEqual(newer["result"]["protocolVersion"], mcp.PROTOCOL_VERSIONS[0], "ours, when theirs is unknown")
         self.assertIsNone(c.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
         self.assertEqual(c.handle({"jsonrpc": "2.0", "id": 3, "method": "ping"})["result"], {})
-        self.assertEqual(c.handle({"jsonrpc": "2.0", "id": 4, "method": "resources/list"})["error"]["code"], -32601)
+        self.assertEqual(c.handle({"jsonrpc": "2.0", "id": 4, "method": "prompts/list"})["error"]["code"], -32601)
         self.assertEqual(c.handle({"id": 5, "method": "ping"})["error"]["code"], -32600)
 
     def test_serve_reads_and_answers_one_message_per_line(self):
@@ -138,6 +138,62 @@ class ProtocolTest(Case):
             self.assertTrue(tool["description"])
         self.policy.write_text('ROOT_COMMANDS="deny"\n')
         self.assertNotIn("run_root_command", [t["name"] for t in self.connector().tools()])
+
+
+class ResourcesTest(Case):
+    """ADR-0093: what an agent can read without calling a tool."""
+
+    def rpc(self, method, params=None):
+        return self.connector().handle({"jsonrpc": "2.0", "id": 9, "method": method, "params": params or {}})
+
+    def test_listed_and_read_only_with_access(self):
+        init = self.rpc("initialize", {"protocolVersion": "2025-06-18"})["result"]
+        self.assertIn("resources", init["capabilities"])
+        self.assertIn("boswas://guide", init["instructions"])
+        self.assertEqual(self.rpc("resources/list")["result"]["resources"], [], "off: nothing")
+        refused = self.rpc("resources/read", {"uri": "boswas://guide"})
+        self.assertEqual(refused["error"]["code"], -32001)
+        self.assertIn("boswas agents read", refused["error"]["message"])
+        agents.choose(self.environ, "read")
+        listed = self.rpc("resources/list")["result"]["resources"]
+        self.assertEqual([r["uri"] for r in listed], list(mcp.RESOURCES))
+        for resource in listed:
+            self.assertTrue(resource["title"] and resource["mimeType"] and resource["name"])
+        self.assertEqual(self.rpc("resources/templates/list")["result"], {"resourceTemplates": []})
+        missing = self.rpc("resources/read", {"uri": "boswas://nothing"})
+        self.assertEqual((missing["error"]["code"], missing["error"]["data"]["uri"]), (-32002, "boswas://nothing"))
+
+    def test_the_guide_follows_the_access(self):
+        agents.choose(self.environ, "read")
+        content = self.rpc("resources/read", {"uri": "boswas://guide"})["result"]["contents"][0]
+        self.assertEqual((content["uri"], content["mimeType"]), ("boswas://guide", "text/markdown"))
+        self.assertIn("read (look and open applications; no changes)", content["text"])
+        self.assertIn("boswas sandbox run", content["text"])
+        self.assertIn("restore-file", content["text"])
+        agents.choose(self.environ, "admin")
+        text = self.rpc("resources/read", {"uri": "boswas://guide"})["result"]["contents"][0]["text"]
+        self.assertIn("Commands as root are allowed", text)
+        self.policy.write_text('ROOT_COMMANDS="deny"\n')
+        text = self.rpc("resources/read", {"uri": "boswas://guide"})["result"]["contents"][0]["text"]
+        self.assertIn("Commands as root are not allowed here.", text)
+
+    def test_access_calls_and_doctor(self):
+        agents.choose(self.environ, "read")
+        access = json.loads(self.rpc("resources/read", {"uri": "boswas://agents/access"})
+                            ["result"]["contents"][0]["text"])
+        self.assertEqual(access["level"], "read")
+        self.rpc("resources/read", {"uri": "boswas://guide"})
+        calls = json.loads(self.rpc("resources/read", {"uri": "boswas://agents/calls"})
+                           ["result"]["contents"][0]["text"])
+        self.assertEqual(calls[0]["tool"], "resources/read", "newest first, reads are recorded too")
+        self.assertEqual([c["arguments"]["uri"] for c in calls[:2]], ["boswas://guide", "boswas://agents/access"])
+        with mock.patch.object(mcp.dev, "doctor", lambda environ: [{"id": "git", "state": "ok"}]):
+            doctor = json.loads(self.rpc("resources/read", {"uri": "boswas://dev/doctor"})
+                                ["result"]["contents"][0]["text"])
+            self.assertEqual(doctor, {"checks": [{"id": "git", "state": "ok"}]})
+            failed, text = self.call("dev_doctor")
+        self.assertFalse(failed)
+        self.assertIn('"git"', text)
 
 
 class ToolsTest(Case):

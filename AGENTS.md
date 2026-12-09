@@ -1,0 +1,93 @@
+# AGENTS.md: working on the Boswas OS repository
+
+For AI coding agents (Claude Code, Gemini CLI, Codex and others) and the people who run them. People start with
+`README.md` and `CONTRIBUTING.md`; this file adds what an agent needs to change the code without breaking it.
+On a running Boswas OS, the device has its own guide for agents: the connector's resource `boswas://guide`
+(ADR-0093).
+
+## What this is
+
+A Debian 13 (trixie) company desktop, built as a live-build ISO. Debian is upstream: Boswas changes live in
+Boswas packages, drop-ins and configuration, never in edited Debian files (CONTRIBUTING.md, rule 1).
+
+| Path | What |
+|---|---|
+| `packages/boswas-*` | The Debian packages, each with its `debian` folder, its code and its tests |
+| `packages/boswas-desktop`, `packages/boswas-bootsplash` | Rust workspaces: compositor, shell, design system; boot screen |
+| `packages/boswas-control-center` | Settings and Boswas Store (Python, PySide6) |
+| `packages/boswas-sysops` | The only privileged helper: every change as root goes through it, under polkit |
+| `packages/boswas-cli` | `boswas`: status, `agents`, `mcp` (the Agent Connector), `sandbox`, `dev` |
+| `packages/boswas-apps` | The system applications (Files, Terminal, Text Editor...) |
+| `desktop/` | The design system: tokens, Qt toolkit (`desktop/ui/qt/boswas_fluent`), icons, fonts, branding |
+| `control-plane/` | The company server: device policy, enrollment, dashboard |
+| `config/live-build`, `build/` | The image: package lists, hooks, boot menu, build scripts |
+| `docs/architecture/decisions.md` | The ADRs: why things are as they are. Read the one for what you change |
+| `docs/architecture/platform-contracts.md` | Interfaces between components, sysops' operations among them |
+| `tests/` | Static checks, package, ISO, security and boot tests |
+
+## Testing
+
+The full suites run in the builder container (root, C locale, umask 0022, not a live system):
+
+```sh
+./test.sh --packages-only      # static checks, package builds, lintian, every unit test
+./build.sh && ./test.sh        # the image, then everything including the QEMU boot test
+```
+
+While working, run the suite of what you changed:
+
+```sh
+cd packages/boswas-sysops && python3 -B -m unittest discover -s tests       # any Python package
+QT_QPA_PLATFORM=offscreen python3 -B -m unittest discover -s tests         # Qt suites (Control Center, desktop/ui/qt)
+cd packages/boswas-desktop && cargo test --locked --workspace               # Rust: 1.85, Debian 13's
+bash tests/static/test_sources.sh                                           # static checks of the whole tree
+boswas dev test --project packages/boswas-cli --json                        # on Boswas OS: finds and runs it
+```
+
+`tests/unit/test_units.sh` has the exact invocation of every suite (boswas-apps runs one suite per application).
+
+Run outside the container, a few tests depend on the environment: a non-C locale, a umask of 0002, running as
+a normal user, or running on a live system. If a test fails before your change too, say so; do not "fix" the
+test to match your machine.
+
+## Rules that are easy to break
+
+- **Privileges.** Nothing runs as root except through `boswas-sysops` (pkexec, one polkit action per operation)
+  or `agent-root`. No shell, no `os.system`, only allowlisted programs by absolute path
+  (`packages/boswas-sysops/boswas_sysops/runner.py`). A new operation needs, in `packages/boswas-sysops`:
+  - its entry in `OPERATIONS` (`packages/boswas-sysops/boswas_sysops/cli.py`);
+  - an action in **both** `packages/boswas-sysops/data/com.boswas.sysops.policy` and
+    `packages/boswas-sysops/data/com.boswas.agent.policy`;
+  - `CONTRACT_OPERATIONS` in `packages/boswas-sysops/tests/test_policy_safety.py`;
+  - a row in `docs/architecture/platform-contracts.md`;
+  - an entry in `packages/boswas-sysops/man/boswas-sysops.8`.
+
+  The tests check that these agree.
+- **No passwordless root.** Never add `NOPASSWD`, a polkit rule that returns YES, or a setuid program (ADR-0087).
+- **AI agents never get secrets.** No recovery keys and no passwords. `recovery-key-show` and `realm-join` are
+  refused to agents (ADR-0088).
+- **Qt with PySide6 6.8.** Do not install an application-wide Python event filter: it crashes on Qt Quick items.
+  Per-widget work goes through `boswas_fluent.polish.PolishingStyle` (`desktop/ui/qt/boswas_fluent/polish.py`).
+- **Rust 1.85.** `rust-version = "1.85"`; code and dependencies must build with Debian 13's toolchain.
+- **New packages in the image** go into `docs/architecture/package-manifest.md`, with the reason.
+- **Version bumps** touch `config/boswas/release.conf`, every package's Debian changelog and
+  `packages/boswas-cli/boswas_cli/__init__.py`; `test.sh` checks them.
+- **Files** are UTF-8 and LF-only; the static checks refuse CRLF (boswas-sysops' tests also refuse invisible
+  characters).
+
+## Decisions and documentation
+
+- A significant change gets an ADR at the end of `docs/architecture/decisions.md`, numbered after the last one.
+  It covers the problem, the decision, and what was tested and what was not, on which hardware.
+- Update the man page (`packages/*/man/`) and the docs a change touches in the same commit.
+- Commit messages: an imperative summary with the area first (`sysops: ...`, `agents: ...`), then what changed
+  and why (CONTRIBUTING.md).
+
+## On a Boswas OS device
+
+- `boswas agents` shows what agents may do here, and the person changes it. `boswas mcp` is the Agent
+  Connector (tools and `boswas://` resources).
+- Run yourself in `boswas sandbox run -- <agent>`: the system is read-only and only the project is writable.
+  `boswas sandbox undo` puts the project back.
+- `boswas dev doctor --json` says what is installed; `boswas dev setup PRESET` installs a language's tools.
+- In a live session, everything outside a pushed git commit is lost at reboot.

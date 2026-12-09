@@ -65,7 +65,11 @@ device policy \fI/etc/boswas/agents.conf\fR is the most anyone may choose.
 .B mcp
 The Boswas Agent Connector: a Model Context Protocol server on standard
 input and output, started by an AI agent (for Claude Code:
-\fBclaude mcp add boswas \-\- boswas mcp\fR). Its calls are recorded in
+\fBclaude mcp add boswas \-\- boswas mcp\fR). Besides its tools, it offers
+resources an agent can read at read access: \fBboswas://guide\fR (how to work
+on this device), \fBboswas://info\fR, \fBboswas://status\fR,
+\fBboswas://dev/doctor\fR, \fBboswas://agents/access\fR and
+\fBboswas://agents/calls\fR. Its calls and reads are recorded in
 \fI~/.local/state/boswas/agent\-calls.jsonl\fR.
 .TP
 .B dev doctor

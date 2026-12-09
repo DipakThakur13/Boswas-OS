@@ -36,7 +36,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from . import __version__, agents, checks, hwreport, identity
+from . import __version__, agents, checks, dev, hwreport, identity
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 PKEXEC = "/usr/bin/pkexec"
@@ -59,7 +59,51 @@ INSTRUCTIONS = (
     "Boswas OS, a Debian 13 based company desktop. These tools read its state and, where the person allowed "
     "admin access, change it: every change asks the person for the administrator's password, so say what you "
     "are about to do and why before calling admin_operation or run_root_command. Prefer admin_operation (Boswas' "
-    "own checked operations) to run_root_command. Never ask for passwords or recovery keys.")
+    "own checked operations) to run_root_command. Never ask for passwords or recovery keys. Read the resource "
+    "boswas://guide first: what this device offers agents (the sandbox, boswas dev test, journal-read, "
+    "install-file and its undo).")
+
+# What an agent should know before it works here (resource boswas://guide, ADR-0093). Plain text an agent reads.
+GUIDE = """# Working on Boswas OS as an AI agent
+
+Boswas OS is a Debian 13 desktop. You reach it through this connector (`boswas mcp`). The person chose what you
+may do here: {level}. {root}
+
+## Reading
+- Resources: boswas://info, boswas://status (posture checks), boswas://dev/doctor (what is ready for
+  development), boswas://agents/access, boswas://agents/calls (what you and other agents asked for lately).
+- Every `boswas` command takes `--json`: `boswas info`, `boswas status`, `boswas dev doctor`, `boswas agents`.
+- The person's own log: the read_log tool. The whole system journal needs the password:
+  admin_operation journal-read [--unit=NAME] [--since=-2h] [--priority=err] [--lines=N] [--boot].
+
+## Developing
+- `boswas dev test [--project DIR] [--sandbox] --json` finds how a project is tested and runs it.
+- `boswas dev setup PRESET` installs a language's tools (c, python, web, rust, go, java, containers);
+  `boswas dev setup` lists them. It asks the person for the password.
+- `boswas sandbox run -- PROGRAM` runs a program with the system read-only, only the project writable, no root
+  and no desktop session; the project is copied first and `boswas sandbox undo` puts it back.
+
+## Changing the system (admin access only; the person types the password every time or nearly)
+- Say what you will do and why before you call admin_operation or run_root_command.
+- Prefer admin_operation: apt-install / apt-remove PACKAGE..., apt-upgrade, apt-refresh, journal-read,
+  install-file SOURCE DESTINATION [--mode=0644] (a file you wrote in the home folder, to /etc, /usr/local or
+  /opt; its result's "undo" id is undone with restore-file ID), and the others listed in the tool.
+- run_root_command only when no operation does it; the person sees the whole command.
+- Never ask for passwords or recovery keys; never try to get root another way (sudo with a typed password, a
+  setuid program). Accounts, sudo, polkit, APT's sources and keys, SSH, the boot and /etc/boswas are not yours to
+  change.
+"""
+
+# Resources (ADR-0093): read at read access, never while access is off.
+RESOURCES = {
+    "boswas://guide": ("Working on Boswas OS as an AI agent", "text/markdown"),
+    "boswas://info": ("This device: OS, build, enrollment, compliance", "application/json"),
+    "boswas://status": ("Posture checks: Secure Boot, encryption, firewall, updates...", "application/json"),
+    "boswas://dev/doctor": ("What is ready for development, and the fix for what is not", "application/json"),
+    "boswas://agents/access": ("What AI agents may do here", "application/json"),
+    "boswas://agents/calls": ("What AI agents asked for lately, newest first", "application/json"),
+}
+CALLS_SHOWN = 50
 
 
 class ToolError(Exception):
@@ -75,6 +119,9 @@ TOOLS = {
                     "(id, enrollment) and its compliance summary.", _schema({})),
     "system_status": ("read", "Boswas OS's local posture checks (Secure Boot, disk encryption, firewall, "
                       "updates, AppArmor...), each PASS, WARN, FAIL or UNKNOWN with its detail.", _schema({})),
+    "dev_doctor": ("read", "What is ready for development on this device (Git and its identity, compilers, "
+                   "Node.js, Rust, Go, Java, Podman, the AI agents, the sandbox), each gap with the command that "
+                   "fixes it. Also: `boswas dev test --json` runs a project's tests.", _schema({})),
     "hardware_report": ("read", "The hardware report of this computer: model, firmware, CPU, memory, graphics, "
                         "displays, storage, network adapters, sound, camera, battery, missing firmware, and "
                         "findings. No serial numbers.", _schema({})),
@@ -137,7 +184,8 @@ class Connector:
             asked = params.get("protocolVersion") if isinstance(params, dict) else None
             self.protocol = asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
             return _result(ident, {"protocolVersion": self.protocol,
-                                   "capabilities": {"tools": {"listChanged": False}},
+                                   "capabilities": {"tools": {"listChanged": False},
+                                                    "resources": {"listChanged": False}},
                                    "serverInfo": {"name": "boswas", "title": "Boswas OS", "version": __version__},
                                    "instructions": INSTRUCTIONS})
         if method == "ping":
@@ -148,7 +196,52 @@ class Connector:
             name = params.get("name") if isinstance(params, dict) else None
             arguments = params.get("arguments") if isinstance(params, dict) else None
             return _result(ident, self.call(name, arguments if isinstance(arguments, dict) else {}))
+        if method == "resources/list":
+            return _result(ident, {"resources": self.resources()})
+        if method == "resources/templates/list":
+            return _result(ident, {"resourceTemplates": []})
+        if method == "resources/read":
+            uri = params.get("uri") if isinstance(params, dict) else None
+            return self.read_resource(ident, uri)
         return _error(ident, -32601, f"Method not found: {method}")
+
+    def resources(self) -> list[dict]:
+        """The resources, at read access or more (none while access is off)."""
+        if not agents.access(self.environ, self.policy_path).at_least("read"):
+            return []
+        return [{"uri": uri, "name": uri.split("://", 1)[1], "title": title, "mimeType": mime}
+                for uri, (title, mime) in RESOURCES.items()]
+
+    def read_resource(self, ident, uri: object) -> dict:
+        started = time.monotonic()
+        if uri not in RESOURCES:
+            self._record("resources/read", {"uri": str(uri)[:200]}, "refused: no such resource", 0.0)
+            return _error(ident, -32002, "Resource not found", {"uri": str(uri)[:200]})
+        access = agents.access(self.environ, self.policy_path)
+        if not access.at_least("read"):
+            self._record("resources/read", {"uri": uri}, "refused: access is off", 0.0)
+            return _error(ident, -32001, "AI agent access to this device is off. The person can turn it on with "
+                                         "`boswas agents read` or `boswas agents admin`.")
+        text = self._resource_text(uri, access)
+        self._record("resources/read", {"uri": uri}, "ok", time.monotonic() - started)
+        return _result(ident, {"contents": [{"uri": uri, "mimeType": RESOURCES[uri][1], "text": text}]})
+
+    def _resource_text(self, uri: str, access) -> str:
+        if uri == "boswas://guide":
+            root = ("Commands as root are allowed, with the password every time." if access.root_commands
+                    else "Commands as root are not allowed here.") if access.level == "admin" else ""
+            words = {"read": "read (look and open applications; no changes)",
+                     "admin": "admin (changes too, each with the administrator's password)"}
+            return GUIDE.format(level=words.get(access.level, access.level), root=root)
+        if uri == "boswas://info":
+            return self.tool_system_info({})
+        if uri == "boswas://status":
+            return self.tool_system_status({})
+        if uri == "boswas://dev/doctor":
+            return self.tool_dev_doctor({})
+        if uri == "boswas://agents/access":
+            return _json(access.to_dict())
+        return _json(_recent_calls(self.environ, CALLS_SHOWN))
 
     def tools(self) -> list[dict]:
         """The tools the person's access allows now (none while it is off)."""
@@ -195,6 +288,9 @@ class Connector:
     def tool_system_status(self, _args: dict) -> str:
         results = checks.run_checks(checks.ALL_CHECKS)
         return _json({"compliance": checks.compliance(results), "checks": [c.to_dict() for c in results]})
+
+    def tool_dev_doctor(self, _args: dict) -> str:
+        return _json({"checks": dev.doctor(self.environ)})
 
     def tool_hardware_report(self, _args: dict) -> str:
         return _json(hwreport.collect(include_serials=False))
@@ -286,6 +382,38 @@ class Connector:
             pass
 
 
+def _calls_file(environ) -> str:
+    base = environ.get("XDG_STATE_HOME") or ""
+    if not os.path.isabs(base):
+        base = os.path.join(environ.get("HOME") or os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "boswas", "agent-calls.jsonl")
+
+
+def _recent_calls(environ, limit: int) -> list[dict]:
+    """The last `limit` records of agent-calls.jsonl, newest first."""
+    try:
+        with open(_calls_file(environ), "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - 256 * 1024))
+            lines = handle.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    if size > 256 * 1024:
+        lines = lines[1:]
+    found = []
+    for line in reversed(lines):
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            found.append(record)
+            if len(found) >= limit:
+                break
+    return found
+
+
 def applications(environ) -> list[dict]:
     """The desktop entries Start would list: id, name, comment and file, the person's own first."""
     data_home = environ.get("XDG_DATA_HOME") or os.path.join(environ.get("HOME") or "~", ".local", "share")
@@ -351,8 +479,11 @@ def _result(ident, result: dict) -> dict:
     return {"jsonrpc": "2.0", "id": ident, "result": result}
 
 
-def _error(ident, code: int, message: str) -> dict:
-    return {"jsonrpc": "2.0", "id": ident, "error": {"code": code, "message": message}}
+def _error(ident, code: int, message: str, data: dict | None = None) -> dict:
+    error = {"code": code, "message": message}
+    if data is not None:
+        error["data"] = data
+    return {"jsonrpc": "2.0", "id": ident, "error": error}
 
 
 def _run(argv: list[str], timeout: float) -> tuple[int, str, str]:
