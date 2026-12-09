@@ -61,6 +61,14 @@ CODE_HINTS = {
 PHASE_LABELS = {"refresh": "Refreshing package lists", "download": "Downloading", "install": "Installing",
                 "configure": "Configuring", "remove": "Removing", "cleanup": "Cleaning up", "verify": "Verifying",
                 "init": "Setting up", "service": "Changing the service", "inspect": "Inspecting"}
+# What a message already says when it gives the advice of CODE_HINTS itself (boswas-sysops' messages do): the
+# hint is then not added, so that the same advice is not read twice.
+HINT_TOPICS = {"LOCKED": ("another", "package manager", "installing or updating"),
+               "NETWORK": ("download", "network"), "DISK_SPACE": ("disk space", "free space")}
+ADVICE = ("try again", "wait ", "check ", "free up", "free some")
+# APT's progress lines say nothing about why it failed; the details keep the lines that do (E:, Err:, W:, ...).
+CHATTER = ("Ign:", "Get:", "Hit:", "Reading ", "Building ", "Fetched ", "Need to get ", "After this operation",
+           "0% ", "Selecting previously", "Preparing to unpack", "Unpacking ", "Setting up ", "Processing triggers")
 MAX_TEXT_LINES = 40
 
 
@@ -192,7 +200,25 @@ class Outcome:
 
 
 def _detail(state: JobState) -> str:
-    return vm.one_line(" ".join(state.text[-3:]), 400)
+    return readable_detail("\n".join(state.text[-12:]), 3)
+
+
+def readable_detail(text: str, keep: int = 4) -> str:
+    """The last ``keep`` lines of a program's output that say something, without APT's progress lines."""
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    telling = [line for line in lines if not line.startswith(CHATTER)]
+    return vm.one_line(" ".join((telling or lines)[-keep:]), 400)
+
+
+def with_hint(message: str, code: str) -> str:
+    """``message`` and the advice for ``code``, unless the message gives that advice already."""
+    hint = CODE_HINTS.get(code)
+    if not hint or code == "CANCELLED" or hint in message:
+        return message
+    said = message.casefold()
+    if any(topic in said for topic in HINT_TOPICS.get(code, ())) and any(advice in said for advice in ADVICE):
+        return message
+    return f"{message} {hint}"
 
 
 def android_error(doc: dict) -> tuple[str, str, str] | None:
@@ -233,16 +259,14 @@ def outcome(state: JobState, exit_code: int | None, kind: str = SYSOPS) -> Outco
     detail = _detail(state)
     if result is not None and not state.malformed_result:
         data = result.data
-        result_detail = vm.one_line(data.get("detail"), 400) if isinstance(data.get("detail"), str) else ""
+        result_detail = readable_detail(data.get("detail")) if isinstance(data.get("detail"), str) else ""
         if result.ok and result.code == "OK" and exit_code == 0:
             return Outcome(True, "OK", vm.one_line(result.message, 400) or "Done.", data=data)
         if result.ok:
             return Outcome(False, MALFORMED, f"The operation reported success but ended with exit code {exit_code}; "
                                              "treating it as failed.", detail=detail, data=data)
         message = vm.one_line(result.message, 400) or CODE_HINTS.get(result.code, "The operation failed.")
-        hint = CODE_HINTS.get(result.code)
-        if hint and hint not in message and result.code != "CANCELLED":
-            message = f"{message} {hint}"
+        message = with_hint(message, result.code)
         return Outcome(False, result.code, message, result.code in RETRYABLE, result_detail or detail, data)
     if exit_code in (126, 127) and result is None:
         said = " ".join(state.text)

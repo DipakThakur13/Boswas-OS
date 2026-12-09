@@ -223,6 +223,45 @@ class AuthorizationTest(unittest.TestCase):
             self.assertIn("Nothing was changed", outcome.message)
 
 
+class FailureTextTest(unittest.TestCase):
+    """Seen on Debian 13 with no network: "A download failed. Check the network connection and try again. A
+    download failed. Check the network connection, then try again." and APT's progress lines as details."""
+
+    APT_TAIL = ("Reading package lists...\nBuilding dependency tree...\nIgn:1 http://deb.debian.org/debian trixie/main "
+                "amd64 libgpm2 amd64 1.20.7-11+b2\nIgn:3 http://deb.debian.org/debian trixie/main amd64 sl amd64 "
+                "5.02-1+b1\nErr:3 http://deb.debian.org/debian trixie/main amd64 sl amd64 5.02-1+b1\n  Could not "
+                "connect to 127.0.0.1:3142 (127.0.0.1). - connect (111: Connection refused)\nE: Failed to fetch "
+                "http://deb.debian.org/debian/pool/main/s/sl/sl_5.02-1%2bb1_amd64.deb  Could not connect")
+
+    @staticmethod
+    def outcome(code: str, message: str, detail: str = ""):
+        from boswas_control_center import jobs
+        state = jobs.JobState()
+        for line in fx.sysops_lines("apt-install", ok=False, code=code, message=message,
+                                    data={"detail": detail} if detail else None):
+            state.feed(jobs.parse_line(line))
+        return jobs.outcome(state, 5)
+
+    def test_the_helpers_advice_is_not_repeated(self):
+        for code, message in (("NETWORK", "A download failed. Check the network connection and try again."),
+                              ("LOCKED", "Another package manager is running (apt 812). Wait until it has "
+                                         "finished, then try again."),
+                              ("DISK_SPACE", "There is not enough free disk space for this change. Free up space "
+                                             "and try again.")):
+            self.assertEqual(self.outcome(code, message).message, message, code)
+
+    def test_a_message_without_advice_gets_it(self):
+        from boswas_control_center import jobs
+        self.assertEqual(self.outcome("NETWORK", "No network.").message, f"No network. {jobs.CODE_HINTS['NETWORK']}")
+
+    def test_details_leave_out_apt_progress(self):
+        detail = self.outcome("NETWORK", "A download failed.", self.APT_TAIL).detail
+        self.assertNotIn("Ign:", detail)
+        self.assertNotIn("Reading package lists", detail)
+        self.assertIn("Err:3", detail)
+        self.assertIn("E: Failed to fetch", detail)
+
+
 @unittest.skipUnless(PYSIDE, "PySide6 is not installed")
 class AdministratorToolTest(FunctionalCase):
     def test_without_pkexec_install_says_so_before_it_is_clicked(self):
