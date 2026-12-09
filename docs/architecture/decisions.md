@@ -9522,3 +9522,42 @@ menu inside its panel), and with the menu drawn from the glyph bitmaps
 grub-mkfont made (GRUB 2.12, Debian 13); `desktop/branding` tests; `test_iso_contents.sh`
 checks `gfxmode=auto` and the 1920x1080 picture. **Not yet:** an ISO built
 and booted with it, in QEMU and on this laptop.
+
+## ADR-0087 No root without a password in the live session
+
+Changes the live-session default that `docs/security/baseline.md` left
+open. 2026-12-09, the owner: "start with closing passwordless sudo"; asked
+how, they chose "ask, with the password `live`" over a random password per
+boot and over no administrator rights at all in the live session.
+
+**Finding.** live-config runs two components that hand the live user root
+without a password: `0040-sudo` writes `/etc/sudoers.d/live`
+(`boswas ALL=(ALL) NOPASSWD: ALL`), and `1080-policykit` writes
+`/usr/share/polkit-1/rules.d/sudo_on_live.rules`, which answers YES to every
+polkit action of the live user. Every "with your password" in Boswas OS
+(Control Center, Boswas Store, `boswas-sysops`, and ADR-0078's Agent
+Connector, whose `admin_operation` and `run_root_command` go through
+pkexec) was silently approved in the live session. On the laptop, an AI
+agent's package installs, root commands and file installs all went through
+without a dialog. Turning the components off in
+`/etc/live/config.conf.d` does not work: the image's kernel command line
+says `components`, which makes live-config clear `LIVE_CONFIG_NOCOMPONENTS`.
+
+**Decision.** Boswas OS's own live-config component (`9000-boswas`, which
+runs after both) removes the two files at boot. No package owns them. The
+live user keeps the sudo group: `sudo` asks for `live`, and polkit's
+`auth_admin` actions show the shell's password dialog, where the person
+types `live`. An agent cannot answer that dialog; it could still give
+`live` to `sudo -S` in a terminal, since the password is public. A random
+password per boot would close that and was offered; the owner chose the
+documented one for now.
+
+**Verified.** On the laptop (live session, real polkit, the Boswas shell
+as the authentication agent): with the polkit rule removed,
+`run_root_command true` showed the shell's password dialog and ran after
+the person typed `live`, the first time the dialog has run against the
+real polkit on real hardware (the roadmap said it had not). The component
+run in a scratch root removes both grants and leaves none
+(`tests/static/live_session_user.sh` with `BOSWAS_LIVE_REPORT=root`; the
+check fails without the change). **Not yet:** an ISO built and booted with
+it.

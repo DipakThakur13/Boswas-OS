@@ -11,6 +11,10 @@
 # Usage: live_session_user.sh "KERNEL COMMAND LINE" [EXISTING_USER...]
 # Prints the user of greetd's [initial_session], or "none" when the component
 # wrote no automatic sign-in (the login screen is shown then).
+# With BOSWAS_LIVE_REPORT=root it prints instead which of live-config's grants
+# of root without a password are left after the component ran ("sudo",
+# "polkit", or "none"): they are put in place first, as live-config's sudo and
+# policykit components (which run before it) write them.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cmdline="${1:?usage: live_session_user.sh \"KERNEL COMMAND LINE\" [EXISTING_USER...]}"
@@ -18,7 +22,12 @@ shift
 
 root="$(mktemp -d)"
 trap 'rm -rf "$root"' EXIT
-mkdir -p "$root/usr/lib/live" "$root/etc/boswas" "$root/bin" "$root/var/lib/live/config"
+mkdir -p "$root/usr/lib/live" "$root/etc/boswas" "$root/bin" "$root/var/lib/live/config" \
+	"$root/etc/sudoers.d" "$root/usr/share/polkit-1/rules.d"
+# What live-config's 0040-sudo and 1080-policykit leave for the live user.
+echo "boswas ALL=(ALL) NOPASSWD: ALL" > "$root/etc/sudoers.d/live"
+echo "polkit.addRule(function(action, subject) { return polkit.Result.YES; });" \
+	> "$root/usr/share/polkit-1/rules.d/sudo_on_live.rules"
 
 # The part of live-config's function library the component uses, looking in the scratch root: on a
 # live session the real /var/lib/live/config/boswas exists, and the component would stop at once.
@@ -42,6 +51,8 @@ sed -e "s#/usr/lib/live/config.sh#$root/usr/lib/live/config.sh#" \
 	-e "s#/usr/local/share/#$root/usr/local/share/#g" \
 	-e "s#/run/boswas#$root/run/boswas#g" \
 	-e "s#/var/lib/live/#$root/var/lib/live/#g" \
+	-e "s#/etc/sudoers.d/#$root/etc/sudoers.d/#g" \
+	-e "s#/usr/share/polkit-1/#$root/usr/share/polkit-1/#g" \
 	"$repo/config/boswas/live-config-boswas" > "$root/component"
 
 env -i PATH="$root/bin:/usr/bin:/bin" sh -c '
@@ -57,5 +68,12 @@ env -i PATH="$root/bin:/usr/bin:/bin" sh -c '
 	sh "$3" > /dev/null 2>&1
 ' _ "${BOSWAS_LIVE_CONF:-$repo/config/boswas/live-config.conf}" "$cmdline" "$root/component"
 
+if [ "${BOSWAS_LIVE_REPORT:-}" = root ]; then
+	left=""
+	[ -e "$root/etc/sudoers.d/live" ] && left="$left sudo"
+	[ -e "$root/usr/share/polkit-1/rules.d/sudo_on_live.rules" ] && left="$left polkit"
+	echo "${left# }" | grep . || echo none
+	exit 0
+fi
 user="$(sed -n '/^\[initial_session\]/,$s/^user = "\(.*\)"$/\1/p' "$root/etc/boswas/greetd.toml")"
 echo "${user:-none}"

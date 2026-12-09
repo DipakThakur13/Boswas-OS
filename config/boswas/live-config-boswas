@@ -83,6 +83,18 @@ EOF
 			"${_USER}" >> "${_GREETD}"
 	fi
 
+	# Administrator rights ask for the password here as everywhere (ADR-0087).
+	# live-config's sudo and policykit components (0040, 1080; this component
+	# runs after them) give the live user root without one: "NOPASSWD: ALL" in
+	# /etc/sudoers.d/live and a polkit rule that answers yes to every action.
+	# That let any program the person runs, an AI agent among them, act as root
+	# without the person knowing, past the password that Control Center, the
+	# Boswas Agent Connector and boswas-sysops promise. Both files are made at
+	# boot (no package owns them); without them sudo and polkit ask for the
+	# live user's password ("live", as live-config sets it), polkit in the
+	# shell's password dialog. The live user stays in the sudo group.
+	rm -f /etc/sudoers.d/live /usr/share/polkit-1/rules.d/sudo_on_live.rules
+
 	# Marker for Boswas tools (Control Center, terminal banner, boswas-info).
 	mkdir -p /run/boswas
 	echo "live" > /run/boswas/session

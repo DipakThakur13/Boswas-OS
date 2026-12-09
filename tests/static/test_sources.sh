@@ -420,6 +420,10 @@ check "live session: also when the Boswas settings file does not name the user" 
 	bash -c "[ \"\$(BOSWAS_LIVE_CONF=/dev/null tests/static/live_session_user.sh '$live_cmdline' '$live_user')\" = '$live_user' ]"
 check "live session: another name on the kernel command line is followed" \
 	bash -c "[ \"\$(tests/static/live_session_user.sh 'boot=live components username=anita' anita)\" = anita ]"
+# Root asks for the password in the live session too (ADR-0087): the component removes live-config's
+# NOPASSWD sudo rule and its polkit rule that answers yes to everything.
+check "live session: no root without a password (live-config's sudo and polkit grants are removed)" \
+	bash -c "[ \"\$(BOSWAS_LIVE_REPORT=root tests/static/live_session_user.sh '$live_cmdline' '$live_user')\" = none ]"
 check "live session: no automatic sign-in for a user that does not exist, or with noautologin (the login screen is shown)" \
 	bash -c "[ \"\$(tests/static/live_session_user.sh '$live_cmdline' nobody-else)\" = none ] &&
 		[ \"\$(tests/static/live_session_user.sh '$live_cmdline noautologin' '$live_user')\" = none ]"

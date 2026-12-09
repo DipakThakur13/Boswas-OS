@@ -558,9 +558,14 @@ not a managed device. Upstream Debian behaviour differs there:
 - **APT:** the boot medium's package pool is an unsigned APT source.
 
 `boswas status` reports both instead of hiding them. live-config creates the `boswas` user (password
-`live`) with passwordless sudo, and nothing is persisted. Whether this
-default stays for production images is an open item (see the roadmap). The
-installed system never inherits the live user.
+`live`), and nothing is persisted. Administrator rights ask for that password
+in the live session too (ADR-0087): live-config's `sudo` and `policykit`
+components would give the live user root without one (`NOPASSWD: ALL` and a
+polkit rule that approves every action), so Boswas OS's own live-config
+component removes both at boot. `sudo` asks for `live` in a terminal, and
+polkit actions (Control Center, Boswas Store, the Boswas Agent Connector's
+admin tools) show the shell's password dialog. The installed system never
+inherits the live user.
 
 ## Known gaps (tracked in the roadmap)
 
