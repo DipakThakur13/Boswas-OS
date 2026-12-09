@@ -9744,3 +9744,47 @@ name `/etc/shadow` refused.
 installer change). Undo of packages: apt has its own history, and
 `apt-remove` undoes an install.
 
+## ADR-0092 `boswas dev`: doctor, setup and test
+
+Phase 5 of the plan for AI agents (2026-12-09, the owner: "skip to phase
+5"). The image already ships the basics (ADR-0085), and Boswas Store
+offers the rest one by one. What was missing was a single place, usable
+by people and by agents, that says what is ready and that runs a
+project's tests the same way everywhere.
+
+**Decision.** Three commands in boswas-cli, each with `--json`:
+- `boswas dev doctor`:
+  - checks Git, gcc, Python, Node.js, npm, cargo, Go, Java and Podman,
+    each with its version;
+  - checks Git's identity, an SSH key, Claude Code, Gemini CLI and Codex,
+    the agents' access level, bubblewrap for the sandbox, and inotify's
+    watch limit (524288 wanted);
+  - gives every missing or warning check the command or place that fixes
+    it.
+- `boswas dev setup PRESET...`:
+  - presets are c (build-essential, clang, cmake, pkgconf), python, web,
+    rust (Debian's 1.85), go, java and containers (Podman);
+  - only missing packages are installed, through
+    `pkexec boswas-sysops apt-install`, so the password dialog and
+    sysops' checks apply;
+  - `--dry-run` only says what would be installed.
+- `boswas dev test`:
+  - finds the runner, first match: a Makefile's `test` target, an
+    executable `test.sh` (or `run-tests.sh`, `scripts/test.sh`),
+    `cargo test` (`--locked` with a lock file), npm's test script (not
+    npm's placeholder), `go test ./...`, Gradle, Maven, pytest
+    (configured, or installed for a pyproject), then `unittest` for
+    `tests/test*.py`;
+  - runs it in the project, or with `--sandbox` (and `--no-network`)
+    inside `boswas sandbox` without a snapshot;
+  - reports the command, exit code, time and the last 200 lines /
+    32 KiB of output.
+
+**Tested.** 7 unit tests (doctor with stubbed tools, presets and missing
+packages, each kind of project, a real run, the JSON output). On the
+laptop, doctor found Rust, Go, Java and Podman missing and Git without an
+identity. `boswas dev test` ran boswas-sysops' 215 tests, also inside the
+sandbox without network, and found `make test` for the repository and
+`cargo test --locked` for boswas-desktop. `boswas dev setup` has only been
+tried with `--dry-run` here.
+

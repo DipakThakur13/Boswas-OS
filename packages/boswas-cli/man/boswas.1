@@ -68,6 +68,24 @@ input and output, started by an AI agent (for Claude Code:
 \fBclaude mcp add boswas \-\- boswas mcp\fR). Its calls are recorded in
 \fI~/.local/state/boswas/agent\-calls.jsonl\fR.
 .TP
+.B dev doctor
+What is ready for development here: Git and its identity, an SSH key, the
+compilers and runtimes, Podman, the AI agents and their access, the
+sandbox, and how many files can be watched; for each thing missing, the
+command that fixes it.
+.TP
+.B dev setup \fR[\fIPRESET\fR...] [\fB\-\-dry\-run\fR]
+Install a language's tools from Debian: c, python, web, rust, go, java or
+containers. Only the missing packages, through boswas\-sysops' apt\-install,
+with the administrator's password. Without a preset, the list.
+.TP
+.B dev test \fR[\fB\-\-project\fR \fIDIR\fR] [\fB\-\-sandbox\fR] [\fB\-\-no\-network\fR] [\fB\-\-dry\-run\fR]
+Find how the project is tested (a Makefile's test target, an executable
+test.sh, Cargo, npm's test script, Go, Gradle, Maven, pytest, or
+tests/test*.py with unittest), run it, and say whether it passed. With
+\fB\-\-sandbox\fR, inside \fBboswas sandbox\fR. With \fB\-\-json\fR, one document
+with the command, the exit code, the time and the output's last 200 lines.
+.TP
 .B sandbox run \fR[\fB\-\-project\fR \fIDIR\fR] [\fB\-\-no\-network\fR] [\fB\-\-keep\fR \fIPATH\fR]... [\fB\-\-no\-snapshot\fR] \fB\-\-\fR \fIPROGRAM\fR [\fIARGS\fR...]
 Run a program, an AI agent for instance, with
 .BR bwrap (1):

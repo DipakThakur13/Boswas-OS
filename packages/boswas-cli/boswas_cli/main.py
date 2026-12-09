@@ -18,7 +18,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-from . import JSON_SCHEMA, __version__, agents, checks, hwreport, identity, sandbox, system
+from . import JSON_SCHEMA, __version__, agents, checks, dev, hwreport, identity, sandbox, system
 
 EXIT_OK, EXIT_CHECK_FAILED, EXIT_USAGE, EXIT_UNAVAILABLE, EXIT_SOFTWARE = 0, 1, 2, 69, 70
 
@@ -303,6 +303,93 @@ def cmd_sandbox(args) -> int:
         return EXIT_USAGE
 
 
+_DEV_MARKS = {"ok": "ok     ", "warn": "check  ", "missing": "missing"}
+
+
+def cmd_dev_doctor(args) -> int:
+    """`boswas dev doctor`: what is ready for development, and the fix for what is not (ADR-0092)."""
+    found = dev.doctor(os.environ)
+    lines = []
+    for check in found:
+        lines.append(f"{_DEV_MARKS[check['state']]}  {check['id']:<14} {check['detail']}")
+        if check["fix"]:
+            lines.append(f"{'':9}  {'':<14} fix: {check['fix']}")
+    missing = sum(c["state"] != "ok" for c in found)
+    lines.append(f"{len(found) - missing} of {len(found)} ready." if missing else "Everything is ready.")
+    _emit(args, "dev doctor", {"checks": found}, "\n".join(lines))
+    return EXIT_OK
+
+
+def cmd_dev_setup(args) -> int:
+    """`boswas dev setup [PRESET...]`: a language's tools, only the missing packages, with the password."""
+    if not args.presets:
+        rows = [f"{name:<11} {text}  ({' '.join(packages)})" for name, (text, packages) in dev.PRESETS.items()]
+        _emit(args, "dev setup", {"presets": {n: {"description": t, "packages": list(p)}
+                                              for n, (t, p) in dev.PRESETS.items()}},
+              "Presets (boswas dev setup NAME...):\n" + "\n".join(rows))
+        return EXIT_OK
+    try:
+        missing = dev.missing_packages(args.presets)
+    except ValueError as exc:
+        sys.stderr.write(f"boswas dev setup: {exc}\n")
+        return EXIT_USAGE
+    if not missing:
+        _emit(args, "dev setup", {"installed": [], "presets": args.presets}, "Already installed.")
+        return EXIT_OK
+    if args.dry_run:
+        _emit(args, "dev setup", {"would_install": missing, "command": dev.setup_argv(missing)},
+              "Would install: " + " ".join(missing))
+        return EXIT_OK
+    if not args.json:
+        sys.stdout.write(f"Installing {' '.join(missing)}; the administrator's password is asked.\n")
+        sys.stdout.flush()
+    proc = subprocess.run(dev.setup_argv(missing), capture_output=args.json, text=True)
+    if args.json:
+        _emit(args, "dev setup", {"installed": missing if proc.returncode == 0 else [], "exit_code": proc.returncode,
+                                  "output_tail": dev.tail(proc.stdout + proc.stderr)}, "")
+    return EXIT_OK if proc.returncode == 0 else EXIT_CHECK_FAILED
+
+
+def cmd_dev_test(args) -> int:
+    """`boswas dev test`: find how the project is tested, run it, and say how it went."""
+    project = os.path.realpath(args.project)
+    found = dev.detect_tests(project) if os.path.isdir(project) else None
+    if found is None:
+        message = (f"Nothing in {project} says how it is tested (a Makefile with a test target, test.sh, "
+                   "Cargo.toml, package.json with a test script, go.mod, Gradle, Maven, pytest or tests/test*.py).")
+        if args.json:
+            _emit(args, "dev test", {"project": project, "runner": None, "passed": False, "message": message}, "")
+        else:
+            sys.stderr.write(f"boswas dev test: {message}\n")
+        return EXIT_USAGE
+    runner, command = found
+    if args.sandbox:
+        try:
+            sandbox.check_project(os.environ, project)
+        except sandbox.SandboxError as exc:
+            sys.stderr.write(f"boswas dev test: {exc}\n")
+            return EXIT_USAGE
+    if args.dry_run:
+        _emit(args, "dev test", {"project": project, "runner": runner, "command": command, "sandbox": args.sandbox},
+              " ".join(command) + ("   (in boswas sandbox)" if args.sandbox else ""))
+        return EXIT_OK
+    if not args.json:
+        sys.stdout.write(f"boswas dev test: {' '.join(command)} ({runner}{', in the sandbox' if args.sandbox else ''})"
+                         "\n")
+        sys.stdout.flush()
+    result = dev.run_tests(os.environ, project, command, in_sandbox=args.sandbox, network=not args.no_network,
+                           capture=args.json)
+    result["runner"] = runner
+    if args.json:
+        _emit(args, "dev test", result, "")
+    else:
+        if result["output_tail"]:
+            sys.stdout.write(result["output_tail"] + "\n")
+        sys.stdout.write(f"boswas dev test: {'passed' if result['passed'] else 'FAILED'} "
+                         f"(exit {result['exit_code']}, {result['seconds']} s)\n")
+    return EXIT_OK if result["passed"] else EXIT_CHECK_FAILED
+
+
 # --- argument parsing -----------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -327,6 +414,18 @@ def build_parser() -> argparse.ArgumentParser:
     ag = add("agents", cmd_agents, "what AI agents may do on this device: off, read or admin")
     ag.add_argument("level", nargs="?", default="status", choices=("status", "off", "read", "admin"))
     add("mcp", cmd_mcp, "the Boswas Agent Connector: an MCP server for AI agents (stdin/stdout)")
+    dv = sub.add_parser("dev", parents=[common], help="development: what is ready, language presets, tests",
+                        description="Development on Boswas OS: doctor, setup and test (--json for AI agents).")
+    dvs = dv.add_subparsers(dest="action", metavar="<action>", required=True)
+    add("doctor", cmd_dev_doctor, "what is ready for development here, and how to fix what is not", parent=dvs)
+    ds = add("setup", cmd_dev_setup, "install a language's tools: " + ", ".join(dev.PRESETS), parent=dvs)
+    ds.add_argument("presets", nargs="*", metavar="PRESET")
+    ds.add_argument("--dry-run", action="store_true", help="only say what would be installed")
+    dt = add("test", cmd_dev_test, "find how the project is tested, run it, and say how it went", parent=dvs)
+    dt.add_argument("--project", default=".", metavar="DIR", help="the project folder (default: this one)")
+    dt.add_argument("--sandbox", action="store_true", help="run the tests in boswas sandbox (no snapshot)")
+    dt.add_argument("--no-network", action="store_true", help="with --sandbox: no network")
+    dt.add_argument("--dry-run", action="store_true", help="only say which command would run")
     sb = sub.add_parser("sandbox", parents=[common], help="run an AI agent shut in with one project, and undo its "
                         "changes", description="Run a program (an AI agent) with the system read-only, only the "
                         "project writable, no root and no desktop session; the project is copied first, so "
