@@ -9884,8 +9884,11 @@ with the password dialog. **Not yet:** the real build, a model download
 and a served answer. The session's permission settings stopped the build;
 the owner runs it.
 
-**Next.** NVIDIA's own driver, an operation that enables Debian's contrib
-and non-free and installs `nvidia-open-kernel-dkms`. It needs the owner's
-decision on non-free software in the image, and Secure Boot needs the
-DKMS key enrolled (MOK) at the next start.
+**NVIDIA stays on the open driver** (2026-12-09, the owner: "leave NVIDIA
+on the open driver for now"). Local models use NVIDIA GPUs through Mesa's
+NVK. NVIDIA's own driver was offered as an optional operation; it would
+enable Debian's contrib and non-free and install `nvidia-open-kernel-dkms`,
+and with Secure Boot the DKMS key would have to be enrolled (MOK) at the
+next start. It was not built: there is no non-free software on company
+devices. **Revisit when** CUDA, or speed beyond what NVK gives, is needed.
 
