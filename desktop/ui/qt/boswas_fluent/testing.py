@@ -19,7 +19,9 @@ Nothing is read from or written to the home directory of whoever runs the
 tests.
 
 Import this module before anything creates a QApplication: it selects the
-offscreen platform unless ``QT_QPA_PLATFORM`` is already set.
+offscreen platform unless ``QT_QPA_PLATFORM`` is already set, and the C
+locale (24-hour times, ISO dates, weeks from Monday, code point order), so
+that the tests read the same on any desktop's language and region.
 """
 
 from __future__ import annotations
@@ -34,6 +36,9 @@ from pathlib import Path
 from typing import Callable
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Qt reads the system locale from these on first use: the tests expect what the builder container has.
+os.environ["LC_ALL"] = "C.UTF-8"
+os.environ.pop("LANGUAGE", None)
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt, qInstallMessageHandler  # noqa: E402
 from PySide6.QtGui import QEnterEvent, QKeyEvent, QMouseEvent  # noqa: E402

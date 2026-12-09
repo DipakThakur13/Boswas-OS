@@ -633,6 +633,9 @@ def write(path: Path, text: str | bytes) -> Path:
         path.write_bytes(text)
     else:
         path.write_text(text, encoding="utf-8")
+    # As a package installs it, whatever the umask of whoever runs the tests: a desktop user's 0002
+    # would make the file group-writable, and the readers rightly ignore such a file (deviceencryption).
+    path.chmod(0o644)
     return path
 
 

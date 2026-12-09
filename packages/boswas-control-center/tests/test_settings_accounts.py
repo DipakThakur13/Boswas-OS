@@ -71,6 +71,14 @@ if PYSIDE:
                      "bob:x:1001:1001:Bob:/home/bob:/bin/bash\n")
             self.hashes: list[tuple[str, str]] = []
             self.password_error: str | None = None
+            # The pages read the device's pam_pwquality settings: the built-in rules here, not those of the
+            # machine running the tests (a Boswas OS one asks for 12 characters).
+            rules = ac.password_rules
+            policy = self.tmp / "security"
+            policy.mkdir()
+            patcher = mock.patch.object(ac, "password_rules", lambda directory=None: rules(str(policy)))
+            patcher.start()
+            self.addCleanup(patcher.stop)
             self.host = QWidget()
             QVBoxLayout(self.host)
 

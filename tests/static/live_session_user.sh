@@ -20,9 +20,10 @@ root="$(mktemp -d)"
 trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/usr/lib/live" "$root/etc/boswas" "$root/bin" "$root/var/lib/live/config"
 
-# The part of live-config's function library the component uses.
-cat > "$root/usr/lib/live/config.sh" <<'EOF'
-component_was_executed () { [ -e "/var/lib/live/config/${1}" ]; }
+# The part of live-config's function library the component uses, looking in the scratch root: on a
+# live session the real /var/lib/live/config/boswas exists, and the component would stop at once.
+cat > "$root/usr/lib/live/config.sh" <<EOF
+component_was_executed () { [ -e "$root/var/lib/live/config/\${1}" ]; }
 EOF
 # The login configuration as the package ships it.
 cp "$repo/packages/boswas-desktop/session/greetd.toml" "$root/etc/boswas/greetd.toml"

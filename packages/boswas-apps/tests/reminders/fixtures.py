@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
 
-from boswas_apps.calendar import model as calendar_model
-from boswas_apps.clock import model as clock_model
-from boswas_apps.reminders import timeutil
+# The service writes times as the locale does (07:00 or 7:00 AM): the tests expect the C locale of the
+# builder container whatever the desktop running them uses. Qt reads these on first use.
+os.environ["LC_ALL"] = "C.UTF-8"
+os.environ.pop("LANGUAGE", None)
+
+from boswas_apps.calendar import model as calendar_model  # noqa: E402
+from boswas_apps.clock import model as clock_model  # noqa: E402
+from boswas_apps.reminders import timeutil  # noqa: E402
 
 BERLIN = timeutil.zone("Europe/Berlin")
 NEW_YORK = timeutil.zone("America/New_York")

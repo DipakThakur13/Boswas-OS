@@ -405,11 +405,14 @@ class LocalApiTests(AgentCase):
     def test_operations_and_validation(self):
         self.assertEqual(self.client.call("agent.status")["device_id"], self.agent.device_id)
         self.assertEqual(self.client.call("device.identity")["device_id"], self.agent.device_id)
+        # maintenance.set and enroll are for root: the caller is checked before the parameters, so anyone else
+        # (the tests outside the builder container) is refused before validation is reached.
+        admin_only = "BAD_REQUEST" if os.getuid() == 0 else "FORBIDDEN"
         for op, params, code in (("shell.run", {}, "UNKNOWN_OPERATION"),
                                  ("events.list", {"limit": "ten"}, "BAD_REQUEST"),
                                  ("events.list", {"limit": 5, "extra": 1}, "BAD_REQUEST"),
-                                 ("maintenance.set", {}, "BAD_REQUEST"),
-                                 ("enroll", {"token": "short"}, "BAD_REQUEST")):
+                                 ("maintenance.set", {}, admin_only),
+                                 ("enroll", {"token": "short"}, admin_only)):
             with self.assertRaises(localapi.ApiError) as cm:
                 self.client.call(op, **params)
             self.assertEqual(cm.exception.code, code, op)
