@@ -10051,3 +10051,65 @@ the static checks pass. **Not yet:** polkit itself running the rule. Installing 
 the live session through the agent was stopped by the session's permission
 settings (an agent installing a rule that lets agents skip the password);
 the owner runs it, or it is tested in the next image.
+
+
+## ADR-0098 Frame callbacks with nothing new keep where each surface is shown: browsers no longer lag
+
+2026-12-09, reported by the owner after the last update: "the browsers lag to
+get input from keyboard, clipboard, and mouse pointer", in every browser.
+
+**Problem.** Firefox and Chromium keep time with the display through frame
+callbacks: they ask for one, often without drawing anything new, and draw
+what came in (a key, a pointer move, a paste) when it arrives. A frame with
+nothing new draws nothing on the output. The udev back end then sends the
+waiting callbacks one refresh later (ADR-0056), but it called `post_repaint`
+with an empty list of what was drawn. `post_repaint` records, from that list,
+which output each surface is shown on (Smithay's primary scan-out output); with
+an empty list, every surface counted as shown nowhere. Smithay sends the frame
+callbacks of a surface shown nowhere at most once every 995 ms (the throttle
+for covered windows), so the browser's callback waited until something else on
+the screen was drawn (the pointer, the clock, another window), or until a later
+frame with nothing new came 995 ms after the last throttled callback. Each frame
+of the browser could wait a second or more, and what was typed, pointed at or
+pasted showed that much later. Programs that ask for a frame
+only when they draw something new (the Boswas applications, Qt and GTK
+programs) were not affected: their frames are drawn, with the real list.
+
+The code is older than the report. What likely made it show in every browser
+is that Chromium became a Wayland application in the last update (ADR-0082);
+Firefox already was one (`MOZ_ENABLE_WAYLAND=1`). That has not been confirmed
+on the laptop.
+
+**Decision.**
+
+- `post_repaint` records which output each surface is shown on and sends the
+  frame callbacks. A new `post_idle` only sends them: when nothing was drawn,
+  nothing moved, appeared or was covered, so the record of the last drawn
+  frame still holds. A surface that no output shows keeps getting its
+  callbacks once a second (`render::HIDDEN_FRAMES`, 995 ms, as before).
+- The udev back end's frames with nothing new (the primary device's and those
+  copied to another device) use `post_idle`. So does the headless back end,
+  which used the real list before, so that the end-to-end tests now go through
+  the same path as a real display.
+
+**Tested.** In the development container (Ubuntu 24.04, Rust 1.97), on the
+headless back end, which draws with pixman:
+
+- First, the cause: with the headless back end changed to do what the udev
+  back end did (an empty list for a frame without damage), the existing
+  ADR-0056 test (a window asking for 60 frames without drawing) never got its
+  second callback and was stopped after more than nine minutes; it passes in
+  1.3 s as the code was.
+- A new end-to-end test,
+  `a_browser_asking_for_frames_without_drawing_gets_each_one_at_the_display_pace`:
+  as in a browser, the page is a desynchronised subsurface of the window; it
+  draws and then asks for 15 frames without drawing, six times over. Every
+  callback must come within 250 ms on the 60 Hz output. It fails with the old
+  behaviour (no callback within 2 s) and passes with the fix.
+- The whole compositor suite passes: 211 unit tests and 38 end-to-end
+  tests (32 in `headless.rs`, the rest in `invisible.rs`, `taskview.rs`,
+  `screen_reader.rs` and `fuzz_control.rs`).
+
+**Not yet:** the udev back end on real hardware. It needs a rebuilt
+`boswas-desktop` package or the next image on the Dell G15 5520, with Firefox
+and Chromium: typing, pointing and pasting should show at once again.

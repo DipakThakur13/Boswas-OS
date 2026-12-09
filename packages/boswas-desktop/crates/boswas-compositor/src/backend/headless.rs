@@ -133,7 +133,7 @@ impl Headless {
         let started = std::time::Instant::now();
         state.prepare_frame();
         let (elements, clear) = state.display_elements(&mut self.renderer, &self.output);
-        let states = {
+        let (states, drawn) = {
             let mut framebuffer = match self.renderer.bind(&mut self.target) {
                 Ok(framebuffer) => framebuffer,
                 Err(err) => return warn!("headless: could not bind the output buffer: {err}"),
@@ -143,11 +143,12 @@ impl Headless {
             match self.damage.render_output(&mut self.renderer, &mut framebuffer, 1, &elements, clear) {
                 Ok(result) => {
                     // No damage: nothing was drawn, and nothing is counted.
+                    let drawn = result.damage.is_some();
                     if let Some(damage) = result.damage {
                         let size = self.output.current_mode().map_or_else(Size::default, |mode| mode.size);
                         state.frame_stats.frame(&self.output.name(), size, started.elapsed(), Some(damage));
                     }
-                    result.states
+                    (result.states, drawn)
                 }
                 Err(err) => return warn!("headless: rendering failed: {err}"),
             }
@@ -155,7 +156,13 @@ impl Headless {
         drop(elements);
 
         let time = state.start_time.elapsed();
-        state.post_repaint(&self.output, &states, time);
+        // As on a real display (udev.rs): a frame with nothing new sends the
+        // frame callbacks and leaves where each surface is shown as it was.
+        if drawn {
+            state.post_repaint(&self.output, &states, time);
+        } else {
+            state.post_idle(&self.output, time);
+        }
         let mut feedback = state.take_presentation_feedback(&self.output, &states);
         self.sequence += 1;
         feedback.presented::<_, Monotonic>(

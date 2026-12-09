@@ -44,6 +44,11 @@ use crate::{
     state::Boswas,
 };
 
+/// How often a surface that no output shows (covered, or off every screen)
+/// gets its frame callbacks: about once a second, so that it does not draw
+/// for nobody but still learns that time passes.
+pub const HIDDEN_FRAMES: Duration = Duration::from_millis(995);
+
 /// A window drawn somewhere else, or at another size, than where it is.
 pub type MovedElement<E> = RelocateRenderElement<RescaleRenderElement<E>>;
 
@@ -510,7 +515,6 @@ impl Boswas {
     /// shown on, tells clients their preferred scale, and sends frame
     /// callbacks so clients draw their next frame.
     pub fn post_repaint(&mut self, output: &Output, states: &RenderElementStates, time: Duration) {
-        let throttle = Some(Duration::from_millis(995));
         let scale = output.current_scale().fractional_scale();
         self.for_each_surface_on(output, |root| {
             with_surface_tree_downward(
@@ -530,7 +534,30 @@ impl Boswas {
                 |_, _, _| true,
             );
         });
+        self.send_frame_callbacks(output, time);
+    }
 
+    /// An output had nothing new to draw: the clients that asked for a frame
+    /// callback still get it, at the display's pace (ADR-0056). Which output
+    /// each surface is shown on stays as the last drawn frame recorded it:
+    /// nothing was drawn, so nothing moved, appeared or was covered.
+    ///
+    /// It must not be recorded from an empty list of what was drawn: every
+    /// surface would then count as shown nowhere, and Smithay sends the
+    /// frame callbacks of such a surface only once every [`HIDDEN_FRAMES`].
+    /// A client that asks for a frame without drawing anything new (Firefox
+    /// and Chromium do so to keep time with the display) then waited until
+    /// something else on the screen was drawn, up to a second and more for
+    /// each frame, and keys, the pointer and pastes showed late (ADR-0098).
+    pub fn post_idle(&self, output: &Output, time: Duration) {
+        self.send_frame_callbacks(output, time);
+    }
+
+    /// Sends the frame callbacks of every surface shown on `output`: at once
+    /// where the output is the surface's primary one, else once every
+    /// [`HIDDEN_FRAMES`] at most (a surface covered or off every screen).
+    fn send_frame_callbacks(&self, output: &Output, time: Duration) {
+        let throttle = Some(HIDDEN_FRAMES);
         if self.lock.locked {
             if let Some(surface) = self.lock.surfaces.get(output) {
                 send_frames_surface_tree(surface.wl_surface(), output, time, throttle);

@@ -1489,7 +1489,9 @@ fn finish_frame(state: &mut Boswas, id: DeviceId, crtc: crtc::Handle, surface: &
         Drawn::Empty if !surface.idle_callback_armed => {
             // Nothing changed on screen. Clients waiting for a frame
             // callback still get one, at the display's pace, so a client
-            // that commits without damage cannot spin the compositor.
+            // that commits without damage cannot spin the compositor. Where
+            // each surface is shown stays as the last drawn frame left it
+            // (`post_idle`, ADR-0098).
             surface.idle_callback_armed = true;
             let timer = Timer::from_duration(output_refresh_interval(output));
             let output = output.clone();
@@ -1500,9 +1502,8 @@ fn finish_frame(state: &mut Boswas, id: DeviceId, crtc: crtc::Handle, surface: &
                         surface.idle_callback_armed = false;
                     }
                 }
-                let empty = smithay::backend::renderer::element::RenderElementStates::default();
                 let time = state.start_time.elapsed();
-                state.post_repaint(&output, &empty, time);
+                state.post_idle(&output, time);
                 TimeoutAction::Drop
             });
             if inserted.is_err() {

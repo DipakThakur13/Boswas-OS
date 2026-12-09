@@ -110,6 +110,15 @@ Verification status of the native desktop
   with real devices; screen sharing through the portal.
 
 ### Fixed
+- **Browsers lagged behind the keyboard, the pointer and pastes**
+  ([ADR-0098](docs/architecture/decisions.md#adr-0098-frame-callbacks-with-nothing-new-keep-where-each-surface-is-shown-browsers-no-longer-lag)):
+  Firefox and Chromium ask for frame callbacks without drawing anything
+  new, to keep time with the display. On a real display the compositor
+  answered such a frame as if no window were shown anywhere, and Smithay
+  then holds a hidden window's callbacks to one a second, so each frame of
+  the browser could wait until something else on the screen was drawn,
+  up to a second and more. Those callbacks now come at the display's pace
+  and leave where each window is shown as the last drawn frame recorded it.
 - **The second laptop round** ([ADR-0082](docs/architecture/decisions.md#adr-0082-the-second-laptop-round-what-the-dell-g15-5520-showed)),
   from the Dell G15 5520's live session:
   - **Taskbar buttons keep their places**: the focused application's

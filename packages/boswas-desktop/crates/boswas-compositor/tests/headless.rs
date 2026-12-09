@@ -34,7 +34,7 @@ use wayland_client::{
     globals::{registry_queue_init, GlobalListContents},
     protocol::{
         wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source,
-        wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+        wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
     },
     Connection, Dispatch, QueueHandle,
 };
@@ -302,6 +302,8 @@ delegate_noop!(Client: ignore wl_surface::WlSurface);
 delegate_noop!(Client: ignore wl_shm::WlShm);
 delegate_noop!(Client: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(Client: ignore wl_buffer::WlBuffer);
+delegate_noop!(Client: ignore wl_subcompositor::WlSubcompositor);
+delegate_noop!(Client: ignore wl_subsurface::WlSubsurface);
 delegate_noop!(Client: ignore ext_session_lock_manager_v1::ExtSessionLockManagerV1);
 
 /// The interfaces a connection is offered.
@@ -533,6 +535,73 @@ fn an_output_with_nothing_new_is_not_drawn_and_clients_still_get_frames() {
     let took = started.elapsed();
     assert_eq!(drawn(&compositor.log()), before, "frames were drawn with nothing new on the output");
     assert!(took > Duration::from_millis(700) && took < Duration::from_millis(3000), "60 frame callbacks took {took:?} at 60 Hz");
+}
+
+#[test]
+fn a_browser_asking_for_frames_without_drawing_gets_each_one_at_the_display_pace() {
+    // 2026-12-09: keys, the pointer and pastes showed late in every browser.
+    // Firefox and Chromium keep time with the display by asking for frame
+    // callbacks, often without drawing anything new. A frame with nothing
+    // new draws nothing, and its callbacks were sent as if no surface were
+    // shown anywhere: a shown surface then got its callback only once
+    // something else on the screen was drawn, up to a second and more later
+    // (ADR-0098). Here, as in a browser, the page is a desynchronised
+    // subsurface of the window. It draws, then asks for frames without
+    // drawing, several times over; no callback may take longer than a few
+    // refreshes of the 60 Hz output (16.7 ms each), and none may be lost.
+    let compositor = Compositor::start(LOCKED_DOWN, "none");
+    let conn = compositor.wayland();
+    let (mut queue, mut client, _toplevel, window, _buffer) = open_drawn_window(&conn, "Browser", 0xFF20_4060);
+    let qh = queue.handle();
+    let (globals, _globals_queue) = registry_queue_init::<Client>(&conn).unwrap();
+    let wl_compositor: wl_compositor::WlCompositor = globals.bind(&qh, 1..=4, ()).unwrap();
+    let subcompositor: wl_subcompositor::WlSubcompositor = globals.bind(&qh, 1..=1, ()).unwrap();
+    let shm: wl_shm::WlShm = globals.bind(&qh, 1..=1, ()).unwrap();
+    let page = wl_compositor.create_surface(&qh, ());
+    let subsurface = subcompositor.get_subsurface(&page, &window, &qh, ());
+    subsurface.set_position(20, 20);
+    subsurface.set_desync();
+    window.commit();
+    // Two pictures of the page, to draw something new each time.
+    let (w, h) = (200i32, 120i32);
+    let mut file = tempfile::tempfile().unwrap();
+    for argb in [0xFFC0_4020u32, 0xFF20_C040] {
+        for _ in 0..(w * h) {
+            file.write_all(&argb.to_le_bytes()).unwrap();
+        }
+    }
+    file.flush().unwrap();
+    use std::os::fd::AsFd;
+    let pool = shm.create_pool(file.as_fd(), 2 * w * h * 4, &qh, ());
+    let pictures = [0, 1].map(|n| pool.create_buffer(n * w * h * 4, w, h, w * 4, wl_shm::Format::Argb8888, &qh, ()));
+
+    // One frame of the page: a new picture, or nothing new. Returns how
+    // long its callback took.
+    let limit = Duration::from_secs(2);
+    let mut frame = |client: &mut Client, picture: Option<&wl_buffer::WlBuffer>| -> Duration {
+        let before = client.frames;
+        let started = Instant::now();
+        page.frame(&qh, ());
+        if let Some(buffer) = picture {
+            page.attach(Some(buffer), 0, 0);
+            page.damage_buffer(0, 0, w, h);
+        }
+        page.commit();
+        while client.frames == before {
+            assert!(started.elapsed() < limit, "no frame callback within {limit:?}");
+            queue.roundtrip(client).unwrap();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        started.elapsed()
+    };
+    let mut slowest = Duration::ZERO;
+    for round in 0..6 {
+        frame(&mut client, Some(&pictures[round % 2]));
+        for _ in 0..15 {
+            slowest = slowest.max(frame(&mut client, None));
+        }
+    }
+    assert!(slowest < Duration::from_millis(250), "a frame callback with nothing new took {slowest:?}");
 }
 
 #[test]
