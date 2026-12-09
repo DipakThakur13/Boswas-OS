@@ -134,6 +134,18 @@
     <annotate key="org.freedesktop.policykit.exec.argv1">install-file</annotate>
   </action>
 
+  <action id="com.boswas.agent.sysops.restore-file">
+    <description>Undo a file installed into the system, for an AI agent</description>
+    <message>An AI agent asks to undo a file installed into the system: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">restore-file</annotate>
+  </action>
+
   <action id="com.boswas.agent.sysops.firmware-report">
     <description>Report missing hardware firmware, for an AI agent</description>
     <message>An AI agent asks to report missing hardware firmware: $(command_line)</message>

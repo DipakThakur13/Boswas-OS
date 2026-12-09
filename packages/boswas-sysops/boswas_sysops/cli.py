@@ -53,6 +53,8 @@ OPERATIONS = {
                               "Authentication is required to read the system journal."),
     "install-file": Operation(files.install_file, False, False, "Install a file into the system",
                               "Authentication is required to install a file into the system."),
+    "restore-file": Operation(files.restore_file, False, False, "Undo a file installed into the system",
+                              "Authentication is required to undo a file installed into the system."),
     "firmware-report": Operation(firmware.report, False, True, "Report missing hardware firmware",
                                  "Authentication is required to read the kernel messages."),
     "flatpak-remote-enable": Operation(flatpak.enable, False, False, "Enable an approved Flatpak remote",

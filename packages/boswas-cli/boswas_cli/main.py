@@ -18,7 +18,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-from . import JSON_SCHEMA, __version__, agents, checks, hwreport, identity, system
+from . import JSON_SCHEMA, __version__, agents, checks, hwreport, identity, sandbox, system
 
 EXIT_OK, EXIT_CHECK_FAILED, EXIT_USAGE, EXIT_UNAVAILABLE, EXIT_SOFTWARE = 0, 1, 2, 69, 70
 
@@ -273,6 +273,36 @@ def cmd_agents(args) -> int:
     return EXIT_OK
 
 
+def cmd_sandbox(args) -> int:
+    """`boswas sandbox run|list|undo`: a program shut in with one project, which can be put back (ADR-0091)."""
+    try:
+        project = sandbox.check_project(os.environ, args.project)
+        if args.action == "list":
+            found = sandbox.snapshots(os.environ, project)
+            text = "\n".join(f"{m['id']}  {m.get('created', '')}  {m.get('reason', '')}" for m in found)
+            _emit(args, "sandbox", {"project": project, "snapshots": found},
+                  text or f"No snapshots of {project} yet.")
+            return EXIT_OK
+        if args.action == "undo":
+            restored, before = sandbox.undo(os.environ, project, args.snapshot)
+            _emit(args, "sandbox", {"project": project, "restored": restored, "previous_state": before},
+                  f"{project} is back as it was in snapshot {restored}.\n"
+                  f"What it held until now is snapshot {before}: boswas sandbox undo {before} puts it back.")
+            return EXIT_OK
+        command = list(args.program)
+        if command[:1] == ["--"]:
+            command = command[1:]
+        code, ident = sandbox.run(os.environ, project, command, network=not args.no_network,
+                                  keep=tuple(args.keep or ()), snapshot=not args.no_snapshot)
+        if ident:
+            sys.stderr.write(f"boswas sandbox: snapshot {ident} was taken before; boswas sandbox undo puts the "
+                             "project back.\n")
+        return code
+    except sandbox.SandboxError as exc:
+        sys.stderr.write(f"boswas sandbox: {exc}\n")
+        return EXIT_USAGE
+
+
 # --- argument parsing -----------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -297,6 +327,22 @@ def build_parser() -> argparse.ArgumentParser:
     ag = add("agents", cmd_agents, "what AI agents may do on this device: off, read or admin")
     ag.add_argument("level", nargs="?", default="status", choices=("status", "off", "read", "admin"))
     add("mcp", cmd_mcp, "the Boswas Agent Connector: an MCP server for AI agents (stdin/stdout)")
+    sb = sub.add_parser("sandbox", parents=[common], help="run an AI agent shut in with one project, and undo its "
+                        "changes", description="Run a program (an AI agent) with the system read-only, only the "
+                        "project writable, no root and no desktop session; the project is copied first, so "
+                        "`boswas sandbox undo` can put it back.")
+    sbs = sb.add_subparsers(dest="action", metavar="<action>", required=True)
+    sr = add("run", cmd_sandbox, "run PROGRAM in the sandbox: boswas sandbox run [options] -- PROGRAM [ARGS]",
+             parent=sbs)
+    sr.add_argument("--no-network", action="store_true", help="no network inside")
+    sr.add_argument("--keep", action="append", metavar="PATH", help="also writable inside (repeatable)")
+    sr.add_argument("--no-snapshot", action="store_true", help="do not copy the project first (undo not possible)")
+    sr.add_argument("program", nargs=argparse.REMAINDER, metavar="-- PROGRAM [ARGS]")
+    add("list", cmd_sandbox, "the project's snapshots, newest first", parent=sbs)
+    su = add("undo", cmd_sandbox, "put the project back as a snapshot (the newest by default)", parent=sbs)
+    su.add_argument("snapshot", nargs="?", help="the snapshot's id (see list)")
+    for p in sbs.choices.values():
+        p.add_argument("--project", default=".", metavar="DIR", help="the project folder (default: this one)")
     hw = add("hwreport", cmd_hwreport, "hardware certification report (JSON, Markdown, HTML)")
     hw.add_argument("-o", "--output", metavar="DIR",
                     help="write the report as JSON, Markdown and HTML files into DIR")

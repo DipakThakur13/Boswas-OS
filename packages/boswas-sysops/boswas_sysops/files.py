@@ -9,13 +9,19 @@ install-file  SOURCE DESTINATION [--mode=MODE]
     Copies a regular file of the person's (not a link, at most MAX_FILE bytes) to DESTINATION as root:root with
     MODE (0644 by default). DESTINATION is under /etc, /usr/local or /opt, never where accounts, sign-in,
     administrator rights, the package trust or Boswas' own policy live (DENIED), and every directory on its way
-    must already exist as a real directory (no link) owned by root. A file it replaces is kept first in
-    BACKUP_DIR, and the result names that copy so the change can be undone.
+    must already exist as a real directory (no link) owned by root. Every change is recorded first in
+    BACKUP_DIR/<id>/ (the file it replaces, or that there was none); the result's "undo" is that id.
+
+restore-file  ID
+    Undoes a change of install-file (or of restore-file, ADR-0091): puts back the file it replaced with its mode
+    and owner, or removes the file it added. Refused when the file was changed since. It is itself recorded, so it
+    can be undone in turn.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import stat
@@ -111,13 +117,17 @@ def install_arguments(args: list[str]) -> tuple[str, str, int]:
     if len(rest) != 2:
         raise SysopsError("INVALID_ARGUMENT", "Give the file to install and where: SOURCE DESTINATION [--mode=0644].")
     source, destination = _clean_path(rest[0], "file to install"), _clean_path(rest[1], "destination")
+    return source, _check_destination(destination), mode
+
+
+def _check_destination(destination: str) -> str:
     if not destination.startswith(ALLOWED_PREFIXES):
         raise SysopsError("NOT_ALLOWED", "Files are installed under /etc, /usr/local or /opt only.")
     for denied in DENIED:
         if destination == denied.rstrip("/") or (denied.endswith("/") and destination.startswith(denied)):
             raise SysopsError("NOT_ALLOWED", f"{destination} is changed only by the tools made for it, not by "
                                              "install-file.")
-    return source, destination, mode
+    return destination
 
 
 def _read_source(ctx: Context, path: str) -> bytes:
@@ -171,56 +181,74 @@ def _write_all(fd: int, data: bytes) -> None:
         view = view[os.write(fd, view):]
 
 
-def _backup(ctx: Context, destination: str, old: bytes) -> str:
-    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    directory = f"{BACKUP_DIR}/{stamp}-{os.getpid()}"
+CHANGE_SCHEMA = "boswas-sysops-change/1"
+CHANGE_ID = re.compile(r"\d{8}T\d{6}Z-\d{9}-[0-9a-f]{4}")
+
+
+def _read_existing(target: str) -> tuple[bytes, os.stat_result] | None:
+    """The destination's content and status, None when it does not exist; refused when it is not a regular file."""
+    try:
+        fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise SysopsError("NOT_ALLOWED", f"{target} exists and is not a regular file (or is a link).") from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise SysopsError("NOT_ALLOWED", f"{target} exists and is not a regular file (or is a link).")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1024 * 1024)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks), st
+    finally:
+        os.close(fd)
+
+
+def _record_change(ctx: Context, operation: str, destination: str, existing, installed: bytes | None) -> str:
+    """Keep what `destination` held (or that it did not exist) in BACKUP_DIR/<id>/, so restore-file can put it
+    back; the change's id."""
     base = ctx.root(BACKUP_DIR)
     os.makedirs(base, mode=0o700, exist_ok=True)
     os.chmod(base, 0o700)
-    os.makedirs(ctx.root(directory), mode=0o700, exist_ok=False)
-    path = f"{directory}/{destination.strip('/').replace('/', '__')}"
-    fd = os.open(ctx.root(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    now = time.time_ns()
+    ident = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now / 1e9))}-{now % 10 ** 9:09d}-{os.urandom(2).hex()}"
+    directory = ctx.root(f"{BACKUP_DIR}/{ident}")
+    os.mkdir(directory, 0o700)
+    meta = {"schema": CHANGE_SCHEMA, "operation": operation, "destination": destination,
+            "existed": existing is not None,
+            "installed_sha256": hashlib.sha256(installed).hexdigest() if installed is not None else None}
+    if existing is not None:
+        old, st = existing
+        meta.update({"replaced_sha256": hashlib.sha256(old).hexdigest(), "mode": stat.S_IMODE(st.st_mode),
+                     "uid": st.st_uid, "gid": st.st_gid})
+        _write_new(os.path.join(directory, "previous"), old, 0o600)
+    _write_new(os.path.join(directory, "change.json"),
+               (json.dumps(meta, sort_keys=True) + "\n").encode("utf-8"), 0o600)
+    return ident
+
+
+def _write_new(path: str, data: bytes, mode: int) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, mode)
     try:
-        _write_all(fd, old)
+        _write_all(fd, data)
         os.fsync(fd)
     finally:
         os.close(fd)
-    return path
 
 
-def install_file(ctx: Context, args: list[str]) -> tuple[str, dict]:
-    source, destination, mode = install_arguments(args)
-    data = _read_source(ctx, source)
-    _check_directories(ctx, destination)
-    target = ctx.root(destination)
-    backup, previous = None, None
-    try:
-        st = os.lstat(target)
-    except FileNotFoundError:
-        st = None
-    if st is not None:
-        if not stat.S_ISREG(st.st_mode):
-            raise SysopsError("NOT_ALLOWED", f"{destination} exists and is not a regular file (or is a link).")
-        fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-        try:
-            old = b""
-            while True:
-                chunk = os.read(fd, 1024 * 1024)
-                if not chunk:
-                    break
-                old += chunk
-        finally:
-            os.close(fd)
-        previous = hashlib.sha256(old).hexdigest()
-        backup = _backup(ctx, destination, old)
-    ctx.emit.progress("install", None, f"Installing {destination}", cancellable=False)
+def _replace(target: str, data: bytes, mode: int, uid: int = 0, gid: int = 0) -> None:
+    """Write target atomically (temporary file in its directory, then rename), never through a link."""
     tmp = os.path.join(os.path.dirname(target), f".{os.path.basename(target)}.boswas-sysops.tmp")
     if os.path.lexists(tmp):
         os.unlink(tmp)
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         if os.geteuid() == 0:
-            os.fchown(fd, 0, 0)
+            os.fchown(fd, uid, gid)
         os.fchmod(fd, mode)
         _write_all(fd, data)
         os.fsync(fd)
@@ -230,8 +258,61 @@ def install_file(ctx: Context, args: list[str]) -> tuple[str, dict]:
         raise
     os.close(fd)
     os.replace(tmp, target)
-    digest = hashlib.sha256(data).hexdigest()
-    return (f"Installed {destination} ({len(data)} bytes, mode {mode:04o})"
-            + (f"; the file it replaced is kept in {backup}." if backup else "."),
-            {"destination": destination, "bytes": len(data), "mode": f"{mode:04o}", "sha256": digest,
-             "replaced_sha256": previous, "backup": backup})
+
+
+def install_file(ctx: Context, args: list[str]) -> tuple[str, dict]:
+    source, destination, mode = install_arguments(args)
+    data = _read_source(ctx, source)
+    _check_directories(ctx, destination)
+    target = ctx.root(destination)
+    existing = _read_existing(target)
+    change = _record_change(ctx, "install-file", destination, existing, data)
+    ctx.emit.progress("install", None, f"Installing {destination}", cancellable=False)
+    _replace(target, data, mode)
+    return (f"Installed {destination} ({len(data)} bytes, mode {mode:04o}). restore-file {change} undoes it.",
+            {"destination": destination, "bytes": len(data), "mode": f"{mode:04o}",
+             "sha256": hashlib.sha256(data).hexdigest(),
+             "replaced_sha256": hashlib.sha256(existing[0]).hexdigest() if existing else None, "undo": change})
+
+
+def restore_file(ctx: Context, args: list[str]) -> tuple[str, dict]:
+    """Undo an install-file (or a restore-file): put back what the destination held, or remove a file it added.
+    Refused when the file was changed since; the state it replaces is kept, so this can be undone in turn."""
+    if len(args) != 1 or not CHANGE_ID.fullmatch(args[0]):
+        raise SysopsError("INVALID_ARGUMENT", "Name one change, as install-file reported it (its \"undo\").")
+    directory = ctx.root(f"{BACKUP_DIR}/{args[0]}")
+    try:
+        with open(os.path.join(directory, "change.json"), encoding="utf-8") as handle:
+            meta = json.load(handle)
+    except FileNotFoundError:
+        raise SysopsError("NOT_FOUND", f"There is no change {args[0]}.") from None
+    except (OSError, ValueError):
+        raise SysopsError("FAILED", f"The record of change {args[0]} cannot be read.") from None
+    if not isinstance(meta, dict) or meta.get("schema") != CHANGE_SCHEMA:
+        raise SysopsError("FAILED", f"The record of change {args[0]} is not one of boswas-sysops'.")
+    destination = meta.get("destination")
+    _check_destination(_clean_path(destination, "destination"))
+    _check_directories(ctx, destination)
+    target = ctx.root(destination)
+    current = _read_existing(target)
+    current_sha = hashlib.sha256(current[0]).hexdigest() if current else None
+    if current_sha != meta.get("installed_sha256"):
+        raise SysopsError("NOT_ALLOWED", f"{destination} was changed after change {args[0]}; it is not put back "
+                                         "over that.")
+    previous = None
+    if meta.get("existed"):
+        previous = _read_existing(os.path.join(directory, "previous"))
+        if previous is None or hashlib.sha256(previous[0]).hexdigest() != meta.get("replaced_sha256"):
+            raise SysopsError("FAILED", f"The copy kept by change {args[0]} is missing or damaged.")
+    change = _record_change(ctx, "restore-file", destination, current, previous[0] if previous else None)
+    ctx.emit.progress("install", None, f"Putting back {destination}", cancellable=False)
+    if previous is not None:
+        mode = int(meta.get("mode", 0o644)) & 0o777               # never set-id bits
+        _replace(target, previous[0], mode, int(meta.get("uid", 0)), int(meta.get("gid", 0)))
+        message = f"{destination} is back as it was before change {args[0]}."
+    else:
+        if current is not None:
+            os.unlink(target)
+        message = f"{destination}, added by change {args[0]}, was removed."
+    return f"{message} restore-file {change} undoes this.", {"destination": destination, "restored": args[0],
+                                                              "undo": change}

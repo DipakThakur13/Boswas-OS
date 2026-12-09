@@ -39,6 +39,7 @@ CONTRACT_OPERATIONS = {
     "apt-refresh": "auth_admin_keep", "apt-upgrade": "auth_admin_keep", "apt-install": "auth_admin_keep",
     "apt-remove": "auth_admin_keep", "apt-install-local": "auth_admin_keep", "apt-clean": "auth_admin_keep",
     "journal-vacuum": "auth_admin_keep", "journal-read": "auth_admin_keep", "install-file": "auth_admin",
+    "restore-file": "auth_admin",
     "firmware-report": "yes", "flatpak-remote-enable": "auth_admin_keep",
     "flatpak-remote-disable": "auth_admin_keep", "android-runtime-install": "auth_admin_keep",
     "android-runtime-remove": "auth_admin_keep", "android-init": "auth_admin_keep",

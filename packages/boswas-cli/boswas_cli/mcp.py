@@ -96,7 +96,7 @@ TOOLS = {
                         "[--until=...] [--priority=err] [--lines=N] [--boot] for the whole system journal; "
                         "install-file SOURCE DESTINATION [--mode=0644] to copy a file you wrote in the person's home "
                         "to /etc, /usr/local or /opt (never accounts, sudo, polkit, APT, SSH, the boot or "
-                        "/etc/boswas; a replaced file is backed up and its copy named in the result). The person is "
+                        "/etc/boswas; the result's \"undo\" id undoes it: restore-file ID). The person is "
                         "asked for the administrator's password. Returns the operation's events and result.",
                         _schema({"operation": {"type": "string"},
                                  "arguments": {"type": "array", "items": {"type": "string"}, "maxItems": 50}},

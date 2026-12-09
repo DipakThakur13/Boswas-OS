@@ -9665,9 +9665,9 @@ and to agents (through agent-sysops, ADR-0088):
     root may change; the destination must be absent or a regular file.
   - Modes are limited to 0644, 0640, 0600, 0755, 0750 and 0700, with no
     setuid. The file is written as root:root and atomically.
-  - A replaced file is kept first in `/var/backups/boswas-sysops/<time>/`
-    (0700), and the result names that copy and both hashes, so the change
-    can be undone.
+  - Every change is recorded first in `/var/backups/boswas-sysops/<id>/`
+    (0700): the file it replaces, or that there was none. The result's
+    `undo` names it (ADR-0091).
 
 `boswas mcp`'s `admin_operation` description names both, so agents reach
 for them before `run_root_command`.
@@ -9677,3 +9677,70 @@ truncation keeping the newest lines, modes, backup, refused destinations
 and paths, links at the source, on the way and at the destination,
 missing directories, another user's file and size. The polkit tests check
 both actions for both helpers. **Not yet:** run as root on the laptop.
+
+## ADR-0091 The agent sandbox, and undo for projects and for system files
+
+Phase 3 of the plan for AI agents (2026-12-09, the owner: "skip to phase
+3"). Installed systems use ext4 on LVM in LUKS (ADR-0003), so there is no
+file-system snapshot of the whole system. Moving to Btrfs would change
+the installer, and that cannot be tested from a live session. Instead,
+undo covers the two places an agent changes: the project it works on,
+and system files changed through boswas-sysops.
+
+**`boswas sandbox`** (boswas-cli; bubblewrap, now recommended):
+- `run [--project DIR] [--no-network] [--keep PATH]... [--no-snapshot] --
+  PROGRAM...` runs as the person.
+- The whole system is read-only.
+- The home folder is an empty tmpfs except for the project (read and
+  write), the agents' own settings (`~/.claude`, `~/.claude.json`,
+  `~/.gemini`, `~/.codex`, `~/.cache`, writable) and their programs
+  (`~/.local/bin`, `~/.local/share/claude`, `~/.nvm`, git's settings,
+  read-only).
+- There is no root: bubblewrap's no_new_privs makes sudo and pkexec fail.
+- There is no session: `/run/user` and `/run/dbus` are empty tmpfs, and
+  the bus, display, SSH-agent and askpass variables are removed. The
+  program cannot start anything outside, open windows or ask polkit.
+- It gets its own PID, IPC and UTS namespaces; the network is optional.
+- Inside, the Boswas Agent Connector finds no `agents.json`, so access is
+  off.
+- The project must be a folder inside the home folder, not the home
+  folder itself, and must not hold the snapshots.
+
+**Project undo.** Before a run, the project is copied
+(`cp -a --reflink=auto`, at most 4 GB) to
+`~/.local/state/boswas/sandbox/<id>/` (0700). The sandbox cannot see or
+change that folder. `list` shows the snapshots, and `undo [ID]` puts one
+back (the newest by default) inside the same folder, so shells and
+editors there keep working. The current entries are moved aside (renames,
+nothing lost) and become a snapshot of their own, so undo can be undone.
+A failed copy moves everything back. 20 snapshots are kept per project.
+
+**System undo.** `install-file` records every change, and `restore-file
+ID` (auth_admin every time) undoes it:
+- a replaced file comes back with its mode and owner (never set-id bits);
+- an added file is removed;
+- it is refused when the file was changed since;
+- the recorded destination is checked again against the same allowed
+  places;
+- it is recorded itself, so it can be undone in turn.
+
+**Tested.** boswas-cli, 101 tests (8 new):
+- the bubblewrap command line;
+- which projects are accepted;
+- undo and undo of undo, keeping the folder's inode;
+- a failed copy;
+- size limits and pruning; snapshot ids sort in the order taken (found by
+  the test: ids within one second were in random order);
+- a real run on the laptop: system not writable, only the way to the
+  project in the home folder, no session bus.
+
+The real CLI was also run on the laptop: `sudo` and `pkexec` failed inside
+the sandbox, and undo worked from a shell inside the project.
+boswas-sysops, 215 tests: restore and its undo with modes, an added file
+removed, a changed file not overwritten, bad ids, and a record edited to
+name `/etc/shadow` refused.
+
+**Not done.** Snapshots of the whole system (would need Btrfs and an
+installer change). Undo of packages: apt has its own history, and
+`apt-remove` undoes an install.
+
