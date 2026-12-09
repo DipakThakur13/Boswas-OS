@@ -105,18 +105,43 @@ class PackageHit:
         return bool(self.installed)
 
 
-def parse_apt_search(text: object, limit: int = SEARCH_LIMIT) -> list[tuple[str, str]]:
-    """`apt-cache search --names-only` lines "name - summary" (first `limit`)."""
+SEARCH_SCAN = 20000             # apt-cache lines read at most (a one-letter search matches most of Debian)
+
+
+def search_rank(name: str, term: str) -> tuple:
+    """How well a package name matches a search, best first: the name itself, a name that starts with the
+    word, a name with the word as one of its parts (python3-vlc), the word inside a name; then shorter names.
+
+    apt-cache prints its matches in no useful order, so without this the package a person searches for
+    (vlc, gimp, python3) was often not among the first SEARCH_LIMIT names shown, or far down the list.
+    """
+    word = term.strip().casefold().split(" ")[0] if term.strip() else ""
+    if not word:
+        return (4, len(name), name)
+    if name == word:
+        kind = 0
+    elif name.startswith(word):
+        kind = 1
+    elif word in re.split(r"[-+.]", name):
+        kind = 2
+    else:
+        kind = 3
+    return (kind, len(name), name)
+
+
+def parse_apt_search(text: object, limit: int = SEARCH_LIMIT, term: str = "") -> list[tuple[str, str]]:
+    """`apt-cache search --names-only` lines "name - summary": the best `limit` matches of ``term`` (search_rank)."""
     hits: list[tuple[str, str]] = []
-    for line in text.splitlines() if isinstance(text, str) else []:
+    seen: set[str] = set()
+    for line in (text.splitlines() if isinstance(text, str) else [])[:SEARCH_SCAN]:
         name, sep, summary = line.partition(" - ")
         name = name.strip()
-        if not sep or not re.fullmatch(r"[a-z0-9][a-z0-9+.-]{0,99}", name):
+        if not sep or name in seen or not re.fullmatch(r"[a-z0-9][a-z0-9+.-]{0,99}", name):
             continue
+        seen.add(name)
         hits.append((name, vm.one_line(summary, 200)))
-        if len(hits) >= limit:
-            break
-    return hits
+    hits.sort(key=lambda hit: search_rank(hit[0], term))
+    return hits[:limit]
 
 
 def parse_apt_policy(text: object) -> dict[str, dict]:
@@ -287,6 +312,18 @@ def parse_flatpak_search(text: object, limit: int = SEARCH_LIMIT) -> list[Flatpa
         if len(apps) >= limit:
             break
     return apps
+
+
+# Where flatpak keeps a remote's catalogue (AppStream data): <installation>/appstream/<remote>/<arch>/active/.
+# `flatpak search` looks only in it, and downloads it only while the device is online.
+APPSTREAM_FILES = ("appstream.xml.gz", "appstream.xml")
+
+
+def no_catalogue_text(remotes) -> str:
+    """Why a Flatpak search found nothing when no catalogue of the enabled remotes is on this device."""
+    names = ", ".join(sorted({vm.one_line(r.name, 64) for r in remotes})) or "the enabled remotes"
+    return (f"The list of applications of {names} is not on this device yet. It is downloaded the first time "
+            "you search while connected to the internet: connect to the internet, then search again.")
 
 
 @dataclass(frozen=True)

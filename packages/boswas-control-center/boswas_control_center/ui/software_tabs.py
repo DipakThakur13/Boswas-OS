@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetI
 
 from .. import commands, filetypes, jobs, software
 from .common import SP, Card, InfoGrid, MessageBanner, icon, muted_label, plain_label, title_label
+from .listdetail import ListDetail
 
 USER = Qt.ItemDataRole.UserRole
 
@@ -67,6 +68,8 @@ class _Tab(QWidget):
 # --- Linux packages ----------------------------------------------------------------------------------------
 
 class LinuxTab(_Tab):
+    DETAIL_WIDTH = 330          # beside the results; below them in a narrow window
+
     def __init__(self, page, parent: QWidget | None = None):
         super().__init__(page, parent)
         self.layout_.addWidget(muted_label("Software from Debian's repositories. APT checks every package's "
@@ -82,13 +85,11 @@ class LinuxTab(_Tab):
         row.addWidget(self.search, 1)
         row.addWidget(self.search_button)
         self.layout_.addLayout(row)
-        body = QHBoxLayout()
         self.results = QListWidget(self)
         self.results.setAccessibleName("Debian packages found")
         self.results.setMinimumHeight(260)
         self.results.currentItemChanged.connect(self._selected)
         self.detail = Card(parent=self, margins=14)
-        self.detail.setFixedWidth(330)
         self.name = title_label("", 1.15, self.detail)
         self.summary = plain_label("", wrap=True, parent=self.detail)
         self.grid = InfoGrid(self.detail)
@@ -106,9 +107,9 @@ class LinuxTab(_Tab):
         self.detail.addLayout(buttons)
         self.detail.addWidget(self.empty)
         self.detail.layout_.addStretch(1)
-        body.addWidget(self.results, 1)
-        body.addWidget(self.detail, 0)
-        self.layout_.addLayout(body)
+        self.split = ListDetail(self.results, self.detail, self.DETAIL_WIDTH, self)
+        self.layout_.addWidget(self.split)
+        self.results.itemClicked.connect(lambda _item: self.split.reveal_detail())
         self.hits: list[software.PackageHit] = []
         self.details: dict | None = None
         self.searching = False
@@ -347,11 +348,20 @@ class FlatpakTab(_Tab):
 
     def run_search(self) -> None:
         term = self.search.text().strip()
+        if not term:
+            return
+        state = self.state()
+        remotes = tuple(state.enabled()) if state is not None else ()
+        if not remotes:
+            # Enter in the search box: the Search button is disabled for the same reason.
+            self.message.show_message("info", "No Flatpak remote is enabled on this device, so there is nothing "
+                                              "to search. Your administrator can enable Flathub.")
+            return
         if not software.valid_search(term):
             self.message.show_message("error", "Search with letters, digits, spaces and + . _ - only.")
             return
         self.message.show_message("info", f"Searching for “{term}”…")
-        self.window_.runner.submit(self.window_.backend.flatpak_search, term, key="flatpak-search",
+        self.window_.runner.submit(self.window_.backend.flatpak_search, term, remotes, key="flatpak-search",
                                    on_done=self._found, on_error=lambda exc: self.message.show_message(
                                        "error", f"The search failed. {self.window_.error_text(exc)}"))
 
@@ -468,6 +478,7 @@ class AppImageTab(_Tab):
             self.add_path(path)
 
     def add_path(self, path: str) -> None:
+        self.message.hide()                 # what was said about the previous file
         try:
             kind = self.window_.backend.detect_file(path)
         except Exception as exc:        # noqa: BLE001 - shown to the user
@@ -544,6 +555,7 @@ class FileTab(_Tab):
             self.open_file(path)
 
     def open_file(self, path: str) -> None:
+        self.message.hide()                 # what was said about the previous file
         try:
             kind = self.window_.backend.detect_file(path)
         except Exception as exc:        # noqa: BLE001 - shown to the user

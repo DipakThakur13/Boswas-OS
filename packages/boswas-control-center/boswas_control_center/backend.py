@@ -59,6 +59,7 @@ NMCLI_TIMEOUT = 20.0
 LSBLK_TIMEOUT = 20.0
 CPU_SAMPLE = 0.5
 FLATPAK_REMOTE_FILES = "/usr/share/boswas/sysops/flatpak-remotes"
+FLATPAK_SYSTEM_DIR = "/var/lib/flatpak"
 
 SESSION, AGENT = "session", "agent"
 # The only operations this client sends. Both lists are read-only on purpose.
@@ -334,7 +335,7 @@ class Backend:
         result = self._run(command, APT_CACHE_TIMEOUT)
         if result.code != 0:
             raise commands.failure(command, result, "Searching packages")
-        hits = software.parse_apt_search(result.stdout)
+        hits = software.parse_apt_search(result.stdout, term=term)
         return software.hits_with_policy(hits, self.apt_policy([name for name, _s in hits]))
 
     def apt_details(self, name: str) -> dict:
@@ -375,14 +376,41 @@ class Backend:
                                    name[:-len(".flatpakrepo")])))
         return software.FlatpakState(tuple(remotes), tuple(apps), shipped, tuple(problems))
 
-    def flatpak_search(self, term: str) -> list[software.FlatpakApp]:
+    def flatpak_search(self, term: str, remotes: tuple[software.FlatpakRemote, ...] = ()) -> list[software.FlatpakApp]:
+        """Search the catalogues of the enabled remotes (``remotes``: those of the Flatpak tab's state).
+
+        Nothing found while no catalogue of ``remotes`` is on the device is not "no match": flatpak downloads
+        a catalogue only while the device is online and says nothing when it cannot (Failed, with the reason).
+        """
         if not software.valid_search(term):
             raise ValueError("Search with letters, digits, spaces and + . _ - only.")
         command = argv("flatpak", "search", "--columns=application,name,description,version,remotes", term.strip())
         result = self._run(command, FLATPAK_QUERY_TIMEOUT)
         if result.code != 0:
             raise commands.failure(command, result, "Searching Flatpak applications")
-        return software.parse_flatpak_search(result.stdout)
+        apps = software.parse_flatpak_search(result.stdout)
+        if not apps and remotes and not any(self.flatpak_catalogue(remote) for remote in remotes):
+            raise Failed(software.no_catalogue_text(remotes))
+        return apps
+
+    def flatpak_catalogue(self, remote: software.FlatpakRemote) -> bool:
+        """Whether the catalogue (AppStream data) of ``remote`` is on this device, for any architecture."""
+        if not isinstance(remote, software.FlatpakRemote) or not commands.REMOTE_RE.fullmatch(remote.name):
+            return False
+        if remote.installation == "system":
+            base = f"{FLATPAK_SYSTEM_DIR}/appstream/{remote.name}"
+            return any(self.root.exists(f"{base}/{arch}/active/{name}") for arch in self.root.listdir(base)
+                       for name in software.APPSTREAM_FILES)
+        data = self.environ.get("XDG_DATA_HOME") or ""
+        if not data.startswith("/"):
+            data = os.path.join(self.environ.get("HOME") or "/nonexistent", ".local", "share")
+        base = os.path.join(data, "flatpak", "appstream", remote.name)
+        try:
+            arches = os.listdir(base)
+        except OSError:
+            return False
+        return any(os.path.exists(os.path.join(base, arch, "active", name)) for arch in arches
+                   for name in software.APPSTREAM_FILES)
 
     def flatpak_install(self, remote: str, app_id: str, state: software.FlatpakState) -> None:
         """Install for this user. A remote the administrator enabled system-wide is first added to the user's

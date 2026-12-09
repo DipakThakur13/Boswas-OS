@@ -904,8 +904,10 @@ def about_text(name: str, rows: list[tuple[str, str]], technical: list[tuple[str
 _DESKTOP_ID_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._+-]{0,200}$")
 _GROUP_RE = re.compile(r"^\[(.+)\]$")
 _ESCAPES = {"s": " ", "n": " ", "t": " ", "r": "", "\\": "\\", ";": ";"}
+# Control Center's own entries (data/*.desktop): opening one from the Software Center would only turn this window
+# to another of its pages, so they are not listed there.
 OWN_DESKTOP_IDS = frozenset({"com.boswas.ControlCenter", "com.boswas.SecurityCenter", "com.boswas.SoftwareCenter",
-                             "com.boswas.UpdateCenter"})
+                             "com.boswas.UpdateCenter", "com.boswas.DeviceEncryption"})
 BOSWAS, WINDOWS, NATIVE = "boswas", "windows", "native"
 GROUP_TITLES = {BOSWAS: "Boswas applications", WINDOWS: "Windows applications", NATIVE: "Applications"}
 GROUP_ORDER = (BOSWAS, WINDOWS, NATIVE)

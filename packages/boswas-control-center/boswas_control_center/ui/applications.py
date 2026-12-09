@@ -22,6 +22,7 @@ from ..catalog import COMPAT_MANAGER
 from .base import Page
 from .common import SP, Badge, Card, MessageBanner, icon, muted_label, plain_label, title_label
 from .jobs import JobPanel
+from .listdetail import ListDetail
 from .software_tabs import AppImageTab, FileTab, FlatpakTab, LinuxTab
 
 KIND, PAYLOAD = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1
@@ -172,9 +173,11 @@ class AppList(QListWidget):
 
 
 class DetailPanel(Card):
+    WIDTH = 300                 # beside the list; below it, in a narrow window, it takes the list's width
+
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent=parent, margins=18, spacing=10)
-        self.setFixedWidth(300)
+        self.setFixedWidth(self.WIDTH)
         self.icon = QLabel(self)
         self.icon.setFixedSize(64, 64)
         self.name = title_label("", 1.3, self)
@@ -252,8 +255,6 @@ class ApplicationsPage(Page):
         search_row.addWidget(self.count)
         search_row.addWidget(self.updates_button)
         installed_layout.addLayout(search_row)
-        row = QHBoxLayout()
-        row.setSpacing(14)
         # The rows are cards of their own (AppDelegate): the list lies on the page, not on another card.
         list_card = QWidget(installed)
         list_layout = QVBoxLayout(list_card)
@@ -271,9 +272,8 @@ class ApplicationsPage(Page):
         self.list.setMinimumHeight(380)
         list_layout.addWidget(self.list)
         self.detail = DetailPanel(installed)
-        row.addWidget(list_card, 1)
-        row.addWidget(self.detail, 0, Qt.AlignmentFlag.AlignTop)
-        installed_layout.addLayout(row)
+        self.split = ListDetail(list_card, self.detail, DetailPanel.WIDTH, installed)
+        installed_layout.addWidget(self.split)
         note = MessageBanner(closable=False, parent=installed)
         note.show_message("info", vm.STORE_NOTE)
         self.store_note = note
@@ -296,6 +296,7 @@ class ApplicationsPage(Page):
         self.search.textChanged.connect(self.populate)
         self.list.currentItemChanged.connect(self._selected)
         self.list.itemActivated.connect(self._activated)
+        self.list.itemClicked.connect(lambda _item: self.split.reveal_detail())
         self.detail.open_button.clicked.connect(self._open_current)
         self.detail.manage_button.clicked.connect(lambda: self.window_.open_program(COMPAT_MANAGER))
         self.setTabOrder(self.search, self.list)
