@@ -232,7 +232,9 @@ class AgentsSettingsTest(unittest.TestCase):
         self.rig.commands.outputs[(self.E["boswas"], "agents")] = fx.completed("Off: AI agents get nothing from this "
                                                                                "device.\n")
         self.rig.commands.outputs[(self.E["boswas"], "agents", "read")] = fx.completed("Read: ...\n")
-        self.section = agents.AgentsSection()
+        self.rig.commands.outputs[(self.E["boswas"], "agents", "off")] = fx.completed("Off: ...\n")
+        self.calls = Path(self.tmp.name) / "agent-calls.jsonl"
+        self.section = agents.AgentsSection(calls_path=str(self.calls))
         self.addCleanup(self.section.deleteLater)
 
     def settle(self):
@@ -255,6 +257,32 @@ class AgentsSettingsTest(unittest.TestCase):
         self.section.open_store()
         self.assertEqual(self.rig.commands.started[-1], [self.E["boswas-store"], "--page", "discover"])
         self.section.deactivate()
+
+    def test_what_agents_asked_for_is_listed_newest_first_and_they_can_be_stopped(self):
+        import json
+        from boswas_control_center.ui.settings import agents
+        self.rig.commands.outputs[(self.E["boswas"], "agents")] = fx.completed("Admin: AI agents may also ask ...\n")
+        lines = [{"at": "2026-12-09T10:00:00+00:00", "tool": "system_info", "arguments": {}, "outcome": "ok"},
+                 {"at": "2026-12-09T10:01:00+00:00", "tool": "admin_operation",
+                  "arguments": {"operation": "apt-install", "arguments": ["htop"]}, "outcome": "ok"},
+                 {"at": "2026-12-09T10:02:00+00:00", "tool": "run_root_command",
+                  "arguments": {"argv": ["rm", "-f", "/x"], "reason": "test"}, "outcome": "refused: not authorised"}]
+        self.calls.write_text("not json\n" + "".join(json.dumps(c) + "\n" for c in lines), encoding="utf-8")
+        self.section.activate()
+        self.settle()
+        shown = self.section.calls.text().splitlines()
+        self.assertEqual(len(shown), 3)
+        self.assertIn("As root: rm -f /x", shown[0])
+        self.assertIn("refused", shown[0])
+        self.assertIn("Admin: apt-install htop", shown[1])
+        self.assertFalse(self.section.stop_card.isHidden(), "the kill switch is offered while agents have access")
+        self.section.turn_off()
+        self.settle()
+        self.assertIn([self.E["boswas"], "agents", "off"], self.rig.commands.ran)
+        self.assertFalse(any(c[0] == self.E["pkexec"] for c in self.rig.commands.ran), "never as root")
+        self.section.deactivate()
+        self.assertEqual(agents.recent_calls(str(self.calls) + ".missing"), [])
+        self.assertEqual(len(agents.recent_calls(str(self.calls), limit=2)), 2)
 
 
 if __name__ == "__main__":

@@ -9112,13 +9112,15 @@ first phase. **No image has been built with it.**
   Center): each is a third party's program that sends what it reads to its
   vendor.
 
-**Phase 2 (not done).** Settings > Privacy & security > AI agents (the
-same three levels, the call record, connect buttons that write each
-agent's MCP configuration); the agents in the Software Center (Claude
-Code, Gemini CLI, Codex CLI; they come from npm or their vendors'
-installers, which the Software Center cannot install yet); the Control
-Plane setting `agents.conf`; the shell's polkit prompt marking requests
-that come from an agent.
+**Phase 2 (partly done, 2026-12-09).** Done: Settings > Privacy &
+security > AI agents (the three levels, what agents asked for lately
+from the call record, newest first, and Turn off now); the agents in
+Boswas Store (Claude Code, Gemini CLI, Codex, their makers' installers in
+Boswas Terminal, then Connect, ADR-0084); polkit prompts that say an AI
+agent asks, for operations as well as root commands, with `by=agent` in
+the sysops log (ADR-0088). Not done: a taskbar indicator while an agent
+works, with the same off switch (the shell is Rust, and this round had
+no Rust toolchain); the Control Plane setting `agents.conf`.
 
 **Verification.** Verified: the CLI suite, 92 (15 new: the access and the
 policy, the protocol over a stream, the tools at each level, what is
@@ -9596,4 +9598,14 @@ except the two refused, with Control Center's defaults, the agent message
 and the annotations), the policy check, the refusals and the `by=agent`
 marking. **Not yet:** the dialog seen on the laptop; that needs the package
 installed.
+
+**The AI agents page (also 2026-12-09).** The page now lists the last
+eight requests from the person's own record (time, what was asked
+for, with the operation or the command, and how it ended), read on the
+worker thread with the level. It also has Turn off now, shown while
+agents have read or admin access, which runs `boswas agents off` as the
+person. The connector reads the choice again at every call, so agents
+stop at their next request. Tested in Control Center's suite (871,
+offscreen): newest first, unreadable lines skipped, the switch run as the
+person and never through pkexec.
 
