@@ -209,8 +209,21 @@ class SafetyTest(unittest.TestCase):
         from boswas_sysops.cli import AGENT_REFUSED
         agent = {a.get("id"): a for a in ET.parse(PACKAGE / "data" / "com.boswas.agent.policy").getroot()
                  .findall("action") if a.get("id").startswith(AGENT_POLKIT_PREFIX)}
-        self.assertEqual(set(agent), {AGENT_POLKIT_PREFIX + n for n in OPERATIONS if n not in AGENT_REFUSED})
+        from boswas_sysops.cli import AGENT_OPERATIONS
+        self.assertEqual(set(agent), {AGENT_POLKIT_PREFIX + n for n in OPERATIONS if n not in AGENT_REFUSED}
+                         | {AGENT_POLKIT_PREFIX + n for n in AGENT_OPERATIONS})
         self.assertEqual(AGENT_REFUSED, {"recovery-key-show", "realm-join"})
+        # Plans (ADR-0097): approving asks every time and shows the plan; showing and cancelling need nothing.
+        plan_defaults = {"plan-approve": "auth_admin", "plan-status": "yes", "plan-cancel": "yes"}
+        self.assertEqual(set(AGENT_OPERATIONS), set(plan_defaults))
+        self.assertFalse(set(AGENT_OPERATIONS) & set(OPERATIONS), "agent-sysops only")
+        for name, default in plan_defaults.items():
+            action = agent[AGENT_POLKIT_PREFIX + name]
+            defaults = action.find("defaults")
+            self.assertEqual((defaults.findtext("allow_any"), defaults.findtext("allow_inactive"),
+                              defaults.findtext("allow_active")), ("no", "no", default), name)
+            self.assertEqual(AGENT_OPERATIONS[name].read_only, default == "yes", name)
+            self.assertIn("$(command_line)", action.findtext("message"))
         for name in set(OPERATIONS) - AGENT_REFUSED:
             action = agent[AGENT_POLKIT_PREFIX + name]
             defaults = action.find("defaults")

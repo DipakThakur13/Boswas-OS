@@ -258,6 +258,8 @@ def cmd_agents(args) -> int:
     """`boswas agents [status|off|read|admin]`: what AI agents may do here (ADR-0078)."""
     if args.level != "status":
         agents.choose(os.environ, args.level)
+    if args.level == "off":
+        agents.cancel_plan()
     access = agents.access(os.environ)
     lines = [_LEVEL_WORDS[access.level]]
     if access.level != access.chosen:

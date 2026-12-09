@@ -29,6 +29,9 @@ override_dh_auto_install:
 	install -D -m 0755 bin/agent-root $(PKG)/usr/libexec/boswas/agent-root
 	install -D -m 0755 bin/agent-sysops $(PKG)/usr/libexec/boswas/agent-sysops
 	install -D -m 0644 data/com.boswas.agent.policy $(PKG)/usr/share/polkit-1/actions/com.boswas.agent.policy
+	# Plans an agent asks the person to approve once (ADR-0097): the rule and its check (run as polkitd)
+	install -D -m 0755 bin/agent-plan-check $(PKG)/usr/libexec/boswas/agent-plan-check
+	install -D -m 0644 data/50-boswas-agent-plan.rules $(PKG)/usr/share/polkit-1/rules.d/50-boswas-agent-plan.rules
 	install -D -m 0644 data/agents.conf $(PKG)/etc/boswas/agents.conf
 	install -D -m 0644 data/flatpak-remotes/flathub.flatpakrepo \
 		$(PKG)/usr/share/boswas/sysops/flatpak-remotes/flathub.flatpakrepo

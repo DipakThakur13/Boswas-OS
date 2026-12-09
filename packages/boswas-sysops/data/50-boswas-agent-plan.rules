@@ -1,0 +1,24 @@
+// Boswas OS (ADR-0097): an AI agent's request through agent-sysops passes without a password when it is an unused
+// step of the plan the person approved with their password (plan-approve), before the plan expires. Each step
+// passes once; agent-plan-check (as the polkitd user) decides and marks it used. Anything else is left to the
+// action's own defaults: the password dialog.
+polkit.addRule(function (action, subject) {
+    var prefix = "com.boswas.agent.sysops.";
+    if (action.id.indexOf(prefix) !== 0 || action.id === prefix + "plan-approve") {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (!subject.local || !subject.active) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var program = action.lookup("program");
+    var line = action.lookup("command_line");
+    if (program !== "/usr/libexec/boswas/agent-sysops" || !line) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    try {
+        polkit.spawn(["/usr/libexec/boswas/agent-plan-check", String(subject.user), String(line)]);
+    } catch (error) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    return polkit.Result.YES;
+});

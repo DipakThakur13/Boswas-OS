@@ -263,6 +263,48 @@ class ToolsTest(Case):
         self.assertIn("boswas agents admin", text)
         self.assertEqual(self.started, [])
 
+    def test_a_plan_is_approved_with_one_dialog_that_lists_every_step(self):
+        agents.choose(self.environ, "read")
+        failed, _ = self.call("approve_plan", {"steps": [{"operation": "apt-clean"}], "reason": "tidy"})
+        self.assertTrue(failed, "admin only")
+        agents.choose(self.environ, "admin")
+        self.answer = (0, '{"event": "result", "code": "OK"}\n', "")
+        failed, _ = self.call("approve_plan", {"minutes": 15, "reason": "set up the build", "steps": [
+            {"operation": "apt-install", "arguments": ["cmake", "glslc"]}, {"operation": "apt-clean"}]})
+        self.assertFalse(failed)
+        self.assertEqual(self.started[-1], [mcp.PKEXEC, mcp.SYSOPS, "plan-approve", "--minutes=15",
+                                            "apt-install", "cmake", "glslc", ";", "apt-clean"])
+        refused = [
+            {"steps": [{"operation": "apt-clean"}]},                                          # no reason
+            {"reason": "x", "steps": []},
+            {"reason": "x", "steps": [{"operation": "apt-clean"}] * 21},
+            {"reason": "x", "minutes": 61, "steps": [{"operation": "apt-clean"}]},
+            {"reason": "x", "minutes": True, "steps": [{"operation": "apt-clean"}]},
+            {"reason": "x", "steps": [{"operation": "recovery-key-show"}]},
+            {"reason": "x", "steps": [{"operation": "plan-cancel"}]},
+            {"reason": "x", "steps": [{"operation": "apt-install", "arguments": ["two words"]}]},
+            {"reason": "x", "steps": [{"operation": "apt-install", "arguments": ["a;b"]}]},
+            {"reason": "x", "steps": ["apt-clean"]},
+        ]
+        before = len(self.started)
+        for arguments in refused:
+            failed, _ = self.call("approve_plan", arguments)
+            self.assertTrue(failed, arguments)
+        self.assertEqual(len(self.started), before, "nothing refused reaches pkexec")
+
+    def test_turning_agents_off_cancels_a_plan_only_where_one_was_ever_approved(self):
+        started = []
+        helper = Path(self.tmp.name) / "agent-sysops"
+        helper.write_text("#!/bin/sh\n")
+        helper.chmod(0o755)
+        plan_dir = Path(self.tmp.name) / "agent-plans"
+        run = lambda argv: started.append(argv) or 0  # noqa: E731
+        self.assertFalse(agents.cancel_plan(str(helper), run, str(plan_dir)))
+        plan_dir.mkdir()
+        self.assertTrue(agents.cancel_plan(str(helper), run, str(plan_dir)))
+        self.assertEqual(started, [["/usr/bin/pkexec", str(helper), "plan-cancel"]])
+        self.assertFalse(agents.cancel_plan(str(Path(self.tmp.name) / "missing"), run, str(plan_dir)))
+
     def test_admin_operations_go_through_pkexec_and_sysops(self):
         agents.choose(self.environ, "admin")
         self.answer = (0, '{"event": "result", "code": "OK"}\n', "")

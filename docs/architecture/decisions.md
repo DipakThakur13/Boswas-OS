@@ -9994,3 +9994,60 @@ private desktop is running / Click to turn AI agents off"; clicking it,
 with a stand-in `boswas` that only recorded its arguments (so the session's
 real agent access stayed on), ran `agents off` then `desktop stop`. **Not
 yet:** the mark in a real session, which needs the next image.
+
+
+## ADR-0097 Approve plans, not commands: one password for an agent's plan
+
+The last part of phase 1 of the plan for AI agents (2026-12-09, the owner:
+"do the plan approval part").
+
+**Problem.** An agent that needs several admin changes for one task (install
+build tools, install a configuration file, restart nothing) asks for the
+password once per change. People learn to type it without reading.
+
+**Decision.** The agent asks once for the whole plan, and the person reads
+it once.
+- `agent-sysops plan-approve [--minutes=N] STEP [; STEP]...`, where a step
+  is an operation and its arguments. It always asks for the password
+  (`auth_admin`), and the dialog shows the whole command line, which is
+  the whole plan. It is refused unless the device policy lets agents
+  change the system. 1 to 20 steps; no plan operation, no
+  `recovery-key-show` or `realm-join`; no argument with a space, `;` or a
+  control character (pkexec joins arguments with spaces, so a step must
+  mean one thing). N is 1 to 60, default 30.
+- The plan is kept in `/run/boswas/agent-plans/<uid>.json` (0700 folder,
+  0600 file, owned by polkitd). Each step is stored as the exact command
+  line pkexec will report, `/usr/libexec/boswas/agent-sysops OPERATION
+  ARG...`. A new plan replaces the last; the folder goes at shutdown.
+- The polkit rule `/usr/share/polkit-1/rules.d/50-boswas-agent-plan.rules`
+  applies only to `com.boswas.agent.sysops.*`, never to `plan-approve`
+  itself, nor to agent-root's commands, nor to Settings' own actions. For
+  a local, active subject whose program is agent-sysops, it runs
+  `/usr/libexec/boswas/agent-plan-check USER COMMAND_LINE` (as polkitd).
+  The check passes only for an unused step of that user's unexpired plan
+  that `plan-approve` wrote, never through a link. It marks the step used
+  under a lock, so every step runs once. Everything else falls back to the
+  action's defaults: the password dialog.
+- `plan-status` and `plan-cancel` need no password and work whatever the
+  device policy says. `boswas agents off`, and so the taskbar's agent mark
+  (ADR-0096), cancels the plan.
+- The connector has a new tool, `approve_plan` (admin access: steps,
+  minutes, reason). The agent then calls `admin_operation` for each step
+  exactly as listed. The guide and `AGENTS.md` say so.
+
+**What this trusts.** The agent runs as the person, so it cannot write the
+plan folder. It cannot make or widen a plan without the dialog, or reuse a
+step. A step runs the same checked operation it would have run with a
+password: approval removes only the prompt, never a check.
+
+**Tested.** 12 plan tests (parsing and every refusal; approving and the
+modes; each step once; only the exact line, the person's own plan, before
+expiry; replacement; files not written by approve; links; status and
+cancel; agent-sysops only, and cancel despite the device policy; the
+rule's conditions). The policy test covers the new actions. Connector
+tests: the approve_plan argv, ten refusals that never reach pkexec, and
+cancelling on agents off. Totals: 226 sysops and 135 CLI tests pass, and
+the static checks pass. **Not yet:** polkit itself running the rule. Installing the rule on
+the live session through the agent was stopped by the session's permission
+settings (an agent installing a rule that lets agents skip the password);
+the owner runs it, or it is tested in the next image.

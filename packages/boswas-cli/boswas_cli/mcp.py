@@ -96,6 +96,8 @@ may do here: {level}. {root}
 - Prefer admin_operation: apt-install / apt-remove PACKAGE..., apt-upgrade, apt-refresh, journal-read,
   install-file SOURCE DESTINATION [--mode=0644] (a file you wrote in the home folder, to /etc, /usr/local or
   /opt; its result's "undo" id is undone with restore-file ID), and the others listed in the tool.
+- Several changes for one task: approve_plan with all the steps and a reason; the person types the password once,
+  then call admin_operation for each step exactly as listed (each passes once, until the plan expires).
 - run_root_command only when no operation does it; the person sees the whole command.
 - Never ask for passwords or recovery keys; never try to get root another way (sudo with a typed password, a
   setuid program). Accounts, sudo, polkit, APT's sources and keys, SSH, the boot and /etc/boswas are not yours to
@@ -156,6 +158,19 @@ TOOLS = {
                         _schema({"operation": {"type": "string"},
                                  "arguments": {"type": "array", "items": {"type": "string"}, "maxItems": 50}},
                                 ("operation",))),
+    "approve_plan": ("admin", "Ask the person to approve a plan of admin_operation steps with one password: the "
+                     "dialog shows every step. Then call admin_operation for each step with exactly the operation and "
+                     "arguments listed: each passes once without the password until the plan expires (minutes, "
+                     "default 30, at most 60). Anything else still asks. No argument may contain a space or ';'. "
+                     "admin_operation plan-status shows what is left; plan-cancel ends it.",
+                     _schema({"steps": {"type": "array", "minItems": 1, "maxItems": 20,
+                                        "items": {"type": "object", "properties": {
+                                            "operation": {"type": "string"},
+                                            "arguments": {"type": "array", "items": {"type": "string"},
+                                                          "maxItems": 50}},
+                                            "required": ["operation"]}},
+                              "minutes": {"type": "integer", "minimum": 1, "maximum": 60},
+                              "reason": {"type": "string"}}, ("steps", "reason"))),
     "run_root_command": ("admin", "Run a command as root (no shell: a program and its arguments). The person "
                          "sees the whole command and must enter the administrator's password every time. Use "
                          "only when no admin_operation does it; say why in 'reason'.",
@@ -366,19 +381,31 @@ class Connector:
         return f"Settings was opened at {page}."
 
     def tool_admin_operation(self, args: dict) -> str:
-        operation = _clean_text(args.get("operation"), 41)
-        if not OPERATION_RE.match(operation):
-            raise ToolError("not an operation name")
-        if operation in SECRET_OPERATIONS:
-            raise ToolError(f"{operation} hands over or takes a secret; the person does it in Settings.")
-        arguments = args.get("arguments", [])
-        if not isinstance(arguments, list) or len(arguments) > 50:
-            raise ToolError("arguments is a list of at most 50 texts")
-        arguments = [_clean_text(a, 512) for a in arguments]
-        if any("\n" in a for a in arguments) or SECRET_ARGUMENTS & set(arguments):
-            raise ToolError("an argument is not allowed")
+        operation, arguments = _operation(args)
         code, out, err = self.run([PKEXEC, SYSOPS, operation, *arguments], 3600)
         return _pkexec_outcome("The operation", code, out, err)
+
+    def tool_approve_plan(self, args: dict) -> str:
+        steps = args.get("steps")
+        if not isinstance(steps, list) or not 1 <= len(steps) <= 20:
+            raise ToolError("steps is a list of 1 to 20 steps, each {operation, arguments}")
+        if not _clean_text(args.get("reason", ""), 500).strip():
+            raise ToolError("say why in 'reason'")
+        minutes = args.get("minutes", 30)
+        if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= 60:
+            raise ToolError("minutes is from 1 to 60")
+        argv = [PKEXEC, SYSOPS, "plan-approve", f"--minutes={minutes}"]
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict):
+                raise ToolError("each step is {operation, arguments}")
+            operation, arguments = _operation(step)
+            if operation.startswith("plan-"):
+                raise ToolError("a plan cannot hold plan operations")
+            if any(not a or any(c.isspace() or c == ";" for c in a) for a in arguments):
+                raise ToolError(f"step {index + 1}: no argument may be empty or contain a space or ';'")
+            argv += ([";"] if index else []) + [operation, *arguments]
+        code, out, err = self.run(argv, 600)
+        return _pkexec_outcome("Approving the plan", code, out, err)
 
     def tool_run_root_command(self, args: dict) -> str:
         access = agents.access(self.environ, self.policy_path)
@@ -484,6 +511,22 @@ def _entry(path: str) -> dict | None:
             key, value = line.split("=", 1)
             keys.setdefault(key.strip(), value.strip())
     return keys
+
+
+def _operation(args: dict) -> tuple[str, list[str]]:
+    """An operation of agent-sysops and its arguments, as admin_operation and approve_plan take them."""
+    operation = _clean_text(args.get("operation"), 41)
+    if not OPERATION_RE.match(operation):
+        raise ToolError("not an operation name")
+    if operation in SECRET_OPERATIONS:
+        raise ToolError(f"{operation} hands over or takes a secret; the person does it in Settings.")
+    arguments = args.get("arguments", [])
+    if not isinstance(arguments, list) or len(arguments) > 50:
+        raise ToolError("arguments is a list of at most 50 texts")
+    arguments = [_clean_text(a, 512) for a in arguments]
+    if any("\n" in a for a in arguments) or SECRET_ARGUMENTS & set(arguments):
+        raise ToolError("an argument is not allowed")
+    return operation, arguments
 
 
 def _pkexec_outcome(what: str, code: int, out: str, err: str) -> str:

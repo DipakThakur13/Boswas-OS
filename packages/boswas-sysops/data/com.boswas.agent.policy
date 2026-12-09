@@ -344,4 +344,41 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">switch-user</annotate>
   </action>
+
+  <!-- Plans (ADR-0097): approved once with the password; the plan is the command line shown. -->
+  <action id="com.boswas.agent.sysops.plan-approve">
+    <description>Approve an AI agent's plan</description>
+    <message>An AI agent asks you to approve a plan. Each step below then runs once without your password, until the plan expires; anything else still asks: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">plan-approve</annotate>
+  </action>
+
+  <action id="com.boswas.agent.sysops.plan-status">
+    <description>Show the AI agent's approved plan</description>
+    <message>An AI agent asks to see its approved plan: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">plan-status</annotate>
+  </action>
+
+  <action id="com.boswas.agent.sysops.plan-cancel">
+    <description>Cancel the AI agent's approved plan</description>
+    <message>An AI agent asks to cancel its approved plan: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">plan-cancel</annotate>
+  </action>
 </policyconfig>

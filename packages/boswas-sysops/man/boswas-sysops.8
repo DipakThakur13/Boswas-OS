@@ -38,6 +38,25 @@ command line. agent-sysops refuses every operation when
 does not say AGENTS="allow", and always refuses recovery-key-show and
 realm-join, which show or take a secret; it reads no secret on standard
 input.
+.PP
+Plans (ADR-0097), through agent-sysops only:
+.B plan-approve
+[\fB\-\-minutes=\fIN\fR] \fIoperation\fR [\fIargument\fR...] [\fB;\fR \fIoperation\fR [\fIargument\fR...]]...
+asks for the administrator's password every time; the dialog shows the
+whole plan. It is kept in \fI/run/boswas/agent\-plans/uid.json\fR (root's
+and polkitd's) for N minutes (default 30, at most 60). The rule
+\fI/usr/share/polkit\-1/rules.d/50\-boswas\-agent\-plan.rules\fR then lets
+each step through without the password once, when
+\fI/usr/libexec/boswas/agent\-plan\-check\fR (run by polkit as polkitd)
+finds its exact command line unused in the caller's plan. Up to 20 steps;
+no argument may contain a space or ';'; no plan operation, recovery\-key\-show
+or realm\-join may be a step.
+.B plan-status
+shows the plan and
+.B plan-cancel
+ends it, without a password;
+.B boswas agents off
+cancels it.
 .SH OPERATIONS
 .TP
 .B apt-refresh

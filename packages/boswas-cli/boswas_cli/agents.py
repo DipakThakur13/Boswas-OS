@@ -128,3 +128,22 @@ def choose(environ, level: str) -> str:
             pass
         raise
     return path
+
+
+AGENT_SYSOPS = "/usr/libexec/boswas/agent-sysops"
+PLAN_DIR = "/run/boswas/agent-plans"
+
+
+def cancel_plan(helper: str = AGENT_SYSOPS, run=None, plan_dir: str = PLAN_DIR) -> bool:
+    """Ends the plan an agent had approved (ADR-0097); no password is asked. Nothing is started where no plan was
+    ever approved since start-up (the folder is made by the first one)."""
+    if not os.access(helper, os.X_OK) or not os.path.isdir(plan_dir):
+        return False
+    import subprocess
+    run = run or (lambda argv: subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                              stderr=subprocess.DEVNULL, timeout=20, check=False).returncode)
+    try:
+        return run(["/usr/bin/pkexec", helper, "plan-cancel"]) == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+

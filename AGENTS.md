@@ -92,5 +92,7 @@ test to match your machine.
 - To try a desktop program, use your own invisible desktop: `boswas desktop start`, `boswas desktop run --
   PROGRAM`, then `tree --json` (elements with their actions and places), `press PATH`, `click X Y`,
   `type TEXT`, `key COMBO`, `screenshot`, and `stop`. It never shows or touches the person's screen.
+- Several admin changes for one task: ask once with the connector's approve_plan (every step listed, with a
+  reason), then call admin_operation for each step exactly as listed.
 - `boswas dev doctor --json` says what is installed; `boswas dev setup PRESET` installs a language's tools.
 - In a live session, everything outside a pushed git commit is lost at reboot.

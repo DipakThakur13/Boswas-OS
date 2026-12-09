@@ -15,7 +15,7 @@ import os
 import sys
 from dataclasses import dataclass
 
-from . import agentpolicy, android, apt, audit, files, disk, firmware, flatpak, maintenance, realm, switchuser
+from . import agentpolicy, android, apt, audit, files, disk, firmware, flatpak, maintenance, plans, realm, switchuser
 from .context import CancelRequest, Context, stdin_secret, watch_stdin
 from .protocol import EXIT_CODES, Emitter, SysopsError
 from .rootfs import Root
@@ -104,6 +104,17 @@ OPERATIONS = {
 # What an AI agent may not ask for through agent-sysops (ADR-0088), whatever it is allowed: operations that show
 # or take a secret (the disk's recovery key, an account's password). What an agent reads goes to its vendor.
 AGENT_REFUSED = frozenset({"recovery-key-show", "realm-join"})
+# Plans (ADR-0097): only through agent-sysops. Approving asks for the password every time and shows the plan;
+# its steps then pass polkit once each (50-boswas-agent-plan.rules). Showing and cancelling need no password.
+AGENT_OPERATIONS = {
+    "plan-approve": Operation(lambda ctx, args: plans.approve(ctx, args, set(OPERATIONS) - AGENT_REFUSED), False,
+                              False, "Approve an AI agent's plan",
+                              "Authentication is required to approve an AI agent's plan."),
+    "plan-status": Operation(plans.status, False, True, "Show the AI agent's approved plan",
+                             "Authentication is required to show the AI agent's approved plan."),
+    "plan-cancel": Operation(plans.cancel, False, True, "Cancel the AI agent's approved plan",
+                             "Authentication is required to cancel the AI agent's approved plan."),
+}
 # Operations that handle disk keys: an unexpected error is reported without its text.
 KEY_OPERATIONS = frozenset({"tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show"})
 
@@ -135,7 +146,8 @@ def main(argv: list[str] | None = None, *, ctx: Context | None = None, euid: int
         ctx = Context(Root("/"), Runner(), emitter, CancelRequest(), uid, os.uname().release,
                       secret=None if agent else stdin_secret(source))
     by = "agent" if agent else ""
-    if agent:
+    operations = {**OPERATIONS, **AGENT_OPERATIONS} if agent else OPERATIONS
+    if agent and not (argv and argv[0] in ("plan-status", "plan-cancel")):
         refusal = ""
         if not agentpolicy.agents_may_change(agents_policy or agentpolicy.POLICY_FILE):
             refusal = "This device's policy does not let AI agents change the system (/etc/boswas/agents.conf)."
@@ -146,14 +158,14 @@ def main(argv: list[str] | None = None, *, ctx: Context | None = None, euid: int
             emitter.result(False, "NOT_ALLOWED", refusal)
             audit.record(ctx.root, uid, name, [], "NOT_ALLOWED", by=by)
             return EXIT_CODES["NOT_ALLOWED"]
-    if not argv or argv[0] not in OPERATIONS:
+    if not argv or argv[0] not in operations:
         name = argv[0] if argv else ""
         emitter.result(False, "INVALID_ARGUMENT", f"Unknown operation {name[:60]!r}.",
-                       {"operations": sorted(OPERATIONS)})
+                       {"operations": sorted(operations)})
         audit.record(ctx.root, uid, name[:60] or "-", [], "INVALID_ARGUMENT", by=by)
         return EXIT_CODES["INVALID_ARGUMENT"]
     name, args = argv[0], argv[1:]
-    operation = OPERATIONS[name]
+    operation = operations[name]
     ctx.cancellable = operation.cancellable
     emitter.start(name, operation.cancellable)
     if operation.cancellable and stdin is not False:
