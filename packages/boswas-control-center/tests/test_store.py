@@ -69,6 +69,24 @@ class SearchRankTest(unittest.TestCase):
                          ["a", "b", "aa"])
 
 
+class DescriptionTest(unittest.TestCase):
+    """apt-cache show wraps descriptions at about 72 characters; the card showed every one of those breaks."""
+
+    SHOW = ("Package: vlc\nVersion: 3.0.24\nDescription: multimedia player and streamer\n"
+            " VLC is the VideoLAN project's media player.\n It plays MPEG, MPEG-2, MPEG-4,\n DivX and more.\n .\n"
+            " Features:\n   - streaming\n   - transcoding\n .\n VLC can also be used as a server.\n")
+
+    def test_wrapped_lines_are_joined_and_paragraphs_kept(self):
+        text = software.parse_apt_show(self.SHOW)["Description"]
+        self.assertEqual(text, "VLC is the VideoLAN project's media player. It plays MPEG, MPEG-2, MPEG-4, DivX and "
+                               "more.\n\nFeatures:\n- streaming\n- transcoding\n\nVLC can also be used as a server.")
+        self.assertEqual(software.parse_apt_show(self.SHOW)["Summary"], "multimedia player and streamer")
+
+    def test_controls_are_removed(self):
+        text = software.parse_apt_show("Package: x\nDescription: s\n evil\x1b[31m text\n")["Description"]
+        self.assertEqual(text, "evil text")
+
+
 class OwnEntriesTest(unittest.TestCase):
     def test_every_entry_that_opens_control_center_is_own(self):
         for path in DATA.glob("*.desktop"):

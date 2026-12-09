@@ -212,8 +212,7 @@ def parse_apt_show(text: object) -> dict[str, str]:
             continue
         if raw[0].isspace():
             if key in ("Description", "Description-en"):
-                line = raw.strip()
-                description.append("" if line == "." else line)
+                description.append(raw)
             continue
         key, _, value = raw.partition(":")
         key = key.strip()
@@ -223,10 +222,41 @@ def parse_apt_show(text: object) -> dict[str, str]:
         elif key in SHOW_FIELDS and key not in fields:
             fields[key] = vm.one_line(value, 300)
     summary = vm.one_line(description[0], 200) if description else ""
-    long = vm.sanitize("\n".join(description[1:])).strip()[:3000]
     fields["Summary"] = summary
-    fields["Description"] = long
+    fields["Description"] = description_text(description[1:])[:3000]
     return fields
+
+
+def description_text(lines: list[str]) -> str:
+    """A Debian long description as text to show (Debian Policy 5.6.13).
+
+    A line that starts with one space continues its paragraph, which APT wrapped at about 72 characters: such
+    lines are joined, so the card wraps them at its own width instead of breaking them twice. " ." separates
+    paragraphs; a line that starts with two spaces (a list, an example) is kept as it is.
+    """
+    blocks: list[str] = []
+    paragraph: list[str] = []
+
+    def flush() -> None:
+        if paragraph:
+            blocks.append(" ".join(paragraph))
+            paragraph.clear()
+
+    for raw in lines:
+        text = vm.sanitize(raw).rstrip()
+        if text.strip() == ".":
+            flush()
+            blocks.append("")
+        elif text.startswith("  "):
+            flush()
+            blocks.append(text.strip())
+        elif text.strip():
+            paragraph.append(text.strip())
+    flush()
+    out = "\n".join(blocks)
+    while "\n\n\n" in out:
+        out = out.replace("\n\n\n", "\n\n")
+    return out.strip()
 
 
 def size_text(fields: dict[str, str]) -> str:
