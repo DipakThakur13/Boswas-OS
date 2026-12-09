@@ -23,6 +23,21 @@ Each operation has its own polkit action
 operations are allowed for the active local session; every operation that
 changes the system needs an administrator. Remote and inactive sessions are
 refused.
+.PP
+For an AI agent, the Boswas Agent Connector
+.RB ( "boswas mcp" )
+starts the same operations as
+.B pkexec /usr/libexec/boswas/agent-sysops
+.IR operation .
+Each then has an action of its own,
+.BI com.boswas.agent.sysops. operation
+(\fI/usr/share/polkit-1/actions/com.boswas.agent.policy\fR), with the same
+defaults, whose password dialog says that an AI agent asks and shows the
+command line. agent-sysops refuses every operation when
+.I /etc/boswas/agents.conf
+does not say AGENTS="allow", and always refuses recovery-key-show and
+realm-join, which show or take a secret; it reads no secret on standard
+input.
 .SH OPERATIONS
 .TP
 .B apt-refresh
@@ -169,8 +184,8 @@ not supported on this system
 Device policy: local packages, Flatpak remotes, Android runtime.
 .TP
 .I /var/log/boswas/sysops.log
-One line per invocation: time, requesting user ID, operation, arguments,
-result code.
+One line per invocation: time, requesting user ID, \fBby=agent\fR when started
+as agent-sysops, operation, arguments, result code.
 .TP
 .I /usr/share/boswas/sysops/flatpak-remotes/
 Flatpak remotes approved by Boswas.

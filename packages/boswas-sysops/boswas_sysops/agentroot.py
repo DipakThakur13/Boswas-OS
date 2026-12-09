@@ -22,15 +22,14 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
 import time
 
 from . import audit
+from .agentpolicy import POLICY_FILE, policy_allows  # noqa: F401  (agent-root's check)
 
-POLICY_FILE = "/etc/boswas/agents.conf"
 SEARCH_PATH = ("/usr/sbin", "/usr/bin", "/sbin", "/bin")
 ENVIRONMENT = {"PATH": ":".join(SEARCH_PATH), "LANG": "C.UTF-8", "HOME": "/root", "TERM": "dumb",
                "DEBIAN_FRONTEND": "noninteractive"}
@@ -38,24 +37,6 @@ MAX_ARGS, MAX_ARG = 64, 4096
 OUTPUT_MAX = 256 * 1024
 TIMEOUT = 30 * 60
 EXIT_USAGE, EXIT_DENIED, EXIT_NOT_ROOT = 64, 77, 77
-_LINE = re.compile(r'^\s*([A-Z_]+)\s*=\s*"?([A-Za-z]*)"?\s*(#.*)?$')
-
-
-def policy_allows(path: str = POLICY_FILE) -> bool:
-    """AGENTS and ROOT_COMMANDS are both "allow"; a missing file allows (as shipped), an unreadable one does not."""
-    values = {"AGENTS": "allow", "ROOT_COMMANDS": "allow"}
-    try:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read(64 * 1024)
-    except FileNotFoundError:
-        return True
-    except OSError:
-        return False
-    for line in text.splitlines():
-        match = _LINE.match(line)
-        if match and match.group(1) in values:
-            values[match.group(1)] = match.group(2).lower()
-    return values["AGENTS"] == "allow" and values["ROOT_COMMANDS"] == "allow"
 
 
 def resolve(program: str, exists=os.access) -> str | None:

@@ -26,7 +26,7 @@ from boswas_sysops.cli import OPERATIONS  # noqa: E402
 PACKAGE = Path(__file__).resolve().parents[1]
 CODE = sorted((PACKAGE / "boswas_sysops").glob("*.py"))
 SCRIPT = PACKAGE / "bin" / "sysops"
-SCRIPTS = [SCRIPT, PACKAGE / "bin" / "disk-encryption", PACKAGE / "bin" / "agent-root"]
+SCRIPTS = [SCRIPT, PACKAGE / "bin" / "disk-encryption", PACKAGE / "bin" / "agent-root", PACKAGE / "bin" / "agent-sysops"]
 ALL = CODE + SCRIPTS
 TESTS = sorted((PACKAGE / "tests").glob("*.py"))
 DATA = [PACKAGE / "data" / "com.boswas.sysops.policy", PACKAGE / "data" / "apps.conf",
@@ -190,14 +190,41 @@ class SafetyTest(unittest.TestCase):
         # Its polkit action: the administrator every time, nothing for remote or inactive sessions.
         import xml.etree.ElementTree as ET
         policy = ET.parse(PACKAGE / "data" / "com.boswas.agent.policy").getroot()
-        actions = policy.findall("action")
-        self.assertEqual([a.get("id") for a in actions], ["com.boswas.agent.root-command"])
+        actions = [a for a in policy.findall("action") if a.get("id") == "com.boswas.agent.root-command"]
+        self.assertEqual(len(actions), 1)
         defaults = actions[0].find("defaults")
         self.assertEqual((defaults.findtext("allow_any"), defaults.findtext("allow_inactive"),
                           defaults.findtext("allow_active")), ("no", "no", "auth_admin"))
         annotations = {a.get("key"): a.text for a in actions[0].findall("annotate")}
         self.assertEqual(annotations, {"org.freedesktop.policykit.exec.path": "/usr/libexec/boswas/agent-root"})
         self.assertIn("$(command_line)", actions[0].findtext("message"), "the prompt shows the command")
+
+    def test_agent_actions_match_the_operations(self):
+        # ADR-0088: each operation an AI agent may ask for has an action of its own for agent-sysops, with the
+        # defaults of Control Center's, a prompt that says an AI agent asks and shows the command line; none for
+        # the operations that show or take a secret.
+        from boswas_sysops import AGENT_HELPER_PATH, AGENT_POLKIT_PREFIX
+        from boswas_sysops.cli import AGENT_REFUSED
+        agent = {a.get("id"): a for a in ET.parse(PACKAGE / "data" / "com.boswas.agent.policy").getroot()
+                 .findall("action") if a.get("id").startswith(AGENT_POLKIT_PREFIX)}
+        self.assertEqual(set(agent), {AGENT_POLKIT_PREFIX + n for n in OPERATIONS if n not in AGENT_REFUSED})
+        self.assertEqual(AGENT_REFUSED, {"recovery-key-show", "realm-join"})
+        for name in set(OPERATIONS) - AGENT_REFUSED:
+            action = agent[AGENT_POLKIT_PREFIX + name]
+            defaults = action.find("defaults")
+            self.assertEqual((defaults.findtext("allow_any"), defaults.findtext("allow_inactive"),
+                              defaults.findtext("allow_active")), ("no", "no", CONTRACT_OPERATIONS[name]), name)
+            annotations = {a.get("key"): a.text for a in action.findall("annotate")}
+            self.assertEqual(annotations, {"org.freedesktop.policykit.exec.path": AGENT_HELPER_PATH,
+                                           "org.freedesktop.policykit.exec.argv1": name})
+            message = action.findtext("message")
+            self.assertTrue(message.startswith("An AI agent asks to "), name)
+            self.assertIn("$(command_line)", message)
+        program = (PACKAGE / "bin" / "agent-sysops").read_text(encoding="utf-8")
+        self.assertTrue(program.startswith("#!/usr/bin/python3 -IB\n"))
+        self.assertIn("main(agent=True)", program)
+        rules = (PACKAGE / "debian" / "rules").read_text(encoding="utf-8")
+        self.assertIn(f"bin/agent-sysops $(PKG){AGENT_HELPER_PATH}", rules)
 
     def test_runner_checks_every_command(self):
         source = (PACKAGE / "boswas_sysops" / "runner.py").read_text(encoding="utf-8")

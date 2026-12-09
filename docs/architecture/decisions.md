@@ -9561,3 +9561,39 @@ run in a scratch root removes both grants and leaves none
 (`tests/static/live_session_user.sh` with `BOSWAS_LIVE_REPORT=root`; the
 check fails without the change). **Not yet:** an ISO built and booted with
 it.
+
+## ADR-0088 An AI agent's requests say so in the password dialog
+
+ADR-0078 phase 2, first part. 2026-12-09, the owner: "start with closing
+passwordless sudo and phase 2".
+
+**Problem.** The Boswas Agent Connector's `admin_operation` ran
+`pkexec /usr/libexec/boswas/sysops <operation>`, the same as Control
+Center. The password dialog was the same too ("Authentication is required
+to install software"), so the person could not tell an agent's request
+from one they had just made themselves. The sysops log could not tell
+them apart afterwards either.
+
+**Decision.**
+- A second entry point, `/usr/libexec/boswas/agent-sysops`, runs the same
+  code (`boswas_sysops.cli.main(agent=True)`). pkexec picks the action by
+  exec.path and argv1, so the agent's requests get actions of their own,
+  `com.boswas.agent.sysops.<operation>` (in `com.boswas.agent.policy`).
+  These have the same defaults as Control Center's, a message "An AI
+  agent asks to …: $(command_line)", and the full command line, so the
+  packages are shown.
+- The connector uses only agent-sysops. As root, agent-sysops checks
+  `/etc/boswas/agents.conf` again (`AGENTS="allow"`; the person's own
+  `agents.json` is theirs to change). It refuses `recovery-key-show` and
+  `realm-join` whatever the policy says (the connector already refused
+  them), and it reads nothing secret from standard input.
+- `/var/log/boswas/sysops.log` marks these lines `by=agent`.
+- The policy reader moved to `boswas_sysops/agentpolicy.py`, so the
+  operations still never import agent-root's code.
+
+**Tested.** Unit tests cover the generated actions (one per operation
+except the two refused, with Control Center's defaults, the agent message
+and the annotations), the policy check, the refusals and the `by=agent`
+marking. **Not yet:** the dialog seen on the laptop; that needs the package
+installed.
+

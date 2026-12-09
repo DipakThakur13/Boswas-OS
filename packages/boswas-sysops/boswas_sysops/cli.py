@@ -15,7 +15,7 @@ import os
 import sys
 from dataclasses import dataclass
 
-from . import android, apt, audit, disk, firmware, flatpak, maintenance, realm, switchuser
+from . import agentpolicy, android, apt, audit, disk, firmware, flatpak, maintenance, realm, switchuser
 from .context import CancelRequest, Context, stdin_secret, watch_stdin
 from .protocol import EXIT_CODES, Emitter, SysopsError
 from .rootfs import Root
@@ -93,6 +93,9 @@ OPERATIONS = {
     "switch-user": Operation(switchuser.switch_user, False, True, "Switch to another person's account",
                              "Authentication is required to show the sign-in screen for another person."),
 }
+# What an AI agent may not ask for through agent-sysops (ADR-0088), whatever it is allowed: operations that show
+# or take a secret (the disk's recovery key, an account's password). What an agent reads goes to its vendor.
+AGENT_REFUSED = frozenset({"recovery-key-show", "realm-join"})
 # Operations that handle disk keys: an unexpected error is reported without its text.
 KEY_OPERATIONS = frozenset({"tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show"})
 
@@ -103,7 +106,9 @@ def requesting_uid(environ) -> int | None:
 
 
 def main(argv: list[str] | None = None, *, ctx: Context | None = None, euid: int | None = None,
-         environ=None, stdin=None, stdout=None) -> int:
+         environ=None, stdin=None, stdout=None, agent: bool = False, agents_policy: str | None = None) -> int:
+    """Run one operation. ``agent``: started as agent-sysops, for an AI agent (ADR-0088): the device policy must
+    allow agents to change the system, AGENT_REFUSED is refused, no secret is read, and the record says so."""
     argv = list(sys.argv[1:] if argv is None else argv)
     environ = os.environ if environ is None else environ
     emitter = ctx.emit if ctx is not None else Emitter(stdout or sys.stdout)
@@ -120,12 +125,24 @@ def main(argv: list[str] | None = None, *, ctx: Context | None = None, euid: int
         os.umask(0o022)
         source = stdin if stdin not in (None, False) else sys.stdin.buffer
         ctx = Context(Root("/"), Runner(), emitter, CancelRequest(), uid, os.uname().release,
-                      secret=stdin_secret(source))
+                      secret=None if agent else stdin_secret(source))
+    by = "agent" if agent else ""
+    if agent:
+        refusal = ""
+        if not agentpolicy.agents_may_change(agents_policy or agentpolicy.POLICY_FILE):
+            refusal = "This device's policy does not let AI agents change the system (/etc/boswas/agents.conf)."
+        elif argv and argv[0] in AGENT_REFUSED:
+            refusal = f"{argv[0]} shows or takes a secret; the person does it in Settings."
+        if refusal:
+            name = argv[0][:60] if argv else "-"
+            emitter.result(False, "NOT_ALLOWED", refusal)
+            audit.record(ctx.root, uid, name, [], "NOT_ALLOWED", by=by)
+            return EXIT_CODES["NOT_ALLOWED"]
     if not argv or argv[0] not in OPERATIONS:
         name = argv[0] if argv else ""
         emitter.result(False, "INVALID_ARGUMENT", f"Unknown operation {name[:60]!r}.",
                        {"operations": sorted(OPERATIONS)})
-        audit.record(ctx.root, uid, name[:60] or "-", [], "INVALID_ARGUMENT")
+        audit.record(ctx.root, uid, name[:60] or "-", [], "INVALID_ARGUMENT", by=by)
         return EXIT_CODES["INVALID_ARGUMENT"]
     name, args = argv[0], argv[1:]
     operation = OPERATIONS[name]
@@ -146,5 +163,5 @@ def main(argv: list[str] | None = None, *, ctx: Context | None = None, euid: int
         emitter.result(False, "FAILED", f"Unexpected error in boswas-sysops ({type(exc).__name__}).",
                        {} if name in KEY_OPERATIONS else {"detail": str(exc)[:500]})
     finally:
-        audit.record(ctx.root, uid, name, [a for a in args if isinstance(a, str)], code)
+        audit.record(ctx.root, uid, name, [a for a in args if isinstance(a, str)], code, by=by)
     return EXIT_CODES[code]

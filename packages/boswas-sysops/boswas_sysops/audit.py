@@ -23,10 +23,13 @@ def _adm_gid() -> int | None:
         return None
 
 
-def record(root, uid: int | None, operation: str, args: list[str], code: str, now: float | None = None) -> bool:
+def record(root, uid: int | None, operation: str, args: list[str], code: str, now: float | None = None,
+           by: str = "") -> bool:
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now if now is not None else time.time()))
     safe_args = [a[:300] for a in args[:60]]
-    line = f"{stamp} uid={uid if uid is not None else '-'} op={operation} args={json.dumps(safe_args)} code={code}\n"
+    via = f" by={by}" if by else ""         # "agent": asked for by an AI agent (agent-sysops)
+    line = (f"{stamp} uid={uid if uid is not None else '-'}{via} op={operation} args={json.dumps(safe_args)}"
+            f" code={code}\n")
     gid = _adm_gid()
     try:
         directory = root(LOG_DIR)

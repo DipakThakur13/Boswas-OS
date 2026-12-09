@@ -15,7 +15,8 @@ as the person who started the agent, with their rights, and gives the agent type
     open_settings      open a page of Boswas Control Center
   admin (the person chose admin and the device policy allows it):
     admin_operation    one of boswas-sysops' operations (software, updates, Android, domains, disk
-                       protection...), through pkexec: the administrator's password is asked
+                       protection...), through agent-sysops and pkexec: the administrator's password is
+                       asked in a dialog that says an AI agent asks (ADR-0088)
     run_root_command   a command as root through agent-root and pkexec: the password is asked every time
                        and the prompt shows the whole command; refused where the policy says ROOT_COMMANDS=deny
 
@@ -39,7 +40,8 @@ from . import __version__, agents, checks, hwreport, identity
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 PKEXEC = "/usr/bin/pkexec"
-SYSOPS = "/usr/libexec/boswas/sysops"
+# boswas-sysops for an AI agent: polkit actions of their own, whose dialog says that an AI agent asks (ADR-0088).
+SYSOPS = "/usr/libexec/boswas/agent-sysops"
 AGENT_ROOT = "/usr/libexec/boswas/agent-root"
 CONTROL_CENTER = "/usr/bin/boswas-control-center"
 GIO = "/usr/bin/gio"

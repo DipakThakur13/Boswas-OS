@@ -1,0 +1,12 @@
+#!/usr/bin/python3 -IB
+"""boswas-sysops for an AI agent: the same operations, under polkit actions of their own whose password dialog says
+that an AI agent asks (ADR-0088). Started only as `pkexec /usr/libexec/boswas/agent-sysops <operation>` by
+`boswas mcp`; see boswas-sysops(8)."""
+
+import sys
+
+sys.path.insert(0, "/usr/lib/boswas/python")
+
+from boswas_sysops.cli import main  # noqa: E402
+
+sys.exit(main(agent=True))

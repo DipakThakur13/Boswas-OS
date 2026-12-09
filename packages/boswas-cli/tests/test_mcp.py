@@ -174,6 +174,7 @@ class ToolsTest(Case):
         failed, text = self.call("admin_operation", {"operation": "apt-install", "arguments": ["htop"]})
         self.assertFalse(failed)
         self.assertEqual(self.started[-1], [mcp.PKEXEC, mcp.SYSOPS, "apt-install", "htop"])
+        self.assertEqual(mcp.SYSOPS, "/usr/libexec/boswas/agent-sysops")   # the dialog says an AI agent asks
         self.assertIn('"code": "OK"', text)
         self.answer = (126, "", "")
         failed, text = self.call("admin_operation", {"operation": "apt-upgrade"})

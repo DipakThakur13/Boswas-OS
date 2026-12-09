@@ -19,5 +19,9 @@ SCHEMA = "boswas-sysops/1"
 # The installed helper: pkexec selects the polkit action by this path and the
 # first argument (the operation).
 HELPER_PATH = "/usr/libexec/boswas/sysops"
+# The same operations for an AI agent (`boswas mcp`, ADR-0088): a path of its own, so that pkexec picks actions of
+# their own (com.boswas.agent.sysops.<operation>) whose password dialog says that an AI agent asks.
+AGENT_HELPER_PATH = "/usr/libexec/boswas/agent-sysops"
 
 POLKIT_PREFIX = "com.boswas.sysops."
+AGENT_POLKIT_PREFIX = "com.boswas.agent.sysops."

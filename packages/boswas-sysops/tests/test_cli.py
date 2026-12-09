@@ -174,6 +174,38 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(log_path)).st_mode), 0o750)
         h.close()
 
+    def test_agent_sysops_is_marked_checked_against_the_policy_and_refuses_secrets(self):
+        # ADR-0088: started as agent-sysops for an AI agent.
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            policy = Path(directory) / "agents.conf"
+            h = Harness()
+
+            def agent(*argv):
+                h.ctx.emit = Emitter(io.StringIO())
+                return cli.main(list(argv), ctx=h.ctx, euid=0, environ=ENV, stdin=False, agent=True,
+                                agents_policy=str(policy))
+            self.assertEqual(agent("apt-clean"), 0)                       # no policy file: as shipped, allowed
+            self.assertEqual(agent("recovery-key-show"), EXIT_CODES["NOT_ALLOWED"])
+            self.assertEqual(agent("realm-join", "example.com"), EXIT_CODES["NOT_ALLOWED"])
+            policy.write_text('AGENTS="read"\n')
+            self.assertEqual(agent("apt-clean"), EXIT_CODES["NOT_ALLOWED"])
+            policy.write_text('AGENTS="allow"\nROOT_COMMANDS="deny"\n')   # root commands only, not operations
+            self.assertEqual(agent("apt-clean"), 0)
+            policy.chmod(0)
+            if os.geteuid() != 0:                                         # unreadable: nothing
+                self.assertEqual(agent("apt-clean"), EXIT_CODES["NOT_ALLOWED"])
+            lines = Path(h.path(audit.LOG_FILE)).read_text(encoding="utf-8").splitlines()
+            self.assertTrue(all(" by=agent op=" in line for line in lines), lines)
+            self.assertIn("op=recovery-key-show args=[] code=NOT_ALLOWED", lines[1])
+            self.assertIn("op=apt-clean args=[] code=NOT_ALLOWED", lines[3])
+            h.close()
+        # Control Center's own calls are not marked.
+        h = Harness()
+        run(h, "apt-clean")
+        self.assertNotIn("by=", Path(h.path(audit.LOG_FILE)).read_text(encoding="utf-8"))
+        h.close()
+
     def test_log_lines_cannot_be_forged(self):
         h = Harness()
         audit.record(h.root, 1000, "apt-install", ["x\n2026-01-01T00:00:00Z uid=0 op=fake"], "OK")

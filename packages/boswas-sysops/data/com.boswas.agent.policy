@@ -2,13 +2,22 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <!--
-  Boswas OS: a command as root that an AI agent asked for (ADR-0078).
+  Boswas OS: what an AI agent asks for as administrator (ADR-0078, ADR-0088).
 
   pkexec picks this action for /usr/libexec/boswas/agent-root. The prompt
   shows the whole command line; the administrator's password is asked every
   time (auth_admin: never kept, so one approval never lets the next command
   through). Remote and inactive sessions get nothing. The helper checks the
   device policy (/etc/boswas/agents.conf ROOT_COMMANDS) again as root.
+
+  com.boswas.agent.sysops.<operation>: boswas-sysops' operations asked for by
+  an AI agent, started as /usr/libexec/boswas/agent-sysops <operation>. The
+  same defaults as com.boswas.sysops.<operation> (Control Center's), but the
+  password dialog says that an AI agent asks, and shows the command line
+  (the packages, for instance). Not for operations that show or take a
+  secret (recovery-key-show, realm-join): agent-sysops refuses them as well.
+  Generated from boswas_sysops/cli.py OPERATIONS; tests/test_policy_safety.py
+  keeps them in step.
 -->
 <policyconfig>
   <vendor>Boswas OS</vendor>
@@ -23,5 +32,280 @@
       <allow_active>auth_admin</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-root</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.apt-refresh">
+    <description>Refresh the list of available software and updates, for an AI agent</description>
+    <message>An AI agent asks to refresh the list of available software and updates: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">apt-refresh</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.apt-upgrade">
+    <description>Install software updates, for an AI agent</description>
+    <message>An AI agent asks to install software updates: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">apt-upgrade</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.apt-install">
+    <description>Install software from the configured repositories, for an AI agent</description>
+    <message>An AI agent asks to install software from the configured repositories: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">apt-install</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.apt-remove">
+    <description>Remove installed software, for an AI agent</description>
+    <message>An AI agent asks to remove installed software: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">apt-remove</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.apt-install-local">
+    <description>Install a software package from a local file, for an AI agent</description>
+    <message>An AI agent asks to install a software package from a local file: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">apt-install-local</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.apt-clean">
+    <description>Remove downloaded software package files, for an AI agent</description>
+    <message>An AI agent asks to remove downloaded software package files: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">apt-clean</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.journal-vacuum">
+    <description>Reduce the size of the system journal, for an AI agent</description>
+    <message>An AI agent asks to reduce the size of the system journal: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">journal-vacuum</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.firmware-report">
+    <description>Report missing hardware firmware, for an AI agent</description>
+    <message>An AI agent asks to report missing hardware firmware: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">firmware-report</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.flatpak-remote-enable">
+    <description>Enable an approved Flatpak remote, for an AI agent</description>
+    <message>An AI agent asks to enable an approved Flatpak remote: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">flatpak-remote-enable</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.flatpak-remote-disable">
+    <description>Disable a Flatpak remote, for an AI agent</description>
+    <message>An AI agent asks to disable a Flatpak remote: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">flatpak-remote-disable</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.android-runtime-install">
+    <description>Install the Android runtime, for an AI agent</description>
+    <message>An AI agent asks to install the Android runtime: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">android-runtime-install</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.android-runtime-remove">
+    <description>Remove the Android runtime, for an AI agent</description>
+    <message>An AI agent asks to remove the Android runtime: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">android-runtime-remove</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.android-init">
+    <description>Download and set up the Android system, for an AI agent</description>
+    <message>An AI agent asks to download and set up the Android system: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">android-init</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.android-update">
+    <description>Update the Android system, for an AI agent</description>
+    <message>An AI agent asks to update the Android system: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">android-update</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.android-repair">
+    <description>Repair the Android runtime, for an AI agent</description>
+    <message>An AI agent asks to repair the Android runtime: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">android-repair</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.android-service">
+    <description>Start or stop the Android runtime, for an AI agent</description>
+    <message>An AI agent asks to start or stop the Android runtime: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">android-service</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.realm-discover">
+    <description>Find a work or school domain, for an AI agent</description>
+    <message>An AI agent asks to find a work or school domain: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">realm-discover</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.realm-status">
+    <description>Check this device's work or school domain, for an AI agent</description>
+    <message>An AI agent asks to check this device's work or school domain: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">realm-status</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.realm-leave">
+    <description>Remove this device from its work or school domain, for an AI agent</description>
+    <message>An AI agent asks to remove this device from its work or school domain: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">realm-leave</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.realm-permit">
+    <description>Choose who of the domain may sign in to this device, for an AI agent</description>
+    <message>An AI agent asks to choose who of the domain may sign in to this device: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">realm-permit</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.tpm-status">
+    <description>Check the encryption of this device's disk, for an AI agent</description>
+    <message>An AI agent asks to check the encryption of this device's disk: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">tpm-status</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.tpm-enroll">
+    <description>Let the TPM unlock this device's disk, for an AI agent</description>
+    <message>An AI agent asks to let the TPM unlock this device's disk: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">tpm-enroll</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.tpm-reseal">
+    <description>Seal the disk's TPM protector to the current start-up, for an AI agent</description>
+    <message>An AI agent asks to seal the disk's TPM protector to the current start-up: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">tpm-reseal</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.recovery-key-rotate">
+    <description>Replace the recovery key of this device's disk, for an AI agent</description>
+    <message>An AI agent asks to replace the recovery key of this device's disk: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">recovery-key-rotate</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.switch-user">
+    <description>Switch to another person's account, for an AI agent</description>
+    <message>An AI agent asks to switch to another person's account: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">switch-user</annotate>
   </action>
 </policyconfig>
