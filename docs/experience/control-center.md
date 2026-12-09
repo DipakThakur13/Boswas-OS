@@ -36,6 +36,11 @@ test keeps it so.
   interrupted safely finishes first).
 - **One window per session.** Starting the program again brings the
   running window forward and shows the place the new command line names.
+- **When the window closes by itself**, what Control Center said last is
+  in the journal: `journalctl --user -b -t com.boswas.ControlCenter`, and
+  for a crash also `journalctl -k -b | grep -i segfault` (the toolkit sends
+  standard error and Python's fault handler there, ADR-0074). Nothing
+  leaves the device.
 - **The look** is the toolkit's Boswas glass (ADR-0057): the desktop
   background, blurred and tinted, behind the window, the pane and the
   cards as glass on it. Lists of applications (Installed apps, the
@@ -179,7 +184,7 @@ the user's layer of the compositor's settings; both are described under
 |------|---------------|---------|
 | Installed apps | Every application with where it comes from, its version and size where known; search, a filter by source and a sort order. Each is removed the way it was installed: a Debian package through the system helper, the user's Flatpak application, an AppImage (its file and menu entry), a Windows application in the Compatibility Manager. Packages of Boswas OS, Flatpak applications installed for every user and entries of unknown origin have no Uninstall, and the row says why | Desktop entries, `dpkg-query -S` and `-W`, `flatpak list`, `~/Applications`, the session agent; sysops `apt-remove`, `flatpak uninstall --user`, `userfiles.py`, `boswas-compat-manager` |
 | Web apps | Websites as applications of their own (ADR-0067): twelve suggestions (Outlook, Teams, Word, Excel, PowerPoint and OneDrive on the web, Gmail, Google Docs, Google Meet, Zoho Mail, Zoho Workplace and others) or an address of your own, installed only when you click Install; each gets its own window, entry in Start and on the taskbar, and its own Chromium profile with its own sign-in. **Uninstall** removes the entry and the profile. Only `https` addresses of a host name | `userfiles.py` writes `~/.local/share/applications/com.boswas.WebApp.ID.desktop` (`chromium --app=URL --user-data-dir=... --class=...`) and removes it with `~/.local/share/boswas/web-apps/ID` |
-| Software Center | Installed applications (start with `gio launch`); Debian packages (install, remove), Flatpak applications for the user, AppImages; install from a file, routed by its content (`.deb` → sysops `apt-install-local` with an "origin not verified" warning, Windows program → `boswas-compat-manager --install FILE`, APK → the Android page, AppImage → AppImages) | `apt-cache search/show/policy`, `flatpak remotes/list/search`; sysops `apt-install`, `apt-remove`, `flatpak-remote-enable` |
+| Software Center | Installed applications (start with `gio launch`; Control Center's own entries are not listed); Debian packages (install, remove), Flatpak applications for the user, AppImages; install from a file, routed by its content (`.deb` → sysops `apt-install-local` with an "origin not verified" warning, Windows program → `boswas-compat-manager --install FILE`, APK → the Android page, AppImage → AppImages). The lists keep at least 340 px beside their detail card; in a narrower window the card goes below the list at its full width and a click scrolls to it. A package search shows the name searched for first, then names that start with it, then names with it as a part (`python3-vlc`). Flatpak says when no remote is enabled, and when nothing is found because no catalogue of the enabled remotes is on the device yet (flatpak downloads it only while online). An operation that needs an administrator says why it could not start (no password prompt, polkit unreachable, not allowed, cancelled), and Install and Remove are disabled without the authorization tool (ADR-0074) | `apt-cache search/show/policy`, `flatpak remotes/list/search`; sysops `apt-install`, `apt-remove`, `flatpak-remote-enable` |
 | Default apps | The application for each of eight kinds of file and link. Without a choice the system's defaults apply, which `boswas-apps` ships (ADR-0054: pictures in Photos, PDF in Document Viewer, text in Text Editor, music and videos in Media Player, folders in Files, the web in Firefox ESR, and so on); the shell opens files by the same files | `~/.config/mimeapps.list`; read with `/etc/xdg` and `/usr/share/applications/mimeapps.list` |
 | Startup | Applications that start at sign-in: on or off, add, remove one the user added | `~/.config/autostart` |
 | Optional features | Codecs, printing, a PDF printer, 7-Zip, Chinese, Japanese and Korean fonts, colour emoji, fonts for office documents, Flatpak, developer tools; and Firefox in each language whose locale is generated on this device. Install and Remove | `dpkg-query -W`, `locale -a`; sysops `apt-install`, `apt-remove` |
@@ -467,8 +472,8 @@ Assumptions where the contract leaves details open:
 
 ## Tests
 
-`packages/boswas-control-center/tests` (791 tests, 6 skipped, on the
-merged tree of round 8):
+`packages/boswas-control-center/tests` (848 tests, 6 skipped, after
+ADR-0074):
 
 - the categories and pages, deep links, the moved sections and search,
   and the readers of the pages added with the categories: device name,
@@ -521,6 +526,12 @@ merged tree of round 8):
   domain rule and the kept CA certificate (`test_netprofiles.py`); the
   realm-join password not kept after the job, PKCS#11 modules registered
   by their resolved path. 826 tests pass on the merged tree (6 skipped).
+- the Software Center after the owner's report (ADR-0074,
+  `test_store.py`): the lists at 800, 1000 and 1400 pixels, the search
+  order, Flatpak without a remote or a catalogue, Install from File's
+  messages, Control Center's own entries, pkexec's reasons and a missing
+  authorization tool, failure texts and package descriptions. 848 tests
+  pass on the merged tree (6 skipped).
 
 **Not verified:** no page has run against a real system service: the
 build environment has no NetworkManager, BlueZ, sound server,

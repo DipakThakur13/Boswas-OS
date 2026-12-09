@@ -88,7 +88,12 @@ if __name__ == "__main__":
 
 `fluent.run` creates the QApplication with the desktop file name, lets only
 one instance run, applies the theme, handles Ctrl+C and returns the exit
-code. A later start of the program raises the window that was active last
+code. It first calls `fluent.diagnostics.keep(app_id)`: the desktop starts
+applications with standard error on /dev/null, so a traceback, a fatal
+message of Qt or a crash would leave no trace; then standard error goes to
+the journal under the application's ID (`journalctl --user -b -t
+com.boswas.Notes`) and Python's fault handler writes the stack of every
+thread there on SIGSEGV, SIGABRT, SIGBUS, SIGFPE and SIGILL (ADR-0074). A later start of the program raises the window that was active last
 and calls its `handle_arguments(list[str])`, if it has that method. Connect
 long-lived signals such as `fluent.manager().changed` to methods of your
 widgets, not to lambdas: Qt drops a connection to a method when the widget
@@ -404,6 +409,7 @@ colour names; `clear_glass_cache()`.
 | `fluent.Worker(parent=None, max_threads=4)` | `submit(fn, *args, on_done=None, on_error=None, key=None, **kwargs)`, `busy(key)`, `pending()`, `wait(timeout)`, `discard(task_id)`, `shutdown()` |
 | `fluent.run_in_thread(fn, on_done=None, on_error=None)` | One call on a shared Worker |
 | `fluent.notify(summary, body="", *, app_name=None, icon="", timeout_ms=-1, replaces_id=0, desktop_entry=None) -> int` | org.freedesktop.Notifications through `notifications` (below); returns the ID, 0 (and does nothing) without a service or when the call cannot be made with the right types. The body is sent as plain text (markup escaped); waits at most 3 s |
+| `fluent.diagnostics` | `keep(identifier, *, path=JOURNAL_STREAM, fd=2) -> bool`: when `fd` is /dev/null or closed and journald answers on `/run/systemd/journal/stdout`, `fd` becomes a journal stream with that identifier (priority warning; as `systemd-cat` opens one) and the fault handler writes there; a terminal, file or pipe is left alone; never raises. `stderr_discarded(fd=2)`, `journal_stream(identifier, path, priority)`. Nothing leaves the device (ADR-0074) |
 | `fluent.notifications` | `Notify` and `CloseNotification` with exactly the specification's types (`susssasa{sv}i`), which a zbus or GLib service such as the shell's requires and plain QtDBus calls do not give. `proxy(bus=None, parent=None)`: the service's interface on a connection of its own (`CONNECTION`, or `bus`), typed by declaring the interface locally first; raises `NotificationError` when it cannot be typed. `notify(interface, *, app_name, summary, body="", icon="", replaces_id=0, actions=(), hints=None, timeout_ms=-1) -> int` (actions: key, label pairs, at most 16; hints: `str`, `bool`, `int` or `urgency_byte(level)`, the urgency as a D-Bus byte, `None` where this PySide cannot build one; raises `NotificationError` when nothing was shown); `close(interface, id)`. Every call waits at most `TIMEOUT_MS` (3 s); subscribe to `ActionInvoked` on `interface.connection()`. Tests: `tests/notification_service.py` is a strict stand-in service |
 | `fluent.open_url(url)`, `fluent.open_path(path)` | Through the desktop portal, else `xdg-open` with one argument. `open_url` takes `http`, `https`, `mailto` only. Return whether the request was handed over |
 | `fluent.config_dir(app_id)`, `state_dir`, `cache_dir`, `data_dir`, `runtime_dir()` | The XDG directories of an application (created, mode 0700) |

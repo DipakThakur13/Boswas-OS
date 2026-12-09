@@ -439,9 +439,12 @@ blend uses such loads at the edges of an image, so a Qt program can end
 with SIGSEGV there that it never meets on a computer (Files did on the
 round-8 image; the toolkit's glass is padded against it since ADR-0073).
 Repeat such a crash with KVM before calling it a bug of the program.
-`-cpu max,-avx2`, or `QT_NO_CPU_FEATURE=avx2` in the session (Qt reads
-names separated by spaces, not commas), would avoid it; neither is set
-yet.
+Without KVM, give QEMU `-cpu max,-avx2,-vaes`: with only `-avx2` every Qt
+program ends with SIGILL, because Qt's string hash still runs a VAES
+instruction (`vinserti128`) when the processor offers VAES. The
+environment variable `QT_NO_CPU_FEATURE` does not help: Qt 6.8.2 on x86
+ignores it, whatever the separator (ADR-0074). The boot test still gives
+TCG `-cpu max`.
 
 **Scenario `tpm`** (device encryption, ADR-0070 and ADR-0072), part of
 `./test.sh --install-test`, or alone:

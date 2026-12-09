@@ -81,6 +81,16 @@ the merged tree (3b308d6) the desktop workspace passed 773 Rust tests
 (11 ignored), the Qt toolkit 193, Control Center 827, the applications
 2,362, the CLI 72, sysops 195, compat 132 and the static stage 97 checks.
 
+**The Software Center that closes on an action (2026-12-09, ADR-0074).**
+The owner reported that the Store closes when an action is taken on a
+real computer. On Debian 13's own Qt, PySide6 and Wayland, with the
+round-8 image's compositor, shell, packages and real APT data, every tab
+and action, four scales and about 2,300 random steps never closed the
+window, so the cause is still unknown. The desktop discarded the
+applications' standard error, so such a failure left no trace: the Qt
+applications now write it, with Python's fault handler, to the journal.
+Nine faults found on the way are fixed (below).
+
 Verification status of the native desktop
 ([docs/architecture/verification.md](docs/architecture/verification.md)):
 
@@ -110,6 +120,31 @@ Verification status of the native desktop
   with real devices; screen sharing through the portal.
 
 ### Fixed
+- **The Software Center** ([ADR-0074](docs/architecture/decisions.md#adr-0074-the-software-center-that-closes-on-an-action-reproduced-on-debian-13s-stack-crash-evidence-kept-in-the-journal-narrow-lists-and-clear-messages)):
+  - A failing Qt application left no trace: the shell starts applications
+    with standard error on /dev/null. `fluent.run` now turns it into a
+    journal stream under the application's ID, with Python's fault
+    handler (`journalctl --user -b -t com.boswas.ControlCenter`).
+  - Changing a copy of a toolkit icon ended the program with SIGSEGV
+    (PySide6 deleted the engine `clone()` returned); clones are kept
+    until Qt deletes them.
+  - The Installed and Linux Packages lists were about 100 pixels wide in
+    an 800-pixel window ("F…"); the detail card goes below the list when
+    both do not fit.
+  - A package search showed the package searched for late or not at all
+    ("sl", "vlc"); exact names come first.
+  - Flatpak said "No Flatpak application matches" with no remote, or
+    with no catalogue downloaded yet; it says which now.
+  - An operation that needs an administrator said "cancelled or denied"
+    whatever happened; it names the reason, and Install and Remove are
+    disabled without the authorization tool.
+  - Failure texts said their advice twice and showed APT's progress lines.
+  - "Device encryption" was listed in the Store and its Open switched the
+    window to another page; Install from File kept the previous file's
+    error; package descriptions broke lines twice.
+  - ADR-0073's suggested `QT_NO_CPU_FEATURE` guard does nothing in Qt
+    6.8.2 on x86 and was not added; boot tests without KVM can use
+    `-cpu max,-avx2,-vaes`.
 - **What the image's boots found, after them** ([ADR-0073](docs/architecture/decisions.md#adr-0073-what-the-images-boots-found-fixed-typed-notification-calls-glass-inside-its-buffer-this-machines-graphics-drivers-in-the-initramfs-no-live-packages-one-notification-server));
   in the tree, not yet booted in an image:
   - Files ended with SIGSEGV on start on the image: QEMU without KVM

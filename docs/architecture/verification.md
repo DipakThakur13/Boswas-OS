@@ -745,6 +745,39 @@ Also in ADR-0073: the compositor's `version` answer names its renderer
 clipboard end-to-end tests wait for what they can see instead of fixed
 times (they had failed under load).
 
+## The Software Center (ADR-0074)
+
+After round 8, 2026-12-09: the owner's report that the Software Center
+closes on an action, on a real computer. **Not reproduced.** The runs, on
+Debian 13's own Qt 6.8.2, PySide6 6.8.2.1, Python 3.13 and qt6-wayland in
+a chroot, with the round-8 image's compositor, shell and Control Center
+and real APT data, are listed in ADR-0074: every tab and action, the real
+`boswas-sysops` installing and removing packages through a pkexec
+stand-in, scales 1 to 2, six random-input runs of about 2,300 steps under
+gdb, valgrind on the Installed tab, and `qemu-x86_64 -cpu max` before and
+after the fixes. No crash, abort, exception or freeze over one second.
+
+| Suite, on the merged tree | Result |
+|---------------------------|--------|
+| Control Center (PySide6 6.12) | 848 (6 skipped) |
+| Qt toolkit (`desktop/ui/qt`, PySide6 6.12) | 198 |
+| `boswas-apps` | not completed on the merged tree (stopped part way) |
+| Static stage (`tests/static/test_sources.sh`) | not run on the merged tree; 97 PASS on the fixes' branch, run by their author |
+
+On its branch the fixes' author also ran Control Center (848) and the
+toolkit (198) with PySide6 6.8.2.1, and Control Center with Debian 13's
+PySide6 in the chroot (all passed but five tests that read repository
+files the chroot's copy did not have). Each new test was checked to fail
+on the old code: the icon engine's in a child process (signal 11), the
+journal stream's against a stand-in journald, the Store's on an offscreen
+window of 800, 1000 and 1400 pixels.
+
+**Not verified:** a real computer or a full-system VM; the owner's own
+cause; Flatpak online; Orca in the Store; touchpad scrolling; several
+monitors. The next time the window closes, `journalctl --user -b -t
+com.boswas.ControlCenter` and `journalctl -k -b | grep -i segfault` on
+that computer say why.
+
 ## Booted in a virtual machine
 
 After the boot failure of 2026-11-16 the built packages were booted, and

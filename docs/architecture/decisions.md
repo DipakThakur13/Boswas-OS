@@ -8304,7 +8304,7 @@ are those of this emulated machine.
 | `systemctl is-system-running` on the live system | First ISO "degraded" (the disk-encryption unit, fixed above); final ISO "running" | |
 | `boswas status` on the live system | Passed: 11 pass and 1 warning (AppArmor profiles load only once installed); as root 13 pass and the same warning | |
 | `boswas hwreport` on the live system | Passed: UEFI, Secure Boot on, TPM 2.0 through `tpm_crb`, `bochs-drm` drawing with pixman, NVMe, virtio-net, deep sleep; as root, no missing firmware | |
-| Files | **Failed**: crashes on start every time (SIGSEGV in `boswas_fluent/paint.py:125`, `painter.drawPixmap` in `paint.glass`, called from `files/window.py:45`), under Wayland with Qt 6.8.2 and PySide6 6.8.2.1; not offscreen. A retry meant to turn Qt's SIMD paths off crashed too, but its `QT_NO_CPU_FEATURE` list was separated by commas, which Qt 6.8.2 does not read, so nothing was turned off (ADR-0073). Calculator and Control Center do not crash | |
+| Files | **Failed**: crashes on start every time (SIGSEGV in `boswas_fluent/paint.py:125`, `painter.drawPixmap` in `paint.glass`, called from `files/window.py:45`), under Wayland with Qt 6.8.2 and PySide6 6.8.2.1; not offscreen. A retry meant to turn Qt's SIMD paths off crashed too, but its `QT_NO_CPU_FEATURE` list was separated by commas, which Qt 6.8.2 does not read, so nothing was turned off (ADR-0073; ADR-0074 found that Qt 6.8.2 ignores the variable on x86 with any separator). Calculator and Control Center do not crash | |
 | Offline installation on NVMe with LUKS2 (first ISO) | **Failed**: no recovery key, debconf out of step, the system could not boot (fixed above); the disk was repaired from the live system to go on | |
 | Offline installation (final ISO) | Passed | 68 min from GRUB to power-off: about 25 min copying, and two regenerations of a 142 MB initramfs of about 10 min each (smaller since ADR-0073; not yet timed) |
 | The installer's recovery-key note | Passed: the 48-digit key and its ID (5A1C454E); "No" showed the key again, "Yes" went on; the installer's logs were saved; disk-protect's log records only the key ID | |
@@ -8637,7 +8637,10 @@ seventh in the build log: `xfce4-notifyd` on the image.
   by spaces) when `systemd-detect-virt --vm` says `qemu`, which protects
   every Qt program under emulation; or the boot tests run with KVM, or
   with `-cpu max,-avx2` (`tests/boot/qemu_boot_test.py` gives TCG
-  `-cpu max`).
+  `-cpu max`). *(Changed by ADR-0074: `QT_NO_CPU_FEATURE` does
+  nothing in Qt 6.8.2 on x86, whatever the separator, and `-cpu
+  max,-avx2` ends every Qt program with SIGILL; `-cpu max,-avx2,-vaes`
+  works.)*
 - live-build could remove the live packages itself if
   `config/live-build` had a `live.list.chroot_live`.
 
@@ -8686,3 +8689,164 @@ program crashes the same way under emulation (then: `QT_NO_CPU_FEATURE`
 in `boswas-session` under QEMU, or KVM for the boot tests), a computer's
 display has no driver in its installed initramfs, or the owner decides
 about the microcode.
+
+## ADR-0074 The Software Center that "closes on an action": reproduced on Debian 13's stack, crash evidence kept in the journal, narrow lists and clear messages
+
+Changes ADR-0039 (`fluent.run` sends standard error to the journal when
+the desktop discarded it; the icon engine keeps its clones alive),
+ADR-0049's Software Center page (lists in narrow windows, search order,
+Flatpak, authorization and failure texts) and ADR-0073 (the
+`QT_NO_CPU_FEATURE` way out it named does not exist). After round 8,
+2026-12-09.
+
+**Context.** The owner reported that the Software Center (the taskbar's
+Store, `boswas-control-center --page applications`) closes when an action
+is taken, on a real computer. Which action was not known. The shell starts
+every application with standard error on /dev/null
+(`boswas-shell/src/apps.rs`, `spawn()`) and the image has no core-dump
+collector, so a Python traceback, a fatal message of Qt ("The Wayland
+connection broke", a protocol error) or a segfault left no trace on the
+device.
+
+**What was tried.** A Debian 13 chroot with Debian's own Qt
+6.8.2+dfsg-9+deb13u2, python3-pyside6 6.8.2.1-4, Python 3.13.5,
+qt6-wayland 6.8.2-4, at-spi2-core, flatpak and polkit, real APT lists,
+the dpkg database (1,641 packages) and desktop entries of the round-8
+image, and that image's own compositor, shell and Control Center (ISO
+`ab99d65f…`, from d119d32); the fixed code mounted over it for the runs
+after. Control Center ran as an unprivileged user on a session bus with
+the image's accessibility settings, driven by real Wayland input through
+the compositor's control socket, under Python's fault handler, exception
+hooks and a one-second freeze watchdog, some runs under gdb or valgrind.
+A pkexec stand-in handed operations to the real `boswas-sysops`, which
+installed and removed real packages. Every tab and action was tried
+(Installed with Open for every application, Check for Updates; Linux
+Packages search, Install, Cancel, Remove, repeated presses during a job;
+authorization denied, polkit unreachable, pkexec missing; no network;
+Flatpak with and without a remote; AppImages; Install from File with
+broken, Windows, Android, AppImage and Debian files; Settings › Installed
+apps with a real Uninstall; five quick restarts, F5, rapid tab switches,
+resizing from 560 to 1400 pixels, scheme and accent changes while open),
+at scales 1, 1.25, 1.5 and 2; six random-input runs of about 2,300 steps
+under gdb; and the Installed and Linux flows plus every tab offscreen
+under `qemu-x86_64 -cpu max`, at d119d32 and after the fixes. **The
+window never closed**: no crash, abort, Wayland error, exception or
+freeze. The owner's cause is still unknown.
+
+**Decision.**
+
+- **What an application says when it fails reaches the journal**
+  (`desktop/ui/qt/boswas_fluent/diagnostics.py`; `fluent.run` calls
+  `keep(app_id)` first). When standard error is /dev/null or closed and
+  journald answers on `/run/systemd/journal/stdout`, standard error
+  becomes a journal stream with the application's ID as identifier
+  (priority warning, as `systemd-cat` opens one), and Python's fault
+  handler writes the stack of every thread there on SIGSEGV, SIGABRT,
+  SIGBUS, SIGFPE and SIGILL. A terminal, file or pipe is left alone;
+  without a journal nothing changes. Read with `journalctl --user -b -t
+  com.boswas.ControlCenter`, and `journalctl -k -b | grep -i segfault`
+  for the kernel's line.
+- **A changed copy of a toolkit icon no longer crashes the program.**
+  PySide6 (6.8.2.1 and 6.12) does not hand the engine that a Python
+  `QIconEngine.clone()` returns over to Qt: Python deletes it when the
+  call returns, and the icon then draws through a dangling pointer
+  (SIGSEGV). Qt calls `clone()` when a copy of an icon is changed
+  (`addPixmap`, `addFile`, `setIsMask`). `icons.SvgIconEngine` keeps its
+  clones until Qt has deleted them (`shiboken6.isValid`). No path of the
+  Store was found that calls it (a probe stayed silent in every run); it
+  is a defect of the shared toolkit.
+- **Readable lists in narrow windows** (`ui/listdetail.py`, `ListDetail`).
+  The Installed and Linux Packages tabs had detail cards of a fixed 300
+  and 330 pixels, so at an 800-pixel window the lists got 122 and 96
+  pixels and every name read "F…". The list now keeps at least 340
+  pixels beside the card; when both do not fit, the card goes below at
+  the list's full width and a click scrolls to it. Measured lists (before
+  → after): 122/96 → 436/436 at 800 pixels, 322/296 → 636/636 at 1000,
+  614/588 → 614/584 at 1400 (card beside).
+- **A package search shows the package searched for.** `apt-cache`
+  prints matches in no useful order, and the first 60 were kept: "sl"
+  was not among the first 60 for "sl". `software.search_rank` orders by
+  the name itself, names that start with the word, names with it as a
+  part (`python3-vlc`), then the rest, and by length, before the cut
+  (at most 20,000 lines are read).
+- **Flatpak says why nothing was found.** flatpak downloads a remote's
+  catalogue (AppStream data) only while online and otherwise answers "No
+  matches found". Enter with no remote enabled now says so and runs
+  nothing; an empty result while no catalogue of the enabled remotes is
+  on the device (`/var/lib/flatpak/appstream/<remote>/<arch>/active/` or
+  the user's) says to connect to the internet and search again.
+- **Operations that need an administrator say why they could not
+  start.** pkexec's own messages (exit status 126 or 127) are mapped: no
+  authentication agent, polkit unreachable, not authorized or a wrong
+  password, dismissed; anything else keeps "cancelled or denied". The
+  page now loads `programs`, so Install and Remove are disabled up front
+  when the authorization tool is missing instead of failing after the
+  question.
+- **Failure texts give their advice once**, and details leave out APT's
+  progress lines (`Ign:`, `Get:`, `Hit:` and the like); a hint is added
+  only when the helper's message does not give that advice itself.
+- **Smaller fixes:** "Device encryption" (`com.boswas.DeviceEncryption`)
+  is one of Control Center's own entries and is no longer listed in the
+  Store, where Open turned the window to another page (the one plausible
+  "it closed" found in the Store itself); a test checks that every
+  `data/*.desktop` that opens Control Center is listed. Install from File
+  and AppImages clear the previous file's message. Package descriptions
+  join APT's wrapped lines into paragraphs and keep indented lines
+  (Debian Policy 5.6.13).
+- **No CPU-feature guard in the session.** ADR-0073 named
+  `QT_NO_CPU_FEATURE="avx2"` in `boswas-session` under QEMU as a way out of
+  QEMU's masked-load defect. It does nothing in Qt 6.8.2 on x86: the
+  feature names in `qsimd_x86.cpp` begin with a space (" avx2"), and
+  `qsimd.cpp` splits the variable at spaces and compares the pieces with
+  `strcmp`, so no name ever matches; even "ssse3 sse4.1 sse4.2 avx avx2
+  avx512f" still crashed under `qemu-x86_64`. The defect itself was
+  reproduced deterministically (an ARGB image whose first pixel starts a
+  page after a PROT_NONE page, drawn at x=1: SIGSEGV under QEMU 10.0.13
+  `-cpu max` in `BLEND_SOURCE_OVER_ARGB32_AVX2`, `vpmaskmovd`, and none
+  natively). For boot tests without KVM: `-cpu max,-avx2` makes every Qt
+  program end with SIGILL (Qt's `aeshash256` runs `vinserti128` because
+  VAES is still offered); `-cpu max,-avx2,-vaes` passes. The Store's large
+  surfaces are covered by ADR-0073's padding (the window backdrop is
+  opaque and copied, not blended).
+
+**Rejected.** Keeping a detail card of a fixed width beside the list in
+every window; finding exact matches through `apt-cache` regular
+expressions (the other matches still need an order); a crash-log file of Control Center's own (the journal is the system's place
+for it, with its rotation and permissions); handing the icon engine's
+ownership to Qt through shiboken (no public API).
+
+**Consequences.**
+
+- **Security and privacy:** the journal stream carries only what the
+  program writes to standard error; it stays on the device and is readable
+  by the user, by root and by the `adm` and `systemd-journal` groups, as
+  every user unit's output already is. The identifier is checked
+  (`[A-Za-z0-9._-]{1,64}`). No new privileged path: the authorization
+  texts only read pkexec's output.
+- **Verified:** in the chroot and under `qemu-x86_64` as above, with the
+  pictures before and after (narrow lists at 1× and 200 %, Flatpak,
+  no network, Install from File). Every new test fails on the old code:
+  `test_store.py` (narrow windows, search order, Flatpak, Install from
+  File, own entries, authorization, the authorization tool missing,
+  failure texts, descriptions), `desktop/ui/qt/tests/test_icon_engine.py`
+  (in a child process; the old code ends with signal 11) and
+  `test_diagnostics.py` (a stand-in journald: a segfault, an exception,
+  a pipe, no journal). On its branch the author ran Control Center with
+  PySide6 6.12 and 6.8.2.1 (848 each, 6 skipped with 6.12) and the
+  toolkit (198 each); the coordinator's runs on the merged tree are in
+  [verification.md](verification.md#the-software-center-adr-0074).
+- **Not verified:** a real computer or a full-system VM; the owner's own
+  cause (their journal will say, now that it is kept); Flatpak search and
+  installation online (Flathub could not be reached); Orca reading the
+  Store; touchpad scrolling and several monitors.
+- **Left as they are:** the Store's window groups under Control Center's
+  taskbar button, not under the Store's pin; "Install from File" goes
+  behind the tab bar's scroll arrows below about 900 pixels; the Store's
+  lists scroll inside the scrolling page. The shell still starts
+  non-Qt applications with standard error on /dev/null.
+
+**Revisit when** the owner's journal shows why the window closed, the
+shell connects applications' output to the journal itself (`apps.rs`,
+then `keep` finds a stream and leaves it), the image gains
+systemd-coredump, a PySide6 release hands cloned engines to Qt, or Qt
+reads `QT_NO_CPU_FEATURE` again on x86.
