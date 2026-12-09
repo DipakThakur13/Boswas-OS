@@ -9473,3 +9473,45 @@ display, the black rectangle (to confirm: boot once with
 `vt.global_cursor_default=0`, and once with `boswas.splash=off`). Left
 for later: Task View's desktop strip, Qt text inputs as pills, Qt headings
 in Orbitron, a picture test for Alt+Tab and Task View.
+
+## ADR-0086 The boot menu at the display's own mode, 16:9
+
+Settles the black rectangle that ADR-0085 left to confirm. 2026-12-09, the
+owner, on a Dell laptop (Intel Alder Lake and NVIDIA GA107, 1920x1080
+panel), live session of 3.0~alpha1: "after a few seconds of booting one
+black rectangle appears on the screen, bigger; the boot image looks odd."
+
+**Finding.** The boot log of that machine: `efifb: mode is 800x600x32`,
+then i915 takes the display over at 1920x1080 (`fbcon: i915drmfb (fb0) is
+primary device`, 6.27 s) and the boot screen starts at 6.4 s. live-build's
+`grub-pc/config.cfg` template (copied from the Debian netinst image), which
+the ISO used because Boswas did not override it, sets `gfxmode=800x600` and
+`gfxpayload=keep`: the boot menu ran at 800x600, which the panel stretched
+to 16:9 (the gear and the wordmark visibly wide), and the kernel was handed
+that 800x600 frame buffer, so the driver had to set a new mode while the
+boot screen started; the old 800x600 area showed as a black rectangle.
+Not the console cursor.
+
+**Decision.**
+
+- `config/live-build/config/bootloaders/grub-pc/config.cfg` overrides the
+  template with `gfxmode=auto` (on UEFI the firmware's GOP mode, normally
+  the panel's native one) and keeps `gfxpayload=keep`. The driver can take
+  the display over without a mode set (i915 fastboot), so the boot screen
+  appears at once; "safe graphics" (nomodeset) gets the native mode too.
+- The menu background is 16:9, rendered at 1920x1080: the 800 x 600 design
+  stays in the middle (viewBox -133.333 0 1066.667 600) and the background
+  reaches the edges. GRUB fits the picture to the screen, so a 16:9 display
+  shows it unstretched; on 16:10 it is 11 % taller than drawn (it was 33 %
+  wider on 16:9 before), and the menu stays on its panel on every display
+  because the theme places it in percentages of the screen (x 23.75 %,
+  width 52.5 %; the countdown under the panel's width).
+- The menu text stays Unifont 16 (the only font on the ISO), now at the
+  display's pixels: smaller beside the panel than at 800x600, but sharp.
+  A larger font (grub-mkfont from Inter in the builder) is left for later.
+
+**Verified.** The boot log above; the background rendered at 1920x1080
+before and after (the old one stretched, the new one in proportion, the
+menu inside its panel); `desktop/branding` tests; `test_iso_contents.sh`
+checks `gfxmode=auto` and the 1920x1080 picture. **Not yet:** an ISO built
+and booted with it, in QEMU and on this laptop.

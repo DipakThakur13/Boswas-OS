@@ -1,6 +1,10 @@
 # Boswas OS boot menu theme (GRUB, live/installer ISO).
 # Background: splash.png, rendered at build time from
-# desktop/branding/boot-splash.svg (800x600; the menu panel spans y 282-532).
+# desktop/branding/boot-splash.svg (1920x1080, 16:9; the menu panel spans
+# x 100-700 and y 282-532 of its viewBox -133.333 0 1066.667 600, which is
+# x 21.875-78.125 % and y 47-88.7 % of the screen). GRUB runs at the display's own mode
+# (config.cfg) and fits the picture to it, so on a 16:9 display nothing is
+# stretched, and the menu stays on its panel on every display (ADR-0086).
 # Only the Unifont font is available on the ISO. Colours are Boswas UI tokens
 # and brand colours (desktop/ui/tokens.json), like the boot screen: boot black
 # background, neutral.50 text, neutral.400 for the other entries, terminal green
@@ -13,9 +17,9 @@ message-color: "#F3F3F5"
 terminal-font: "Unifont Regular 16"
 
 + boot_menu {
-	left = 15%
+	left = 23.75%
 	top = 49%
-	width = 70%
+	width = 52.5%
 	height = 38%
 	item_font = "Unifont Regular 16"
 	item_color = "#9F9EAA"
@@ -32,9 +36,9 @@ terminal-font: "Unifont Regular 16"
 
 + progress_bar {
 	id = "__timeout__"
-	left = 20%
+	left = 21.875%
 	top = 100%-56
-	width = 60%
+	width = 56.25%
 	height = 16
 	font = "Unifont Regular 16"
 	text_color = "#F3F3F5"

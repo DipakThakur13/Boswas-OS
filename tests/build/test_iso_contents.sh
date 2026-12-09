@@ -85,7 +85,10 @@ contains "boot menu: Boswas live entry" "$grubcfg" "Boswas OS v3 Alpha - Live se
 contains "boot menu: Boswas installer entry" "$isodir/boot/grub/install_start.cfg" "Install Boswas OS"
 contains "boot menu: live session sets hostname boswas-device" "$grubcfg" "hostname=boswas-device"
 check_not "boot menu: AppArmor not disabled on the kernel command line" grep -q 'apparmor=0' "$grubcfg"
-check "boot menu: Boswas splash (800x600 PNG)" bash -c "file -b '$isodir/boot/grub/splash.png' | grep -q '800 x 600'"
+check "boot menu: Boswas splash (1920x1080 PNG, 16:9)" bash -c "file -b '$isodir/boot/grub/splash.png' | grep -q '1920 x 1080'"
+# The display's own mode for the menu and the kernel, not live-build's 800x600 (ADR-0086).
+contains "boot menu: GRUB uses the display's own mode (gfxmode=auto)" "$isodir/boot/grub/config.cfg" "set gfxmode=auto"
+check_not "boot menu: no fixed 800x600 mode" grep -q 'gfxmode=800x600' "$isodir/boot/grub/config.cfg"
 contains "boot menu: Boswas theme colours (terminal-green selection)" "$isodir/boot/grub/live-theme/theme.txt" "#4ADE80"
 
 # Live USB behaviour (release blocker): the default entry is the live session

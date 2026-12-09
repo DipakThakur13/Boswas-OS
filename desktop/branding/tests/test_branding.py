@@ -280,17 +280,26 @@ class ComposedArtwork(unittest.TestCase):
 
     def test_boot_menu_keeps_the_panel_the_grub_theme_draws_its_menu_in(self):
         root = ET.parse(BRANDING / "boot-splash.svg").getroot()
-        self.assertEqual((root.get("width"), root.get("height")), ("800", "600"))
+        # 16:9 at 1920x1080: GRUB runs at the display's own mode and fits the picture to the screen, so a
+        # wide display shows it unstretched (ADR-0086; at 800x600 it was stretched sideways).
+        self.assertEqual((root.get("width"), root.get("height")), ("1920", "1080"))
+        vx, vy, vw, vh = (float(n) for n in root.get("viewBox").split())
+        self.assertAlmostEqual(vw / vh, 16 / 9, places=3)
+        backgrounds = [r for r in root.iter(SVG + "rect") if r.get("height") == "600"]
+        self.assertTrue(backgrounds)
+        for rect in backgrounds:              # the background reaches both edges of the wider picture
+            self.assertAlmostEqual(float(rect.get("x")), vx, places=2)
+            self.assertAlmostEqual(float(rect.get("width")), vw, places=2)
         panels = [r for r in root.iter(SVG + "rect") if r.get("y") == "282"]
         self.assertTrue(panels)
         x, y, w, h = (float(panels[0].get(k)) for k in ("x", "y", "width", "height"))
         theme = THEME.read_text(encoding="utf-8")
         self.assertIn("y 282-532", theme)
         menu = {k: float(v) for k, v in re.findall(r"^\s*(left|top|width|height) = ([0-9.]+)%", theme, re.M)[:4]}
-        self.assertGreaterEqual(menu["left"] / 100 * 800, x)
-        self.assertGreaterEqual(menu["top"] / 100 * 600, y)
-        self.assertLessEqual((menu["left"] + menu["width"]) / 100 * 800, x + w)
-        self.assertLessEqual((menu["top"] + menu["height"]) / 100 * 600, y + h)
+        self.assertGreaterEqual(vx + menu["left"] / 100 * vw, x)
+        self.assertGreaterEqual(vy + menu["top"] / 100 * vh, y)
+        self.assertLessEqual(vx + (menu["left"] + menu["width"]) / 100 * vw, x + w)
+        self.assertLessEqual(vy + (menu["top"] + menu["height"]) / 100 * vh, y + h)
         self.assertIn("@BOSWAS_VERSION@", (BRANDING / "boot-splash.svg").read_text(encoding="utf-8"))
 
     def test_the_traced_mark_is_retired_but_its_original_is_kept(self):

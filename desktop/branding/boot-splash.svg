@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="600" viewBox="0 0 800 600">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080" viewBox="-133.333 0 1066.667 600">
   <title>Boswas OS boot menu background (live/installer ISO)</title>
   <!-- @BOSWAS_VERSION@ is substituted from config/boswas/release.conf by
        build/scripts/render-branding.sh. Colours: Boswas UI tokens (the boot
@@ -14,16 +14,18 @@
       <stop offset="1" stop-color="#15803D" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect width="800" height="600" fill="#0A0A0A"/>
-  <rect width="800" height="600" fill="url(#boot-bloom-green)"/>
-  <rect width="800" height="600" fill="url(#boot-bloom-deep)"/>
+  <!-- 16:9 (rendered at 1920x1080): the design is 800 units wide in the middle, the background
+       goes on to the edges, so a wide display shows it unstretched (ADR-0086). -->
+  <rect x="-133.333" width="1066.667" height="600" fill="#0A0A0A"/>
+  <rect x="-133.333" width="1066.667" height="600" fill="url(#boot-bloom-green)"/>
+  <rect x="-133.333" width="1066.667" height="600" fill="url(#boot-bloom-deep)"/>
 
   <image x="356" y="26" width="88" height="88" href="boswas-os-mark.svg"/>
   <image x="271.52" y="136" width="256.97" height="24" href="wordmark-boswas-os.svg"/>
   <text x="400" y="194" text-anchor="middle" font-family="Inter, Lato, sans-serif" font-size="15" fill="#A8A8A8">@BOSWAS_VERSION@  ·  Live and installation medium</text>
   <rect x="384" y="212" width="32" height="4" rx="2" fill="#4ADE80"/>
 
-  <!-- Menu area (GRUB draws the boot menu from y = 49%, inside y 282-532) -->
+  <!-- Menu area (GRUB draws the boot menu from y = 49%, inside y 282-532; x 21.875 % to 78.125 %) -->
   <rect x="100" y="282" width="600" height="250" rx="8" fill="#201F25" fill-opacity="0.72"/>
   <rect x="100.5" y="282.5" width="599" height="249" rx="7.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.08"/>
 </svg>

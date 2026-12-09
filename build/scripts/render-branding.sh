@@ -4,7 +4,7 @@
 # boswas-branding package itself (packages/boswas-branding/debian/rules).
 #
 # Usage: render-branding.sh OUTPUT_DIR
-#   OUTPUT_DIR/splash.png            800x600  GRUB menu background
+#   OUTPUT_DIR/splash.png          1920x1080  GRUB menu background (16:9)
 #   OUTPUT_DIR/installer-banner.png  800x75   Debian Installer banner
 set -euo pipefail
 # shellcheck source=build/scripts/lib.sh
@@ -23,5 +23,5 @@ python3 "$scripts/inline-svg.py" "$BOSWAS_REPO_ROOT/desktop/branding/boot-splash
 "$scripts/subst-release.sh" < "$stage/splash.inlined.svg" > "$stage/splash.svg"
 python3 "$scripts/inline-svg.py" "$BOSWAS_REPO_ROOT/installer/branding/installer-banner.svg" "$stage/banner.svg"
 
-rsvg-convert --width 800 --height 600 "$stage/splash.svg" -o "$out/splash.png"
+rsvg-convert --width 1920 --height 1080 "$stage/splash.svg" -o "$out/splash.png"
 rsvg-convert --width 800 --height 75 "$stage/banner.svg" -o "$out/installer-banner.png"
