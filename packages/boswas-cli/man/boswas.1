@@ -72,6 +72,17 @@ on this device), \fBboswas://info\fR, \fBboswas://status\fR,
 \fBboswas://agents/calls\fR. Its calls and reads are recorded in
 \fI~/.local/state/boswas/agent\-calls.jsonl\fR.
 .TP
+.B ai doctor\fR|\fBsetup\fR [\fB\-\-cpu\fR]|\fBmodels\fR|\fBpull\fR \fINAME\fR|\fBserve\fR [\fINAME\fR] [\fB\-\-port\fR \fIN\fR]
+Language models on this computer. \fBdoctor\fR: the graphics devices, their
+drivers and how a model can use them (Vulkan), memory, and what to do next.
+\fBsetup\fR: build llama.cpp, a pinned release checked by its commit, as you in
+\fI~/.local/share/boswas/ai\fR, with Vulkan when glslc and the Vulkan headers
+are installed (\fBboswas dev setup ai\fR), else for the CPU. \fBmodels\fR: the
+catalogue, the makers' own GGUF files pinned by commit and SHA\-256.
+\fBpull\fR: download one and verify it. \fBserve\fR: llama\-server on 127.0.0.1
+only, an OpenAI\-compatible API at http://127.0.0.1:8080/v1. Nothing runs as
+root and nothing leaves the computer.
+.TP
 .B dev doctor
 What is ready for development here: Git and its identity, an SSH key, the
 compilers and runtimes, Podman, the AI agents and their access, the

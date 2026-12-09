@@ -9832,3 +9832,60 @@ resources with the read recorded). A real `boswas mcp` session over stdio
 on the laptop listed the six resources and returned the guide. The
 AGENTS.md check passes, and fails with a path renamed.
 
+## ADR-0094 Local language models: `boswas ai`, llama.cpp over Vulkan
+
+Phase 7 of the plan for AI agents, first part (2026-12-09, the owner:
+"phase 7").
+
+**Findings.** Debian 13 main has no model runtime. llama.cpp is in Debian
+14 (forky, 1:1.1.0); trixie-backports has only its library (ggml 0.27 and
+1.1.1, with a Vulkan backend), and Ollama is not packaged. NVIDIA's
+driver (550.163.01, with `nvidia-open-kernel-dkms` for Turing and newer)
+is in contrib and non-free, which the image does not enable (ADR-0071).
+On the laptop, both GPUs already have Vulkan with the open drivers in the
+image: Intel Alder Lake through Mesa's ANV, and the RTX 3050 Mobile
+(GA107, 10de:25e2) through Mesa's NVK on nouveau.
+
+**Decision.** `boswas ai` in boswas-cli, as the person, never root:
+- `doctor`: the GPUs, their drivers and how a model can use them, the
+  Vulkan drivers, memory, what is built and downloaded, and the next
+  steps.
+- `setup`:
+  - clones llama.cpp's release v1.1.1, refusing anything but commit
+    1579b02545274244eb159d204218d8dfab37baf0;
+  - builds `llama-server`, `llama-cli` and `llama-bench` into
+    `~/.local/share/boswas/ai`, with Vulkan when glslc and the Vulkan
+    headers are there (new preset `boswas dev setup ai`: build-essential,
+    cmake, git, glslc, libvulkan-dev), else for the CPU (`--cpu` forces
+    it);
+  - leaves out tests, examples and OpenSSL.
+- `models` / `pull NAME`, four models, all Apache-2.0 and ungated, from
+  their makers' own GGUF repositories:
+  - Qwen2.5 Coder 1.5B (1.1 GB) and Qwen3 4B (2.5 GB) fit a 4 GB GPU;
+  - Qwen2.5 Coder 7B (4.7 GB) and Qwen3 8B (5.0 GB) need 6 GB or spill
+    into system memory;
+  - each download is pinned to the repository's commit and the file's
+    SHA-256 and size; a mismatch is removed, never used;
+  - the free space is checked first.
+- `serve [NAME]`: `llama-server` bound to 127.0.0.1 only, with the
+  model's name as its alias, all layers on the GPU for a Vulkan build, and
+  an 8192-token context. It is an OpenAI-compatible API at
+  `http://127.0.0.1:8080/v1` for editors and agents.
+
+Until Debian ships llama.cpp to Debian 13, Boswas builds the same upstream
+release instead of mixing in a newer release's packages.
+
+**Tested.** 7 unit tests: doctor on this laptop's PCI layout, each GPU's
+note; the clone, the refused commit, Vulkan and CPU builds, a failed
+build; a verified download, a wrong one removed, the catalogue pinned; a
+server reachable only from 127.0.0.1. On the laptop, doctor named both
+GPUs correctly, and the build tools were installed through apt-install
+with the password dialog. **Not yet:** the real build, a model download
+and a served answer. The session's permission settings stopped the build;
+the owner runs it.
+
+**Next.** NVIDIA's own driver, an operation that enables Debian's contrib
+and non-free and installs `nvidia-open-kernel-dkms`. It needs the owner's
+decision on non-free software in the image, and Secure Boot needs the
+DKMS key enrolled (MOK) at the next start.
+

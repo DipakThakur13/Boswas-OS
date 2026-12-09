@@ -18,7 +18,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-from . import JSON_SCHEMA, __version__, agents, checks, dev, hwreport, identity, sandbox, system
+from . import JSON_SCHEMA, __version__, agents, ai, checks, dev, hwreport, identity, sandbox, system
 
 EXIT_OK, EXIT_CHECK_FAILED, EXIT_USAGE, EXIT_UNAVAILABLE, EXIT_SOFTWARE = 0, 1, 2, 69, 70
 
@@ -390,6 +390,44 @@ def cmd_dev_test(args) -> int:
     return EXIT_OK if result["passed"] else EXIT_CHECK_FAILED
 
 
+def cmd_ai(args) -> int:
+    """`boswas ai doctor|setup|models|pull|serve`: language models on this computer (ADR-0094)."""
+    try:
+        if args.action == "doctor":
+            found = ai.doctor(os.environ)
+            lines = [f"GPU {g['slot']}: {g['vendor']} ({g['driver'] or 'no driver'}): {g['use']}" for g in found["gpus"]]
+            lines.append(f"Memory: {found['memory_bytes'] // 1024 ** 3} GB")
+            build = found["llama_cpp"]
+            lines.append(f"llama.cpp: {build['tag']} ({build['backend']})" if build else "llama.cpp: not built")
+            lines.append("Models: " + (", ".join(found["models"]) or "none"))
+            lines += ["Next: " + step for step in found["next"]]
+            _emit(args, "ai doctor", found, "\n".join(lines))
+        elif args.action == "setup":
+            info = ai.setup(os.environ, vulkan=False if args.cpu else None)
+            _emit(args, "ai setup", {"llama_cpp": info},
+                  f"llama.cpp {info['tag']} is built ({info['backend']}). Next: boswas ai pull NAME (boswas ai models)")
+        elif args.action == "models":
+            here = {m.name for m in ai.MODELS.values() if os.path.exists(ai.model_path(os.environ, m))}
+            rows = [f"{'*' if m.name in here else ' '} {m.name:<20} {m.size / 1024 ** 3:4.1f} GB  {m.note}"
+                    for m in ai.MODELS.values()]
+            _emit(args, "ai models", {"models": [{**m.to_dict(), "downloaded": m.name in here}
+                                                 for m in ai.MODELS.values()]},
+                  "\n".join(rows) + "\n(* downloaded)  boswas ai pull NAME")
+        elif args.action == "pull":
+            path = ai.pull(os.environ, args.name)
+            _emit(args, "ai pull", {"model": args.name, "path": path}, f"{args.name} is ready: boswas ai serve {args.name}")
+        else:
+            argv = ai.serve_argv(os.environ, args.name, port=args.port, context=args.context)
+            sys.stderr.write(f"boswas ai: serving on http://127.0.0.1:{args.port}/v1 (OpenAI-compatible; only this "
+                             "computer can reach it). Ctrl+C stops it.\n")
+            sys.stderr.flush()
+            os.execv(argv[0], argv)
+        return EXIT_OK
+    except ai.AIError as exc:
+        sys.stderr.write(f"boswas ai: {exc}\n")
+        return EXIT_CHECK_FAILED
+
+
 # --- argument parsing -----------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -414,6 +452,20 @@ def build_parser() -> argparse.ArgumentParser:
     ag = add("agents", cmd_agents, "what AI agents may do on this device: off, read or admin")
     ag.add_argument("level", nargs="?", default="status", choices=("status", "off", "read", "admin"))
     add("mcp", cmd_mcp, "the Boswas Agent Connector: an MCP server for AI agents (stdin/stdout)")
+    ap = sub.add_parser("ai", parents=[common], help="language models on this computer (llama.cpp)",
+                        description="Local language models: build llama.cpp, download a verified model, and serve "
+                        "it on 127.0.0.1 with an OpenAI-compatible API.")
+    aps = ap.add_subparsers(dest="action", metavar="<action>", required=True)
+    add("doctor", cmd_ai, "graphics, Vulkan, memory, and what to do next", parent=aps)
+    asu = add("setup", cmd_ai, "build llama.cpp (pinned release) as you, with Vulkan when possible", parent=aps)
+    asu.add_argument("--cpu", action="store_true", help="build without the GPU")
+    add("models", cmd_ai, "the models Boswas OS knows, pinned by SHA-256", parent=aps)
+    apl = add("pull", cmd_ai, "download a model and verify it", parent=aps)
+    apl.add_argument("name", choices=list(ai.MODELS), metavar="NAME")
+    asv = add("serve", cmd_ai, "serve a model on http://127.0.0.1:PORT/v1", parent=aps)
+    asv.add_argument("name", nargs="?", metavar="NAME")
+    asv.add_argument("--port", type=int, default=ai.DEFAULT_PORT)
+    asv.add_argument("--context", type=int, default=8192, help="context size in tokens (default 8192)")
     dv = sub.add_parser("dev", parents=[common], help="development: what is ready, language presets, tests",
                         description="Development on Boswas OS: doctor, setup and test (--json for AI agents).")
     dvs = dv.add_subparsers(dest="action", metavar="<action>", required=True)

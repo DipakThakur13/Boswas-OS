@@ -38,6 +38,8 @@ PRESETS = {
     "go": ("Go: the compiler and tools", ("golang-go",)),
     "java": ("Java: OpenJDK", ("default-jdk",)),
     "containers": ("Containers: Podman, as you, without a daemon", ("podman",)),
+    "ai": ("Local AI models: the tools boswas ai setup builds llama.cpp with (Vulkan)",
+           ("build-essential", "cmake", "git", "glslc", "libvulkan-dev")),
 }
 
 # (id, what, command printing its version, preset that brings it)
