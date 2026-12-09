@@ -241,6 +241,31 @@
           "description": "Optional. PCRs the disk's TPM protector is sealed to: 7 (Secure Boot state and keys) and any of 4, 9, 14; applied at the next sealing."
         }
       }
+    },
+    "ai_agents": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "access"
+      ],
+      "description": "Optional. What AI agents may do through the Boswas Agent Connector (ADR-0078, ADR-0089), the most any person on the device may choose; written to /var/lib/boswas/agent/managed-agents.conf. The stricter of it and /etc/boswas/agents.conf applies.",
+      "properties": {
+        "access": {
+          "enum": [
+            "allow",
+            "read",
+            "deny"
+          ],
+          "description": "allow: up to admin (each change with the administrator's password); read: reading and opening applications only; deny: nothing."
+        },
+        "root_commands": {
+          "enum": [
+            "allow",
+            "deny"
+          ],
+          "description": "Optional, default allow. Whether agents may ask for commands as root at all (each needs the administrator's password); deny wherever access is not allow."
+        }
+      }
     }
   }
 }

@@ -12,6 +12,8 @@
     policy/                          applied signed policy (0700)
     managed-update.conf              update channel chosen by the policy (0644; boswas-apt-sources)
     managed-security.conf            security requirements of the policy (0644; boswas status, boswas-sysops)
+    managed-agents.conf              what AI agents may do, by the policy (0644; boswas mcp, agent-sysops,
+                                     agent-root; ADR-0089)
     recovery-key-escrow.json         which disk recovery key the Control Plane holds (0644; no key)
     recovery-key-rotation.json       the Control Plane's request to replace a retrieved key (0644;
                                      boswas-recovery-key-rotate.service)
@@ -92,6 +94,10 @@ class AgentPaths:
     @property
     def managed_security(self) -> Path:
         return self.state_dir / "managed-security.conf"
+
+    @property
+    def managed_agents(self) -> Path:
+        return self.state_dir / "managed-agents.conf"
 
     @property
     def escrow_state(self) -> Path:

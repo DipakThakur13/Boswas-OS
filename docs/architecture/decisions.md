@@ -9120,7 +9120,7 @@ Boswas Terminal, then Connect, ADR-0084); polkit prompts that say an AI
 agent asks, for operations as well as root commands, with `by=agent` in
 the sysops log (ADR-0088). Not done: a taskbar indicator while an agent
 works, with the same off switch (the shell is Rust, and this round had
-no Rust toolchain); the Control Plane setting `agents.conf`.
+no Rust toolchain). The Control Plane setting came after (ADR-0089).
 
 **Verification.** Verified: the CLI suite, 92 (15 new: the access and the
 policy, the protocol over a stream, the tools at each level, what is
@@ -9608,4 +9608,32 @@ person. The connector reads the choice again at every call, so agents
 stop at their next request. Tested in Control Center's suite (871,
 offscreen): newest first, unreadable lines skipped, the switch run as the
 person and never through pkexec.
+
+## ADR-0089 The organisation's limit for AI agents, in the signed policy
+
+ADR-0078 phase 2, last part. 2026-12-09.
+
+**Decision.** The signed device policy (`boswas-policy/1`) gets an
+optional `ai_agents` section: `access` is allow, read or deny, and
+`root_commands` (optional) is allow or deny. The Control Plane publishes
+it from the policy editor ("AI agents": device default, allow, read
+only, off; and commands as root) and records it in `POLICY_UPDATED`. The
+device agent writes it, in the format of `/etc/boswas/agents.conf`, to
+`/var/lib/boswas/agent/managed-agents.conf` (0644), and removes the file
+when a later policy has no section. Root commands are written as denied
+wherever access is not allow.
+
+The connector (`boswas mcp`, `boswas agents`) and, as root, agent-sysops
+and agent-root apply the **stricter** of the device's file and the
+organisation's, value by value; anything unknown counts as deny. The
+managed file can only tighten, never loosen, so it needs no ownership
+check: a forged lax file changes nothing. An unreadable file denies.
+Without the section, nothing changes, and older agents are unaffected
+because the section is optional.
+
+**Tested.** Device agent: validation (good and bad values), rendering,
+and the file written at 0644 and removed again (128 pass). Control Plane:
+published, signed, audited; bad values refused (122 pass). CLI and
+sysops: the stricter merge, including a lax managed file that does not
+loosen the device's own file. `node --check` for the dashboard.
 

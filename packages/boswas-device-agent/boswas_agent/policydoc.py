@@ -63,6 +63,7 @@ COMPAT_STATUSES = tuple(s for s in compat_manifest.STATUSES if s != "blocked")
 DEVICES = ("display", "audio", "gpu")
 AGENT_UPDATES = ("manual", "managed")
 UPDATE_CHANNELS = ("dev", "qa", "stable")
+AI_AGENT_ACCESS = ("allow", "read", "deny")
 DIRECT_WINE = ("deny", "allow")
 # A known EDR agent name or a systemd service name (without or with ".service").
 EDR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@_.-]{0,63}$")
@@ -110,7 +111,7 @@ def validate_policy(doc: object) -> list[str]:
     """All problems with a policy document (empty list: valid)."""
     problems: list[str] = []
     top = _closed(doc, {"schema", "name", "sequence", "version", "issued_at", "description", "compat", "agent",
-                        "updates"}, "policy", problems, optional=frozenset({"security"}))
+                        "updates"}, "policy", problems, optional=frozenset({"security", "ai_agents"}))
     if not top:
         return problems or ["policy: empty"]
     if top.get("schema") != POLICY_SCHEMA:
@@ -177,6 +178,16 @@ def validate_policy(doc: object) -> list[str]:
             if not (isinstance(pcrs, list) and all(isinstance(p, int) and not isinstance(p, bool) for p in pcrs)
                     and len(set(pcrs)) == len(pcrs) and 7 in pcrs and set(pcrs) <= set(TPM_PCRS)):
                 problems.append("policy.security.tpm_pcrs: PCR 7 and any of 4, 9, 14, each once")
+    if "ai_agents" in top:
+        # What AI agents may do through the Boswas Agent Connector (ADR-0078, ADR-0089): the most any person on
+        # the device may choose. Rendered to managed-agents.conf; the stricter of it and /etc/boswas/agents.conf
+        # applies.
+        agents = _closed(top.get("ai_agents"), {"access"}, "policy.ai_agents", problems,
+                         optional=frozenset({"root_commands"}))
+        if agents and agents.get("access") not in AI_AGENT_ACCESS:
+            problems.append("policy.ai_agents.access: allow, read or deny")
+        if agents and "root_commands" in agents and agents["root_commands"] not in ("allow", "deny"):
+            problems.append("policy.ai_agents.root_commands: allow or deny")
     return problems
 
 
@@ -342,6 +353,21 @@ def render_update_conf(doc: dict) -> str | None:
     return ("# Boswas update channel - MANAGED by the Boswas device agent.\n"
             f"# Source: signed Control Plane policy {doc['version']} (issued {doc['issued_at']}).\n"
             f'CHANNEL="{channel}"\n')
+
+
+def render_agents_conf(doc: dict) -> str | None:
+    """/var/lib/boswas/agent/managed-agents.conf (read by `boswas mcp` and boswas-sysops' agent helpers), or None.
+
+    The format of /etc/boswas/agents.conf; root commands are denied where agents may not change anything."""
+    agents = doc.get("ai_agents")
+    if not isinstance(agents, dict):
+        return None
+    access = agents.get("access", "deny")
+    root = agents.get("root_commands", "allow") if access == "allow" else "deny"
+    return ("# What AI agents may do - MANAGED by the Boswas device agent (ADR-0089).\n"
+            f"# Source: signed Control Plane policy {doc['version']} (issued {doc['issued_at']}).\n"
+            f'AGENTS="{access}"\n'
+            f'ROOT_COMMANDS="{root}"\n')
 
 
 def render_security_conf(doc: dict) -> str | None:

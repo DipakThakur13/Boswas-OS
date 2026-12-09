@@ -88,7 +88,8 @@ class PolicyStore:
         atomic_write(self.paths.managed_policy, text, 0o644)
         ensure_dir(self.paths.state_dir, 0o755)
         for path, content in ((self.paths.managed_update, policydoc.render_update_conf(doc)),
-                              (self.paths.managed_security, policydoc.render_security_conf(doc))):
+                              (self.paths.managed_security, policydoc.render_security_conf(doc)),
+                              (self.paths.managed_agents, policydoc.render_agents_conf(doc))):
             if content is None:
                 remove_file(path)
             else:
@@ -117,6 +118,7 @@ class PolicyStore:
         remove_file(self.paths.managed_policy)
         remove_file(self.paths.managed_update)
         remove_file(self.paths.managed_security)
+        remove_file(self.paths.managed_agents)
         remove_file(self.current_path)
 
 

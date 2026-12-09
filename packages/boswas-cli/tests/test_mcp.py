@@ -68,6 +68,28 @@ class AccessTest(Case):
         self.policy.write_text('AGENTS="whatever"\n')
         self.assertEqual(agents.access(self.environ, str(self.policy)).level, "off", "unknown is the strict side")
 
+    def test_the_organisations_policy_can_only_make_it_stricter(self):
+        # ADR-0089: managed-agents.conf, from the signed Control Plane policy.
+        managed = Path(self.tmp.name) / "managed-agents.conf"
+        agents.choose(self.environ, "admin")
+
+        def level():
+            a = agents.access(self.environ, str(self.policy), str(managed))
+            return a.level, a.root_commands
+        self.assertEqual(level(), ("admin", True), "no managed file: nothing changes")
+        managed.write_text('AGENTS="read"\nROOT_COMMANDS="deny"\n')
+        self.assertEqual(level(), ("read", False))
+        self.policy.write_text('AGENTS="deny"\n')
+        self.assertEqual(level(), ("off", False), "the device's own file is stricter here")
+        self.policy.write_text('AGENTS="allow"\n')
+        managed.write_text('AGENTS="allow"\nROOT_COMMANDS="deny"\n')
+        self.assertEqual(level(), ("admin", False))
+        managed.write_text('AGENTS="allow"\nROOT_COMMANDS="allow"\n')
+        self.policy.write_text('AGENTS="read"\n')
+        self.assertEqual(level(), ("read", False), "a lax managed file never loosens the device's")
+        managed.write_text('AGENTS="sometimes"\n')
+        self.assertEqual(level()[0], "off", "unknown is the strict side")
+
     def test_a_broken_choice_is_off(self):
         (self.home / ".config" / "boswas").mkdir(parents=True)
         (self.home / ".config" / "boswas" / "agents.json").write_text('{"access": "everything"}')

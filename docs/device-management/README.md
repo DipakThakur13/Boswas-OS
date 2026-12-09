@@ -197,7 +197,9 @@ sent only when `INVENTORY_POLICY` is not `off`, and only when it changes
   Since ADR-0069 a verified policy may also leave `managed-update.conf`
   (`CHANNEL`, for `boswas-apt-sources`) and `managed-security.conf`
   (`REQUIRED_EDR`, for `boswas status`; since ADR-0070 also
-  `REQUIRE_SECURE_BOOT` and `TPM_PCRS`) there; after applying a policy,
+  `REQUIRE_SECURE_BOOT` and `TPM_PCRS`) and, since ADR-0089,
+  `managed-agents.conf` (`AGENTS`, `ROOT_COMMANDS`: what AI agents may do,
+  never looser than `/etc/boswas/agents.conf`) there; after applying a policy,
   and after unenrolling, the agent asks systemd to start
   `boswas-apt-sources.service` and `boswas-wine-policy.service`, which
   apply the channel and direct Wine as root. Since ADR-0070 it also keeps

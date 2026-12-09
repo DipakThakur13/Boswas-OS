@@ -77,6 +77,7 @@
   const POLICY_FOLDERS = ["documents", "downloads", "desktop", "pictures", "music", "videos"];
   const DEVICE_LABELS = { display: "Display", audio: "Audio", gpu: "GPU acceleration" };
   const UPDATE_CHANNELS = ["dev", "qa", "stable"];
+  const AI_AGENT_ACCESS = ["allow", "read", "deny"];
   const EDR_RE = /^[A-Za-z0-9][A-Za-z0-9@_.-]{0,63}$/;
 
   // Mirrors boswas_agent.policydoc.default_policy(); used when no policy exists yet.
@@ -406,6 +407,11 @@
       body.security = { required_edr: edr || null };
       if (v.requireSecureBoot) body.security.require_secure_boot = true;
       if (pcrs.length) body.security.tpm_pcrs = [7].concat(pcrs).sort((a, b) => a - b);
+    }
+    // AI agents (ADR-0089): sent only when the policy limits them; "" leaves each device's own setting.
+    if (AI_AGENT_ACCESS.includes(v.aiAgents)) {
+      body.ai_agents = { access: v.aiAgents };
+      if (v.aiAgents === "allow" && v.aiRootCommands === "deny") body.ai_agents.root_commands = "deny";
     }
     return body;
   }
@@ -2177,10 +2183,13 @@
     ]);
   }
 
-  function agentFacts(a, u, s) {
+  function agentFacts(a, u, s, ai) {
     const agent = a || {};
     const updates = u || {};
     const security = s || {};
+    const aiText = !ai ? "Device default (agents.conf)"
+      : { allow: "Allowed (admin with the administrator's password)", read: "Read only", deny: "Off" }[ai.access]
+        + (ai.access === "allow" && ai.root_commands === "deny" ? ", no commands as root" : "");
     return facts([
       ["Heartbeat interval", agent.heartbeat_seconds ? `${agent.heartbeat_seconds} s` : null],
       ["Inventory interval", agent.inventory_seconds ? `${agent.inventory_seconds} s` : null],
@@ -2193,6 +2202,7 @@
       ["Secure Boot", security.require_secure_boot ? "Required (devices with it off are non-compliant)"
         : "Reported only"],
       ["TPM protector sealed to", `PCR ${(security.tpm_pcrs || [7]).join(", ")}`],
+      ["AI agents", aiText],
     ]);
   }
 
@@ -2268,7 +2278,7 @@
           ["Issued", timeEl(doc.issued_at)],
           ["Published by", policy.created_by],
         ])),
-        panel("Agent and updates", null, agentFacts(doc.agent, doc.updates, doc.security)),
+        panel("Agent and updates", null, agentFacts(doc.agent, doc.updates, doc.security, doc.ai_agents)),
         panel("Windows applications", { wide: true }, compatFacts(doc.compat))),
       panel("History", { wide: true }, dataTable("Policy history", [
         { label: "Version", cell: (v) => mono(v.version) },
@@ -2325,6 +2335,16 @@
       TPM_EXTRA_PCRS.map((n) => ({ value: String(n), label: { 4: "PCR 4 (boot loader)", 9: "PCR 9 (kernel and initramfs)", 14: "PCR 14 (shim's MOK list)" }[n] })),
       ((doc.security || {}).tpm_pcrs || []).filter((n) => n !== 7).map(String),
       "PCR 7 (Secure Boot state and keys) is always included. With 4 or 9, every boot loader or kernel update asks for the recovery key once, until the device seals the protector again.");
+    const aiAgents = selectEl([
+      { value: "", label: "Device default (agents.conf)" },
+      { value: "allow", label: "Allow (up to admin, each change with the administrator's password)" },
+      { value: "read", label: "Read only (state, logs; open applications)" },
+      { value: "deny", label: "Off" },
+    ], (doc.ai_agents || {}).access || "");
+    const aiRootCommands = selectEl([
+      { value: "allow", label: "Allow (the administrator's password every time)" },
+      { value: "deny", label: "Deny" },
+    ], (doc.ai_agents || {}).root_commands === "deny" ? "deny" : "allow");
     const errors = h("div", { class: "form-errors" });
     const publish = button("Publish", null, { kind: "primary", type: "submit" });
     const cancel = button("Cancel", () => render({ quiet: true }));
@@ -2358,6 +2378,10 @@
       h("h3", null, "Device encryption and Secure Boot"),
       requireSecureBoot.node,
       tpmPcrs.node,
+      h("h3", null, "AI agents"),
+      h("div", { class: "form-grid" },
+        field("What AI agents may do", aiAgents, "Claude Code, Gemini CLI, Codex and others, through the Boswas Agent Connector: the most a person on the device may choose. Stricter than the device's own setting wins."),
+        field("Commands as root", aiRootCommands, "Only with Allow. Each command needs the administrator's password and is recorded.")),
       errors,
       h("div", { class: "form-actions" }, cancel, publish));
     listen(form, "submit", async (event) => {
@@ -2383,6 +2407,8 @@
         requiredEdr: requiredEdr.value,
         requireSecureBoot: requireSecureBoot.input.checked,
         tpmPcrs: tpmPcrs.values(),
+        aiAgents: aiAgents.value,
+        aiRootCommands: aiRootCommands.value,
       });
       const problems = validatePolicyBody(body);
       if (problems.length) {

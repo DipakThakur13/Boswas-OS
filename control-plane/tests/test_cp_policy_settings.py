@@ -46,9 +46,19 @@ class PublishTests(ControlPlaneCase):
         self.assertEqual((detail["required_edr"], detail["update_channel"], detail["direct_wine"]),
                          ("wazuh-agent", "qa", "allow"))
 
+    def test_ai_agents_are_signed_when_set(self):
+        # ADR-0089: the organisation's limit for AI agents.
+        self.assertNotIn("ai_agents", self.cp.publish_policy(ADMIN, body())["document"])
+        doc = self.cp.publish_policy(ADMIN, body(ai_agents={"access": "allow", "root_commands": "deny"}))["document"]
+        self.assertEqual(doc["ai_agents"], {"access": "allow", "root_commands": "deny"})
+        envelope = json.loads(self.cp.current_policy("engineering")["envelope"])
+        self.assertEqual(policydoc.open_envelope(envelope, self.pki.policy_public_key()), doc)
+        detail = [e["detail"] for e in self.events("POLICY_UPDATED") if e["detail"]["version"] == doc["version"]]
+        self.assertEqual(detail[0]["ai_agents"], {"access": "allow", "root_commands": "deny"})
+
     def test_invalid_settings_are_refused(self):
         for bad in (body(security={"required_edr": "not a service"}), body(security={"edr": "x"}),
-                    body(other={})):
+                    body(other={}), body(ai_agents={"access": "admin"}), body(ai_agents={"level": "read"})):
             with self.assertRaises(ServiceError) as ctx:
                 self.cp.publish_policy(ADMIN, bad)
             self.assertIn(ctx.exception.code, ("INVALID_POLICY", "INVALID_REQUEST"))

@@ -57,6 +57,26 @@ class ValidationTests(unittest.TestCase):
             problems = policydoc.validate_policy(doc)
             self.assertTrue(any(problem in p for p in problems), (problem, problems))
 
+    def test_ai_agents(self):
+        # ADR-0089: what AI agents may do, the organisation's limit.
+        self.assertNotIn("ai_agents", policydoc.default_policy())
+        self.assertIsNone(policydoc.render_agents_conf(policydoc.default_policy()))
+        for value in ({"access": "allow"}, {"access": "read"}, {"access": "deny"},
+                      {"access": "allow", "root_commands": "deny"}):
+            self.assertEqual(policydoc.validate_policy(policy(ai_agents=value)), [], value)
+        for value, problem in (({"access": "admin"}, "policy.ai_agents.access"), ({}, "missing key 'access'"),
+                               ({"access": "allow", "root_commands": "yes"}, "policy.ai_agents.root_commands"),
+                               ({"access": "read", "other": 1}, "unknown key 'other'"),
+                               ("deny", "policy.ai_agents: must be an object")):
+            problems = policydoc.validate_policy(policy(ai_agents=value))
+            self.assertTrue(any(problem in p for p in problems), (value, problems))
+        text = policydoc.render_agents_conf(policy(ai_agents={"access": "allow", "root_commands": "deny"}))
+        self.assertIn('AGENTS="allow"\nROOT_COMMANDS="deny"\n', text)
+        self.assertIn("MANAGED", text)
+        self.assertIn('ROOT_COMMANDS="allow"', policydoc.render_agents_conf(policy(ai_agents={"access": "allow"})))
+        self.assertIn('AGENTS="read"\nROOT_COMMANDS="deny"', policydoc.render_agents_conf(
+            policy(ai_agents={"access": "read", "root_commands": "allow"})), "root commands only with allow")
+
     def test_rendering(self):
         doc = policy(compat__direct_wine="allow", updates__channel="stable", security={"required_edr": "mdatp"})
         compat_text = policydoc.render_compat_policy(doc)
@@ -85,7 +105,9 @@ class DeviceTests(AgentCase):
 
     def test_the_device_writes_the_managed_files_and_removes_them_again(self):
         self.apply(policy(2, compat__direct_wine="allow", updates__channel="qa",
-                          security={"required_edr": "falcon-sensor"}))
+                          security={"required_edr": "falcon-sensor"}, ai_agents={"access": "read"}))
+        self.assertIn('AGENTS="read"', self.paths.managed_agents.read_text())
+        self.assertEqual(self.paths.managed_agents.stat().st_mode & 0o777, 0o644)
         self.assertEqual(self.agent.policy.version(), "default-2")
         self.assertIn('DIRECT_WINE="allow"', self.paths.managed_policy.read_text())
         self.assertIn('CHANNEL="qa"', self.paths.managed_update.read_text())
@@ -96,6 +118,7 @@ class DeviceTests(AgentCase):
         self.apply(policy(3))
         self.assertFalse(self.paths.managed_update.exists())
         self.assertFalse(self.paths.managed_security.exists())
+        self.assertFalse(self.paths.managed_agents.exists())
         self.assertIn('DIRECT_WINE="deny"', self.paths.managed_policy.read_text())
         self.apply(policy(4, updates__channel="stable"))
         self.agent.unenroll()

@@ -28,6 +28,9 @@ from dataclasses import dataclass
 
 LEVELS = ("off", "read", "admin")
 POLICY_FILE = "/etc/boswas/agents.conf"
+# The organisation's limit from the signed Control Plane policy, written by the device agent (ADR-0089). It can only
+# make the device's own file stricter: a missing one changes nothing.
+MANAGED_FILE = "/var/lib/boswas/agent/managed-agents.conf"
 _LINE = re.compile(r'^\s*([A-Z_]+)\s*=\s*"?([A-Za-z]*)"?\s*(#.*)?$')
 
 
@@ -57,8 +60,13 @@ def user_file(environ) -> str:
     return os.path.join(config_dir(environ), "agents.json")
 
 
-def read_policy(path: str = POLICY_FILE) -> dict:
-    """AGENTS and ROOT_COMMANDS of the device policy; a missing file allows everything (as shipped)."""
+def read_policy(path: str = POLICY_FILE, managed: str = MANAGED_FILE) -> dict:
+    """AGENTS and ROOT_COMMANDS: the stricter of the device's policy file and the organisation's."""
+    return _stricter(_read_file(path), _read_file(managed))
+
+
+def _read_file(path: str) -> dict:
+    """One policy file; a missing file allows everything (as shipped), an unreadable one nothing."""
     values = {"AGENTS": "allow", "ROOT_COMMANDS": "allow"}
     try:
         with open(path, encoding="utf-8") as handle:
@@ -74,6 +82,13 @@ def read_policy(path: str = POLICY_FILE) -> dict:
     return values
 
 
+def _stricter(a: dict[str, str], b: dict[str, str]) -> dict[str, str]:
+    """Each value the stricter of the two; anything unknown counts as deny."""
+    agents = {"deny": 0, "read": 1, "allow": 2}
+    roots = {"deny": 0, "allow": 1}
+    return {"AGENTS": min(a["AGENTS"], b["AGENTS"], key=lambda v: agents.get(v, 0)),
+            "ROOT_COMMANDS": min(a["ROOT_COMMANDS"], b["ROOT_COMMANDS"], key=lambda v: roots.get(v, 0))}
+
 def read_choice(environ) -> str:
     """The person's level; off when not chosen or unreadable."""
     try:
@@ -84,8 +99,8 @@ def read_choice(environ) -> str:
     return level if level in LEVELS else "off"
 
 
-def access(environ, policy_path: str = POLICY_FILE) -> Access:
-    policy = read_policy(policy_path)
+def access(environ, policy_path: str = POLICY_FILE, managed_path: str = MANAGED_FILE) -> Access:
+    policy = read_policy(policy_path, managed_path)
     allowed = {"allow": "admin", "read": "read"}.get(policy["AGENTS"], "off")
     chosen = read_choice(environ)
     level = LEVELS[min(LEVELS.index(chosen), LEVELS.index(allowed))]

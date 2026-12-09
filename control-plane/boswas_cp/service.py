@@ -954,8 +954,10 @@ class ControlPlane:
         return int(json.loads(policy["document"])["agent"]["heartbeat_seconds"])
 
     def publish_policy(self, principal: Principal, body: object) -> dict:
-        if not isinstance(body, dict) or set(body) - {"name", "description", "compat", "agent", "updates", "security"}:
-            raise bad("INVALID_REQUEST", "a policy has name, description, compat, agent, updates and security")
+        if not isinstance(body, dict) or set(body) - {"name", "description", "compat", "agent", "updates", "security",
+                                                     "ai_agents"}:
+            raise bad("INVALID_REQUEST", "a policy has name, description, compat, agent, updates, security and "
+                                         "ai_agents")
         name = body.get("name")
         if not isinstance(name, str) or not policydoc.NAME_RE.fullmatch(name):
             raise bad("INVALID_POLICY_NAME", "policy names are lower-case identifiers (max 32)")
@@ -966,6 +968,8 @@ class ControlPlane:
                    "compat": body.get("compat"), "agent": body.get("agent"), "updates": body.get("updates")}
             if body.get("security") is not None:            # optional: absent keeps older agents compatible
                 doc["security"] = body["security"]
+            if body.get("ai_agents") is not None:           # optional (ADR-0089)
+                doc["ai_agents"] = body["ai_agents"]
             problems = policydoc.validate_policy(doc)
             if problems:
                 raise unprocessable("INVALID_POLICY", problems[0], problems)
@@ -984,7 +988,8 @@ class ControlPlane:
                                 "update_channel": policydoc.update_channel(doc),
                                 "required_edr": policydoc.required_edr(doc),
                                 "require_secure_boot": policydoc.require_secure_boot(doc),
-                                "tpm_pcrs": policydoc.tpm_pcrs(doc)})
+                                "tpm_pcrs": policydoc.tpm_pcrs(doc),
+                                "ai_agents": doc.get("ai_agents")})
         return self.get_policy(name)
 
     def _policy_view(self, row: dict) -> dict:

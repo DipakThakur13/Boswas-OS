@@ -77,6 +77,20 @@ class AgentRootTest(unittest.TestCase):
     def test_an_unreadable_policy_denies(self):
         self.policy.mkdir()
         self.assertFalse(agentroot.policy_allows(str(self.policy)))
+
+    def test_the_organisations_policy_can_only_make_it_stricter(self):
+        # ADR-0089: managed-agents.conf from the signed Control Plane policy, checked again as root.
+        from boswas_sysops import agentpolicy
+        managed = self.base / "managed-agents.conf"
+        self.assertTrue(agentpolicy.policy_allows(str(self.policy), str(managed)))
+        managed.write_text('AGENTS="allow"\nROOT_COMMANDS="deny"\n')
+        self.assertFalse(agentpolicy.policy_allows(str(self.policy), str(managed)))
+        self.assertTrue(agentpolicy.agents_may_change(str(self.policy), str(managed)))
+        managed.write_text('AGENTS="read"\n')
+        self.assertFalse(agentpolicy.agents_may_change(str(self.policy), str(managed)))
+        managed.write_text('AGENTS="allow"\n')
+        self.policy.write_text('AGENTS="read"\n')
+        self.assertFalse(agentpolicy.agents_may_change(str(self.policy), str(managed)), "never looser")
         self.assertTrue(agentroot.policy_allows(str(self.base / "missing.conf")), "as shipped: allowed")
 
     def test_the_command_runs_with_nothing_of_the_callers(self):
