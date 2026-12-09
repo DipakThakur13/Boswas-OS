@@ -68,6 +68,22 @@ input and output, started by an AI agent (for Claude Code:
 \fBclaude mcp add boswas \-\- boswas mcp\fR). Its calls are recorded in
 \fI~/.local/state/boswas/agent\-calls.jsonl\fR.
 .TP
+.B sandbox run \fR[\fB\-\-project\fR \fIDIR\fR] [\fB\-\-no\-network\fR] [\fB\-\-keep\fR \fIPATH\fR]... [\fB\-\-no\-snapshot\fR] \fB\-\-\fR \fIPROGRAM\fR [\fIARGS\fR...]
+Run a program, an AI agent for instance, with
+.BR bwrap (1):
+the system read-only, the home folder empty but for the project (the
+current folder by default) and the agents' own settings, no root, no
+desktop session and, with \fB\-\-no\-network\fR, no network. The project is
+copied first into \fI~/.local/state/boswas/sandbox\fR, out of the
+program's sight.
+.TP
+.B sandbox list \fR[\fB\-\-project\fR \fIDIR\fR]
+The project's snapshots, newest first.
+.TP
+.B sandbox undo \fR[\fISNAPSHOT\fR] [\fB\-\-project\fR \fIDIR\fR]
+Put the project back as a snapshot (the newest by default), in the same
+folder. What it held becomes a snapshot itself, so undo can be undone.
+.TP
 .B hwreport \fR[\fB\-o\fR \fIDIR\fR] [\fB\-\-include\-serials\fR] [\fB\-\-checklist\fR]
 The hardware certification report of this computer, read from /sys, /proc
 and the kernel messages without a network: model and firmware, CPU and
