@@ -225,7 +225,7 @@ class DetailPanel(Card):
 
 
 class ApplicationsPage(Page):
-    # "programs": whether pkexec is there, so Install and Remove say beforehand that they cannot run.
+    # "programs": whether the authorization tool is there, so Install and Remove say beforehand that they cannot run.
     data_keys = ("desktop_apps", "windows_apps", "flatpak", "appimages", "programs")
     TABS = ("installed", "linux", "flatpak", "appimage", "file")
 

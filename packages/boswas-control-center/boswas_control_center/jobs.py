@@ -37,9 +37,10 @@ CODES = frozenset({"OK", "FAILED", "INVALID_ARGUMENT", "NOT_ALLOWED", "NOT_FOUND
 RETRYABLE = frozenset({"NETWORK", "LOCKED"})
 AUTH_DENIED, MALFORMED, TIMEOUT = "AUTH_DENIED", "MALFORMED", "TIMEOUT"
 AUTH_MESSAGE = "Authorization was cancelled or denied. Nothing was changed."
-# What pkexec prints when it does not start the helper (exit status 126 or 127; the runner sets the C locale):
-# the reason in words, so that a password prompt that could never appear is not reported as "cancelled".
-PKEXEC_REASONS = (
+# What the authorization tool prints when it does not start the helper (exit status 126 or 127, in the C
+# locale the runner sets): the reason in words, so that a password prompt that could never appear is not
+# reported as "cancelled".
+AUTHORIZATION_REASONS = (
     ("No authentication agent found",
      "No password prompt could be shown: the desktop's authentication agent is not running. Nothing was changed. "
      "Sign out and sign in again, then try again."),
@@ -270,7 +271,7 @@ def outcome(state: JobState, exit_code: int | None, kind: str = SYSOPS) -> Outco
         return Outcome(False, result.code, message, result.code in RETRYABLE, result_detail or detail, data)
     if exit_code in (126, 127) and result is None:
         said = " ".join(state.text)
-        message = next((reason for words, reason in PKEXEC_REASONS if words in said), AUTH_MESSAGE)
+        message = next((reason for words, reason in AUTHORIZATION_REASONS if words in said), AUTH_MESSAGE)
         return Outcome(False, AUTH_DENIED, message, detail=detail)
     if state.malformed_result:
         return Outcome(False, MALFORMED, "The operation returned an answer Control Center does not understand. "
