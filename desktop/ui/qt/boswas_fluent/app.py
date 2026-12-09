@@ -41,7 +41,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import isValid
 
-from . import desktop, icons
+from . import desktop, diagnostics, icons
 from .theming import apply
 
 EXIT_ROOT = 4
@@ -336,6 +336,7 @@ def run(app_id: str, window_factory: Callable[[list[str]], QWidget], *, argv: li
     0 when another instance was running and has been told to come forward.
     """
     desktop.check_app_id(app_id)
+    diagnostics.keep(app_id)              # what it says when it fails reaches the journal, not /dev/null
     argv = list(sys.argv if argv is None else argv)
     if not allow_root and hasattr(os, "geteuid") and os.geteuid() == 0:
         sys.stderr.write(f"{Path(argv[0]).name if argv else app_id}: runs as the desktop user, never as root\n")
