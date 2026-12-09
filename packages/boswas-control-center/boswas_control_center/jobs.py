@@ -37,6 +37,20 @@ CODES = frozenset({"OK", "FAILED", "INVALID_ARGUMENT", "NOT_ALLOWED", "NOT_FOUND
 RETRYABLE = frozenset({"NETWORK", "LOCKED"})
 AUTH_DENIED, MALFORMED, TIMEOUT = "AUTH_DENIED", "MALFORMED", "TIMEOUT"
 AUTH_MESSAGE = "Authorization was cancelled or denied. Nothing was changed."
+# What pkexec prints when it does not start the helper (exit status 126 or 127; the runner sets the C locale):
+# the reason in words, so that a password prompt that could never appear is not reported as "cancelled".
+PKEXEC_REASONS = (
+    ("No authentication agent found",
+     "No password prompt could be shown: the desktop's authentication agent is not running. Nothing was changed. "
+     "Sign out and sign in again, then try again."),
+    ("Error getting authority",
+     "The system's authorization service (polkit) cannot be reached, so nothing that needs an administrator can "
+     "be done right now. Nothing was changed. Restart the computer, then try again."),
+    ("Not authorized",
+     "Your account is not allowed to do this, or the password was not accepted. Nothing was changed. An "
+     "administrator of this device can do it."),
+    ("Request dismissed", "Authorization was cancelled. Nothing was changed."),
+)
 CODE_HINTS = {
     "LOCKED": "Another program is installing or updating software right now. Wait for it to finish, then try "
               "again.",
@@ -231,7 +245,9 @@ def outcome(state: JobState, exit_code: int | None, kind: str = SYSOPS) -> Outco
             message = f"{message} {hint}"
         return Outcome(False, result.code, message, result.code in RETRYABLE, result_detail or detail, data)
     if exit_code in (126, 127) and result is None:
-        return Outcome(False, AUTH_DENIED, AUTH_MESSAGE, detail=detail)
+        said = " ".join(state.text)
+        message = next((reason for words, reason in PKEXEC_REASONS if words in said), AUTH_MESSAGE)
+        return Outcome(False, AUTH_DENIED, message, detail=detail)
     if state.malformed_result:
         return Outcome(False, MALFORMED, "The operation returned an answer Control Center does not understand. "
                                          "Nothing is reported as done.", detail=detail)

@@ -230,7 +230,7 @@ class UpdateCenterTest(FunctionalCase):
         page.check_button.click()
         self.settle(w)
         self.assertEqual(page.panel.result.level, "warning")
-        self.assertEqual(page.panel.result.text.text(), jobs.AUTH_MESSAGE)
+        self.assertIn("not allowed to do this", page.panel.result.text.text())
         self.assertTrue(page.panel.retry_button.isHidden())
 
     def test_cancel_while_downloading(self):

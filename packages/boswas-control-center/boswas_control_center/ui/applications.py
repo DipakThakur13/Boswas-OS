@@ -225,7 +225,8 @@ class DetailPanel(Card):
 
 
 class ApplicationsPage(Page):
-    data_keys = ("desktop_apps", "windows_apps", "flatpak", "appimages")
+    # "programs": whether pkexec is there, so Install and Remove say beforehand that they cannot run.
+    data_keys = ("desktop_apps", "windows_apps", "flatpak", "appimages", "programs")
     TABS = ("installed", "linux", "flatpak", "appimage", "file")
 
     def build(self) -> None:

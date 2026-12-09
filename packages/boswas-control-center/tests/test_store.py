@@ -199,6 +199,47 @@ class FlatpakSearchTest(FunctionalCase):
         self.assertTrue(tab.message.isHidden())
 
 
+class AuthorizationTest(unittest.TestCase):
+    """pkexec did not start the helper: the page says why instead of "cancelled or denied"."""
+
+    @staticmethod
+    def outcome(line: str, code: int):
+        from boswas_control_center import jobs
+        state = jobs.JobState()
+        state.feed(jobs.parse_line(line))
+        return jobs.outcome(state, code)
+
+    def test_reasons(self):
+        cases = (("Error executing command as another user: No authentication agent found.", 127,
+                  "authentication agent is not running"),
+                 ("Error getting authority: Error initializing authority: Could not connect: No such file or "
+                  "directory", 127, "polkit"),
+                 ("Error executing command as another user: Not authorized", 127, "not allowed to do this"),
+                 ("Error executing command as another user: Request dismissed", 126, "cancelled"))
+        for line, code, words in cases:
+            outcome = self.outcome(line, code)
+            self.assertTrue(outcome.auth_denied, line)
+            self.assertIn(words, outcome.message, line)
+            self.assertIn("Nothing was changed", outcome.message)
+
+
+@unittest.skipUnless(PYSIDE, "PySide6 is not installed")
+class AdministratorToolTest(FunctionalCase):
+    def test_without_pkexec_install_says_so_before_it_is_clicked(self):
+        self.cmd.installed.discard(E["pkexec"])
+        window = self.window()
+        page = self.show(window, "applications")
+        tab = page.linux_tab
+        page.show_tab("linux")
+        tab.search.setText("vlc")
+        tab.search_button.click()
+        self.settle(window)
+        tab.results.setCurrentRow(0)
+        self.settle(window)
+        self.assertFalse(tab.install_button.isEnabled())
+        self.assertIn("pkexec", tab.install_button.toolTip())
+
+
 @unittest.skipUnless(PYSIDE, "PySide6 is not installed")
 class InstallFromFileTest(FunctionalCase):
     def test_a_new_file_clears_what_was_said_about_the_previous_one(self):

@@ -101,8 +101,11 @@ class OutcomeTest(unittest.TestCase):
         for code in (126, 127):
             outcome = jobs.outcome(state_of(["Error executing command as another user: Not authorized"]), code)
             self.assertTrue(outcome.auth_denied)
-            self.assertEqual(outcome.message, jobs.AUTH_MESSAGE)
+            self.assertIn("not allowed to do this", outcome.message)
             self.assertIn("Not authorized", outcome.detail)
+            other = jobs.outcome(state_of(["something else"]), code)
+            self.assertTrue(other.auth_denied)
+            self.assertEqual(other.message, jobs.AUTH_MESSAGE)
 
     def test_no_result_is_never_success(self):
         for lines, code in (([], 0), (["random output"], 0), (['{"type": "start", "cancellable": true}'], 0),
