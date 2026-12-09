@@ -83,6 +83,21 @@ catalogue, the makers' own GGUF files pinned by commit and SHA\-256.
 only, an OpenAI\-compatible API at http://127.0.0.1:8080/v1. Nothing runs as
 root and nothing leaves the computer.
 .TP
+.B desktop start \fR[\fB\-\-size\fR \fIWxH\fR]|\fBrun \-\-\fR \fIPROGRAM\fR...|\fBwindows\fR|\fBtree\fR [\fB\-\-window\fR \fIID\fR]|\fBscreenshot\fR [\fIFILE\fR]
+A private, invisible desktop for an AI agent: a headless
+\fBboswas\-compositor\fR of its own, apart from the person's, with no shell.
+\fBrun\fR starts a program in it (no X display). \fBtree\fR lists the
+accessibility elements of the programs started there (and their children):
+path, role, name, text, states, actions and the middle of the element on the
+private screen; password fields' text is never read. \fBscreenshot\fR saves a
+PNG and prints its path.
+.TP
+.B desktop press \fIPATH\fR|\fBclick\fR \fIX Y\fR [\fB\-\-right\fR] [\fB\-\-double\fR]|\fBtype\fR \fITEXT\fR|\fBkey\fR \fICOMBO\fR|\fBstop\fR
+Act in it: an element's first action by its path in \fBtree\fR, a click, text
+typed with the US layout, or a key combination such as \fBctrl+s\fR or
+\fBalt+F4\fR. \fBstop\fR ends it and the programs started in it. Its state is
+in \fI$XDG_RUNTIME_DIR/boswas/agent\-desktop\fR.
+.TP
 .B dev doctor
 What is ready for development here: Git and its identity, an SSH key, the
 compilers and runtimes, Podman, the AI agents and their access, the

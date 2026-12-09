@@ -89,5 +89,8 @@ test to match your machine.
   Connector (tools and `boswas://` resources).
 - Run yourself in `boswas sandbox run -- <agent>`: the system is read-only and only the project is writable.
   `boswas sandbox undo` puts the project back.
+- To try a desktop program, use your own invisible desktop: `boswas desktop start`, `boswas desktop run --
+  PROGRAM`, then `tree --json` (elements with their actions and places), `press PATH`, `click X Y`,
+  `type TEXT`, `key COMBO`, `screenshot`, and `stop`. It never shows or touches the person's screen.
 - `boswas dev doctor --json` says what is installed; `boswas dev setup PRESET` installs a language's tools.
 - In a live session, everything outside a pushed git commit is lost at reboot.

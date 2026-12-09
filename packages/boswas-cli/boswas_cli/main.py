@@ -18,7 +18,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-from . import JSON_SCHEMA, __version__, agents, ai, checks, dev, hwreport, identity, sandbox, system
+from . import JSON_SCHEMA, __version__, agentdesk, agents, ai, checks, dev, hwreport, identity, sandbox, system
 
 EXIT_OK, EXIT_CHECK_FAILED, EXIT_USAGE, EXIT_UNAVAILABLE, EXIT_SOFTWARE = 0, 1, 2, 69, 70
 
@@ -428,6 +428,64 @@ def cmd_ai(args) -> int:
         return EXIT_CHECK_FAILED
 
 
+def cmd_desktop(args) -> int:
+    """`boswas desktop ...`: a private, invisible desktop an AI agent can see and use (ADR-0095)."""
+    env, a = os.environ, args.action
+    try:
+        if a == "start":
+            state = agentdesk.start(env, args.size)
+            _emit(args, "desktop start", {"display": state["display"], "width": state["width"],
+                                          "height": state["height"], "already_running": bool(state.get("already"))},
+                  f"The agent desktop {'already runs' if state.get('already') else 'runs'}: "
+                  f"{state['width']}x{state['height']}, WAYLAND_DISPLAY={state['display']}. "
+                  "Next: boswas desktop run -- PROGRAM")
+        elif a == "run":
+            command = list(args.program)
+            if command[:1] == ["--"]:
+                command = command[1:]
+            pid = agentdesk.run(env, command)
+            _emit(args, "desktop run", {"pid": pid, "command": command},
+                  f"Started {command[0]} (process {pid}). boswas desktop windows / tree / screenshot")
+        elif a == "screenshot":
+            shot = agentdesk.screenshot(env, args.file)
+            _emit(args, "desktop screenshot", {"screenshot": shot}, shot["path"])
+        elif a == "windows":
+            found = agentdesk.windows(env)
+            _emit(args, "desktop windows", {"windows": found},
+                  "\n".join(f"{w['id']:>3}  {w['x']},{w['y']} {w['width']}x{w['height']}  {w['app_id']}  {w['title']}"
+                            for w in found) or "No windows.")
+        elif a == "tree":
+            nodes = agentdesk.tree(env, args.window)
+            lines = []
+            for n in nodes:
+                where = f" @{n['x']},{n['y']}" if "x" in n else ""
+                extra = (f" = {n['text']!r}" if "text" in n else "") + \
+                        (f" [{', '.join(n['states'])}]" if "states" in n else "")
+                lines.append(f"{n['path']:<16} {n['role']} {n['name']!r}{extra}{where}")
+            _emit(args, "desktop tree", {"elements": nodes},
+                  "\n".join(lines) or "No application started in the agent desktop shows anything.")
+        elif a == "press":
+            done = agentdesk.press(env, args.path)
+            _emit(args, "desktop press", {"done": done}, done)
+        elif a == "click":
+            agentdesk.click(env, args.x, args.y, "right" if args.right else "left", args.double)
+            _emit(args, "desktop click", {"x": args.x, "y": args.y}, f"Clicked at {args.x:g},{args.y:g}.")
+        elif a == "type":
+            agentdesk.send_keys(env, agentdesk.text_events(args.text))
+            _emit(args, "desktop type", {"characters": len(args.text)}, f"Typed {len(args.text)} characters.")
+        elif a == "key":
+            agentdesk.send_keys(env, agentdesk.key_events(args.combo))
+            _emit(args, "desktop key", {"key": args.combo}, f"Pressed {args.combo}.")
+        else:
+            stopped = agentdesk.stop(env)
+            _emit(args, "desktop stop", {"stopped": stopped},
+                  "The agent desktop is stopped." if stopped else "No agent desktop was running.")
+        return EXIT_OK
+    except agentdesk.DesktopError as exc:
+        sys.stderr.write(f"boswas desktop: {exc}\n")
+        return EXIT_CHECK_FAILED
+
+
 # --- argument parsing -----------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -466,6 +524,31 @@ def build_parser() -> argparse.ArgumentParser:
     asv.add_argument("name", nargs="?", metavar="NAME")
     asv.add_argument("--port", type=int, default=ai.DEFAULT_PORT)
     asv.add_argument("--context", type=int, default=8192, help="context size in tokens (default 8192)")
+    dk = sub.add_parser("desktop", parents=[common], help="a private, invisible desktop an AI agent can see and "
+                        "use", description="A headless Boswas desktop of its own, apart from yours: start programs "
+                        "in it, take screenshots, read their accessibility tree, click and type.")
+    dks = dk.add_subparsers(dest="action", metavar="<action>", required=True)
+    dst = add("start", cmd_desktop, "start the agent desktop", parent=dks)
+    dst.add_argument("--size", default="1280x800", metavar="WxH")
+    drn = add("run", cmd_desktop, "start a program in it: boswas desktop run -- PROGRAM [ARGS]", parent=dks)
+    drn.add_argument("program", nargs=argparse.REMAINDER, metavar="-- PROGRAM [ARGS]")
+    dsh = add("screenshot", cmd_desktop, "save a PNG of it (the path is printed)", parent=dks)
+    dsh.add_argument("file", nargs="?", metavar="FILE")
+    add("windows", cmd_desktop, "its windows", parent=dks)
+    dtr = add("tree", cmd_desktop, "the accessibility tree of its programs, with screen places", parent=dks)
+    dtr.add_argument("--window", type=int, metavar="ID")
+    dpr = add("press", cmd_desktop, "do an element's action, by its path in the tree", parent=dks)
+    dpr.add_argument("path")
+    dcl = add("click", cmd_desktop, "click at X Y", parent=dks)
+    dcl.add_argument("x", type=float)
+    dcl.add_argument("y", type=float)
+    dcl.add_argument("--right", action="store_true")
+    dcl.add_argument("--double", action="store_true")
+    dty = add("type", cmd_desktop, "type text (US layout)", parent=dks)
+    dty.add_argument("text")
+    dke = add("key", cmd_desktop, "press a key combination: ctrl+s, Return, alt+F4", parent=dks)
+    dke.add_argument("combo")
+    add("stop", cmd_desktop, "stop it and its programs", parent=dks)
     dv = sub.add_parser("dev", parents=[common], help="development: what is ready, language presets, tests",
                         description="Development on Boswas OS: doctor, setup and test (--json for AI agents).")
     dvs = dv.add_subparsers(dest="action", metavar="<action>", required=True)

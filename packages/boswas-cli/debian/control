@@ -9,7 +9,7 @@ Rules-Requires-Root: no
 Package: boswas-cli
 Architecture: all
 Depends: python3 (>= 3.11), ${misc:Depends}
-Recommends: boswas-os, bubblewrap, ethtool, pci.ids
+Recommends: boswas-os, bubblewrap, ethtool, gir1.2-atspi-2.0, pci.ids, python3-gi
 Description: Boswas OS command-line tools
  Read-only administration and status commands for Boswas OS:
  .

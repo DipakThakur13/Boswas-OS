@@ -9892,3 +9892,58 @@ and with Secure Boot the DKMS key would have to be enrolled (MOK) at the
 next start. It was not built: there is no non-free software on company
 devices. **Revisit when** CUDA, or speed beyond what NVK gives, is needed.
 
+
+## ADR-0095 A private desktop for AI agents: `boswas desktop`
+
+Phase 4 of the plan for AI agents (2026-12-09, the owner: "install rust and
+do phase 4").
+
+**Problem.** An agent that builds or tests a desktop program cannot see it.
+Watching or driving the person's own screen would show the agent
+everything else on it and let it act on their windows. Boswas' compositor
+deliberately lets no ordinary program read the screen or inject input.
+
+**Decision.** `boswas desktop` gives the agent a desktop of its own:
+`boswas-compositor --backend headless` with its own configuration and a
+new Wayland socket name each time, no shell, the person's control socket
+permissions (0600), and the two test-suite switches: its clients are
+trusted (`[policy] privileged_protocols = "all"`) and input injection is
+on (`--test-input`). No compositor code changed; these switches existed
+for the tests.
+
+- `start [--size WxH]`, `run -- PROGRAM` (Wayland only, no `DISPLAY`, with
+  Qt's and GTK's accessibility on), `windows`, `screenshot [FILE]`, `stop`
+  (the programs, then the compositor).
+- `tree [--window ID]`: the AT-SPI elements of the programs started there
+  and their children (by `/proc` ancestry; the accessibility bus is the
+  session's, shared with the person's own programs, which are not read).
+  Each element has a path, role, name, text (never a password field's),
+  states, actions, and its middle on the private screen (the window's
+  place from the compositor plus the title bar plus the element's place
+  in the window).
+- `press PATH` (the element's first action), `click X Y [--right]
+  [--double]`, `type TEXT` and `key COMBO` (evdev codes, US layout; what a
+  US keyboard cannot type is refused).
+- Everything takes `--json`. The agent guide (`boswas://guide`) and
+  `AGENTS.md` describe it. The package recommends `python3-gi` and
+  `gir1.2-atspi-2.0`.
+
+**Limits.** A file chooser that a program asks the desktop portal for may
+open on the person's screen (the portal belongs to their session). Typing
+is US layout only. X-only programs fail to start rather than open on the
+person's screen. It is a CLI for agents with a shell, not an MCP tool: it
+runs programs as the person, which `boswas mcp` does not offer.
+
+**Tested.** 17 unit tests: key combinations and text, sizes, process
+ancestry, the compositor's command line and private folder (0700), the
+program environment without `DISPLAY`, refusals without a running desktop,
+clicks and window lists against a fake control socket, the command line.
+On the laptop (Rust 1.85 and the build libraries installed through
+apt-install): the agent desktop ran Calculator; the tree gave 37 elements
+with places; pressing 7, Plus, 2 and Equals by path showed `7 + 2 = 9`;
+typing `6*7` and Return showed `6 × 7 = 42`; clicking at the tree's
+places did the same; the screenshot showed it; `stop` left no process. The
+person's own desktop was untouched throughout.
+
+**Not done.** The taskbar indicator of a working agent (phase 2) needs the
+shell; it is the next piece.

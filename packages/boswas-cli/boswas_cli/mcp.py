@@ -83,6 +83,14 @@ may do here: {level}. {root}
 - `boswas sandbox run -- PROGRAM` runs a program with the system read-only, only the project writable, no root
   and no desktop session; the project is copied first and `boswas sandbox undo` puts it back.
 
+## Using desktop programs (in a private desktop, never the person's)
+- `boswas desktop start` starts an invisible desktop of your own; `boswas desktop run -- PROGRAM` starts a
+  program in it. The person's screen is another desktop, which you cannot see or touch.
+- `boswas desktop tree --json` lists the elements of its programs: role, name, text, states, actions and
+  their middle (`x`, `y`) on the private screen. `boswas desktop press PATH` does an element's action;
+  prefer it to clicking.
+- `boswas desktop screenshot`, `click X Y`, `type TEXT` (US layout), `key ctrl+s`, `windows`, `stop`.
+
 ## Changing the system (admin access only; the person types the password every time or nearly)
 - Say what you will do and why before you call admin_operation or run_root_command.
 - Prefer admin_operation: apt-install / apt-remove PACKAGE..., apt-upgrade, apt-refresh, journal-read,
