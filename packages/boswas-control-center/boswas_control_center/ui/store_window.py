@@ -269,9 +269,12 @@ class BrowserPage(QWidget):
         layout.addWidget(self.status)
         self.view = None
         if WEBENGINE:
+            # The view first: Qt deletes children in the order they were made, and the page (the view's
+            # child) must go before its profile ("Release of profile requested but WebEnginePage still
+            # not deleted", and a crash on closing).
+            self.view = QWebEngineView(self)
             self.profile = QWebEngineProfile(self)          # off the record: nothing is kept on disk
             self.profile.downloadRequested.connect(self._download_requested)
-            self.view = QWebEngineView(self)
             self.view.setPage(QWebEnginePage(self.profile, self.view))
             self.back.clicked.connect(self.view.back)
             self.forward.clicked.connect(self.view.forward)
