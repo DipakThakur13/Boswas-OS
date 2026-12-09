@@ -34,6 +34,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QPoint, QRect, QSize, Qt
 from PySide6.QtGui import QIcon, QIconEngine, QImage, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
+from shiboken6 import isValid
 
 from . import assets
 from . import theming as _theme
@@ -161,6 +162,13 @@ def missing_icons() -> list[str]:
     return sorted(_missing)
 
 
+# Engines clone() handed to Qt. PySide6 (6.8 and 6.12 alike) does not pass the engine a Python clone() returns
+# over to Qt: Python deletes it as soon as the call returns, and the QIcon that asked for it then draws through a
+# dangling pointer and the program ends with SIGSEGV. Qt calls clone() when a copy of an icon is changed
+# (QIcon.addPixmap, addFile, setIsMask: a "detach"). A clone stays here until Qt has deleted it.
+_clones: list = []
+
+
 class SvgIconEngine(QIconEngine):
     """Paints one SVG, optionally recoloured to a token colour that is looked up at paint time."""
 
@@ -172,7 +180,10 @@ class SvgIconEngine(QIconEngine):
         self._cache: dict[tuple, QPixmap] = {}
 
     def clone(self) -> "SvgIconEngine":
-        return SvgIconEngine(self._source, self._tint)
+        engine = SvgIconEngine(self._source, self._tint)
+        _clones[:] = [kept for kept in _clones if isValid(kept)]
+        _clones.append(engine)
+        return engine
 
     def _render(self, size: QSize, mode: QIcon.Mode) -> QPixmap:
         theme = _theme.current_theme()
