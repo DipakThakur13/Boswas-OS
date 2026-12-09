@@ -213,7 +213,7 @@ assert c["shell"]["command"] == ["/usr/libexec/boswas/boswas-shell"]' \
 	|| fail "the compositor defaults do not enforce the lock and trust policy"
 
 # Boswas Control Center (settings hub, Security/Software/Update Centers) imports
-# its Qt bindings; the icon themes and the ten presets are installed.
+# its Qt bindings; the icon themes and the eleven presets are installed.
 installed boswas-control-center || fail "required package missing: boswas-control-center"
 python3 -IB -c 'import sys; sys.path.insert(0, "/usr/lib/boswas/python"); import boswas_control_center.app' \
 	|| fail "Boswas Control Center does not import"
@@ -223,7 +223,7 @@ for theme in Boswas-Prism Boswas-Prism-Light Boswas Boswas-Light; do
 	[ -f "/usr/share/icons/$theme/index.theme" ] || fail "icon theme $theme missing"
 done
 grep -qx 'Theme=Boswas-Prism' /usr/share/boswas/kde-settings/kdeglobals || fail "the default icon theme is not Boswas Prism"
-[ "$(boswas-preset --json list | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["presets"]))')" = 10 ] \
-	|| fail "boswas-preset does not list the ten Boswas OS presets"
+[ "$(boswas-preset --json list | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["presets"]))')" = 11 ] \
+	|| fail "boswas-preset does not list the eleven Boswas OS presets"
 
 echo "I: boswas-verify: image matches the Boswas OS manifest"

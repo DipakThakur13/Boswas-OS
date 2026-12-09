@@ -110,9 +110,9 @@ check_not "boswas-preset names no KDE program" \
 	"$root/usr/lib/boswas/python/boswas_preset" "$root/usr/bin/boswas-preset"
 contains "os-release names Boswas OS" "$root/etc/os-release" 'NAME="Boswas OS"'
 contains "os-release keeps ID_LIKE=debian for Debian tooling" "$root/etc/os-release" 'ID_LIKE=debian'
-check "ten Boswas OS presets installed (colour schemes and wallpapers)" \
-	bash -c "[ \$(ls '$root'/usr/share/color-schemes/Boswas*.colors | grep -vc 'BoswasPrism') -eq 10 ] &&
-		[ \$(ls -d '$root'/usr/share/wallpapers/Boswas-* | wc -l) -eq 10 ]"
+check "eleven Boswas OS presets installed (colour schemes and wallpapers)" \
+	bash -c "[ \$(ls '$root'/usr/share/color-schemes/Boswas*.colors | grep -vc 'BoswasPrism') -eq 11 ] &&
+		[ \$(ls -d '$root'/usr/share/wallpapers/Boswas-* | wc -l) -eq 11 ]"
 check_not "no Debian branding in the console banners and message of the day" \
 	grep -qi debian "$root/etc/issue" "$root/etc/issue.net" "$root/etc/motd"
 check "live session: the live user is Boswas OS Live (not Debian Live user)" \
