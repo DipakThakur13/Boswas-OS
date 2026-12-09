@@ -197,6 +197,23 @@ class ResourcesTest(Case):
 
 
 class ToolsTest(Case):
+    def test_a_running_call_is_named_for_the_taskbar_and_the_name_goes_when_it_ends(self):
+        runtime = Path(self.tmp.name) / "run"
+        runtime.mkdir()
+        self.environ["XDG_RUNTIME_DIR"] = str(runtime)
+        working = runtime / "boswas" / "agent-working"
+        seen = {}
+
+        def during(name, arguments):
+            seen.update(json.loads(working.read_text()))
+            return "fine"
+
+        connector = self.connector()
+        with mock.patch.object(connector, "_call", side_effect=during):
+            connector.call("system_status", {})
+        self.assertEqual(seen, {"tool": "system_status", "pid": os.getpid()})
+        self.assertFalse(working.exists())
+
     def test_off_refuses_everything_and_says_how_to_turn_it_on(self):
         failed, text = self.call("system_info")
         self.assertTrue(failed)

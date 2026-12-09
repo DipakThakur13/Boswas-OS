@@ -62,6 +62,8 @@ pub enum Act {
     Layout,
     /// The mark shown while a program may capture the screen: stops it.
     StopCapture,
+    /// The mark shown while an AI agent works: turns agents off.
+    StopAgents,
     /// Network, volume and battery: opens quick settings.
     Status,
     Clock,
@@ -343,10 +345,11 @@ pub fn layout(
     }
 }
 
-/// Tray places taken by the capture mark: one while any program may capture
-/// the screen.
+/// Tray places taken by the marks before the tray's items: the capture
+/// mark while any program may capture the screen, then the agent mark while
+/// an AI agent works.
 pub fn capture_marks(st: &State) -> usize {
-    usize::from(!st.capturing.is_empty())
+    usize::from(!st.capturing.is_empty()) + usize::from(st.agent.active())
 }
 
 /// What the capture mark says when the pointer rests on it.
@@ -586,7 +589,20 @@ pub fn draw(f: &mut Frame, st: &State) {
         let side = 12.0 * factor;
         f.glyph(Glyph::ChevronUp, Rect::new(cx - side / 2.0, cy - side / 2.0, side, side), theme.text);
     }
-    if let Some(rect) = lay.tray.first().filter(|_| marks > 0) {
+    let capture_mark = usize::from(!st.capturing.is_empty());
+    if let Some(rect) = lay.tray.get(capture_mark).filter(|_| st.agent.active()) {
+        let touch = f.hit(*rect, Action::Taskbar(Act::StopAgents));
+        f.tip(&st.agent.tip());
+        f.icon_look(*rect, radius, touch);
+        let (cx, cy) = rect.center();
+        let (factor, _, _) = f.growth(crate::magnify::Key("taskbar-agent", 0), Rect::new(cx - 7.0, cy - 7.0, 14.0, 14.0), *rect, touch.focused, crate::magnify::Axis::Row);
+        // A ring in the accent colour, filled while a call runs.
+        f.canvas.fill_circle(cx, cy, 7.0 * factor, theme.accent);
+        if st.agent.working.is_none() {
+            f.canvas.fill_circle(cx, cy, 4.5 * factor, theme.background);
+        }
+    }
+    if let Some(rect) = lay.tray.first().filter(|_| capture_mark > 0) {
         let touch = f.hit(*rect, Action::Taskbar(Act::StopCapture));
         f.tip(&capture_tip(&st.capturing));
         f.icon_look(*rect, radius, touch);

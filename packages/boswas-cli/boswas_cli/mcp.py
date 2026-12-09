@@ -263,6 +263,7 @@ class Connector:
 
     def call(self, name: object, arguments: dict) -> dict:
         started = time.monotonic()
+        working = self._working(name)
         try:
             text = self._call(name, arguments)
             outcome = "ok"
@@ -270,8 +271,30 @@ class Connector:
         except ToolError as exc:
             outcome = f"refused or failed: {exc}"
             result = {"content": [{"type": "text", "text": str(exc)}], "isError": True}
+        finally:
+            if working:
+                try:
+                    os.unlink(working)
+                except OSError:
+                    pass
         self._record(name, arguments, outcome, time.monotonic() - started)
         return result
+
+    def _working(self, name: object) -> str | None:
+        """While a call runs, `$XDG_RUNTIME_DIR/boswas/agent-working` names it, for the taskbar's agent mark
+        (ADR-0096): the record in agent-calls.jsonl is written only when the call ends."""
+        runtime = self.environ.get("XDG_RUNTIME_DIR") or ""
+        if not os.path.isabs(runtime):
+            return None
+        path = os.path.join(runtime, "boswas", "agent-working")
+        try:
+            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+            with open(path + ".tmp", "w", encoding="utf-8") as handle:
+                json.dump({"tool": str(name)[:60], "pid": os.getpid()}, handle)
+            os.replace(path + ".tmp", path)
+        except OSError:
+            return None
+        return path
 
     # --- the tools --------------------------------------------------------------------------------------
     def _call(self, name: object, arguments: dict) -> str:

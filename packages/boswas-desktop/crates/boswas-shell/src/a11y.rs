@@ -307,6 +307,7 @@ fn fallback_name(action: &Action) -> Option<&'static str> {
         Action::Taskbar(taskbar::Act::ShowDesktop) => "Show desktop",
         Action::Taskbar(taskbar::Act::Layout) => "Keyboard layout",
         Action::Taskbar(taskbar::Act::StopCapture) => "Stop sharing the screen",
+        Action::Taskbar(taskbar::Act::StopAgents) => "Turn AI agents off",
         Action::Quick(quick::Act::Brightness) => "Brightness",
         Action::Quick(quick::Act::Volume) => "Volume",
         Action::Quick(quick::Act::Mute) => "Mute",

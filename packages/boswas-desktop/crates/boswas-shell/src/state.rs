@@ -107,6 +107,8 @@ pub struct State {
     pub night_light: bool,
     /// The programs that may capture the screen right now.
     pub capturing: Vec<String>,
+    /// What AI agents are doing through Boswas (the taskbar's agent mark).
+    pub agent: crate::agents::Activity,
     pub layouts: Vec<String>,
     pub layout: usize,
     /// Window previews by window id.
@@ -212,6 +214,7 @@ impl State {
             focus: None,
             night_light: false,
             capturing: Vec::new(),
+            agent: Default::default(),
             layouts: vec!["us".into(), "in".into()],
             layout: 1,
             thumbnails: HashMap::new(),

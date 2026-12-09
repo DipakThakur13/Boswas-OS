@@ -9945,5 +9945,52 @@ typing `6*7` and Return showed `6 × 7 = 42`; clicking at the tree's
 places did the same; the screenshot showed it; `stop` left no process. The
 person's own desktop was untouched throughout.
 
-**Not done.** The taskbar indicator of a working agent (phase 2) needs the
-shell; it is the next piece.
+**Followed by** ADR-0096, the taskbar's mark of a working agent.
+
+
+## ADR-0096 The taskbar's agent mark: see that an AI agent works, and turn agents off
+
+The rest of phase 2 of the plan for AI agents (2026-12-09, the owner:
+"keep going"), which needed Rust (ADR-0095).
+
+**Problem.** The person could see what agents did only afterwards, in
+Settings > AI agents. An agent working while they look elsewhere showed
+nothing, and turning agents off took several clicks.
+
+**Decision.** The taskbar shows a mark at the start of the tray, after the
+screen-capture mark, while an AI agent works through Boswas. It is a ring in
+the accent colour, filled while a call runs. Its tooltip says what the agent
+does ("An AI agent is using admin_operation now", "... used read_log in the
+last minute", "An AI agent's private desktop is running") and "Click to turn
+AI agents off". Clicking runs `boswas agents off` and `boswas desktop stop`.
+Its accessible name is "Turn AI agents off".
+
+The shell (`agents.rs`) checks three of the person's files once a second,
+on the desktop only:
+- `$XDG_RUNTIME_DIR/boswas/agent-working`: `boswas mcp` now names the tool
+  and its own process there while a call runs, and removes it when the call
+  ends (the record in `agent-calls.jsonl` is written only at the end, and
+  a password dialog can keep a call open for minutes). A file left by a
+  connector that died is ignored once its process is gone.
+- `~/.local/state/boswas/agent-calls.jsonl` changed in the last minute;
+  its last line names the tool.
+- `$XDG_RUNTIME_DIR/boswas/agent-desktop/state.json` with its compositor
+  alive (ADR-0095).
+Names from these files are shown printable and at most 40 characters long.
+
+**Limits.** An agent that only edits files and runs commands in a terminal
+uses none of these and does not show. The mark reflects what an agent asks
+of Boswas, not every program an agent starts. Anything that can write the
+person's files can make the mark show; nothing can hide a running
+connector call or the agent desktop except by stopping them.
+
+**Tested.** 6 shell unit tests (no agent, a running call and a dead one, a
+finished call for a minute, the private desktop, names cut short, the off
+commands) and a connector test that the file exists during a call and goes
+after it; 307 shell tests and 133 CLI tests pass. On the laptop, the new
+shell ran in a headless compositor: no mark without an agent; with
+`boswas desktop start`, the ring showed; its tooltip read "An AI agent's
+private desktop is running / Click to turn AI agents off"; clicking it,
+with a stand-in `boswas` that only recorded its arguments (so the session's
+real agent access stayed on), ran `agents off` then `desktop stop`. **Not
+yet:** the mark in a real session, which needs the next image.

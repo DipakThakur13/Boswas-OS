@@ -523,6 +523,18 @@ impl Shell {
             self.mark(Role::Auth);
         }
         self.widgets_tick();
+        if self.st.mode == Mode::Desktop {
+            let agent = crate::agents::Activity::read(
+                runtime_dir().as_deref(),
+                crate::config::state_dir().as_deref(),
+                std::path::Path::new("/proc"),
+                std::time::SystemTime::now(),
+            );
+            if agent != self.st.agent {
+                self.st.agent = agent;
+                self.mark(Role::Taskbar);
+            }
+        }
         let clock = chrono::Local::now();
         self.follow_dnd_schedule(chrono::Timelike::hour(&clock) * 60 + chrono::Timelike::minute(&clock));
         let seconds = self.st.mode == Mode::Desktop && self.st.desktop.taskbar.clock_seconds;
@@ -1311,6 +1323,16 @@ impl Shell {
     pub fn stop_capturing(&mut self) {
         self.send_control("capture-stop");
         self.st.capturing.clear();
+        self.mark(Role::Taskbar);
+    }
+
+    /// The agent mark on the taskbar was clicked: AI agents are turned off
+    /// and their private desktop stopped (ADR-0096).
+    pub fn stop_agents(&mut self) {
+        for argv in crate::agents::off_commands() {
+            self.spawn(&argv);
+        }
+        self.st.agent = Default::default();
         self.mark(Role::Taskbar);
     }
 

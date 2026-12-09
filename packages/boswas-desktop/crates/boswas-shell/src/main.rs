@@ -17,6 +17,7 @@
 // The accessibility tree of every surface, for screen readers.
 mod a11y;
 mod action;
+mod agents;
 mod agenda;
 mod apps;
 mod brand;
@@ -678,6 +679,7 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
         focus: None,
         night_light: false,
         capturing: Vec::new(),
+        agent: Default::default(),
         layouts: Vec::new(),
         layout: 0,
         thumbnails: HashMap::new(),

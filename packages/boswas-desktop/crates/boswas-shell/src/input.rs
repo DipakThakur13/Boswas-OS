@@ -492,6 +492,7 @@ impl Shell {
                 self.send_control("next-layout");
             }
             Act::StopCapture => self.stop_capturing(),
+            Act::StopAgents => self.stop_agents(),
             Act::Task(task) => {
                 self.close_transients();
                 let list = self.st.tasks();
