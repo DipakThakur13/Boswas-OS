@@ -499,6 +499,17 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **Boswas AI, an assistant in the terminal** ([ADR-0099](docs/architecture/decisions.md#adr-0099-boswas-ai-an-assistant-in-the-terminal-boswas-ai-chat)):
+  `boswas ai chat` talks to a language model that runs on this computer
+  (the one `boswas ai serve` serves, ADR-0094), and `boswas ai ask
+  QUESTION...` gives one answer for a script. Nothing leaves the computer.
+  The assistant works through the Boswas Agent Connector like every other
+  agent, with the access chosen with `boswas agents`: nothing while that
+  is off, reading with read, and with admin also changes, each shown in
+  the terminal first and then asked with the administrator's password.
+  `ask` is never offered a tool that changes the system. It runs with the
+  catalogue's Qwen3 today; Boswas AI's own model (`boswas-ai-4b`, trained
+  on what this code shows a model) is not in the catalogue yet.
 - **Boswas Store** ([ADR-0084](docs/architecture/decisions.md#adr-0084-boswas-store-an-app-store-of-its-own-with-a-browser)):
   the app store as an application of its own (`boswas-store`), no longer
   a page of Control Center's window. Discover has collections for

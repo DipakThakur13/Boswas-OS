@@ -83,6 +83,25 @@ catalogue, the makers' own GGUF files pinned by commit and SHA\-256.
 only, an OpenAI\-compatible API at http://127.0.0.1:8080/v1. Nothing runs as
 root and nothing leaves the computer.
 .TP
+.B ai chat \fR[\fINAME\fR] [\fB\-\-port\fR \fIN\fR]|\fBask\fR \fIQUESTION\fR... [\fB\-\-port\fR \fIN\fR]
+Boswas AI, the assistant of Boswas OS: a language model on this computer
+answers in the terminal, and nothing leaves the computer. It uses the model
+server on the port when one runs (\fBboswas ai serve\fR); else it starts one
+for the conversation, on 127.0.0.1 with a key of its own, and stops it at the
+end. The model is \fINAME\fR, else Boswas AI's own when it is downloaded,
+else the catalogue's Qwen3. It reaches the system as every AI agent does,
+through the Boswas Agent Connector, with the access chosen with
+\fBboswas agents\fR: nothing while that is \fBoff\fR, reading with
+\fBread\fR, and with \fBadmin\fR also changes, each asked in the terminal
+first (answer \fBy\fR to allow it) and then with the administrator's
+password. \fBask\fR gives one answer on standard output (with
+\fB\-\-json\fR also the tools it called); it may read the system and is
+never offered a tool that changes it. In \fBchat\fR, \fB/new\fR starts a new
+conversation, \fB/access\fR shows what it may do, and \fB/quit\fR or
+Ctrl+D leaves. Its calls are recorded with every agent's, in
+\fI~/.local/state/boswas/agent\-calls.jsonl\fR; the words of a server it
+started are in \fI~/.local/share/boswas/ai/assistant\-server.log\fR.
+.TP
 .B desktop start \fR[\fB\-\-size\fR \fIWxH\fR]|\fBrun \-\-\fR \fIPROGRAM\fR...|\fBwindows\fR|\fBtree\fR [\fB\-\-window\fR \fIID\fR]|\fBscreenshot\fR [\fIFILE\fR]
 A private, invisible desktop for an AI agent: a headless
 \fBboswas\-compositor\fR of its own, apart from the person's, with no shell.

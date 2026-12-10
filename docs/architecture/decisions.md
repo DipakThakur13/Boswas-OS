@@ -10113,3 +10113,119 @@ headless back end, which draws with pixman:
 **Not yet:** the udev back end on real hardware. It needs a rebuilt
 `boswas-desktop` package or the next image on the Dell G15 5520, with Firefox
 and Chromium: typing, pointing and pasting should show at once again.
+
+
+## ADR-0099 Boswas AI: an assistant in the terminal, `boswas ai chat`
+
+Phase 7 of the plan for AI agents, second part (2026-12-10, the owner: "do
+all things needed till final integration to Boswas OS").
+
+**Problem.** The device has a model and an API (`boswas ai serve`,
+ADR-0094) and a safe way for an agent to work with the system (the Agent
+Connector, ADR-0078, ADR-0097), but nothing on the device joins the two.
+To ask the computer about itself, a person needs an agent with an account
+at its maker, which sends what the tools return to that maker.
+
+**Decision.** `boswas ai chat` and `boswas ai ask`, in boswas-cli
+(`boswas_cli/assistant.py`), as the person, never root. Standard library
+only.
+- **The model** is the one on the port when a server runs there (`boswas
+  ai serve`). Else the assistant starts `llama-server` itself for the
+  conversation and stops it at the end: `ai.serve_argv` (127.0.0.1, an
+  8192-token context) with `--parallel 1 --cache-ram 0 --no-webui`, and a
+  key made for the run (`LLAMA_API_KEY` in its environment, never on its
+  command line). Without a name it takes `boswas-ai-4b`, Boswas AI's own
+  model, when that is downloaded, else the catalogue's Qwen3 4B or 8B, else
+  any downloaded model.
+- **It is an agent like every other.** It works in the process through
+  `mcp.Connector`, so the person's choice (`boswas agents`), the device
+  policy, the refusal of secrets, the password dialog for every change and
+  the person's record (`agent-calls.jsonl`) are the same code as for Claude
+  Code or Codex. While access is off it has no tools, and its first line
+  says so and how to change that.
+- **A change is asked twice.** In `chat`, before any tool of admin access
+  the terminal shows the call in a line (`Boswas AI wants to:
+  admin_operation apt-install htop`, `run as root: ...`, `approve a plan:
+  ...`) and runs it only after `y`; then the connector asks for the
+  administrator's password as always. The steps of a plan approved that way
+  are not asked again in the terminal, each once (ADR-0097); `plan-status`
+  and `plan-cancel` are never asked. A no in the terminal never reaches the
+  connector; the model is told "did not run: the person said no", not the
+  connector's words for a password that was not given.
+- **`ask` cannot change anything**: it is offered the reading tools only,
+  whatever the access. One answer on standard output, with `--json` also
+  the model and the tools it called, for scripts.
+- **What the model is shown** is decided in this file: `PROMPT`, the scope
+  ("this computer only": no tool here tests another computer) and the list
+  of `boswas` commands read from the command's own parser, then the
+  connector's tools as it offers them now. Replies are asked for at
+  temperature 0 with thinking off.
+- **What the model writes is not trusted.** A call is checked against the
+  tool's own description of its arguments before it is made; a wrong one
+  is told to the model and not made. A result is cut to 12,000 characters
+  (its start and its end). A question gets at most 8 rounds of calls and
+  1,024 tokens per reply; the oldest turns are dropped beyond 14,000
+  characters. The model's notes to itself and the text of its calls are
+  never shown to the person.
+
+**Boswas AI's own model** is trained in the boswas-ai repository on what
+this code shows a model: that repository copies `PROMPT`, the command list,
+the tools, llama.cpp's release and the words above from a checkout of this
+one, and tests that they are equal. A change to them here is a change to
+what the model was taught. The catalogue has no `boswas-ai-4b` yet; when
+it has, nothing else changes here.
+
+**What this trusts.** The person's access choice and the password dialog,
+as for every agent; the assistant adds a question, never a permission.
+Text in a log or a file can still talk a small model into *asking* for a
+change: the person then sees that change in the terminal and again in the
+password dialog. The run's key keeps a page in a browser, and other
+people's programs, from using a server the assistant started; a program of
+the same person could read it, and could as well start a model itself.
+
+**Tested.** 39 unit tests with a stand-in for the model's server and the
+real connector: the prompt and the tools at each access; streaming, calls
+in parts, calls left in the text, a server that does not stream, its
+refusals; arguments held to the tool's schema; a change asked and made,
+refused, a plan's steps, `ask` without changes; too many rounds, a huge
+result, old turns; the server found, still loading, started and stopped,
+another conversation's server, another model on the port; the terminal.
+The 174 CLI tests pass (one of them skipped, as before this change), and
+so do the static checks.
+
+End to end in the development container (a 4-thread Xeon, 15 GB, no GPU,
+no polkit), with llama.cpp v1.1.1 at the pinned commit built for the CPU:
+- `boswas ai pull qwen3-4b` downloaded the catalogue's file and verified
+  its size and SHA-256 (the download ADR-0094 had not yet run).
+- With it, `boswas ai ask "is my firewall on?"` at read access started the
+  server, called `system_status` through the connector and answered from
+  the result: 110 s with loading the model; the 1,794-token prompt was
+  read at 70 tokens a second and the answer written at 4 to 5.
+- With it, `chat` at admin access: "install htop" brought the terminal's
+  question, and after `n` nothing ran. At off: no tools, and the opening
+  line said so.
+- The same with Qwen3.5 4B (Q4_K_M, not in the catalogue), the base of
+  Boswas AI's own model, and with it also: after `y` the connector ran
+  pkexec, which the container lacks, and its refusal was the tool's result
+  and a line of `agent-calls.jsonl`; the server the assistant started
+  answered 401 without the run's key, to `/v1/models` and to
+  `/v1/chat/completions`, and was gone at the end. For that model
+  llama.cpp reports, at the 8192-token context: 256 MiB of attention
+  cache, 50 MiB of recurrent state and 87 MiB to compute in, beside the
+  2.6 GB model.
+
+**Not yet.**
+- On Boswas OS: the password dialog after the terminal's `y`, a plan's
+  steps running without a second question, a Vulkan build, and the time
+  and memory on an 8 GB laptop. In the container the server peaked at
+  6.2 GB, of which 2.6 GB was a second copy of the weights that llama.cpp
+  made for that processor's AMX instructions; the laptop's processors have
+  none, so that copy is not expected there. Not measured.
+- Boswas AI's own model: its 506 training examples are drafts, checked by
+  program against this repository's connector but none yet run on a
+  device, and the fine-tune needs a rented GPU. Until then the assistant
+  runs with models that were not trained for it. In the container they
+  called the right tools; the untrained Qwen3.5 also asked the person for
+  the administrator's password once, which the prompt forbids. That is
+  what the fine-tune is for.
+- A window on the desktop. This is the terminal only.

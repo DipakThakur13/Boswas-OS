@@ -29,6 +29,8 @@ boswas-status [--json]     # = boswas status
 | `boswas hwreport [-o DIR] [--include-serials] [--checklist]` | The hardware certification report of this computer (ADR-0072): see [below](#boswas-hwreport-hardware-report) |
 | `boswas agents [status\|off\|read\|admin]` | What AI agents may do on this device (ADR-0078): see [below](#ai-agents-boswas-agents-and-boswas-mcp) |
 | `boswas mcp` | The Boswas Agent Connector: an MCP server on standard input and output, which an AI agent starts (ADR-0078) |
+| `boswas ai doctor\|setup\|models\|pull NAME\|serve [NAME]` | Language models on this computer: what the hardware can run, the pinned llama.cpp build, the verified downloads, and a server on 127.0.0.1 (ADR-0094) |
+| `boswas ai chat [NAME]`, `boswas ai ask QUESTION...` | Boswas AI, the assistant that runs on this computer (ADR-0099): see [below](#boswas-ai-boswas-ai-chat-and-boswas-ai-ask) |
 | `boswas app list` | Reserved for the Boswas Store (Milestone 6). Exits 69 |
 | `boswas winapp ...` | Runs `boswas-winapp ...` (passes `--json`). Exits 69 if `boswas-compat` is not installed |
 
@@ -240,6 +242,49 @@ refused (the person does those in Settings). Every call (tool, arguments,
 outcome; never its output) is kept for the person in
 `~/.local/state/boswas/agent-calls.jsonl`; every admin operation and root
 command is also a line of `/var/log/boswas/sysops.log`.
+
+## Boswas AI: `boswas ai chat` and `boswas ai ask`
+
+Boswas AI is the assistant of Boswas OS (ADR-0099): a language model that
+runs on this computer answers in the terminal. Nothing leaves the
+computer: the model is asked on 127.0.0.1 and nowhere else, and there is
+no account and no network use. It needs the build and one model first
+(ADR-0094):
+
+    boswas ai setup                  # build llama.cpp, once
+    boswas ai pull qwen3-4b          # a chat model, verified after the download
+    boswas ai chat                   # talk to it
+    boswas ai ask "is my firewall on?"
+
+| Command | Effect |
+|---------|--------|
+| `boswas ai chat [NAME] [--port N]` | A conversation. It uses the model server on the port when one runs (`boswas ai serve`), else starts one for the conversation and stops it at the end. In it: `/new` starts a new conversation, `/access` shows what it may do, `/quit` or Ctrl+D leaves |
+| `boswas ai ask QUESTION... [--port N]` | One answer on standard output, for a script or a quick question. With `--json`: the answer, the model and the tools it called. It may read the system and is never offered a tool that changes it |
+
+**What it may do is what AI agents may do** on this device, chosen with
+`boswas agents` (above): it works through the same Boswas Agent Connector
+as every other agent, with the same checks and the same record.
+
+| `boswas agents` | Boswas AI |
+|---------|--------|
+| `off` (the default) | Answers from what it knows and from the list of `boswas` commands; it cannot look at this computer, and says so |
+| `read` | Also reads the device's state (status, hardware, applications, your log) and opens applications and Settings pages |
+| `admin` | Also asks for changes. Each is shown in the terminal first (`Boswas AI wants to: ...  Allow it? [y/N]`); after `y`, the desktop asks for the administrator's password as for every agent. The steps of a plan you approved are not asked again in the terminal; anything else is |
+
+It never asks for a password or a recovery key, and no tool gives it one.
+What a tool, a log or a file returns is data to it; should such text
+talk it into asking for a change, the change is still shown to you, twice,
+before it runs.
+
+**The model.** Without `NAME` it uses Boswas AI's own model when that is
+downloaded (`boswas-ai-4b`, not in the catalogue yet), else the
+catalogue's Qwen3 4B or 8B, else any downloaded model. A server it starts
+is bound to 127.0.0.1, answers one conversation at a time, and takes
+requests only with a key made for that run, so a page in a browser cannot
+use it; its own messages are in
+`~/.local/share/boswas/ai/assistant-server.log`. On a computer without a
+usable GPU the first answer takes a minute or more (the model is loaded,
+and the prompt read, on the CPU).
 
 ## `boswas hwreport` (hardware report)
 

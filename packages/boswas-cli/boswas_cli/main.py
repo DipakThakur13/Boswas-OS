@@ -18,7 +18,8 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-from . import JSON_SCHEMA, __version__, agentdesk, agents, ai, checks, dev, hwreport, identity, sandbox, system
+from . import (JSON_SCHEMA, __version__, agentdesk, agents, ai, assistant, checks, dev, hwreport, identity,
+               sandbox, system)
 
 EXIT_OK, EXIT_CHECK_FAILED, EXIT_USAGE, EXIT_UNAVAILABLE, EXIT_SOFTWARE = 0, 1, 2, 69, 70
 
@@ -393,8 +394,14 @@ def cmd_dev_test(args) -> int:
 
 
 def cmd_ai(args) -> int:
-    """`boswas ai doctor|setup|models|pull|serve`: language models on this computer (ADR-0094)."""
+    """`boswas ai doctor|setup|models|pull|serve`: language models on this computer (ADR-0094);
+    `boswas ai chat|ask`: Boswas AI, the assistant (ADR-0099)."""
     try:
+        if args.action in ("chat", "ask"):
+            found = assistant.run(args, os.environ)
+            if args.action == "ask":
+                _emit(args, "ai ask", found, found["answer"])
+            return EXIT_OK
         if args.action == "doctor":
             found = ai.doctor(os.environ)
             lines = [f"GPU {g['slot']}: {g['vendor']} ({g['driver'] or 'no driver'}): {g['use']}" for g in found["gpus"]]
@@ -513,8 +520,8 @@ def build_parser() -> argparse.ArgumentParser:
     ag.add_argument("level", nargs="?", default="status", choices=("status", "off", "read", "admin"))
     add("mcp", cmd_mcp, "the Boswas Agent Connector: an MCP server for AI agents (stdin/stdout)")
     ap = sub.add_parser("ai", parents=[common], help="language models on this computer (llama.cpp)",
-                        description="Local language models: build llama.cpp, download a verified model, and serve "
-                        "it on 127.0.0.1 with an OpenAI-compatible API.")
+                        description="Local language models: build llama.cpp, download a verified model, serve "
+                        "it on 127.0.0.1 with an OpenAI-compatible API, and talk to Boswas AI, the assistant.")
     aps = ap.add_subparsers(dest="action", metavar="<action>", required=True)
     add("doctor", cmd_ai, "graphics, Vulkan, memory, and what to do next", parent=aps)
     asu = add("setup", cmd_ai, "build llama.cpp (pinned release) as you, with Vulkan when possible", parent=aps)
@@ -526,6 +533,13 @@ def build_parser() -> argparse.ArgumentParser:
     asv.add_argument("name", nargs="?", metavar="NAME")
     asv.add_argument("--port", type=int, default=ai.DEFAULT_PORT)
     asv.add_argument("--context", type=int, default=8192, help="context size in tokens (default 8192)")
+    ach = add("chat", cmd_ai, "talk to Boswas AI, the assistant that runs on this computer", parent=aps)
+    ach.add_argument("name", nargs="?", metavar="NAME", help="the model to use (default: Boswas AI's own, "
+                     "else the catalogue's chat model that is downloaded)")
+    ach.add_argument("--port", type=int, default=ai.DEFAULT_PORT)
+    aak = add("ask", cmd_ai, "one answer from Boswas AI: it may read this computer, never change it", parent=aps)
+    aak.add_argument("question", nargs="+", metavar="QUESTION")
+    aak.add_argument("--port", type=int, default=ai.DEFAULT_PORT)
     dk = sub.add_parser("desktop", parents=[common], help="a private, invisible desktop an AI agent can see and "
                         "use", description="A headless Boswas desktop of its own, apart from yours: start programs "
                         "in it, take screenshots, read their accessibility tree, click and type.")
