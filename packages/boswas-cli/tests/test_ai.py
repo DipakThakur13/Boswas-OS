@@ -64,7 +64,9 @@ class DoctorTest(Case):
         self.assertIn("NVK", found["gpus"][1]["use"])
         self.assertIn("ANV", found["gpus"][0]["use"])
         self.assertEqual(found["memory_bytes"], 24000000 * 1024)
-        self.assertEqual(found["next"], ["boswas ai setup", "boswas ai pull qwen3-4b", "boswas ai serve"])
+        self.assertEqual(found["next"][:2], ["boswas ai setup", "boswas ai pull qwen3-4b"])
+        self.assertTrue(found["next"][2].startswith("boswas ai chat "), "then the assistant (ADR-0099)")
+        self.assertIn("boswas ai serve", found["next"][2])
 
     def test_notes_for_each_case(self):
         nvidia = {"vendor": "NVIDIA", "driver": "nvidia"}

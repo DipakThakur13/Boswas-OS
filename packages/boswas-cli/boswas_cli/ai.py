@@ -188,10 +188,11 @@ def doctor(environ, *, which=shutil.which, exists=os.path.exists, sysfs="/sys/bu
         steps.append("boswas ai setup")
     if not models:
         steps.append("boswas ai pull " + ("qwen3-4b" if memory >= 12 * 1024 ** 3 else "qwen2.5-coder-1.5b"))
-    steps.append("boswas ai serve")
+    ready = "boswas ai chat   (talk to Boswas AI; boswas ai serve gives other programs the model)"
+    steps.append(ready)
     return {"gpus": [{**g, "use": gpu_note(g, drivers)} for g in found], "vulkan_drivers": drivers,
             "memory_bytes": memory, "build_tools": tools, "llama_cpp": build, "models": models,
-            "next": steps if (not build or not models) else ["boswas ai serve"]}
+            "next": steps if (not build or not models) else [ready]}
 
 
 # --- setup ------------------------------------------------------------------------------------------

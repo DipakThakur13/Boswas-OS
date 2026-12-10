@@ -424,7 +424,8 @@ def cmd_ai(args) -> int:
                   "\n".join(rows) + "\n(* downloaded)  boswas ai pull NAME")
         elif args.action == "pull":
             path = ai.pull(os.environ, args.name)
-            _emit(args, "ai pull", {"model": args.name, "path": path}, f"{args.name} is ready: boswas ai serve {args.name}")
+            _emit(args, "ai pull", {"model": args.name, "path": path},
+                  f"{args.name} is ready: boswas ai chat {args.name}, or boswas ai serve {args.name} for other programs")
         else:
             argv = ai.serve_argv(os.environ, args.name, port=args.port, context=args.context)
             sys.stderr.write(f"boswas ai: serving on http://127.0.0.1:{args.port}/v1 (OpenAI-compatible; only this "
