@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -22,6 +23,14 @@ from boswas_sysops.protocol import EXIT_CODES, Emitter, SysopsError  # noqa: E40
 PACKAGE = Path(__file__).resolve().parents[1]
 ALLOWED = set(cli.OPERATIONS) - cli.AGENT_REFUSED
 NOW = 1_800_000_000.0
+
+
+def setUpModule():
+    # The package build runs the tests as root on a host without a polkitd user (every device has one):
+    # there the plans go to the user running the tests.
+    patcher = mock.patch.object(plans, "_polkit_owner", return_value=(os.getuid(), os.getgid()))
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 def users(name):
@@ -84,6 +93,13 @@ class PlanTest(unittest.TestCase):
         plan = json.loads(path.read_text())
         self.assertEqual([s["command_line"] for s in plan["steps"]],
                          [f"{AGENT_HELPER_PATH} apt-install foo", f"{AGENT_HELPER_PATH} apt-clean"])
+
+    def test_as_root_without_a_polkitd_user_no_plan_is_kept(self):
+        with mock.patch.object(plans, "_polkit_owner", return_value=None), \
+                mock.patch.object(plans.os, "geteuid", return_value=0):
+            with self.assertRaises(SysopsError):
+                self.approve("apt-clean")
+        self.assertFalse(os.path.exists(self.directory))
 
     def test_each_step_passes_once(self):
         self.approve("apt-install", "foo", ";", "apt-install", "foo")

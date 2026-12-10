@@ -175,7 +175,9 @@ class InstallFileTest(unittest.TestCase):
         other = Harness(uid=os.getuid() + 1)
         self.addCleanup(other.close)
         os.makedirs(other.path("/etc/myapp"))
-        other.write("/home/me/a", "x")
+        source = other.write("/home/me/a", "x")
+        if os.geteuid() == 0:
+            os.chown(source, 4242, 4242)          # as root: hand the file to another user (root's own are allowed)
         with self.assertRaises(SysopsError) as ctx:
             files.install_file(other.ctx, ["/home/me/a", "/etc/myapp/a"])
         self.assertEqual(ctx.exception.code, "NOT_ALLOWED", "another user's file")

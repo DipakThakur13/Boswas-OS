@@ -83,6 +83,9 @@ class StartTest(Case):
 
     def test_the_compositor_runs_headless_trusting_only_its_own_clients_in_a_private_folder(self):
         seen = {}
+        compositor = self.root / "boswas-compositor"     # the package build has no compositor installed
+        compositor.write_text("#!/bin/sh\n", encoding="utf-8")
+        compositor.chmod(0o755)
 
         class Dead:
             pid = 999_999_999
@@ -94,10 +97,10 @@ class StartTest(Case):
             seen["argv"], seen["env"] = argv, env
             return Dead()
 
-        with self.assertRaises(agentdesk.DesktopError):
+        with mock.patch.object(agentdesk, "COMPOSITOR", str(compositor)), self.assertRaises(agentdesk.DesktopError):
             agentdesk.start(self.environ, "800x600", popen=popen, wait=0.5)
         argv = seen["argv"]
-        self.assertEqual(argv[:3], [agentdesk.COMPOSITOR, "--backend", "headless"])
+        self.assertEqual(argv[:3], [str(compositor), "--backend", "headless"])
         for flag in ("--no-shell", "--test-input", "--config"):
             self.assertIn(flag, argv)
         self.assertTrue(argv[argv.index("--socket") + 1].startswith("boswas-agent-"))
