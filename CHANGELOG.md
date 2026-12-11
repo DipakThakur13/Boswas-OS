@@ -519,11 +519,13 @@ Verification status of the native desktop
   was left to see that from the tools it is offered, and in testing the
   preview model, with admin access, said it could only read and refused a
   change it had the tool for.
-- **A test for a real device** (`bash tests/ai/on_device.sh`): asks the
-  assistant a few questions that read the system and checks what comes
-  back (its own model, the tool it used, no tools while access is off,
-  the seconds an answer takes), then puts `boswas agents` back as it was
-  and says how to try a change with the password dialog by hand.
+- **A test for a real device** (`bash tests/ai/on_device.sh`, after
+  `bash tests/ai/on_device.sh prepare` once, which builds llama.cpp and
+  downloads the model): asks the assistant a few questions that read the
+  system and checks what comes back (its own model, the tool it used, no
+  tools while access is off, the seconds an answer takes), then puts
+  `boswas agents` back as it was and says how to try a change with the
+  password dialog by hand.
 - **A notice on commands that destroy** (ADR-0099): when an answer of
   Boswas AI holds a command that erases a disk, empties or stops the
   firewall, stops AppArmor or the audit log, or one of a few more, the

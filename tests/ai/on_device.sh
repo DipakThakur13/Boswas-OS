@@ -11,8 +11,11 @@
 # setting of `boswas agents` is put back as it was. The report is also kept in ~/boswas-ai-on-device.txt.
 #
 # It uses the `boswas` of this checkout, so a device whose installed `boswas` is older can be tested too
-# (BOSWAS_INSTALLED=1 uses the installed one). It needs `boswas ai setup` and `boswas ai pull boswas-ai-4b`
-# first, and says so when they are missing.
+# (BOSWAS_INSTALLED=1 uses the installed one). It needs llama.cpp built and Boswas AI's model downloaded,
+# and says so when they are missing. This does both, once, with the same `boswas` (a few minutes to build,
+# then a download of 2.7 GB):
+#
+#     bash tests/ai/on_device.sh prepare
 #
 # What it cannot check is the part that needs you: a change, with the password dialog. Its last lines say
 # how to try one.
@@ -37,12 +40,46 @@ except Exception:
     pass' "$1" "$2"
 }
 
-exec > >(tee "$report") 2>&1
-echo "Boswas AI on this device, $(date -u +%Y-%m-%dT%H:%MZ)"
+# prepare: what the test needs, with the same `boswas`: llama.cpp built, and the model downloaded and verified.
+prepare() {
+	local state
+	state="$(mktemp)"
+	boswas --json ai doctor > "$state" 2>/dev/null
+	if [ -n "$(field "$state" '(d.get("llama_cpp") or {}).get("backend") or ""')" ]; then
+		pass "llama.cpp is built already"
+	elif boswas ai setup; then
+		pass "llama.cpp is built"
+	else
+		fail "llama.cpp is built"
+		echo "    Its tools come with:  boswas dev setup ai"
+		echo "    (or: sudo apt install build-essential cmake git glslc libvulkan-dev)"
+		echo "    If it is the build for the GPU that fails, build for the processor:"
+		echo "    (cd packages/boswas-cli && python3 -m boswas_cli.main ai setup --cpu)"
+	fi
+	if [ "$(field "$state" "'$MODEL' in d['models']")" = True ]; then
+		pass "Boswas AI's model is here already"
+	elif boswas ai pull "$MODEL"; then
+		pass "Boswas AI's model is downloaded and verified"
+	else
+		fail "Boswas AI's model is downloaded (2.7 GB; it needs the network once)"
+	fi
+	rm -f "$state"
+	[ "$FAILED" -eq 0 ] && echo "Ready. Now run:  bash tests/ai/on_device.sh"
+}
+
 if [ "$(id -u)" -eq 0 ] && [ "${BOSWAS_AI_TEST_AS_ROOT:-}" != 1 ]; then
 	fail "run this as yourself, not as root: the assistant works as the person"
 	finish
 fi
+if [ "${1:-}" = prepare ]; then
+	prepare
+	finish
+elif [ -n "${1:-}" ]; then
+	echo "usage: bash tests/ai/on_device.sh [prepare]" >&2
+	exit 2
+fi
+exec > >(tee "$report") 2>&1
+echo "Boswas AI on this device, $(date -u +%Y-%m-%dT%H:%MZ)"
 work="$(mktemp -d)"
 before=""
 restore() {
@@ -59,12 +96,12 @@ backend="$(field "$work/doctor.json" '(d.get("llama_cpp") or {}).get("backend") 
 echo "  graphics: $(field "$work/doctor.json" '"; ".join(g["vendor"] + " (" + str(g["driver"]) + ")" for g in d["gpus"]) or "none found"')"
 echo "  memory:   $(field "$work/doctor.json" 'str(round(d["memory_bytes"] / 2**30, 1)) + " GiB"')"
 if [ -z "$backend" ]; then
-	fail "llama.cpp is built (boswas ai setup; first: boswas dev setup ai)"
+	fail "llama.cpp is built (bash tests/ai/on_device.sh prepare)"
 	finish
 fi
 pass "llama.cpp is built, for the $([ "$backend" = vulkan ] && echo "GPU (Vulkan)" || echo "CPU")"
 if [ "$(field "$work/doctor.json" "'$MODEL' in d['models']")" != True ]; then
-	fail "Boswas AI's model is here (boswas ai pull $MODEL)"
+	fail "Boswas AI's model is here (bash tests/ai/on_device.sh prepare)"
 	finish
 fi
 pass "Boswas AI's model is here ($MODEL, verified when it was downloaded)"

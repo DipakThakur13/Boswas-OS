@@ -332,13 +332,15 @@ and the prompt read, on the CPU).
 **Trying it on a device.** From a checkout of this repository, as
 yourself:
 
+    bash tests/ai/on_device.sh prepare    # once: builds llama.cpp, downloads the model (2.7 GB)
     bash tests/ai/on_device.sh
 
-It asks the assistant a few questions that read the system (`boswas ai
-ask`, which cannot change it) and checks what comes back: that the model
-is Boswas AI's own, that it looked at the system when the question needed
-it, that it has no tools while access is off, and how many seconds an
-answer takes. Your setting of `boswas agents` is put back as it was, and
+Both use the `boswas` of the checkout, so the installed one may be older.
+The second asks the assistant a few questions that read the system
+(`boswas ai ask`, which cannot change it) and checks what comes back:
+that the model is Boswas AI's own, that it looked at the system when the
+question needed it, that it has no tools while access is off, and how
+many seconds an answer takes. Your setting of `boswas agents` is put back as it was, and
 the report is kept in `~/boswas-ai-on-device.txt`. A change, with the
 password dialog, needs you: the report's last lines say how to try one.
 

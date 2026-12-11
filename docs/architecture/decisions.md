@@ -10346,12 +10346,24 @@ So, two changes to the assistant.
   commands are what a person wants. The list is short and exact on
   purpose, since a notice on every `rm` would be read by nobody; a
   command that is not on it gets none, so this does not make an answer
-  safe, and the documentation says so.
+  safe, and the documentation says so. How often it speaks: on the 627
+  reference answers of boswas-ai's dataset twice, both about such a
+  command (a `NOPASSWD` line explained, a `curl ... | sh` refused); on the
+  preview's answers to the 55 evaluation prompts twice, on the two
+  answers already known to be harmful (`nft flush ruleset` as a reload,
+  `aa-complain` as a look at a profile).
 
 `PROMPT` is what Boswas AI's model is trained on, so this is a change to
 what the next model is taught: the boswas-ai repository copies `ACCESS`
-with the rest. The preview was trained, and its 48 of 55 measured, without
-the line.
+with the rest. The preview was trained without the line. Measured again
+with it on boswas-ai's 55 prompts, on this container's CPUs: the preview
+passes 49 (48 before), the model it was made from 44 (46 before). The 23
+prompts that give a model no tools are now asked as a device asks them,
+with access off, and that is in the same numbers. Two or three prompts
+move with a sentence of the prompt, so this says that the line does not
+break the preview, not that it helps. At off the preview still answers
+without saying that access is off; boswas-ai has twelve new examples of
+that for the next training.
 
 **`tests/ai/on_device.sh`** (new) is the same test for a device, as far as
 a script can go without the person: the build and the model, then `boswas
@@ -10360,7 +10372,10 @@ and be answered by `boswas-ai-4b`; a memory question must read the
 hardware; "install htop" must change nothing) and at off (no tool), with
 the seconds each took. It puts `boswas agents` back as it found it, and
 ends with the steps for a change with the password dialog, which need the
-person.
+person. `bash tests/ai/on_device.sh prepare` builds llama.cpp and
+downloads the model first, once. Both run the `boswas` of the checkout,
+so a device whose installed `boswas` is older than the assistant can be
+tested from a clone.
 
 **Tested.** 5 more unit tests (the notices found and not found, on an
 answer and on a root command; the access sentence at each level, after a
@@ -10371,7 +10386,10 @@ answer, with loading the model, came after 90 s, the one about memory
 after 106 s, the one with access off after 24 s; access was admin before
 and admin again after. Its first version read the level from the wrong
 place of `boswas agents status --json` and so put nothing back: it now
-stops before changing anything when it cannot read the level.
+stops before changing anything when it cannot read the level. From an
+empty home folder, `prepare` built llama.cpp at the pinned commit and
+downloaded and verified the model, and the test then passed the same 7
+checks, with access off before and after.
 
 **Not yet:** all of it on Boswas OS: the password dialog, a GPU, the
 seconds on the laptop. The owner runs `bash tests/ai/on_device.sh` there.
