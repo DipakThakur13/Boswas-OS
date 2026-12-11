@@ -513,6 +513,24 @@ Verification status of the native desktop
   checked on a device (48 of 55 evaluation prompts; the model it was made
   from: 46). `boswas ai pull boswas-ai-4b` downloads it; without it the
   assistant runs with the catalogue's Qwen3.
+- **Boswas AI is told what it may do** (ADR-0099): the last line of what
+  the model is shown now says, in words, what `boswas agents` allows it
+  at this moment (nothing, reading, or changes the person confirms). It
+  was left to see that from the tools it is offered, and in testing the
+  preview model, with admin access, said it could only read and refused a
+  change it had the tool for.
+- **A test for a real device** (`bash tests/ai/on_device.sh`): asks the
+  assistant a few questions that read the system and checks what comes
+  back (its own model, the tool it used, no tools while access is off,
+  the seconds an answer takes), then puts `boswas agents` back as it was
+  and says how to try a change with the password dialog by hand.
+- **A notice on commands that destroy** (ADR-0099): when an answer of
+  Boswas AI holds a command that erases a disk, empties or stops the
+  firewall, stops AppArmor or the audit log, or one of a few more, the
+  assistant adds a line saying what that command does, and says the same
+  when it asks to run one as root. Testing found the preview model
+  offering `nft flush ruleset` as a reload and `cryptsetup luksFormat` as
+  a way to encrypt a disk in use.
 - **A model from a file** (`boswas ai pull NAME --from FILE`): a model of
   the catalogue that is on the computer already is copied and verified
   (size and SHA-256) exactly as a download is, for a device without a

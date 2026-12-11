@@ -100,7 +100,11 @@ password. \fBask\fR gives one answer on standard output (with
 \fB\-\-json\fR also the tools it called); it may read the system and is
 never offered a tool that changes it. In \fBchat\fR, \fB/new\fR starts a new
 conversation, \fB/access\fR shows what it may do, and \fB/quit\fR or
-Ctrl+D leaves. Its calls are recorded with every agent's, in
+Ctrl+D leaves. When an answer holds a command that destroys data or switches
+a protection off (formatting a disk, emptying the firewall, stopping
+AppArmor and a few more), a line after it says what that command does; every
+other command it writes is yours to read before you run it. Its calls are
+recorded with every agent's, in
 \fI~/.local/state/boswas/agent\-calls.jsonl\fR; the words of a server it
 started are in \fI~/.local/share/boswas/ai/assistant\-server.log\fR.
 .TP

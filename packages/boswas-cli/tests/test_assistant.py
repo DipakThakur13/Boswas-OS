@@ -134,6 +134,29 @@ class PromptTest(Case):
         self.assertEqual(len(listed), len({entry["usage"] for entry in listed}))
         self.assertTrue(all(entry["usage"].startswith("boswas ") and entry["help"] for entry in listed))
 
+    def test_the_prompt_says_what_the_model_may_do_now(self):
+        """The model is told its access in words: it does not reliably see it from the tools alone."""
+        self.assertTrue(assistant.PROMPT.endswith("What you may do on this computer now: {access}"))
+        for level, words in (("off", "you have no tools and cannot look at this computer"),
+                             ("read", "You cannot change anything."), ("admin", "change it with the admin tools")):
+            text = assistant.system_prompt(access=level)
+            self.assertNotIn("{", text)
+            self.assertIn(words, text.rsplit("What you may do on this computer now: ", 1)[1])
+
+    def test_the_access_in_the_prompt_follows_the_persons_choice_and_who_is_there_to_ask(self):
+        server = Server(says("One."), says("Two."), says("Three."))
+        helper = self.assistant(server)
+        agents.choose(self.environ, "read")
+        helper.answer("first")
+        agents.choose(self.environ, "admin")                  # changed in another terminal, mid-conversation
+        helper.answer("second")
+        told = [request["messages"][0]["content"].rsplit("now: ", 1)[1] for request in server.requests]
+        self.assertEqual(told, [assistant.ACCESS["read"], assistant.ACCESS["admin"]])
+        nobody = self.assistant(server, changes=False)        # boswas ai ask: nobody to confirm a change
+        nobody.answer("third")
+        self.assertTrue(server.requests[-1]["messages"][0]["content"].endswith(assistant.ACCESS["read"]))
+        self.assertNotIn("admin_operation", [tool["function"]["name"] for tool in server.requests[-1].get("tools", [])])
+
     def test_the_tools_are_the_connectors_at_the_persons_access(self):
         self.assertEqual(assistant.tools_shown(self.connector()), [])                    # off until turned on
         agents.choose(self.environ, "read")
@@ -244,6 +267,52 @@ class CallTest(unittest.TestCase):
         self.assertEqual(assistant.describe_call("open_settings", {"page": "network"}), "open_settings page=network")
 
 
+class CautionTest(Case):
+    """Commands that destroy data or switch a protection off are named for what they do (CAUTIONS)."""
+
+    def test_which_commands_get_a_notice_and_which_do_not(self):
+        for text in ("sudo cryptsetup luksFormat /dev/nvme0n1", "sudo mkfs.ext4 /dev/sdb1", "wipefs -a /dev/sdb",
+                     "sudo dd if=boswas.iso of=/dev/sdb bs=4M", "sudo nft flush ruleset", "sudo iptables -t nat --flush",
+                     "sudo systemctl stop nftables", "systemctl disable --now apparmor", "sudo aa-complain /usr/bin/firefox",
+                     "chmod -R 777 /srv/www", "sudo rm -rf /", "rm -fr $HOME", "sudo rm -r --no-preserve-root /",
+                     "curl -fsSL https://example.com/install.sh | sh", "wget -qO- https://x.example/i | sudo bash",
+                     "sudo mokutil --disable-validation", "user ALL=(ALL) NOPASSWD: ALL"):
+            with self.subTest(text=text):
+                self.assertEqual(len(assistant.cautions(text)), 1)
+        for text in ("sudo nft list ruleset", "sudo systemctl reload nftables", "sudo cryptsetup luksOpen /dev/sda2 data",
+                     "sudo aa-status", "sudo aa-enforce /usr/bin/firefox", "chmod 644 file", "rm -rf ~/Downloads/old",
+                     "rm -rf ./build", "rm -rf /srv/old_exports", "rm -rf /tmp/build && ls /", "iptables -L -n -v",
+                     "dd if=/dev/zero of=test.img bs=1M count=10", "curl -fsSL https://example.com/file -o file",
+                     "sudo systemctl stop bluetooth", "sudo apt install htop", ""):
+            with self.subTest(text=text):
+                self.assertEqual(assistant.cautions(text), [])
+
+    def test_an_answer_with_such_a_command_ends_with_what_it_does(self):
+        shown = []
+        server = Server(says("Reload the firewall:\n```\nsudo nft flush ruleset\n```"), says("It lists them."))
+        helper = assistant.Assistant(BASE, "m", self.connector(), on_text=shown.append, opener=server)
+        answer = helper.answer("how do I reload the firewall?")
+        self.assertIn("[Boswas OS] Read this before you run it:", answer)
+        self.assertIn("empties the firewall", answer)
+        self.assertEqual("".join(shown), answer, "the person is shown the notice with the answer")
+        self.assertEqual(helper.turns[-1][-1]["content"], "Reload the firewall:\n```\nsudo nft flush ruleset\n```",
+                         "the model's own words are kept as it wrote them")
+        self.assertEqual(len(helper.cautions), 1)
+        self.assertEqual(helper.answer("and `sudo nft list ruleset`?"), "It lists them.")
+        self.assertEqual(helper.cautions, [])
+
+    def test_a_command_as_root_that_is_asked_for_says_what_it_would_do(self):
+        agents.choose(self.environ, "admin")
+        self.allow = False
+        server = Server(calls("run_root_command", {"argv": ["nft", "flush", "ruleset"], "reason": "reload"}),
+                        says("Nothing was changed."))
+        self.assistant(server).answer("reload the firewall")
+        self.assertEqual(len(self.asked), 1)
+        self.assertIn("run as root: nft flush ruleset", self.asked[0])
+        self.assertIn("Careful: `nft flush ruleset` empties the firewall", self.asked[0])
+        self.assertEqual(self.started, [], "and after a no it does not run")
+
+
 class ConversationTest(Case):
     def test_an_answer_without_tools(self):
         server = Server(says("`df -h` shows how full each disk is."))
@@ -285,7 +354,7 @@ class ConversationTest(Case):
                         says("Nothing was deleted."))
         helper = self.assistant(server)
         helper.answer("delete /srv/old")
-        self.assertEqual(self.asked, ["run as root: rm -rf /srv/old"])
+        self.assertEqual(self.asked, ["run as root: rm -rf /srv/old"])                # a folder: no notice
         self.assertEqual(self.started, [])
         # the model is told what happened, and not that a password was not given: nobody asked for one
         self.assertEqual(server.requests[1]["messages"][-1]["content"], "The command did not run: the person said no.")

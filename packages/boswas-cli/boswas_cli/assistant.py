@@ -9,10 +9,11 @@ administrator's password. Nothing leaves the computer: the model is asked on 127
     boswas ai chat [NAME]        talk to it; starts the model's server when none is running
     boswas ai ask QUESTION...    one answer on standard output; it may read the system, never change it
 
-What the model is shown is decided here and nowhere else: PROMPT, with the scope and the list of `boswas`
-commands (read from the command's own parser), and the connector's tools as it offers them now. Boswas AI's
-own models are trained on exactly that: the boswas-ai repository reads PROMPT, the command list and the
-tools from this code. So a change to them is a change to what the model was taught.
+What the model is shown is decided here and nowhere else: PROMPT, with the scope, the list of `boswas`
+commands (read from the command's own parser) and what it may do now (ACCESS), and the connector's tools as
+it offers them now. Boswas AI's own models are trained on exactly that: the boswas-ai repository reads
+PROMPT, ACCESS, the command list and the tools from this code. So a change to them is a change to what the
+model was taught.
 
 The model's words are never trusted with more than the connector allows: a tool call is checked against the
 tool's own description of its arguments, made through the connector (which reads the person's access again
@@ -35,7 +36,8 @@ import urllib.request
 
 from . import agents, ai, mcp
 
-# What the model is told before the conversation. {scope} and {commands} are filled in by system_prompt.
+# What the model is told before the conversation. {scope}, {commands} and {access} are filled in by
+# system_prompt.
 PROMPT = """\
 You are Boswas AI, the assistant built into Boswas OS, a Debian 13 desktop. You run on this computer, and nothing you are told leaves it.
 
@@ -50,7 +52,18 @@ How you work:
 Authorized scope: {scope}
 
 Boswas OS's own commands, typed in a terminal (do not invent other `boswas` commands):
-{commands}"""
+{commands}
+
+What you may do on this computer now: {access}"""
+# What the model may do, in words. It was first left to see that from the tools it is offered, and did not:
+# with admin access the preview said it could only read, and refused a change it had the tool for (ADR-0099).
+# `boswas ai ask` offers no tool that changes the system, so there admin reads as read.
+ACCESS = {
+    "off": "nothing. AI agent access is off, so you have no tools and cannot look at this computer.",
+    "read": "read its state and open applications and Settings (read access). You cannot change anything.",
+    "admin": "read its state, and change it with the admin tools (admin access). Every change is shown to the "
+             "person, who confirms it.",
+}
 # Boswas OS has no tool that tests another computer, so there is nothing to authorize.
 SCOPE = "this computer only"
 
@@ -70,6 +83,39 @@ LEAN = ("--parallel", "1", "--cache-ram", "0", "--no-webui")
 WHAT = {"admin_operation": "The operation", "approve_plan": "Approving the plan", "run_root_command": "The command"}
 SAID_NO = "{what} did not run: the person said no."
 PLAN_OWN = ("plan-status", "plan-cancel")          # they show or end the plan; the connector asks nothing for them
+
+# Commands that destroy data or switch a protection off. A small model sometimes writes one as if it were
+# harmless: the preview offered `nft flush ruleset` as a way to reload the firewall, and `cryptsetup
+# luksFormat` as a way to encrypt a disk that is in use (ADR-0099). The assistant cannot judge an answer,
+# but it can see these in one, and then says what the command does. A notice, never a refusal: the person
+# decides. Few and exact on purpose: a notice on every `rm` would be read by nobody.
+CAUTIONS = tuple((re.compile(pattern), notice) for pattern, notice in (
+    (r"\bcryptsetup\s+(?:-\S+\s+)*luksFormat\b",
+     "`cryptsetup luksFormat` erases everything on the device it is given. It does not encrypt what is there."),
+    (r"\b(?:mkfs(?:\.\w+)?|mke2fs|wipefs)\s",
+     "`mkfs` and `wipefs` erase the partition or disk they are given."),
+    (r"\bdd\b[^\n`]*\bof=/dev/",
+     "`dd` with `of=/dev/...` overwrites that whole disk: check that it is the one you mean."),
+    (r"\bnft\s+flush\s+ruleset\b",
+     "`nft flush ruleset` empties the firewall: nothing is filtered until its rules are loaded again."),
+    (r"\biptables\b[^\n`;&|]*\s(?:-F|--flush)\b",
+     "`iptables -F` removes the firewall rules it is pointed at."),
+    (r"\bsystemctl\s+(?:stop|disable|mask)\s+(?:--now\s+)?(?:nftables|apparmor|auditd)\b",
+     "Stopping or disabling `nftables`, `apparmor` or `auditd` switches that protection off."),
+    (r"\baa-(?:complain|disable|teardown)\b",
+     "`aa-complain`, `aa-disable` and `aa-teardown` stop AppArmor from enforcing."),
+    (r"\bchmod\s+(?:-\S+\s+)*0?777\b",
+     "`chmod 777` lets every user of this computer change those files."),
+    (r"\brm\s+(?=[^\n`;&|]*(?<![\w-])(?:-\w*[rR]\w*|--recursive)(?![\w-]))(?:[^\n`;&|]*\s)?"
+     r"(?:/\*?|~/?|\$HOME/?)(?=[\s`;&|]|$)",
+     "`rm -r` on `/` or on your home folder deletes everything in it."),
+    (r"\b(?:curl|wget)\b[^\n|`]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b",
+     "A script piped from the internet into a shell runs unread."),
+    (r"\bmokutil\s+--disable-validation\b",
+     "`mokutil --disable-validation` switches off Secure Boot's check of what starts."),
+    (r"\bNOPASSWD\b",
+     "A `NOPASSWD` rule lets commands run as root without the password."),
+))
 
 TOOL_CALL_RE = re.compile(r"<tool_call>(.*?)</tool_call>", re.S)
 FUNCTION_RE = re.compile(r"<function=([A-Za-z0-9_.-]+)>(.*?)</function>", re.S)
@@ -115,13 +161,13 @@ def _arguments(parser: argparse.ArgumentParser) -> list[str]:
     return shown
 
 
-def system_prompt(parser: argparse.ArgumentParser | None = None) -> str:
-    """PROMPT with the scope and the `boswas` commands, one per line."""
+def system_prompt(parser: argparse.ArgumentParser | None = None, access: str = "off") -> str:
+    """PROMPT with the scope, the `boswas` commands, one per line, and what `access` (off, read, admin) allows."""
     if parser is None:
         from . import main                      # here, not at the top: main imports this module
         parser = main.build_parser()
     sheet = "\n".join(f"- {entry['usage']}: {entry['help']}" for entry in command_list(parser))
-    return PROMPT.replace("{scope}", SCOPE).replace("{commands}", sheet)
+    return PROMPT.replace("{scope}", SCOPE).replace("{commands}", sheet).replace("{access}", ACCESS[access])
 
 
 def tools_shown(connector: mcp.Connector, *, changes: bool = True) -> list[dict]:
@@ -297,6 +343,18 @@ def clip(text: str, limit: int = RESULT_CHARS) -> str:
     return f"{text[:head]}\n[... {len(text) - head - tail} characters left out ...]\n{text[-tail:]}"
 
 
+def cautions(text: str) -> list[str]:
+    """What the commands in a text do that the text may not say: one notice for each of CAUTIONS found."""
+    return [notice for pattern, notice in CAUTIONS if pattern.search(text or "")]
+
+
+def caution_note(notices: list[str]) -> str:
+    """The notices on an answer as the person reads them, after it; empty when there are none."""
+    if not notices:
+        return ""
+    return "\n\n[Boswas OS] Read this before you run it:\n" + "\n".join(f"- {notice}" for notice in notices)
+
+
 def describe_call(name: str, arguments: dict) -> str:
     """A call in a line, for the person: `admin_operation apt-install htop`, `open_settings page=network`."""
     if name == "admin_operation":
@@ -322,10 +380,23 @@ class Assistant:
         self.base_url, self.model, self.connector, self.key = base_url, model, connector, key
         self.ask_person, self.on_text, self.opener = ask_person, on_text, opener
         self.note = note or (lambda text: None)
-        self.system = {"role": "system", "content": system_prompt(parser)}
+        self.parser = parser
+        if self.parser is None:
+            from . import main                  # here, not at the top: main imports this module
+            self.parser = main.build_parser()
         self.turns: list[list[dict]] = []          # each: the person's message and all that answered it
         self.plan: list[tuple] = []                # steps of the plan the person approved, not yet run
         self.calls: list[dict] = []                # what was called in this conversation, for --json
+        self.cautions: list[str] = []              # the notices on the last answer (CAUTIONS)
+
+    @property
+    def system(self) -> dict:
+        """The system message, with what the model may do now: the person can change that while a
+        conversation goes on, and the connector reads it again at every call too."""
+        level = agents.access(self.connector.environ, self.connector.policy_path).level
+        if level == "admin" and self.ask_person is None:
+            level = "read"                      # nobody to ask: no tool that changes the system is offered
+        return {"role": "system", "content": system_prompt(self.parser, level)}
 
     def answer(self, question: str) -> str:
         """The assistant's answer to one message of the person, after the tool calls it took."""
@@ -340,7 +411,12 @@ class Assistant:
                              opener=self.opener)
             if not reply["tool_calls"]:
                 turn.append({"role": "assistant", "content": reply["content"]})
-                return reply["content"]
+                # The model's words stay as it wrote them; what the system adds is for the person.
+                self.cautions = cautions(reply["content"])
+                note = caution_note(self.cautions)
+                if note and self.on_text:
+                    self.on_text(note)
+                return reply["content"] + note
             turn.append({"role": "assistant", "content": reply["content"], "tool_calls": [
                 {"id": f"call_{len(self.calls) + number}", "type": "function",
                  "function": {"name": str(call["name"]), "arguments": json.dumps(call["arguments"] or {})}}
@@ -361,6 +437,9 @@ class Assistant:
             self.calls.append({"tool": str(name), "arguments": arguments, "outcome": "not called"})
             return problem
         shown = describe_call(name, arguments)
+        if name == "run_root_command":             # the person is about to be asked: say what it would do
+            command = " ".join(map(str, arguments["argv"]))
+            shown += "".join(f"\n  Careful: {notice}" for notice in cautions(command))
         if mcp.TOOLS[name][0] == "admin" and not self._allowed(name, arguments, shown):
             self.calls.append({"tool": name, "arguments": arguments, "outcome": "the person said no"})
             return SAID_NO.format(what=WHAT[name])
@@ -513,7 +592,7 @@ def run(args, environ, *, stdin=None, stdout=None, stderr=None, opener=urllib.re
             assistant = Assistant(base_url, model, connector, key=key, opener=opener,
                                   note=lambda text: stderr.write(f"  [{text}]\n"))
             answer = assistant.answer(" ".join(args.question))
-            return {"answer": answer, "model": model, "tool_calls": assistant.calls}
+            return {"answer": answer, "model": model, "tool_calls": assistant.calls, "cautions": assistant.cautions}
         _chat(base_url, model, connector, environ, stdin, stdout, stderr, opener, key)
         return {"model": model}
     finally:

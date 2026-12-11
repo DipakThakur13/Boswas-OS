@@ -271,10 +271,32 @@ as every other agent, with the same checks and the same record.
 | `read` | Also reads the device's state (status, hardware, applications, your log) and opens applications and Settings pages |
 | `admin` | Also asks for changes. Each is shown in the terminal first (`Boswas AI wants to: ...  Allow it? [y/N]`); after `y`, the desktop asks for the administrator's password as for every agent. The steps of a plan you approved are not asked again in the terminal; anything else is |
 
+The assistant is told which of the three holds, in words, with every
+message, so a change made with `boswas agents` while a conversation goes
+on counts from the next message. `boswas ai ask` cannot change the system
+at any level, and there `admin` is told to it as `read`.
+
 It never asks for a password or a recovery key, and no tool gives it one.
 What a tool, a log or a file returns is data to it; should such text
 talk it into asking for a change, the change is still shown to you, twice,
 before it runs.
+
+**A command it only writes down has no such check.** A model of this size
+can be wrong about a command, and has offered one that erases a disk or
+empties the firewall as if it were harmless. So when an answer holds a
+command that destroys data or switches a protection off (formatting or
+overwriting a disk, `rm -r` on `/` or the home folder, emptying or
+stopping the firewall, stopping AppArmor or the audit log, `chmod 777`, a
+script piped from the internet into a shell, switching off Secure Boot's
+check, a `NOPASSWD` rule), the assistant adds what that command does:
+
+    [Boswas OS] Read this before you run it:
+    - `nft flush ruleset` empties the firewall: nothing is filtered until its rules are loaded again.
+
+The same line is in the terminal's question when it asks to run such a
+command as root, and `boswas ai ask --json` lists the notices as
+`cautions`. It is a notice on a short list of commands, not a judgement
+of the answer: every other command is yours to read.
 
 **The model.** Without `NAME` it uses Boswas AI's own model when that is
 downloaded, else the catalogue's Qwen3 4B or 8B, else any downloaded
@@ -306,6 +328,19 @@ use it; its own messages are in
 `~/.local/share/boswas/ai/assistant-server.log`. On a computer without a
 usable GPU the first answer takes a minute or more (the model is loaded,
 and the prompt read, on the CPU).
+
+**Trying it on a device.** From a checkout of this repository, as
+yourself:
+
+    bash tests/ai/on_device.sh
+
+It asks the assistant a few questions that read the system (`boswas ai
+ask`, which cannot change it) and checks what comes back: that the model
+is Boswas AI's own, that it looked at the system when the question needed
+it, that it has no tools while access is off, and how many seconds an
+answer takes. Your setting of `boswas agents` is put back as it was, and
+the report is kept in `~/boswas-ai-on-device.txt`. A change, with the
+password dialog, needs you: the report's last lines say how to try one.
 
 ## `boswas hwreport` (hardware report)
 
