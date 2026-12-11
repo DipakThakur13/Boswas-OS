@@ -29,7 +29,7 @@ boswas-status [--json]     # = boswas status
 | `boswas hwreport [-o DIR] [--include-serials] [--checklist]` | The hardware certification report of this computer (ADR-0072): see [below](#boswas-hwreport-hardware-report) |
 | `boswas agents [status\|off\|read\|admin]` | What AI agents may do on this device (ADR-0078): see [below](#ai-agents-boswas-agents-and-boswas-mcp) |
 | `boswas mcp` | The Boswas Agent Connector: an MCP server on standard input and output, which an AI agent starts (ADR-0078) |
-| `boswas ai doctor\|setup\|models\|pull NAME\|serve [NAME]` | Language models on this computer: what the hardware can run, the pinned llama.cpp build, the verified downloads, and a server on 127.0.0.1 (ADR-0094) |
+| `boswas ai doctor\|setup\|models\|pull NAME [--from FILE]\|serve [NAME]` | Language models on this computer: what the hardware can run, the pinned llama.cpp build, the verified downloads (or a model file that is here already, verified the same way), and a server on 127.0.0.1 (ADR-0094) |
 | `boswas ai chat [NAME]`, `boswas ai ask QUESTION...` | Boswas AI, the assistant that runs on this computer (ADR-0099): see [below](#boswas-ai-boswas-ai-chat-and-boswas-ai-ask) |
 | `boswas app list` | Reserved for the Boswas Store (Milestone 6). Exits 69 |
 | `boswas winapp ...` | Runs `boswas-winapp ...` (passes `--json`). Exits 69 if `boswas-compat` is not installed |
@@ -277,8 +277,29 @@ talk it into asking for a change, the change is still shown to you, twice,
 before it runs.
 
 **The model.** Without `NAME` it uses Boswas AI's own model when that is
-downloaded (`boswas-ai-4b`, not in the catalogue yet), else the
-catalogue's Qwen3 4B or 8B, else any downloaded model. A server it starts
+downloaded, else the catalogue's Qwen3 4B or 8B, else any downloaded
+model.
+
+Boswas AI's own model is `boswas-ai-4b` in the catalogue: **a preview**, a
+fine-tune of Qwen3.5 4B on examples of this assistant's work that nobody
+has yet checked on a device. It calls the system's tools more reliably
+than the model it was made from and answers in this assistant's form, but
+on terminal questions it is no more accurate, and like every model of its
+size it can invent a command or an option. Read a command before you run
+it; its page (`BoswasGroup/Boswas-AI-4B-GGUF` on Hugging Face) lists what
+its evaluation found. To get it (2.7 GB):
+
+    boswas ai pull boswas-ai-4b
+
+**A model from a file.** On a device without a network, a model of the
+catalogue that was fetched elsewhere is installed from its file:
+
+    boswas ai pull boswas-ai-4b --from /media/usb/Boswas-AI-4B-Q4_K_M.gguf
+
+The file is copied and verified against the catalogue (size and SHA-256)
+as a download is; another file is refused, and yours stays where it was.
+
+A server the assistant starts
 is bound to 127.0.0.1, answers one conversation at a time, and takes
 requests only with a key made for that run, so a page in a browser cannot
 use it; its own messages are in

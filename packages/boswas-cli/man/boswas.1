@@ -72,14 +72,16 @@ on this device), \fBboswas://info\fR, \fBboswas://status\fR,
 \fBboswas://agents/calls\fR. Its calls and reads are recorded in
 \fI~/.local/state/boswas/agent\-calls.jsonl\fR.
 .TP
-.B ai doctor\fR|\fBsetup\fR [\fB\-\-cpu\fR]|\fBmodels\fR|\fBpull\fR \fINAME\fR|\fBserve\fR [\fINAME\fR] [\fB\-\-port\fR \fIN\fR]
+.B ai doctor\fR|\fBsetup\fR [\fB\-\-cpu\fR]|\fBmodels\fR|\fBpull\fR \fINAME\fR [\fB\-\-from\fR \fIFILE\fR]|\fBserve\fR [\fINAME\fR] [\fB\-\-port\fR \fIN\fR]
 Language models on this computer. \fBdoctor\fR: the graphics devices, their
 drivers and how a model can use them (Vulkan), memory, and what to do next.
 \fBsetup\fR: build llama.cpp, a pinned release checked by its commit, as you in
 \fI~/.local/share/boswas/ai\fR, with Vulkan when glslc and the Vulkan headers
 are installed (\fBboswas dev setup ai\fR), else for the CPU. \fBmodels\fR: the
 catalogue, the makers' own GGUF files pinned by commit and SHA\-256.
-\fBpull\fR: download one and verify it. \fBserve\fR: llama\-server on 127.0.0.1
+\fBpull\fR: download one and verify it; with \fB\-\-from\fR \fIFILE\fR take it
+from a file that is here instead (a device without a network, a model whose
+repository is not public), verified in the same way. \fBserve\fR: llama\-server on 127.0.0.1
 only, an OpenAI\-compatible API at http://127.0.0.1:8080/v1. Nothing runs as
 root and nothing leaves the computer.
 .TP
@@ -88,8 +90,8 @@ Boswas AI, the assistant of Boswas OS: a language model on this computer
 answers in the terminal, and nothing leaves the computer. It uses the model
 server on the port when one runs (\fBboswas ai serve\fR); else it starts one
 for the conversation, on 127.0.0.1 with a key of its own, and stops it at the
-end. The model is \fINAME\fR, else Boswas AI's own when it is downloaded,
-else the catalogue's Qwen3. It reaches the system as every AI agent does,
+end. The model is \fINAME\fR, else Boswas AI's own (\fBboswas\-ai\-4b\fR, a
+preview) when it is downloaded, else the catalogue's Qwen3. It reaches the system as every AI agent does,
 through the Boswas Agent Connector, with the access chosen with
 \fBboswas agents\fR: nothing while that is \fBoff\fR, reading with
 \fBread\fR, and with \fBadmin\fR also changes, each asked in the terminal

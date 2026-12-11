@@ -387,6 +387,13 @@ class ServerTest(Case):
         Path(ai.model_path(self.environ, ai.MODELS["qwen3-8b"])).unlink()
         self.assertEqual(assistant.pick_model(self.environ, None), "qwen2.5-coder-1.5b")
 
+    def test_boswas_ais_own_model_comes_first_once_it_is_here(self):
+        self.assertIn(assistant.PREFERRED[0], ai.MODELS, "the model the assistant prefers is one the catalogue has")
+        self.built("qwen3-4b", "boswas-ai-4b")
+        self.assertEqual(assistant.pick_model(self.environ, None), "boswas-ai-4b")
+        argv = ai.serve_argv(self.environ, assistant.pick_model(self.environ, None))
+        self.assertEqual(argv[argv.index("--alias") + 1], "boswas-ai-4b")
+
     def test_no_server_a_loading_one_and_a_ready_one(self):
         self.assertIsNone(assistant.served(BASE, opener=Server(up=False)))
         self.assertEqual(assistant.served(BASE, opener=Server(loading=True)), "")

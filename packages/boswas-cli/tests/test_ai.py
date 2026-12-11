@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -164,6 +165,51 @@ class PullTest(Case):
             self.assertEqual(os.listdir(os.path.dirname(path)), [], "nothing left behind")
         with self.assertRaises(ai.AIError):
             ai.pull(self.environ, "nope")
+
+    def test_a_model_from_a_file_is_verified_like_a_download(self):
+        """`boswas ai pull NAME --from FILE`: for a device that is offline, or a repository that is not public."""
+        data = b"GGUF" + b"x" * 1000
+        model = ai.Model("tiny", "Tiny", "org/tiny-GGUF", "a" * 40, "tiny.gguf", hashlib.sha256(data).hexdigest(),
+                         len(data), "test")
+        mine = Path(self.environ["HOME"]) / "Downloads" / "tiny.gguf"
+        mine.parent.mkdir(parents=True)
+        mine.write_bytes(data)
+
+        def no_network(request, timeout):
+            self.fail("the network was used")
+
+        with unittest.mock.patch.dict(ai.MODELS, {"tiny": model}):
+            path = ai.pull(self.environ, "tiny", source=str(mine), opener=no_network, log=io.StringIO())
+            self.assertEqual(Path(path).read_bytes(), data)
+            self.assertEqual(mine.read_bytes(), data, "the person's file stays where it was")
+            os.unlink(path)
+            mine.write_bytes(b"GGUF" + b"y" * 1000)                 # another file under the right name
+            with self.assertRaisesRegex(ai.AIError, "not installed"):
+                ai.pull(self.environ, "tiny", source=str(mine), opener=no_network, log=io.StringIO())
+            self.assertEqual(os.listdir(os.path.dirname(path)), [], "nothing left behind")
+            self.assertTrue(mine.exists(), "and the person's file is not removed for being wrong")
+            with self.assertRaisesRegex(ai.AIError, "is not a file"):
+                ai.pull(self.environ, "tiny", source=str(mine.parent / "none.gguf"), opener=no_network, log=io.StringIO())
+
+    def test_a_repository_that_is_not_public_says_so_and_what_to_do(self):
+        data = b"GGUF"
+        model = ai.Model("tiny", "Tiny", "org/private-GGUF", "a" * 40, "tiny.gguf", hashlib.sha256(data).hexdigest(),
+                         len(data), "test")
+
+        def refused(request, timeout):
+            raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {}, io.BytesIO(b""))
+
+        with unittest.mock.patch.dict(ai.MODELS, {"tiny": model}):
+            with self.assertRaisesRegex(ai.AIError, r"not public.*boswas ai pull tiny --from FILE"):
+                ai.pull(self.environ, "tiny", opener=refused, log=io.StringIO())
+            self.assertEqual(os.listdir(os.path.dirname(ai.model_path(self.environ, model))), [])
+
+    def test_boswas_ais_own_model_is_in_the_catalogue_as_a_preview(self):
+        model = ai.MODELS["boswas-ai-4b"]
+        self.assertEqual((model.repo, model.file), ("BoswasGroup/Boswas-AI-4B-GGUF", "Boswas-AI-4B-Q4_K_M.gguf"))
+        self.assertIn("preview", model.title)
+        self.assertIn("not yet checked on a device", model.note)
+        self.assertEqual(list(ai.MODELS)[-1], "boswas-ai-4b", "last: `boswas ai serve` without a name keeps its choice")
 
     def test_the_catalogue_is_pinned(self):
         for model in ai.MODELS.values():

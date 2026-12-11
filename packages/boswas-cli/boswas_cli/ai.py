@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 LLAMA_REPO = "https://github.com/ggml-org/llama.cpp"
@@ -50,6 +51,10 @@ class Model:
 
 # Checked 2026-12-09 on huggingface.co (Apache-2.0, not gated). The revision pins the repository's commit; the
 # SHA-256 is the file's (its Git LFS object id), checked after the download.
+#
+# The last entry is Boswas AI's own model (ADR-0099), a fine-tune of Qwen3.5 4B (Apache-2.0) made by the
+# boswas-ai repository's training run, which prints this entry. It is a preview: trained on examples not yet
+# checked on a device. Added 2026-12-11, and downloaded and verified with `boswas ai pull` that day.
 MODELS = {m.name: m for m in (
     Model("qwen2.5-coder-1.5b", "Qwen2.5 Coder 1.5B Instruct (Q4_K_M)", "Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF",
           "f86cb2c1fa58255f8052cc32aeede1b7482d4361", "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
@@ -65,6 +70,10 @@ MODELS = {m.name: m for m in (
     Model("qwen3-8b", "Qwen3 8B (Q4_K_M)", "Qwen/Qwen3-8B-GGUF", "7c41481f57cb95916b40956ab2f0b139b296d974",
           "Qwen3-8B-Q4_K_M.gguf", "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785", 5027783488,
           "better chat and reasoning; wants a GPU with 6 GB or more (else partly on the CPU)"),
+    Model("boswas-ai-4b", "Boswas AI 4B preview (Q4_K_M)", "BoswasGroup/Boswas-AI-4B-GGUF",
+          "d8c573c0fa65ed3aef45daac8cb01308a7751aca", "Boswas-AI-4B-Q4_K_M.gguf",
+          "56244d48d0bddc6f1c7b4433f2fc3930a5aeaaa22319a30b9e21920e21ca21ba", 2741241824,
+          "Boswas OS's own assistant; a preview, trained on examples not yet checked on a device; fits a 4 GB GPU"),
 )}
 
 
@@ -253,14 +262,20 @@ def _run(run, command: list[str], quiet: bool = True) -> None:
 
 # --- models -----------------------------------------------------------------------------------------
 
-def pull(environ, name: str, *, opener=urllib.request.urlopen, log=sys.stderr) -> str:
-    """Download a model of the catalogue, verify its SHA-256, and put it in place; its path."""
+def pull(environ, name: str, *, source: str | None = None, opener=urllib.request.urlopen, log=sys.stderr) -> str:
+    """Download a model of the catalogue, verify its SHA-256, and put it in place; its path.
+
+    With `source`, the model is taken from that file instead of the network (a device that is offline, a
+    repository that is not public): it is copied and verified in the same way, and stays where it was.
+    """
     model = MODELS.get(name)
     if model is None:
         raise AIError(f"No model {name!r}; see boswas ai models.")
     path = model_path(environ, model)
     if os.path.exists(path):
         return path
+    if source is not None and not os.path.isfile(source):
+        raise AIError(f"{source} is not a file.")
     os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
     free = shutil.disk_usage(os.path.dirname(path)).free
     if free < model.size + 512 * 1024 ** 2:
@@ -269,7 +284,8 @@ def pull(environ, name: str, *, opener=urllib.request.urlopen, log=sys.stderr) -
     digest, done, shown = hashlib.sha256(), 0, -1
     request = urllib.request.Request(model.url, headers={"User-Agent": "boswas-ai"})
     try:
-        with opener(request, timeout=60) as response, open(partial, "wb") as out:
+        with (open(source, "rb") if source is not None else opener(request, timeout=60)) as response, \
+                open(partial, "wb") as out:
             while True:
                 chunk = response.read(1024 * 1024)
                 if not chunk:
@@ -282,12 +298,22 @@ def pull(environ, name: str, *, opener=urllib.request.urlopen, log=sys.stderr) -
                     log.write(f"\r{model.title}: {percent}% of {model.size // 1024 ** 2} MB")
                     log.flush()
                     shown = percent
+    except urllib.error.HTTPError as exc:
+        _remove(partial)
+        if exc.code in (401, 403, 404):
+            raise AIError(f"{model.title} cannot be downloaded without an account (HTTP {exc.code}): its "
+                          f"repository is not public. With the file itself: boswas ai pull {name} --from FILE") from None
+        raise AIError(f"Downloading {model.title} failed: {exc}") from None
     except OSError as exc:
         _remove(partial)
-        raise AIError(f"Downloading {model.title} failed: {exc}") from None
+        raise AIError((f"Reading {source} failed" if source is not None else f"Downloading {model.title} failed")
+                      + f": {exc}") from None
     log.write("\n")
     if digest.hexdigest() != model.sha256 or done != model.size:
         _remove(partial)
+        if source is not None:
+            raise AIError(f"{source} is not {model.file} as its makers published it (SHA-256 or size differs): "
+                          "not installed.")
         raise AIError(f"{model.file} is not the file its makers published (SHA-256 or size differs): removed.")
     os.replace(partial, path)
     return path

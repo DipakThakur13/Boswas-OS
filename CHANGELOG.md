@@ -507,9 +507,16 @@ Verification status of the native desktop
   agent, with the access chosen with `boswas agents`: nothing while that
   is off, reading with read, and with admin also changes, each shown in
   the terminal first and then asked with the administrator's password.
-  `ask` is never offered a tool that changes the system. It runs with the
-  catalogue's Qwen3 today; Boswas AI's own model (`boswas-ai-4b`, trained
-  on what this code shows a model) is not in the catalogue yet.
+  `ask` is never offered a tool that changes the system. Boswas AI's own
+  model is in the catalogue as `boswas-ai-4b`, **a preview**: a fine-tune
+  of Qwen3.5 4B on what this code shows a model, from examples not yet
+  checked on a device (48 of 55 evaluation prompts; the model it was made
+  from: 46). `boswas ai pull boswas-ai-4b` downloads it; without it the
+  assistant runs with the catalogue's Qwen3.
+- **A model from a file** (`boswas ai pull NAME --from FILE`): a model of
+  the catalogue that is on the computer already is copied and verified
+  (size and SHA-256) exactly as a download is, for a device without a
+  network. A download that an account would be needed for now says so.
 - **Boswas Store** ([ADR-0084](docs/architecture/decisions.md#adr-0084-boswas-store-an-app-store-of-its-own-with-a-browser)):
   the app store as an application of its own (`boswas-store`), no longer
   a page of Control Center's window. Discover has collections for

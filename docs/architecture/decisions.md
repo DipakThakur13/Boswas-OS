@@ -10229,3 +10229,59 @@ no polkit), with llama.cpp v1.1.1 at the pinned commit built for the CPU:
   the administrator's password once, which the prompt forbids. That is
   what the fine-tune is for.
 - A window on the desktop. This is the terminal only.
+
+**The preview model** (2026-12-11, the owner: "integrate this with Boswas
+OS so that I can test it on laptop").
+
+The catalogue has a fifth entry, `boswas-ai-4b`: Boswas AI 4B preview, the
+Q4_K_M GGUF that the boswas-ai repository's training made from Qwen3.5 4B
+(Apache-2.0), pinned like the others by commit, SHA-256 and size. The
+assistant already looked for that name first, so nothing else changes.
+- **How it was made.** A LoRA on the 4-bit base, 3 epochs in two sessions
+  on a free Tesla T4 (Kaggle), on 506 examples of what this assistant is
+  shown and should answer. None of them has been run on a device yet,
+  which is what "preview" means here; the catalogue's title and note say
+  it.
+- **How it does** on boswas-ai's 55 evaluation prompts, each model's
+  Q4_K_M file on the pinned llama-server: 48 pass; the model it was made
+  from, 46. Tool calls 20 of 20 (18), terminal questions 22 of 28 (23).
+  It still invents commands and options, as the base model does, and two
+  of its answers would weaken a system if followed: `nft flush ruleset`
+  offered as a reload of the firewall, `aa-complain` as a look at a
+  profile. A change it asks for itself is shown and needs the password; a
+  command it only writes down does not. So: a preview, to try, not the
+  default of an image.
+- **`boswas ai pull NAME --from FILE`** (new). A model of the catalogue
+  is taken from a file on the computer: copied and verified (size and
+  SHA-256) exactly as a download is. Another file is not installed, and
+  the person's file is never removed. It is for a device without a
+  network. It was written while the model's repository was still private
+  (the catalogue downloads without an account), which the owner made
+  public the same day. A download refused for want of an account (401,
+  403, 404) now says that the repository is not public and names `--from`.
+- **No token in the OS.** A Hugging Face token for `boswas ai pull` would
+  let it fetch a private model, and would put a credential into a command
+  whose rule is that it holds none.
+
+**Tested.** 4 more unit tests: a model from a file (the right one, another
+one, none), the words for a repository that is not public, the entry, the
+assistant choosing it. The 178 CLI tests pass (one skipped, as before),
+and the static checks. In the development container (4 CPU threads, no
+GPU, no polkit; llama.cpp v1.1.1 at the pinned commit, for the CPU):
+- While the repository was private, `boswas ai pull boswas-ai-4b` was
+  refused with 401 and said what to do. `--from` with a real file of
+  2.5 GB (the catalogue's Qwen3 4B): installed in 68 s; under another
+  model's name: refused, nothing installed, the file left alone.
+- Once it was public, `boswas ai pull boswas-ai-4b` downloaded the
+  2,741,241,824 bytes and their SHA-256 matched.
+- `boswas ai ask "is my firewall on?"` then took that model by itself,
+  called `system_status` through the connector and answered from it in
+  58 s (a 1,933-token prompt read at 92 tokens a second, the answer
+  written at 8). In `boswas ai chat` at admin access, "install htop": it
+  said what it would install, the terminal asked, and after `n` it said
+  that nothing was installed and did not ask for a password. At off: no
+  tools, an answer from the command list.
+
+**Not yet:** on Boswas OS itself, with the real password dialog, and on a
+GPU: the owner tries it on the laptop. The model has not run on Vulkan
+anywhere; `boswas ai setup --cpu` builds for the CPU if that fails.

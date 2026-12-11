@@ -423,7 +423,7 @@ def cmd_ai(args) -> int:
                                                  for m in ai.MODELS.values()]},
                   "\n".join(rows) + "\n(* downloaded)  boswas ai pull NAME")
         elif args.action == "pull":
-            path = ai.pull(os.environ, args.name)
+            path = ai.pull(os.environ, args.name, source=args.source)
             _emit(args, "ai pull", {"model": args.name, "path": path},
                   f"{args.name} is ready: boswas ai chat {args.name}, or boswas ai serve {args.name} for other programs")
         else:
@@ -530,6 +530,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("models", cmd_ai, "the models Boswas OS knows, pinned by SHA-256", parent=aps)
     apl = add("pull", cmd_ai, "download a model and verify it", parent=aps)
     apl.add_argument("name", choices=list(ai.MODELS), metavar="NAME")
+    apl.add_argument("--from", dest="source", metavar="FILE",
+                     help="take the model from this file instead of downloading it; it is verified the same way")
     asv = add("serve", cmd_ai, "serve a model on http://127.0.0.1:PORT/v1", parent=aps)
     asv.add_argument("name", nargs="?", metavar="NAME")
     asv.add_argument("--port", type=int, default=ai.DEFAULT_PORT)
