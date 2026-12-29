@@ -2342,8 +2342,8 @@
       { value: "deny", label: "Off" },
     ], (doc.ai_agents || {}).access || "");
     const aiRootCommands = selectEl([
-      { value: "allow", label: "Allow (the administrator's password every time)" },
-      { value: "deny", label: "Deny" },
+      { value: "allow", label: "As the device's own policy says (off as shipped)" },
+      { value: "deny", label: "Never" },
     ], (doc.ai_agents || {}).root_commands === "deny" ? "deny" : "allow");
     const errors = h("div", { class: "form-errors" });
     const publish = button("Publish", null, { kind: "primary", type: "submit" });
@@ -2381,7 +2381,7 @@
       h("h3", null, "AI agents"),
       h("div", { class: "form-grid" },
         field("What AI agents may do", aiAgents, "Claude Code, Gemini CLI, Codex and others, through the Boswas Agent Connector: the most a person on the device may choose. Stricter than the device's own setting wins."),
-        field("Commands as root", aiRootCommands, "Only with Allow. Each command needs the administrator's password and is recorded.")),
+        field("Commands as root", aiRootCommands, "Only with Allow. This can forbid commands as root, never turn them on: the device's own policy does that, and it ships with them off. Where allowed, each command needs the administrator's password and is recorded.")),
       errors,
       h("div", { class: "form-actions" }, cancel, publish));
     listen(form, "submit", async (event) => {

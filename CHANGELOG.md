@@ -110,6 +110,13 @@ Verification status of the native desktop
   with real devices; screen sharing through the portal.
 
 ### Fixed
+- **Settings opened by an AI agent closed again after thirty seconds**
+  ([ADR-0100](docs/architecture/decisions.md#adr-0100-the-agents-boundary-after-the-gap-review-of-2026-12-29-commands-as-root-off-a-policy-that-fails-closed-a-connector-that-trusts-nothing-it-is-sent)):
+  the connector's `open_settings` waited for Settings to end. Where
+  Settings was not open yet, it held the connector for thirty seconds,
+  then stopped the window and reported a failure. `open_application`
+  waited as long and reported a failure for an application that was
+  running. Both are now started and left to the person.
 - **Browsers lagged behind the keyboard, the pointer and pastes**
   ([ADR-0098](docs/architecture/decisions.md#adr-0098-frame-callbacks-with-nothing-new-keep-where-each-surface-is-shown-browsers-no-longer-lag)):
   Firefox and Chromium ask for frame callbacks without drawing anything
@@ -1493,6 +1500,49 @@ Verification status of the native desktop
     into the user's `kdeglobals`.
 
 ### Security
+- **What AI agents may do as root, after the engineering gap review of
+  2026-12-29** ([ADR-0100](docs/architecture/decisions.md#adr-0100-the-agents-boundary-after-the-gap-review-of-2026-12-29-commands-as-root-off-a-policy-that-fails-closed-a-connector-that-trusts-nothing-it-is-sent)).
+  The review's code findings on the Agent Connector were reproduced
+  first, then fixed:
+  - **Commands as root are off as shipped.** `/etc/boswas/agents.conf`
+    now says `ROOT_COMMANDS="deny"`: the password prompt is consent to a
+    command, not a limit on what it does. Boswas' own checked operations
+    stay available with admin access. On an upgrade, a file the
+    administrator did not change is replaced; an administrator who wants
+    commands as root writes `ROOT_COMMANDS="allow"`.
+  - **A policy that fails closed.** A mistyped line (`AGENTS='deny'`)
+    was skipped and everything stayed allowed, also as root; a second
+    `AGENTS="allow"` won over an earlier `deny`; a missing file allowed
+    everything; text that is not UTF-8 ended the connector. Now what the
+    device's file does not say is not allowed, a file that cannot be
+    relied on allows nothing, and `boswas agents` says which line is
+    wrong.
+  - **Only root's own programs run as root.** A script in a home folder,
+    which the agent itself could have written, ran as root under its own
+    name. agent-root now walks the path as the kernel does and refuses a
+    program when the file, a link to it or a folder on the way to it does
+    not belong to root or can be written by others.
+  - **Nothing a client sends ends the connector.** A list where a text
+    belongs (`"uri": [...]`, `"name": [...]`) ended it with a TypeError.
+    Messages are limited to 1 MiB and batches to 50, requests and tool
+    arguments are checked, and a fault inside one request is that
+    request's error. A seeded fuzz of 1,500 malformed messages is part of
+    the tests.
+  - **Output is bounded and filtered.** A program's output was held
+    whole in memory before being cut; it is now read as it comes. What
+    looks like a credential in a log or a command's output is left out
+    before the agent gets it (the usual shapes, not a guarantee).
+  - **A failure is reported as one.** A command as root that failed came
+    back as a success, to the agent and in the person's record.
+  - **The person's record stays readable.** A long call's line was cut
+    into invalid JSON and then passed over silently; fields are now cut
+    before they are written, credentials in the arguments are left out,
+    the file is put aside at 4 MiB, and a record that cannot be written
+    is said.
+  Still open from the review: inspect and interact as separate
+  permissions, per-agent identity, stopping an operation that already
+  runs, and everything that needs hardware, a signing ceremony or a new
+  interface (listed in the ADR).
 - **The installer's passphrase** ([ADR-0072](docs/architecture/decisions.md#adr-0072-the-real-image-built-from-debian-13s-mirrors-booted-with-secure-boot-and-a-tpm-installed-with-disk-encryption-and-a-hardware-certification-kit)): before the fix above, the disk
   passphrase handed to the installed system was consumed as debconf's
   answers; the leak check of the test installations found neither it nor

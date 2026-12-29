@@ -199,7 +199,9 @@ sent only when `INVENTORY_POLICY` is not `off`, and only when it changes
   (`REQUIRED_EDR`, for `boswas status`; since ADR-0070 also
   `REQUIRE_SECURE_BOOT` and `TPM_PCRS`) and, since ADR-0089,
   `managed-agents.conf` (`AGENTS`, `ROOT_COMMANDS`: what AI agents may do,
-  never looser than `/etc/boswas/agents.conf`) there; after applying a policy,
+  never looser than `/etc/boswas/agents.conf`: it can forbid commands as
+  root, and cannot turn them on where the device's own file, which ships
+  with `ROOT_COMMANDS="deny"`, does not allow them; ADR-0100) there; after applying a policy,
   and after unenrolling, the agent asks systemd to start
   `boswas-apt-sources.service` and `boswas-wine-policy.service`, which
   apply the channel and direct Wine as root. Since ADR-0070 it also keeps

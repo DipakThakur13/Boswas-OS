@@ -185,12 +185,26 @@ class AuditTest(unittest.TestCase):
                 h.ctx.emit = Emitter(io.StringIO())
                 return cli.main(list(argv), ctx=h.ctx, euid=0, environ=ENV, stdin=False, agent=True,
                                 agents_policy=str(policy))
-            self.assertEqual(agent("apt-clean"), 0)                       # no policy file: as shipped, allowed
+            policy.write_text('AGENTS="allow"\nROOT_COMMANDS="deny"\n')   # as shipped (ADR-0100)
+            self.assertEqual(agent("apt-clean"), 0)
             self.assertEqual(agent("recovery-key-show"), EXIT_CODES["NOT_ALLOWED"])
             self.assertEqual(agent("realm-join", "example.com"), EXIT_CODES["NOT_ALLOWED"])
             policy.write_text('AGENTS="read"\n')
             self.assertEqual(agent("apt-clean"), EXIT_CODES["NOT_ALLOWED"])
             policy.write_text('AGENTS="allow"\nROOT_COMMANDS="deny"\n')   # root commands only, not operations
+            self.assertEqual(agent("apt-clean"), 0)
+            # ADR-0100: what the policy does not say is not allowed, and a file that cannot be relied on allows
+            # nothing. (A missing file, and a mistyped line, used to leave everything allowed.)
+            for text in (None, "# nothing set\n", "AGENTS='allow'\n", 'AGENTS="deny"\nAGENTS="allow"\n',
+                         'AGENTS="allow"\nallow everything\n'):
+                if text is None:
+                    policy.unlink()
+                else:
+                    policy.write_text(text)
+                self.assertEqual(agent("apt-clean"), EXIT_CODES["NOT_ALLOWED"], text)
+            policy.write_bytes(b'AGENTS="allow"\n# \xff\n')
+            self.assertEqual(agent("apt-clean"), EXIT_CODES["NOT_ALLOWED"], "not UTF-8")
+            policy.write_text('AGENTS="allow"\n')
             self.assertEqual(agent("apt-clean"), 0)
             policy.chmod(0)
             if os.geteuid() != 0:                                         # unreadable: nothing

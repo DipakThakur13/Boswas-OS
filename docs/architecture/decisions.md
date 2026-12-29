@@ -10393,3 +10393,268 @@ checks, with access off before and after.
 
 **Not yet:** all of it on Boswas OS: the password dialog, a GPU, the
 seconds on the laptop. The owner runs `bash tests/ai/on_device.sh` there.
+
+
+## ADR-0100 The agents' boundary after the gap review of 2026-12-29: commands as root off, a policy that fails closed, a connector that trusts nothing it is sent
+
+2026-12-29. The owner sent an engineering gap review of Boswas OS
+("Engineering gap review / remediation plan", source snapshot `7bc7978`,
+release decision: hold production). The review says of itself that it could
+not check the repository out, that it read `mcp.py`, `agents.py`,
+`agentroot.py` and `agents.conf` and otherwise the documentation, and that
+its findings are no audit. So each code finding was reproduced on the tree
+first (a script that calls the real functions), and only what reproduced
+was changed. All of MCP-01 to MCP-08 reproduced; two were worse than the
+review says.
+
+**What was found, and what was done.**
+
+| Finding | Reproduced | Done |
+|---------|-----------|------|
+| MCP-01 (P0) any executable path runs as root; the password is consent, not confinement | Yes. Also: a script in the home folder, which the agent itself can write, ran as root under its own name | Commands as root off as shipped; only root's own programs |
+| MCP-02 (P0) a missing policy file allows everything; malformed and duplicate settings, invalid UTF-8 | Yes. Also: a mistyped line (`AGENTS='deny'`) was skipped and everything stayed allowed, on root's side too; a later `AGENTS="allow"` won over an earlier `deny`; text that is not UTF-8 ended the connector with an exception | A strict parser on both sides |
+| MCP-03 (P1) read access opens applications and Settings | Yes (by design, ADR-0078) | Not changed: see "Left open" |
+| MCP-04 (P1) journal lines go to the agent unfiltered | Yes | Credentials and addresses left out |
+| MCP-05 (P1) output is held whole in memory before it is cut | Yes, in agent-root (as root) and in the connector | Read as it comes, bounded |
+| MCP-06 (P1) a long record is cut into invalid JSON, then skipped silently | Yes: a call with a 20,000 character argument left a line that is not JSON and vanished from the list | Fields bounded before writing; rotation; failures said |
+| MCP-07 (P1) unrestricted lines; a list or object where a text belongs raises | Yes: `"uri": ["x"]` or `"name": ["x"]` ended the connector (TypeError), and the next request was never answered | Limits, validation, one request's fault stays its own |
+| MCP-08 (P1) a command as root that failed is reported as done | Yes: `isError` false and "ok" in the record for a command that ended with 3 | The command's own exit decides |
+| MCP-09 (P1) revocation is not interruption; plans | Partly (see below) | Said in the documentation; otherwise left open |
+| MCP-10 (P1) per-agent identity | A plan, not a defect | Left open |
+
+**Decision.**
+
+- **Commands as root are off as shipped.** `/etc/boswas/agents.conf` says
+  `ROOT_COMMANDS="deny"`. The prompt shows the command and asks for the
+  administrator's password; it does not limit what the command then does.
+  Boswas' own operations (`admin_operation`: typed, checked, one polkit
+  action each) are the way an agent changes the system, and stay available
+  with `AGENTS="allow"`. A device's administrator who wants commands as
+  root writes `ROOT_COMMANDS="allow"`. The file is a conffile: on an
+  upgrade, one the administrator did not change is replaced, and commands
+  as root stop until they are allowed again. The Control Plane's
+  `ai_agents.root_commands` can forbid them and cannot turn them on (its
+  schema text and the dashboard's labels say so now).
+- **The policy says what is allowed; what it does not say is not.** The
+  same rules in `boswas_cli/agents.py` (the person's side: it says what is
+  wrong) and `boswas_sysops/agentpolicy.py` (root's side: it decides):
+  - every line is empty, a comment, or one setting, `KEY=value` or
+    `KEY="value"` with its quotes in pairs; `AGENTS` is `allow`, `read` or
+    `deny`, `ROOT_COMMANDS` is `allow` or `deny`, each set once; settings
+    this version does not know are left alone, whatever their value;
+  - lines end at a line feed and nowhere else, and a file that holds any
+    other control character is not read: with a form feed inside it, the
+    rest of a comment was a setting (`# before: <FF>ROOT_COMMANDS="allow"`
+    turned commands as root on). Each line is read by hand from left to
+    right, in time that grows with its length;
+  - the device's file missing, or without a setting: agents may read and
+    nothing more (no operation, no command as root);
+  - a file that is there and cannot be relied on (a line that is not a
+    setting, a value the setting does not have, a setting made twice, not
+    UTF-8, over 64 KiB, unreadable): nothing at all;
+  - the organisation's file (`managed-agents.conf`) is optional and only
+    limits: missing, or without a setting, it limits nothing; unreliable,
+    it allows nothing.
+  `boswas agents` and `boswas://agents/access` say why a file is not
+  followed ("line 1 is not KEY=\"value\"").
+- **agent-root runs only root's own programs.** The path is walked from
+  `/` as the kernel walks it, as it was given (`..` and links where they
+  are, never worked out from the text): every folder passed must belong to
+  root and be writable by nobody else, so every link met was put there by
+  root and is followed; the file at the end must be root's and writable by
+  nobody else. A script in a home folder or `/tmp`, a link there to a
+  program of the system (its owner could point it elsewhere while the
+  password is typed), and a program under `/usr/local` (group `staff` may
+  write it on Debian) are refused and recorded (`NOT_ROOTS_PROGRAM`). The
+  file found by that walk is the one that runs, under the name it was
+  asked for by: `reboot` is a link to `systemctl` and `mkfs.ext4` to
+  `mke2fs`, and each does what its name says. A program that cannot be
+  started (no `#!` line, no interpreter) is recorded (`NOT_STARTED`) and
+  reported. The arguments are still not checked: `sh` run on a script shows
+  in the prompt and runs. That is why the default is off, not why it would
+  be safe when on.
+- **Output is read as it comes.** agent-root and the connector read a
+  program's pipes on threads and keep the last 256 KiB of each stream,
+  never holding more than twice that. At agent-root's 30 minutes the
+  command and everything in its session are stopped; what a command leaves
+  running with its output still open is stopped when it ends (the result
+  used to wait the whole 30 minutes for it). Something that left the
+  session and closed the output is not seen: this bounds memory and time,
+  it confines nothing. The readers own their pipes and read the descriptors
+  themselves, so nothing is closed under a waiting reader and nothing of
+  Python's is locked at exit. The connector keeps up to 4 MiB of what a
+  helper writes, so that agent-root's result (256 KiB a stream, more once
+  written as JSON) arrives whole.
+- **The connector trusts nothing it is sent.** A message is one line of at
+  most 1 MiB (a longer one is read, dropped and answered with an error); a
+  batch holds 1 to 50 messages; `id` is a text or a finite number; `params`
+  is an object; `uri` and a tool's `name` are texts (JSON-RPC -32602
+  otherwise). A tool's arguments are checked against its schema before
+  anything runs: every schema is closed (`additionalProperties: false`,
+  the plan's steps too) and every text has a `maxLength`, so what a client
+  is told is what is enforced. An exception inside one request is that
+  request's error (-32603, or the tool's failure), is named on standard
+  error, and never ends the connector. A client that goes away ends it
+  quietly.
+- **A failure is a failure.** agent-root still ends with 0 once the
+  command ran (so that its own refusals keep their codes) and says in
+  `exit` and `timed_out` how the command ended; the connector reads them
+  first, from what agent-root wrote and nothing else, and raises the
+  tool's error with the output. A result that cannot be read is a failure
+  too ("it may have run"), never a success. `read_log` failing is an error
+  too (it came back as a result). The person's record says `ok`,
+  `refused: ...` (nothing was started) or `failed: ...` (something was
+  started and failed), with the first line of the reason and never what a
+  program printed.
+- **What looks like a credential is left out** of `read_log`, of
+  `admin_operation`'s result (`journal-read`) and of a root command's
+  output, and of the arguments in the person's record: `password=`,
+  `token:`, `api_key=` and their like, `Authorization` headers, the user
+  and password of a URL, the tokens of GitHub, GitLab, AWS, Slack and
+  JSON Web Tokens by their shape, private key blocks, password hashes of
+  `/etc/shadow`, recovery keys (48 digits in eight groups, and systemd's
+  form), and e-mail addresses (not unit names such as
+  `user@1000.service`, and not a path such as `/etc/passwd:`). It is
+  applied to the text itself: a line that is JSON (boswas-sysops writes one
+  object a line, agent-root one object) is read first, its texts are
+  filtered, a text under a name such as `"password"` is left out whole,
+  and it is written again, because inside JSON a quote is two characters
+  and a line break is none. A line at the end, or `left_out` in
+  agent-root's result, says how many were left out. Every pattern reads
+  any text in time that grows with its length: a match starts only where a
+  word of its kind starts, and what follows is bounded (the tests time 21
+  hostile texts of 256 KiB). This is a filter for the usual shapes. It is
+  not a promise that no secret reaches an agent's vendor, and the privacy
+  document says so.
+- **The person's record stays one JSON object a line.** Texts are cut to
+  300 characters, lists and objects to 24 entries, depth to 4, and a line
+  that is still over 16 KiB keeps a note in place of its arguments. A text
+  is cut before it is filtered. At 4 MiB the file becomes
+  `agent-calls.jsonl.1`, under a lock and only while it is still the file
+  in use, so two connectors that find it full put it aside once. A record that cannot be
+  written is said once on standard error and shown in
+  `boswas://agents/access` with the number of lines that are not records.
+  The call is not refused for it: every program of the person can change
+  that file anyway, and the record that cannot be changed is root's
+  (`/var/log/boswas/sysops.log`).
+
+**Found while doing it, not in the review.**
+
+- `open_settings` waited for Settings to end. Settings is one program that
+  stays open: where it was not running yet, the connector stood still for
+  thirty seconds, then stopped the window and reported a failure.
+  `open_application` did the same in another way: `gio launch` hands what
+  it was given for output on to the application (checked with `gio` here:
+  the application held the pipe, and the wait ended when it did), so the
+  connector waited thirty seconds and reported a failure for an
+  application that was running. Both are started now in a session of
+  their own with nothing of the connector's for input or output (a pipe
+  would end the program at its next line once the agent is gone), watched
+  for two seconds for an early end, and left to the person.
+- A time limit reached on something pkexec started raised
+  `PermissionError` (root's process cannot be stopped by the person) and
+  ended the connector. It is reported now, saying that it still runs.
+- `agents.access()` bound its default paths when it was defined, so a test
+  that replaced `agents.POLICY_FILE` replaced nothing and passed only on
+  machines without a policy file. The paths are read at the call.
+
+**Reviewed.** Before it was committed, the change was read by a second
+reviewer that had not written it. It reported nine defects from reading
+alone; each was then run, and all nine were real, several of them in this
+change's own first version:
+
+- a failed command as root still came back as done whenever something in
+  its output had been left out (the note after the JSON made it
+  unreadable, and unreadable was passed on as it was);
+- the filter ran on JSON as written, so a quoted value, anything after the
+  first line, and JSON inside the output passed unfiltered;
+- agent-root's result was cut from the front at 256 KiB;
+- the first patterns went back and forth over lines like `a-a-a-...`:
+  18,000 characters took more than eight seconds and held the connector;
+- running the file a link leads to, under that file's name, made `reboot`
+  list the units;
+- a link in `/tmp` to a program of the system was accepted;
+- a program that cannot be started ended agent-root with a traceback and
+  no line in the log;
+- the pipe of a started program (above), and a newer setting with digits
+  in its value making the whole policy unreadable;
+- and, from its list of suspicions, the form feed in a comment (run: it
+  turned commands as root on), the slow line of spaces, and the record put
+  aside twice.
+
+Each has a test now. What the reviewer suspected and was left: a process
+that leaves its session is not stopped (said above, not changed).
+
+**Left open, and why.**
+
+- **MCP-03, inspect and interact as separate permissions.** Moving
+  `open_application` and `open_settings` out of read access changes what
+  people who already chose "read" get, adds a level to `boswas agents` and
+  to Settings, and wants a name. That is the owner's decision; nothing here
+  prejudges it.
+- **MCP-09.** Turning access off takes effect at the next call. It does
+  not stop an operation that already runs as root, and the person cannot
+  signal root's process: stopping it needs a way in on root's side. Plans
+  are already exact command lines, used once, with an expiry, checked by
+  polkit; binding them to one client or session, and to a digest of
+  `install-file`'s source, is not done.
+- **MCP-10, per-agent identity and leases.** Every program that runs as
+  the person can use the connector at the person's level and can change
+  the person's choice and record. The documentation says so. An identity
+  per agent is a design of its own.
+- **From MCP-05:** process or cgroup budgets (memory, CPU) for what an
+  agent starts. **From MCP-07:** `notifications/cancelled`; the connector
+  answers one request at a time and cannot stop a call that runs.
+  **From MCP-04:** a preview, and consent before a log goes to a vendor
+  outside the device.
+- **Everything in the review that is not code in these files:** signed
+  releases and an update server, installed hardware and recovery drills,
+  the desktop, compositor and application items, the assistant's window,
+  enterprise and compatibility. Those need hardware, a signing ceremony, a
+  network, or a design first. The review's own caveat stands: a full
+  source audit has still not been done.
+
+**Tested.** In the development container (Ubuntu 24.04, Python 3.13, not a
+Boswas device, no polkit, no display):
+
+- The reproduction script before and after: every item above shows the
+  defect on `7bc7978` and its absence now.
+- boswas-cli: 212 tests pass (183 before), 1 skipped as before. New:
+  `tests/test_mcp_hardening.py`, 27 tests: requests that are not requests;
+  a line of over 1 MiB, an empty and an oversized batch, 100,000 nested
+  brackets; a fault inside a request; a seeded fuzz of 1,500 malformed
+  messages with no fault inside the connector and every record line valid;
+  twenty refused argument shapes with nothing started; the record with
+  oversized, nested and non-JSON values, its rotation, an unwritable
+  record; redaction on journal lines with the unit names and ordinary
+  lines intact, on JSON a line and on agent-root's result with a failed
+  command, and timed on 21 hostile texts; a result of 1.2 MiB kept whole;
+  refused against failed; the record put aside by another connector in
+  between; and the connector's own running of programs with this Python
+  as the program (64 MiB of output kept to 4 KiB, a time limit, a process
+  that may not be stopped, a program that stays, with no pipe and a
+  session of its own).
+- boswas-sysops: 236 tests pass (227 before). New in `test_agentroot.py`
+  and `test_cli.py`: the policy cases on root's side (the form feed, a
+  line of 60,000 spaces, settings of a newer version), the shipped file
+  (operations yes, commands as root no), the walk to the program on a
+  made-up tree with Debian's links (`/bin`, `reboot`, `mkfs.ext4`, the
+  alternatives) and seventeen paths that are refused, a real folder anyone
+  may write, the name a program is run by, a program that cannot be
+  started, 64 MiB on each stream kept to 8 KiB, a child of the command
+  stopped at the time limit, and one left running with the output open.
+  On this machine's real links the walk gives what `realpath` gives.
+- boswas-device-agent 128 and the Control Plane 122 pass; the static checks
+  pass (99). Both manual pages render in groff with every warning on.
+- The real `boswas mcp` process over its pipes: on this container, which
+  has no `/etc/boswas/agents.conf`, the person's "admin" became "read" with
+  the reason; eight requests, a line of 1.1 MiB, an empty batch and broken
+  JSON were each answered, and the last `ping` after them too.
+
+**Not tested.** Anything with polkit, pkexec or a password dialog; the
+Control Center's suite (PySide6 is not installed here; its code was not
+changed, and its AI agents page shows the record's outcome as text); the
+package build, lintian and the image; a Boswas device. On a device:
+`boswas agents admin`, then an agent's `tools/list` shows no
+`run_root_command`; after `ROOT_COMMANDS="allow"` it does, and
+`pkexec /usr/libexec/boswas/agent-root -- /home/USER/x.sh` is refused.

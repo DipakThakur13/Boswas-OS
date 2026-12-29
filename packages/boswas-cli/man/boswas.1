@@ -60,12 +60,27 @@ What AI agents may do on this device through the Boswas Agent Connector:
 nothing (\fBoff\fR, the default), read its state and open applications and
 Settings (\fBread\fR), or also ask to change the system (\fBadmin\fR: each
 change asks for the administrator's password and shows what will run). The
-device policy \fI/etc/boswas/agents.conf\fR is the most anyone may choose.
+device policy \fI/etc/boswas/agents.conf\fR is the most anyone may choose,
+and what it does not say is not allowed: commands as root need
+ROOT_COMMANDS="allow" there, and it ships with "deny". Without the file
+agents may read and nothing more. A policy file that cannot be relied on (a
+line that is neither a comment nor KEY="value", a value a setting does not
+have, a setting made twice, text that is not UTF-8) allows nothing, and
+\fBboswas agents\fR says which line is wrong.
 .TP
 .B mcp
 The Boswas Agent Connector: a Model Context Protocol server on standard
 input and output, started by an AI agent (for Claude Code:
-\fBclaude mcp add boswas \-\- boswas mcp\fR). Besides its tools, it offers
+\fBclaude mcp add boswas \-\- boswas mcp\fR). A message is one line of at
+most 1 MiB and a batch at most 50 messages; what is not a request, or a
+tool's arguments that are not what its schema says, gets an error and the
+connector goes on. A result marked as an error says that the call was
+refused or that what it started failed (a command as root that ended with
+another code than 0, or was stopped at its time limit). What looks like a
+credential in a log or in a command's output (a password or token setting,
+a key, a password hash, a recovery key, an e-mail address) is left out
+before the agent gets it; this catches the usual shapes, not every secret.
+Besides its tools, it offers
 resources an agent can read at read access: \fBboswas://guide\fR (how to work
 on this device), \fBboswas://info\fR, \fBboswas://status\fR,
 \fBboswas://dev/doctor\fR, \fBboswas://agents/access\fR and

@@ -39,6 +39,28 @@ does not say AGENTS="allow", and always refuses recovery-key-show and
 realm-join, which show or take a secret; it reads no secret on standard
 input.
 .PP
+The policy file says what is allowed, and what it does not say is not
+(ADR-0100). Without the file, without the setting, or where the file cannot
+be relied on (a line that is neither a comment nor KEY="value", a value the
+setting does not have, a setting made twice, a control character other than
+tab and the line end, text that is not UTF-8, more than 64 KiB), an agent
+gets nothing as root. The organisation's file
+.I /var/lib/boswas/agent/managed\-agents.conf
+is read by the same rules and can only limit.
+.PP
+.B /usr/libexec/boswas/agent\-root
+runs one command as root for an AI agent, only where the policy says both
+AGENTS="allow" and ROOT_COMMANDS="allow" (the shipped file says "deny": the
+password prompt shows the command, it does not limit what the command
+does). The program must be root's own: on the way from / to it, through
+every link on that way, each folder and the file itself belong to root and
+nobody else may write them, so a script in a home folder or in /tmp, or a
+link there to a program of the system, is not run. It runs under the name
+it was asked for by. Its output is read as it comes
+and the last 256 KiB of each stream are kept; at 30 minutes the command and
+everything it started are stopped. Its result is one JSON object: exit,
+stdout, stderr, truncated, timed_out, seconds.
+.PP
 Plans (ADR-0097), through agent-sysops only:
 .B plan-approve
 [\fB\-\-minutes=\fIN\fR] \fIoperation\fR [\fIargument\fR...] [\fB;\fR \fIoperation\fR [\fIargument\fR...]]...

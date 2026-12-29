@@ -19,13 +19,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from boswas_cli import agents, main, mcp  # noqa: E402
 
 
+ALLOW_ALL = 'AGENTS="allow"\nROOT_COMMANDS="allow"\n'
+
+
 class Case(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.home = Path(self.tmp.name) / "home"
         self.home.mkdir()
+        # A device whose administrator allowed everything, commands as root too (the shipped file does not:
+        # ADR-0100); the tests of the policy itself write their own.
         self.policy = Path(self.tmp.name) / "agents.conf"
+        self.policy.write_text(ALLOW_ALL)
         self.environ = {"HOME": str(self.home), "XDG_DATA_DIRS": str(Path(self.tmp.name) / "share")}
         self.started: list[list[str]] = []
         self.answer = (0, "", "")
@@ -68,6 +74,77 @@ class AccessTest(Case):
         self.policy.write_text('AGENTS="whatever"\n')
         self.assertEqual(agents.access(self.environ, str(self.policy)).level, "off", "unknown is the strict side")
 
+    def test_what_the_device_policy_does_not_say_is_not_allowed(self):
+        # ADR-0100: the device's file says what is allowed. Without it, or without a setting, agents may read
+        # and nothing more; commands as root need ROOT_COMMANDS="allow" written out.
+        agents.choose(self.environ, "admin")
+
+        def now():
+            a = agents.access(self.environ, str(self.policy), str(Path(self.tmp.name) / "no-managed.conf"))
+            return a.level, a.root_commands, a.problem
+        self.policy.unlink()
+        level, root, problem = now()
+        self.assertEqual((level, root), ("read", False), "no device policy: no privileged access")
+        self.assertIn("is missing", problem)
+        self.policy.write_text("# nothing set\n\n")
+        self.assertEqual(now(), ("read", False, ""))
+        self.policy.write_text('ROOT_COMMANDS="allow"\n')
+        self.assertEqual(now()[:2], ("read", False), "AGENTS unsaid: reading only, so no commands as root")
+        self.policy.write_text('AGENTS="allow"\n')
+        self.assertEqual(now(), ("admin", False, ""), "ROOT_COMMANDS unsaid: none")
+        self.policy.write_text('AGENTS=allow  # no quotes\n  ROOT_COMMANDS = "ALLOW"\nNEWER_SETTING="x"\n'
+                               'MAX_MINUTES="30"\nOPERATIONS=apt-install,apt-clean\n')
+        self.assertEqual(now(), ("admin", True, ""), "both forms of a setting; settings of a newer version, whatever "
+                                                     "their values, are left alone")
+        self.policy.write_bytes(ALLOW_ALL.replace("\n", "\r\n").encode())
+        self.assertEqual(now(), ("admin", True, ""), "line ends of another system")
+        # A line as long as the file may be is read in no time.
+        import time
+        self.policy.write_text('AGENTS="allow"\nROOT_COMMANDS=' + " " * 60000 + "x y\n")
+        started = time.monotonic()
+        self.assertEqual(now()[0], "off")
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_a_policy_that_cannot_be_relied_on_allows_nothing_and_says_why(self):
+        # A mistyped line used to be skipped, and what it meant to forbid stayed allowed.
+        agents.choose(self.environ, "admin")
+        broken = {
+            "AGENTS='deny'\nROOT_COMMANDS=\"allow\"\n": 'line 1 is not KEY="value"',
+            'AGENTS="deny\nROOT_COMMANDS="allow"\n': "line 1",
+            'AGENTS="allow"\nROOT_COMMANDS = deny now\n': "line 2",
+            'AGENTS="deny"\nROOT_COMMANDS="deny"\nAGENTS="allow"\nROOT_COMMANDS="allow"\n': "line 3 sets AGENTS a second time",
+            'AGENTS="allow"\nROOT_COMMANDS="perhaps"\n': "ROOT_COMMANDS is one of deny, allow",
+            'AGENTS=""\n': "AGENTS is one of deny, read, allow",
+            "allow everything\n": "line 1",
+            'AGENTS="allow"\nROOT_COMMANDS=allow#no-space\n': "line 2",
+            'AGENTS="allow"\nexport ROOT_COMMANDS="allow"\n': "line 2",
+            'AGENTS="allow"\nroot_commands="allow"\n': "line 2",
+            # A form feed ends a line for some programs: the rest of this comment was read as a setting.
+            'AGENTS="allow"\n# before: \x0cROOT_COMMANDS="allow"\n': "it holds a control character",
+            'AGENTS="allow"\n# before: \u2028ROOT_COMMANDS="allow"\n': "it holds a control character",
+        }
+        for text, why in broken.items():
+            self.policy.write_text(text)
+            access = agents.access(self.environ, str(self.policy))
+            self.assertEqual((access.level, access.root_commands), ("off", False), text)
+            self.assertIn(why, access.problem, text)
+            self.assertIn("policy_problem", access.to_dict())
+        self.policy.write_bytes(b'AGENTS="allow"\nROOT_COMMANDS="allow"\n# caf\xe9\n')
+        access = agents.access(self.environ, str(self.policy))
+        self.assertEqual(access.level, "off", "not UTF-8: not read at all (this used to end the connector)")
+        self.assertIn("not UTF-8", access.problem)
+        self.policy.write_text(ALLOW_ALL + "#" * agents.POLICY_MAX)
+        self.assertIn("longer than", agents.access(self.environ, str(self.policy)).problem)
+        self.policy.unlink()
+        self.policy.mkdir()
+        access = agents.access(self.environ, str(self.policy))
+        self.assertEqual(access.level, "off")
+        self.assertIn("cannot be read", access.problem)
+        # A good file has no problem, and says so by saying nothing.
+        self.policy.rmdir()
+        self.policy.write_text(ALLOW_ALL)
+        self.assertNotIn("policy_problem", agents.access(self.environ, str(self.policy)).to_dict())
+
     def test_the_organisations_policy_can_only_make_it_stricter(self):
         # ADR-0089: managed-agents.conf, from the signed Control Plane policy.
         managed = Path(self.tmp.name) / "managed-agents.conf"
@@ -81,14 +158,21 @@ class AccessTest(Case):
         self.assertEqual(level(), ("read", False))
         self.policy.write_text('AGENTS="deny"\n')
         self.assertEqual(level(), ("off", False), "the device's own file is stricter here")
-        self.policy.write_text('AGENTS="allow"\n')
+        self.policy.write_text(ALLOW_ALL)
         managed.write_text('AGENTS="allow"\nROOT_COMMANDS="deny"\n')
         self.assertEqual(level(), ("admin", False))
         managed.write_text('AGENTS="allow"\nROOT_COMMANDS="allow"\n')
         self.policy.write_text('AGENTS="read"\n')
         self.assertEqual(level(), ("read", False), "a lax managed file never loosens the device's")
+        self.policy.write_text('AGENTS="allow"\n')
+        self.assertEqual(level(), ("admin", False), "nor does it turn on what the device's file leaves unsaid")
+        self.policy.write_text(ALLOW_ALL)
+        managed.write_text('AGENTS="read"\n')
+        self.assertEqual(level(), ("read", False), "what the organisation's file leaves unsaid is not limited by it")
         managed.write_text('AGENTS="sometimes"\n')
         self.assertEqual(level()[0], "off", "unknown is the strict side")
+        managed.write_text('AGENTS="allow"\nAGENTS="allow"\n')
+        self.assertEqual(level()[0], "off", "a managed file that cannot be relied on allows nothing either")
 
     def test_a_broken_choice_is_off(self):
         (self.home / ".config" / "boswas").mkdir(parents=True)
@@ -136,7 +220,7 @@ class ProtocolTest(Case):
         for tool in self.connector().tools():
             self.assertEqual(tool["inputSchema"]["type"], "object")
             self.assertTrue(tool["description"])
-        self.policy.write_text('ROOT_COMMANDS="deny"\n')
+        self.policy.write_text('AGENTS="allow"\nROOT_COMMANDS="deny"\n')
         self.assertNotIn("run_root_command", [t["name"] for t in self.connector().tools()])
 
 
@@ -173,7 +257,7 @@ class ResourcesTest(Case):
         agents.choose(self.environ, "admin")
         text = self.rpc("resources/read", {"uri": "boswas://guide"})["result"]["contents"][0]["text"]
         self.assertIn("Commands as root are allowed", text)
-        self.policy.write_text('ROOT_COMMANDS="deny"\n')
+        self.policy.write_text('AGENTS="allow"\nROOT_COMMANDS="deny"\n')
         text = self.rpc("resources/read", {"uri": "boswas://guide"})["result"]["contents"][0]["text"]
         self.assertIn("Commands as root are not allowed here.", text)
 
@@ -336,7 +420,7 @@ class ToolsTest(Case):
         self.assertTrue(self.call("run_root_command", {"argv": ["ufw", "status"], "reason": " "})[0])
         self.assertTrue(self.call("run_root_command", {"argv": [], "reason": "x"})[0])
         self.assertTrue(self.call("run_root_command", {"argv": "rm -rf /", "reason": "x"})[0], "a list, not a line")
-        self.policy.write_text('ROOT_COMMANDS="deny"\n')
+        self.policy.write_text('AGENTS="allow"\nROOT_COMMANDS="deny"\n')
         failed, text = self.call("run_root_command", {"argv": ["ufw", "status"], "reason": "x"})
         self.assertTrue(failed)
         self.assertIn("ROOT_COMMANDS=deny", text)
@@ -351,7 +435,8 @@ class CliTest(Case):
     def test_boswas_agents(self):
         out = io.StringIO()
         with mock.patch.dict(os.environ, self.environ, clear=True), mock.patch.object(sys, "stdout", out), \
-                mock.patch.object(agents, "POLICY_FILE", str(self.policy)):
+                mock.patch.object(agents, "POLICY_FILE", str(self.policy)), \
+                mock.patch.object(agents, "MANAGED_FILE", str(Path(self.tmp.name) / "no-managed.conf")):
             self.assertEqual(main.main(["agents"]), 0)
             self.assertIn("Off", out.getvalue())
             self.assertEqual(main.main(["agents", "admin"]), 0)
@@ -359,8 +444,16 @@ class CliTest(Case):
             as_json = io.StringIO()
             with mock.patch.object(sys, "stdout", as_json):
                 self.assertEqual(main.main(["--json", "agents"]), 0)
+            # A policy file that cannot be relied on: nothing is allowed, and the person is told why.
+            self.policy.write_text("AGENTS='allow'\n")
+            told = io.StringIO()
+            with mock.patch.object(sys, "stdout", told):
+                self.assertEqual(main.main(["agents"]), 0)
         doc = json.loads(as_json.getvalue())
         self.assertEqual(doc["access"]["level"], "admin")
+        self.assertIn("Off", told.getvalue())
+        self.assertIn("is not followed as written", told.getvalue())
+        self.assertIn('line 1 is not KEY="value"', told.getvalue())
 
 
 if __name__ == "__main__":

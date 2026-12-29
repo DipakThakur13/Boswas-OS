@@ -10,12 +10,25 @@ inactive sessions get nothing. Here, as root, before anything runs:
   (checked here again: the person's own settings are theirs to change, the policy is root's);
 * the command is a program and its arguments, never a shell line: an absolute path, or a name found in
   /usr/sbin, /usr/bin, /sbin or /bin; at most 64 arguments of 4096 bytes, no NUL;
-* it runs with standard input from /dev/null, the fixed environment below, in /, in a process group of its
-  own, for at most 30 minutes; its output is kept to 256 KiB each.
+* the program is root's own (ADR-0100): on the way from / to it, as the path was given and through every link
+  on that way, each folder and the file itself belong to root and nobody else may write them. A script in a
+  home folder or in /tmp is not run as root, and neither is a link there to a program of the system: the
+  prompt shows the path, and anyone could have made that one point elsewhere. The file found on that way is
+  the one that runs, under the name it was asked for by (reboot, mkfs.ext4 and others are links to one
+  program that does what its name says);
+* it runs with standard input from /dev/null, the fixed environment below, in /, in a session of its own, for
+  at most 30 minutes, after which it and everything in that session is stopped; of its output the last 256 KiB
+  of each stream are kept, read as they come, so a command that prints without end fills no memory. What it
+  leaves running with its output still open is stopped when it ends. (Something it started that left the
+  session and closed the output is not seen here: this is no confinement.)
 
 Every run is a line of /var/log/boswas/sysops.log (operation agent-root, the command, the exit code), as every
-boswas-sysops operation is. The result is one JSON object on standard output: exit, stdout, stderr,
-truncated, seconds.
+boswas-sysops operation is. The result is one JSON object on standard output: exit (the command's own; 124
+when it was stopped), stdout, stderr, truncated, timed_out, seconds. agent-root itself ends with 0 once the
+command ran, whatever the command's exit: the connector reads `exit` and reports a failure as one.
+
+The password is consent, not a limit: what an allowed command does as root is not restricted here. That is
+why the device's policy ships with ROOT_COMMANDS="deny".
 """
 
 from __future__ import annotations
@@ -23,8 +36,10 @@ from __future__ import annotations
 import json
 import os
 import signal
+import stat
 import subprocess
 import sys
+import threading
 import time
 
 from . import audit
@@ -36,14 +51,19 @@ ENVIRONMENT = {"PATH": ":".join(SEARCH_PATH), "LANG": "C.UTF-8", "HOME": "/root"
 MAX_ARGS, MAX_ARG = 64, 4096
 OUTPUT_MAX = 256 * 1024
 TIMEOUT = 30 * 60
+# After the command ended or was stopped: how long its output is still waited for (something it started may
+# hold the pipes open).
+DRAIN = 5.0
 EXIT_USAGE, EXIT_DENIED, EXIT_NOT_ROOT = 64, 77, 77
+EXIT_TIMEOUT = 124
 
 
 def resolve(program: str, exists=os.access) -> str | None:
-    """An absolute path to run: `program` itself when absolute, else found in SEARCH_PATH; None otherwise."""
+    """An absolute path to run: `program` itself when absolute, else found in SEARCH_PATH; None otherwise. The
+    path is taken as it was given (the prompt shows it that way): `..` and links are followed where they are,
+    by `roots_own`, never worked out from the text."""
     if "/" in program:
-        path = os.path.normpath(program)
-        return path if os.path.isabs(program) and exists(path, os.X_OK) else None
+        return program if os.path.isabs(program) and exists(program, os.X_OK) else None
     if not program or program in (".", ".."):
         return None
     for directory in SEARCH_PATH:
@@ -64,25 +84,117 @@ def check_argv(argv: list[str]) -> str | None:
     return None
 
 
-def run(argv: list[str], timeout: float = TIMEOUT) -> dict:
-    started = time.monotonic()
-    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            cwd="/", env=dict(ENVIRONMENT), start_new_session=True, close_fds=True)
+def roots_own(path: str, lstat=os.lstat, readlink=os.readlink) -> str | None:
+    """The file that `path` (absolute) names, when root alone decides what that is: walking from / as the
+    kernel would, every folder passed belongs to root and can be written by nobody else, so every link met on
+    the way was put there by root and is followed; the file at the end is root's and nobody else may write it.
+    None otherwise. What comes back holds no link and no `..`: it is the file to run."""
+    def roots(info, kind) -> bool:
+        return kind(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022
     try:
-        out, err = proc.communicate(timeout=timeout)
-        code = proc.returncode
+        if not path.startswith("/") or not roots(lstat("/"), stat.S_ISDIR):
+            return None
+        here, todo, links = "/", [part for part in path.split("/") if part], 0
+        while todo:
+            part = todo.pop(0)
+            if part == ".":
+                continue
+            if part == "..":                      # `here` holds no link: its parent is the folder above it
+                here = os.path.dirname(here)
+                continue
+            there = os.path.join(here, part)
+            info = lstat(there)
+            if stat.S_ISLNK(info.st_mode):        # in a folder only root writes: root's link
+                links += 1
+                target = readlink(there)
+                if links > 40 or not target:
+                    return None
+                if target.startswith("/"):
+                    here = "/"
+                todo = [piece for piece in target.split("/") if piece] + todo
+            elif todo:                            # a folder on the way
+                if not roots(info, stat.S_ISDIR):
+                    return None
+                here = there
+            else:
+                return there if roots(info, stat.S_ISREG) else None
+        return None                               # it named a folder
+    except OSError:
+        return None
+
+
+class Tail:
+    """The end of a pipe, read as it comes: at most `limit` bytes are kept, and at most twice that held. The
+    reader owns the pipe: it closes it when the other end is closed, and nothing else does (a pipe closed under
+    a waiting reader could be another file by then)."""
+
+    def __init__(self, stream, limit: int):
+        self.limit, self.total, self.data = limit, 0, bytearray()
+        self.thread = threading.Thread(target=self._read, args=(stream,), daemon=True)
+        self.thread.start()
+
+    def _read(self, stream) -> None:
+        try:
+            with stream:
+                while True:
+                    chunk = os.read(stream.fileno(), 65536)
+                    if not chunk:
+                        break
+                    self.total += len(chunk)
+                    self.data += chunk
+                    if len(self.data) > 2 * self.limit:
+                        del self.data[:-self.limit]
+        except (OSError, ValueError):
+            pass                                  # the pipe went away under the reader: what came is kept
+
+    def text(self, wait: float) -> str:
+        self.thread.join(wait)
+        return bytes(self.data[-self.limit:]).decode("utf-8", "replace")
+
+
+def run(argv: list[str], timeout: float = TIMEOUT, limit: int = OUTPUT_MAX, drain: float = DRAIN,
+        executable: str | None = None) -> dict:
+    """Runs the command and returns its result. `executable` is the file to run when it is not `argv[0]` itself:
+    the program keeps the name it was asked for by. Its output is read from the pipes themselves (no buffer of
+    Python's in between, so a reader that is still waiting never holds anything up at the end)."""
+    started = time.monotonic()
+    proc = subprocess.Popen(argv, executable=executable, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, cwd="/", env=dict(ENVIRONMENT), start_new_session=True,
+                            close_fds=True, bufsize=0)
+    out, err = Tail(proc.stdout, limit), Tail(proc.stderr, limit)
+    timed_out = False
+    try:
+        code = proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
+        timed_out, code = True, EXIT_TIMEOUT
+        _stop(proc)
+    result = {"exit": code, "stdout": out.text(drain), "stderr": err.text(drain)}
+    if out.thread.is_alive() or err.thread.is_alive():
+        # Something the command started in its session still holds its output open: it is stopped too, and
+        # the result does not wait for it.
+        _stop(proc)
+        out.thread.join(1)
+        err.thread.join(1)
+    result.update(truncated=out.total > limit or err.total > limit, timed_out=timed_out,
+                  seconds=round(time.monotonic() - started, 2))
+    return result
+
+
+def _stop(proc) -> None:
+    """Ends the command and everything it started in its session."""
+    try:
         os.killpg(proc.pid, signal.SIGKILL)
-        out, err = proc.communicate()
-        code = 124
-    truncated = len(out) > OUTPUT_MAX or len(err) > OUTPUT_MAX
-    return {"exit": code, "stdout": out[-OUTPUT_MAX:].decode("utf-8", "replace"),
-            "stderr": err[-OUTPUT_MAX:].decode("utf-8", "replace"), "truncated": truncated,
-            "seconds": round(time.monotonic() - started, 2)}
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def main(argv: list[str] | None = None, *, euid: int | None = None, environ=None, stdout=None,
-         policy_path: str = POLICY_FILE, root=lambda path: path, runner=run, exists=os.access) -> int:
+         policy_path: str = POLICY_FILE, root=lambda path: path, runner=run, exists=os.access,
+         roots_own=roots_own) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     environ = os.environ if environ is None else environ
     stdout = stdout or sys.stdout
@@ -107,7 +219,18 @@ def main(argv: list[str] | None = None, *, euid: int | None = None, environ=None
         audit.record(root, uid, "agent-root", argv, "NOT_FOUND")
         sys.stderr.write(f"agent-root: {argv[0]}: no such program\n")
         return EXIT_USAGE
-    result = runner([program, *argv[1:]])
+    found = roots_own(program)                    # the file itself: what is checked is what runs
+    if found is None:
+        audit.record(root, uid, "agent-root", argv, "NOT_ROOTS_PROGRAM")
+        sys.stderr.write(f"agent-root: {argv[0]}: not run as root: the program, a link to it or a folder on the "
+                         "way to it does not belong to root or can be written by others\n")
+        return EXIT_DENIED
+    try:
+        result = runner([program, *argv[1:]], executable=found)
+    except OSError as exc:                        # not a program the kernel can start (no #! line, no interpreter)
+        audit.record(root, uid, "agent-root", argv, "NOT_STARTED")
+        sys.stderr.write(f"agent-root: {argv[0]} could not be started: {exc.strerror or exc}\n")
+        return EXIT_USAGE
     audit.record(root, uid, "agent-root", argv, f"EXIT_{result['exit']}")
     stdout.write(json.dumps(result, ensure_ascii=False) + "\n")
     return 0

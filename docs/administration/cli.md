@@ -215,12 +215,25 @@ Context Protocol server the agent starts as the person who runs it
 | `boswas agents` | What agents may do now, and how to connect one |
 | `boswas agents off` | Nothing: every tool is refused |
 | `boswas agents read` | Read the device's state (status, hardware, applications, the journal) and open applications and Settings pages; nothing changes the system |
-| `boswas agents admin` | Also ask to change the system: `admin_operation` (boswas-sysops' operations) and `run_root_command` (a command as root). Each asks for the administrator's password in the desktop's prompt, which shows what will run; a root command asks every time |
+| `boswas agents admin` | Also ask to change the system: `admin_operation` (boswas-sysops' operations) and, only where the device's policy says `ROOT_COMMANDS="allow"`, `run_root_command` (a command as root). Each asks for the administrator's password in the desktop's prompt, which shows what will run; a root command asks every time |
 
 The choice is kept in `~/.config/boswas/agents.json`. The device policy
 `/etc/boswas/agents.conf` (`AGENTS="allow|read|deny"`,
 `ROOT_COMMANDS="allow|deny"`) is the most anyone may choose there; an
-organisation sets it (later also from the Control Plane).
+organisation sets it (also from the Control Plane, which can only limit).
+
+The policy says what is allowed, and what it does not say is not
+(ADR-0100):
+
+| The device's file | Agents may |
+|-------------------|------------|
+| As shipped: `AGENTS="allow"`, `ROOT_COMMANDS="deny"` | Read, and with admin access ask for boswas-sysops' operations; no command as root |
+| `ROOT_COMMANDS="allow"` written by the device's administrator | Also ask for commands as root |
+| Missing, or without `AGENTS` | Read, nothing more |
+| Not reliable: a line that is neither a comment nor `KEY="value"`, a value a setting does not have, a setting made twice, not UTF-8, unreadable | Nothing. `boswas agents` says which line is wrong |
+
+Commands as root are off as shipped because the password prompt is the
+person's consent to a command, not a limit on what the command does.
 
 Connecting an agent (each needs its own account with its vendor, and sends
 what the tools return to that vendor):
@@ -242,6 +255,39 @@ refused (the person does those in Settings). Every call (tool, arguments,
 outcome; never its output) is kept for the person in
 `~/.local/state/boswas/agent-calls.jsonl`; every admin operation and root
 command is also a line of `/var/log/boswas/sysops.log`.
+
+What the connector is sent is not trusted, and what it hands on is bounded
+and filtered (ADR-0100):
+
+- A message is one line of at most 1 MiB, a batch at most 50 messages. What
+  is not a JSON-RPC request gets an error, a tool's arguments are checked
+  against its schema before anything runs, and a fault inside one request
+  is that request's error: nothing a client sends ends the connector.
+- A result with `isError` says that the call was refused or that what it
+  started failed. A command as root that ended with another code than 0, or
+  was stopped at its time limit, is a failure, with its output; so is one
+  whose result cannot be read (it may have run).
+- A program's output is read as it comes and only its last 256 KiB are
+  kept. What looks like a credential in a log or a command's output (a
+  password or token setting, an `Authorization` header, a URL's user and
+  password, a key, a password hash, a recovery key) and e-mail addresses
+  are left out, with a line (or `left_out` in a root command's result)
+  saying how many. Output that is JSON is read first and its texts are
+  filtered as they are. This catches the usual shapes; it is not a
+  guarantee that no secret passes.
+- The record's outcome is `ok`, `refused: ...` (nothing was started) or
+  `failed: ...` (something was started and failed). Its fields are cut to
+  size before they are written, so every line is one JSON object, and
+  credentials in the arguments are left out. At 4 MiB the file is put aside
+  as `agent-calls.jsonl.1`. A record that cannot be written is said on the
+  connector's standard error and in `boswas://agents/access`.
+- `open_settings` and `open_application` start the program in a session of
+  its own and do not wait for it to be closed.
+
+Not covered: turning access off takes effect at the next call and does not
+stop an operation that already runs as root; every program that runs as the
+person can read and change the person's own record and choice (the
+protected record is `/var/log/boswas/sysops.log`).
 
 ## Boswas AI: `boswas ai chat` and `boswas ai ask`
 

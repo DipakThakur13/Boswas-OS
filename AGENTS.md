@@ -66,6 +66,14 @@ test to match your machine.
 - **No passwordless root.** Never add `NOPASSWD`, a polkit rule that returns YES, or a setuid program (ADR-0087).
 - **AI agents never get secrets.** No recovery keys and no passwords. `recovery-key-show` and `realm-join` are
   refused to agents (ADR-0088).
+- **The agents' policy fails closed (ADR-0100).** The device's policy for AI agents (`agents.conf`, installed in
+  /etc/boswas from `packages/boswas-sysops/data/agents.conf`) is read by two parsers with the same rules,
+  `packages/boswas-cli/boswas_cli/agents.py` (the person's side, which says what is wrong) and
+  `packages/boswas-sysops/boswas_sysops/agentpolicy.py` (root's side, which decides): change them together. What
+  the file does not say is not allowed; a file that cannot be relied on allows nothing. Commands as root ship off.
+- **The connector trusts nothing it is sent.** In `packages/boswas-cli/boswas_cli/mcp.py`, a new tool gets a
+  schema with `additionalProperties: false` and a `maxLength` on every text (the tests check it), and a failure of
+  what it started is raised as `ToolError(..., ran=True)`, never returned as text.
 - **Qt with PySide6 6.8.** Do not install an application-wide Python event filter: it crashes on Qt Quick items.
   Per-widget work goes through `boswas_fluent.polish.PolishingStyle` (`desktop/ui/qt/boswas_fluent/polish.py`).
 - **Rust 1.85.** `rust-version = "1.85"`; code and dependencies must build with Debian 13's toolchain.

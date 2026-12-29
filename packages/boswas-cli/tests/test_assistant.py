@@ -95,6 +95,8 @@ class Case(unittest.TestCase):
         self.home = Path(self.tmp.name) / "home"
         self.home.mkdir()
         self.policy = Path(self.tmp.name) / "agents.conf"
+        # A device whose administrator allowed commands as root too (the shipped policy does not: ADR-0100).
+        self.policy.write_text('AGENTS="allow"\nROOT_COMMANDS="allow"\n')
         self.environ = {"HOME": str(self.home), "XDG_DATA_DIRS": str(Path(self.tmp.name) / "share")}
         self.started: list[list[str]] = []
         self.answer = (0, "", "")

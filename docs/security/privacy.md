@@ -188,10 +188,17 @@ it when it starts.
   (the device's state, the hardware report without serial numbers, the
   applications, journal lines) then goes to that agent's vendor under the
   vendor's terms. No tool hands over a secret (no recovery key, no
-  password). The person's record of every call is
-  `~/.local/state/boswas/agent-calls.jsonl`; admin operations and root
-  commands are in `/var/log/boswas/sysops.log`. An organisation can limit
-  or forbid it in `/etc/boswas/agents.conf`.
+  password), and what looks like a credential in journal lines or in a
+  command's output (a password or token setting, a key, a password hash, a
+  recovery key) and e-mail addresses are left out before the agent gets
+  them (ADR-0100). That filter knows the usual shapes only: other personal
+  data in a log (names, host names, addresses of devices, file names) still
+  goes to the vendor, so read access is a decision about the journal as a
+  whole. The person's record of every call is
+  `~/.local/state/boswas/agent-calls.jsonl` (credentials in the arguments
+  are left out of it; it is kept to 4 MiB and one older file); admin
+  operations and root commands are in `/var/log/boswas/sysops.log`. An
+  organisation can limit or forbid it in `/etc/boswas/agents.conf`.
 - **Search** (ADR-0077): Start's search, also from the taskbar's search
   box, is local; nothing typed leaves the computer while typing, unlike
   Windows' search, which sends it to Bing. Only when the person chooses

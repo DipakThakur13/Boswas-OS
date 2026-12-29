@@ -263,7 +263,7 @@
             "allow",
             "deny"
           ],
-          "description": "Optional, default allow. Whether agents may ask for commands as root at all (each needs the administrator's password); deny wherever access is not allow."
+          "description": "Optional, default allow. allow sets no limit: the device's own /etc/boswas/agents.conf decides, and it ships with ROOT_COMMANDS=\"deny\" (ADR-0100). deny: never, whatever the device's file says; deny wherever access is not allow. This policy can only limit, never turn commands as root on."
         }
       }
     }

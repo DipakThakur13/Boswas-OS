@@ -20,19 +20,35 @@ as the person who started the agent, with their rights, and gives the agent type
     run_root_command   a command as root through agent-root and pkexec: the password is asked every time
                        and the prompt shows the whole command; refused where the policy says ROOT_COMMANDS=deny
 
-Access is read again at every call (agents.py), so turning it off takes effect at once. What the agent asked
-for and what came of it is kept for the person in ~/.local/state/boswas/agent-calls.jsonl (tool, arguments,
-outcome; never the output). Nothing here gives an agent a secret: boswas-sysops' `recovery-key-show` (the
-disk's recovery key) and `realm-join` (an account's password) are refused, and so is `--key-on-stdin`.
+Access is read again at every call (agents.py), so turning it off takes effect at once for the next call (a
+call that already runs as root is not stopped by it). What the agent asked for and what came of it is kept for
+the person in ~/.local/state/boswas/agent-calls.jsonl (tool, arguments, outcome; never the output). Nothing
+here gives an agent a secret: boswas-sysops' `recovery-key-show` (the disk's recovery key) and `realm-join` (an
+account's password) are refused, and so is `--key-on-stdin`.
+
+What comes in is not trusted (ADR-0100). A message is one line of at most 1 MiB, a batch at most 50 messages;
+what is not a JSON-RPC request gets an error and the connector goes on; a tool's arguments are checked against
+its schema before anything runs; a fault inside one request is that request's error, never the end of the
+connector. What goes out is bounded and filtered: a program's output is read as it comes and only its end is
+kept, and what looks like a credential in a log or in a command's output (a password or token setting, a key, a
+password hash, a recovery key, an address) is left out before the agent gets it, from the text itself (JSON is
+read first) and in time that grows with the text's length. How a command as root ended is read from agent-root's
+result before anything is filtered, and a result that cannot be read is a failure. Desktop programs are started
+apart from the connector and not waited for. The record's fields are cut to size before they are written, so
+every line stays one JSON object; the file is put aside as agent-calls.jsonl.1 at 4 MiB; a record that cannot
+be written is said on standard error and in boswas://agents/access.
 """
 
 from __future__ import annotations
 
+import fcntl
 import json
+import math
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -50,6 +66,20 @@ JOURNALCTL = "/usr/bin/journalctl"
 SECRET_OPERATIONS = frozenset({"recovery-key-show", "realm-join"})
 SECRET_ARGUMENTS = frozenset({"--key-on-stdin"})
 OUTPUT_MAX = 256 * 1024
+# What is kept of a program's output while it runs. agent-root's result is one JSON object holding up to
+# OUTPUT_MAX of each stream, and a control character in it takes six characters there: the whole of it must
+# fit, or its beginning (where `exit` is) would be cut off.
+CAPTURE_MAX = 4 * 1024 * 1024
+# What one client may send at once (ADR-0100): a message is a line of at most this many characters, a batch at
+# most this many messages.
+MAX_MESSAGE = 1024 * 1024
+MAX_BATCH = 50
+# The person's record: what is kept of one text, of one list or object, how deep, and of one line; the size at
+# which the file is put aside as agent-calls.jsonl.1.
+RECORD_TEXT, RECORD_ITEMS, RECORD_DEPTH, RECORD_LINE = 300, 24, 4, 16 * 1024
+RECORD_MAX = 4 * 1024 * 1024
+# How long a started desktop program is watched for an early end (a wrong page, a missing program).
+START_WAIT = 2.0
 OPERATION_RE = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
 APP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
 PAGE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
@@ -58,8 +88,9 @@ PRIORITIES = ("emerg", "alert", "crit", "err", "warning", "notice", "info", "deb
 INSTRUCTIONS = (
     "Boswas OS, a Debian 13 based company desktop. These tools read its state and, where the person allowed "
     "admin access, change it: every change asks the person for the administrator's password, so say what you "
-    "are about to do and why before calling admin_operation or run_root_command. Prefer admin_operation (Boswas' "
-    "own checked operations) to run_root_command. Never ask for passwords or recovery keys. Read the resource "
+    "are about to do and why before calling admin_operation or run_root_command. Use admin_operation (Boswas' "
+    "own checked operations); run_root_command exists only where this device's administrator allowed commands as "
+    "root, and only for what no operation does. Never ask for passwords or recovery keys. Read the resource "
     "boswas://guide first: what this device offers agents (the sandbox, boswas dev test, journal-read, "
     "install-file and its undo).")
 
@@ -98,7 +129,10 @@ may do here: {level}. {root}
   /opt; its result's "undo" id is undone with restore-file ID), and the others listed in the tool.
 - Several changes for one task: approve_plan with all the steps and a reason; the person types the password once,
   then call admin_operation for each step exactly as listed (each passes once, until the plan expires).
-- run_root_command only when no operation does it; the person sees the whole command.
+- run_root_command only where it is offered (the device's policy turns commands as root off unless its
+  administrator allowed them) and only when no operation does it; the person sees the whole command. It runs
+  programs of the system (/usr/bin, /usr/sbin and the like), never one in a home folder under its own name.
+- A result with isError says the change was refused or failed; read its text, do not assume it happened.
 - Never ask for passwords or recovery keys; never try to get root another way (sudo with a typed password, a
   setuid program). Accounts, sudo, polkit, APT's sources and keys, SSH, the boot and /etc/boswas are not yours to
   change.
@@ -117,7 +151,16 @@ CALLS_SHOWN = 50
 
 
 class ToolError(Exception):
-    """A refusal or failure reported to the agent as the tool's result (isError)."""
+    """A refusal or failure reported to the agent as the tool's result (isError). `ran` says that something
+    was started and failed, where a refusal started nothing: the person's record tells the two apart."""
+
+    def __init__(self, message: str, ran: bool = False):
+        super().__init__(message)
+        self.ran = ran
+
+
+class InvalidParams(Exception):
+    """A request whose parameters are not what the method takes (JSON-RPC -32602)."""
 
 
 def _schema(properties: dict, required: tuple[str, ...] = ()) -> dict:
@@ -140,12 +183,13 @@ TOOLS = {
     "read_log": ("read", "The last lines of the system journal (what this person may read), optionally of "
                  "one systemd unit or from a priority up.",
                  _schema({"lines": {"type": "integer", "minimum": 1, "maximum": 500},
-                          "unit": {"type": "string"}, "priority": {"type": "string", "enum": list(PRIORITIES)}})),
+                          "unit": {"type": "string", "maxLength": 120},
+                          "priority": {"type": "string", "enum": list(PRIORITIES)}})),
     "open_application": ("read", "Start an application by its id from list_applications.",
-                         _schema({"id": {"type": "string"}}, ("id",))),
+                         _schema({"id": {"type": "string", "maxLength": 200}}, ("id",))),
     "open_settings": ("read", "Open a page of Boswas Control Center (Settings), for example network, bluetooth, "
                       "display, sound, power, storage, apps, updates, privacy, accounts.",
-                      _schema({"page": {"type": "string"}}, ("page",))),
+                      _schema({"page": {"type": "string", "maxLength": 40}}, ("page",))),
     "admin_operation": ("admin", "Run one of boswas-sysops' administrative operations, for example apt-refresh, "
                         "apt-upgrade, apt-install PACKAGE..., apt-remove PACKAGE..., apt-clean, journal-vacuum, "
                         "firmware-report, flatpak-remote-enable, android-runtime-install, realm-discover, "
@@ -155,8 +199,9 @@ TOOLS = {
                         "to /etc, /usr/local or /opt (never accounts, sudo, polkit, APT, SSH, the boot or "
                         "/etc/boswas; the result's \"undo\" id undoes it: restore-file ID). The person is "
                         "asked for the administrator's password. Returns the operation's events and result.",
-                        _schema({"operation": {"type": "string"},
-                                 "arguments": {"type": "array", "items": {"type": "string"}, "maxItems": 50}},
+                        _schema({"operation": {"type": "string", "maxLength": 41},
+                                 "arguments": {"type": "array", "items": {"type": "string", "maxLength": 512},
+                                               "maxItems": 50}},
                                 ("operation",))),
     "approve_plan": ("admin", "Ask the person to approve a plan of admin_operation steps with one password: the "
                      "dialog shows every step. Then call admin_operation for each step with exactly the operation and "
@@ -165,18 +210,19 @@ TOOLS = {
                      "admin_operation plan-status shows what is left; plan-cancel ends it.",
                      _schema({"steps": {"type": "array", "minItems": 1, "maxItems": 20,
                                         "items": {"type": "object", "properties": {
-                                            "operation": {"type": "string"},
-                                            "arguments": {"type": "array", "items": {"type": "string"},
+                                            "operation": {"type": "string", "maxLength": 41},
+                                            "arguments": {"type": "array",
+                                                          "items": {"type": "string", "maxLength": 512},
                                                           "maxItems": 50}},
-                                            "required": ["operation"]}},
+                                            "required": ["operation"], "additionalProperties": False}},
                               "minutes": {"type": "integer", "minimum": 1, "maximum": 60},
-                              "reason": {"type": "string"}}, ("steps", "reason"))),
+                              "reason": {"type": "string", "maxLength": 500}}, ("steps", "reason"))),
     "run_root_command": ("admin", "Run a command as root (no shell: a program and its arguments). The person "
                          "sees the whole command and must enter the administrator's password every time. Use "
                          "only when no admin_operation does it; say why in 'reason'.",
-                         _schema({"argv": {"type": "array", "items": {"type": "string"}, "minItems": 1,
-                                           "maxItems": 64},
-                                  "reason": {"type": "string"}}, ("argv", "reason"))),
+                         _schema({"argv": {"type": "array", "items": {"type": "string", "maxLength": 4096},
+                                           "minItems": 1, "maxItems": 64},
+                                  "reason": {"type": "string", "maxLength": 500}}, ("argv", "reason"))),
 }
 
 
@@ -186,26 +232,212 @@ def _clean_text(value: object, limit: int) -> str:
     return value
 
 
-class Connector:
-    """One MCP session. `run(argv, timeout)` stands in for subprocess.run in tests (returns code, out, err)."""
+_TYPES = {"object": dict, "array": list, "string": str, "integer": int}
+_TYPE_WORDS = {"object": "an object", "array": "a list", "string": "a text", "integer": "a whole number"}
 
-    def __init__(self, environ=None, run=None, policy_path: str = agents.POLICY_FILE):
+
+def schema_problem(value: object, schema: dict, where: str = "arguments") -> str | None:
+    """Why `value` is not what `schema` describes, or None. Covers what the tools' schemas use: type, properties,
+    required, additionalProperties: false, items, enum, minimum, maximum, minItems, maxItems, maxLength. A text
+    never holds a NUL."""
+    kind = schema.get("type")
+    if kind in _TYPES and (not isinstance(value, _TYPES[kind]) or isinstance(value, bool)):
+        return f"{where} is not {_TYPE_WORDS[kind]}"
+    if "enum" in schema and not any(value == choice and type(value) is type(choice) for choice in schema["enum"]):
+        return f"{where} is one of " + ", ".join(map(str, schema["enum"]))
+    if isinstance(value, str):
+        if "\0" in value or len(value) > schema.get("maxLength", MAX_MESSAGE):
+            return f"{where} is too long or holds a NUL"
+    elif isinstance(value, int):
+        if not schema.get("minimum", value) <= value <= schema.get("maximum", value):
+            return f"{where} is from {schema.get('minimum', '-')} to {schema.get('maximum', '-')}"
+    elif isinstance(value, list):
+        if not schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", len(value)):
+            return f"{where} has {schema.get('minItems', 0)} to {schema.get('maxItems', 'any number of')} items"
+        for index, item in enumerate(value):
+            problem = schema_problem(item, schema.get("items") or {}, f"{where}[{index}]")
+            if problem:
+                return problem
+    elif isinstance(value, dict):
+        properties = schema.get("properties") or {}
+        for name in schema.get("required") or ():
+            if name not in value:
+                return f"{where} lacks '{name}'"
+        for name, item in value.items():
+            if name in properties:
+                problem = schema_problem(item, properties[name], f"{where}.{name}")
+                if problem:
+                    return problem
+            elif schema.get("additionalProperties") is False:
+                return f"{where} has no '{str(name)[:60]}'"
+    return None
+
+
+# What looks like a credential, and what stands in its place (ADR-0100). Not a guarantee: a secret in a shape
+# nobody expected passes. It keeps the usual ones out of what an agent, and the service behind it, is given.
+#
+# Every pattern reads a text in time that grows with its length, whatever the text (a log line is written by
+# any program): a match starts only where a word of its kind starts (the look-behind), and what follows is
+# bounded or runs to the end of the word with nothing after it to go back for. The tests time them.
+_UNITS = "service|socket|target|mount|device|scope|slice|timer|path|swap|automount"
+_SECRET_WORD = (r"(?:passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key"
+                r"|credential)")
+_SECRET_KEY = re.compile(_SECRET_WORD, re.I)
+_REDACTIONS = tuple((re.compile(pattern, flags), put) for pattern, flags, put in (
+    (r"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----|\Z)", re.S,
+     "[a private key was left out]"),
+    (r"(?<![A-Za-z0-9_-])((?:proxy-)?authorization[ \t]{0,8}[:=][ \t]{0,8}(?:(?:bearer|basic|digest|token)[ \t]{1,8})?)"
+     r"[^\s\"',;]+", re.I, r"\1[left out]"),
+    (r"(?<![A-Za-z0-9_-])(bearer[ \t]{1,8})[A-Za-z0-9._~+/=-]{16,}", re.I, r"\1[left out]"),
+    # NAME=value and NAME: value where the name says it is a secret; the value in quotes (also as they stand
+    # inside a JSON text within a text) or up to the next space or separator. Not a path (/etc/passwd:...).
+    (r"(?<![A-Za-z0-9_./-])([A-Za-z0-9_.-]{0,64}" + _SECRET_WORD + r"s?[A-Za-z0-9_.-]{0,64}\\?[\"']?"
+     r"[ \t]{0,4}[=:][ \t]{0,4})"
+     r"(?:\\?\"[^\"\n]{0,4096}\"|'[^'\n]{0,4096}'|[^\s,;&\"']{1,4096})", re.I, r"\1[left out]"),
+    (r"(?<![A-Za-z0-9+.-])([a-z][a-z0-9+.-]{0,20}://)[^\s/@:]{1,256}:[^\s/@]{1,256}@", re.I, r"\1[left out]@"),
+    (r"(?<![A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}"
+     r"|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}"
+     r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})", 0, "[a token was left out]"),
+    (r"\$(?:y|gy|6|5|1|2[abxy]?|argon2(?:id|i|d)?)\$[./A-Za-z0-9$=,+-]{16,}", 0, "[a password hash was left out]"),
+    (r"(?<![0-9-])(?:\d{6}-){7}\d{6}(?![0-9-])|(?<![a-z-])(?:[a-z]{8}-){7}[a-z]{8}(?![a-z-])", 0,
+     "[a recovery key was left out]"),
+    (r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@"
+     rf"(?![A-Za-z0-9.-]{{0,255}}\.(?:{_UNITS})(?![A-Za-z0-9-]))"
+     r"[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}(?![A-Za-z0-9-])", 0,
+     "[an address was left out]"),
+))
+_LEFT_OUT = "[Boswas left out {} that looked like a credential or an address.]"
+
+
+def redact(text: str) -> tuple[str, int]:
+    """`text` without what looks like a credential or an e-mail address, and how many were left out."""
+    count = 0
+    for pattern, put in _REDACTIONS:
+        text, found = pattern.subn(put, text)
+        count += found
+    return text, count
+
+
+def _redact_value(value: object, count: list[int]) -> object:
+    """A value read from JSON with every text in it filtered, and a text under a name that says it is a secret
+    ("password": "...") left out whole. `count[0]` grows by what was left out."""
+    if isinstance(value, str):
+        text, found = redact(value)
+        count[0] += found
+        return text
+    if isinstance(value, list):
+        return [_redact_value(item, count) for item in value]
+    if isinstance(value, dict):
+        kept = {}
+        for key, item in value.items():
+            if isinstance(item, str) and item and _SECRET_KEY.search(str(key)[:200]):
+                kept[key] = "[left out]"
+                count[0] += 1
+            else:
+                kept[key] = _redact_value(item, count)
+        return kept
+    return value
+
+
+def _values(count: int) -> str:
+    return f"{count} value{'s' if count != 1 else ''}"
+
+
+def _filtered(text: str) -> str:
+    """A program's output as an agent gets it: credentials left out, and a line that says so. A line that is
+    JSON (boswas-sysops writes one object a line) is read first and its texts are filtered as they are, not
+    as JSON writes them: inside JSON a quote is two characters and a line break is not one, and the patterns
+    would not see what they look for."""
+    count = [0]
+    lines = []
+    for line in text.split("\n"):
+        if line.lstrip()[:1] in ("{", "["):
+            try:
+                lines.append(json.dumps(_redact_value(json.loads(line), count), ensure_ascii=False))
+                continue
+            except (ValueError, RecursionError):
+                pass
+        cleaned, found = redact(line)
+        count[0] += found
+        lines.append(cleaned)
+    text = "\n".join(lines)
+    if count[0]:
+        text = text.rstrip("\n") + "\n" + _LEFT_OUT.format(_values(count[0]))
+    return text
+
+
+def _bounded(value: object, depth: int = 0) -> object:
+    """`value` as the record keeps it: texts cut to RECORD_TEXT and without credentials, lists and objects cut
+    to RECORD_ITEMS, nothing deeper than RECORD_DEPTH. What comes out always serialises to JSON."""
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        # Cut first (with room for a credential that starts before the cut to be seen whole), then filtered.
+        text = redact(value[:RECORD_TEXT + 512])[0]
+        return text if len(value) <= RECORD_TEXT else f"{text[:RECORD_TEXT]}... (+{len(value) - RECORD_TEXT})"
+    if isinstance(value, int):
+        return value if abs(value) < 2 ** 63 else "a very large number"
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, (list, tuple, dict)):
+        if depth >= RECORD_DEPTH:
+            return "..."
+        more = len(value) - RECORD_ITEMS
+        if isinstance(value, dict):
+            kept: object = {str(key)[:60]: _bounded(item, depth + 1) for key, item in list(value.items())[:RECORD_ITEMS]}
+            if more > 0:
+                kept["..."] = f"+{more}"             # type: ignore[index]
+        else:
+            kept = [_bounded(item, depth + 1) for item in value[:RECORD_ITEMS]]
+            if more > 0:
+                kept.append(f"... (+{more})")        # type: ignore[union-attr]
+        return kept
+    return type(value).__name__
+
+
+class Connector:
+    """One MCP session. `run(argv, timeout)` stands in for running a program in tests (returns code, out, err);
+    `start(argv)` for starting a desktop program that stays (returns its early exit code or None, and stderr)."""
+
+    def __init__(self, environ=None, run=None, policy_path: str | None = None, start=None, stderr=None):
         self.environ = dict(os.environ if environ is None else environ)
         self.run = run or _run
-        self.policy_path = policy_path
+        # In tests a stand-in for `run` stands in for `start` too, so that nothing real is started.
+        self.start = start or (_start_through(run) if run else _start)
+        self.policy_path = policy_path                # None: the device's file, where agents.py has it when asked
         self.protocol = PROTOCOL_VERSIONS[0]
+        self.stderr = stderr
+        # Why the last record could not be written ("" when it was).
+        self.record_problem = ""
 
     # --- the protocol -----------------------------------------------------------------------------------
-    def handle(self, message: dict) -> dict | None:
-        """The reply to one JSON-RPC message (None for a notification)."""
-        if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
-            return _error(message.get("id") if isinstance(message, dict) else None, -32600, "Invalid Request")
-        method, ident, params = message["method"], message.get("id"), message.get("params") or {}
+    def handle(self, message: object) -> dict | None:
+        """The reply to one JSON-RPC message (None for a notification). Never raises: what is not a request is
+        answered with an error, and so is a fault inside this request."""
+        if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" \
+                or not isinstance(message.get("method"), str):
+            return _error(_ident(message.get("id")) if isinstance(message, dict) else None, -32600, "Invalid Request")
+        ident = message.get("id")
+        if ident is not None and _ident(ident) is None:
+            return _error(None, -32600, "Invalid Request: id is a text or a number")
         if ident is None:
             return None                                   # notifications/initialized and the like
+        try:
+            return self._handle(message["method"][:200], ident, message.get("params"))
+        except InvalidParams as exc:
+            return _error(ident, -32602, f"Invalid params: {exc}")
+        except Exception as exc:                          # noqa: BLE001  one request's fault stays its own
+            self._say(f"a request ({message['method'][:60]}) failed inside the connector: {type(exc).__name__}")
+            return _error(ident, -32603, "Internal error")
+
+    def _handle(self, method: str, ident, params: object) -> dict:
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            raise InvalidParams("params is an object")
         if method == "initialize":
-            asked = params.get("protocolVersion") if isinstance(params, dict) else None
-            self.protocol = asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
+            asked = params.get("protocolVersion")
+            self.protocol = asked if isinstance(asked, str) and asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
             return _result(ident, {"protocolVersion": self.protocol,
                                    "capabilities": {"tools": {"listChanged": False},
                                                     "resources": {"listChanged": False}},
@@ -216,17 +448,29 @@ class Connector:
         if method == "tools/list":
             return _result(ident, {"tools": self.tools()})
         if method == "tools/call":
-            name = params.get("name") if isinstance(params, dict) else None
-            arguments = params.get("arguments") if isinstance(params, dict) else None
-            return _result(ident, self.call(name, arguments if isinstance(arguments, dict) else {}))
+            name, arguments = params.get("name"), params.get("arguments")
+            if not isinstance(name, str):
+                raise InvalidParams("name is the tool's name")
+            if arguments is not None and not isinstance(arguments, dict):
+                raise InvalidParams("arguments is an object")
+            return _result(ident, self.call(name, arguments or {}))
         if method == "resources/list":
             return _result(ident, {"resources": self.resources()})
         if method == "resources/templates/list":
             return _result(ident, {"resourceTemplates": []})
         if method == "resources/read":
-            uri = params.get("uri") if isinstance(params, dict) else None
+            uri = params.get("uri")
+            if not isinstance(uri, str):
+                raise InvalidParams("uri is a text")
             return self.read_resource(ident, uri)
         return _error(ident, -32601, f"Method not found: {method}")
+
+    def _say(self, text: str) -> None:
+        """One line for whoever reads the connector's standard error (the agent program's log)."""
+        try:
+            (self.stderr or sys.stderr).write(f"boswas mcp: {text}\n")
+        except (OSError, ValueError):
+            pass
 
     def resources(self) -> list[dict]:
         """The resources, at read access or more (none while access is off)."""
@@ -235,9 +479,9 @@ class Connector:
         return [{"uri": uri, "name": uri.split("://", 1)[1], "title": title, "mimeType": mime}
                 for uri, (title, mime) in RESOURCES.items()]
 
-    def read_resource(self, ident, uri: object) -> dict:
+    def read_resource(self, ident, uri: str) -> dict:
         started = time.monotonic()
-        if uri not in RESOURCES:
+        if not isinstance(uri, str) or uri not in RESOURCES:
             self._record("resources/read", {"uri": str(uri)[:200]}, "refused: no such resource", 0.0)
             return _error(ident, -32002, "Resource not found", {"uri": str(uri)[:200]})
         access = agents.access(self.environ, self.policy_path)
@@ -263,8 +507,19 @@ class Connector:
         if uri == "boswas://dev/doctor":
             return self.tool_dev_doctor({})
         if uri == "boswas://agents/access":
-            return _json(access.to_dict())
+            return _json({**access.to_dict(), "record": self.record_state()})
         return _json(_recent_calls(self.environ, CALLS_SHOWN))
+
+    def record_state(self) -> dict:
+        """The person's record of calls: its file, why the last call could not be written to it if it could
+        not, and how many of its last lines are not records (cut short or changed by something else)."""
+        state: dict = {"file": _calls_file(self.environ)}
+        if self.record_problem:
+            state["problem"] = self.record_problem
+        unreadable = _read_calls(self.environ, CALLS_SHOWN)[1]
+        if unreadable:
+            state["unreadable_lines"] = unreadable
+        return state
 
     def tools(self) -> list[dict]:
         """The tools the person's access allows now (none while it is off)."""
@@ -277,6 +532,8 @@ class Connector:
         return shown
 
     def call(self, name: object, arguments: dict) -> dict:
+        """One tool call: its result as MCP has it. isError says that it was refused or that what it started
+        failed; the person's record says which ("refused: ...", "failed: ...", or "ok")."""
         started = time.monotonic()
         working = self._working(name)
         try:
@@ -284,8 +541,14 @@ class Connector:
             outcome = "ok"
             result = {"content": [{"type": "text", "text": text}], "isError": False}
         except ToolError as exc:
-            outcome = f"refused or failed: {exc}"
+            # The record keeps what happened, never what a program printed: the first line only.
+            outcome = f"{'failed' if exc.ran else 'refused'}: " + str(exc).split("\n", 1)[0]
             result = {"content": [{"type": "text", "text": str(exc)}], "isError": True}
+        except Exception as exc:                          # noqa: BLE001  a fault in a tool is that call's failure
+            self._say(f"{str(name)[:60]} failed inside the connector: {type(exc).__name__}")
+            outcome = f"failed: a fault in the connector ({type(exc).__name__})"
+            result = {"content": [{"type": "text", "text": "The connector failed on this call; nothing more is "
+                                                             "known about what it did."}], "isError": True}
         finally:
             if working:
                 try:
@@ -313,8 +576,8 @@ class Connector:
 
     # --- the tools --------------------------------------------------------------------------------------
     def _call(self, name: object, arguments: dict) -> str:
-        if name not in TOOLS:
-            raise ToolError(f"There is no tool {name!r}.")
+        if not isinstance(name, str) or name not in TOOLS:
+            raise ToolError(f"There is no tool {str(name)[:60]!r}.")
         level = TOOLS[name][0]
         access = agents.access(self.environ, self.policy_path)
         if access.level == "off":
@@ -324,6 +587,9 @@ class Connector:
             raise ToolError("This needs admin access, which the person has not allowed "
                             + ("(the device policy does not allow it)." if access.allowed != "admin"
                                else "(`boswas agents admin` allows it)."))
+        problem = schema_problem(arguments, TOOLS[name][2])
+        if problem:
+            raise ToolError(f"Not called: {problem}.")
         return getattr(self, f"tool_{name}")(arguments)
 
     def tool_system_info(self, _args: dict) -> str:
@@ -359,25 +625,32 @@ class Connector:
                 raise ToolError("priority is one of " + ", ".join(PRIORITIES))
             argv += ["-p", args["priority"]]
         code, out, err = self.run(argv, 30)
-        return out if code == 0 else _failed("journalctl", code, err)
+        if code != 0:
+            raise ToolError(_failed("journalctl", code, err), ran=True)
+        return _filtered(out[-OUTPUT_MAX:])
 
     def tool_open_application(self, args: dict) -> str:
         app_id = _clean_text(args.get("id"), 200)
         found = next((a for a in applications(self.environ) if a["id"] == app_id), None)
         if not APP_ID_RE.match(app_id) or found is None:
             raise ToolError(f"No application {app_id!r}; list_applications names them.")
-        code, _out, err = self.run([GIO, "launch", found["path"]], 30)
-        if code != 0:
-            raise ToolError(_failed("gio launch", code, err))
+        # Started apart from the connector, like Settings below: the application inherits what `gio launch`
+        # was given, so it must not be the connector's pipes (it would hold them open, and its next line of
+        # output after the agent left would end it).
+        code, err = self.start([GIO, "launch", found["path"]])
+        if code not in (None, 0):
+            raise ToolError(_failed("gio launch", code, err), ran=True)
         return f"{found['name']} was started."
 
     def tool_open_settings(self, args: dict) -> str:
         page = _clean_text(args.get("page"), 40)
         if not PAGE_RE.match(page):
             raise ToolError("not a Settings page name")
-        code, _out, err = self.run([CONTROL_CENTER, "--page", page], 30)
-        if code != 0:
-            raise ToolError(_failed("Boswas Control Center", code, err))
+        # Settings stays open as long as the person wants: it is started, not waited for. A wrong page or a
+        # missing program ends it at once, and that is reported.
+        code, err = self.start([CONTROL_CENTER, "--page", page])
+        if code not in (None, 0):
+            raise ToolError(_failed("Boswas Control Center", code, err), ran=True)
         return f"Settings was opened at {page}."
 
     def tool_admin_operation(self, args: dict) -> str:
@@ -419,25 +692,58 @@ class Connector:
         if not reason.strip():
             raise ToolError("say why in 'reason'")
         code, out, err = self.run([PKEXEC, AGENT_ROOT, "--", *argv], 3600)
-        return _pkexec_outcome("The command", code, out, err)
+        return _root_outcome(code, out, err)
 
     # --- the person's record ----------------------------------------------------------------------------
-    def _record(self, name: object, arguments: dict, outcome: str, seconds: float) -> None:
-        base = self.environ.get("XDG_STATE_HOME") or ""
-        if not os.path.isabs(base):
-            base = os.path.join(self.environ.get("HOME") or os.path.expanduser("~"), ".local", "state")
-        directory = os.path.join(base, "boswas")
-        line = json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "tool": str(name)[:60],
-                           "arguments": arguments, "outcome": outcome[:300], "seconds": round(seconds, 2)},
-                          ensure_ascii=True, default=str)
+    def _record(self, name: object, arguments: object, outcome: str, seconds: float) -> None:
+        """One line of the person's record. Every field is cut to size before it is written, so the line is
+        always one JSON object; credentials in the arguments are left out; the file is put aside at RECORD_MAX.
+        A record that cannot be written is said (standard error, boswas://agents/access), not passed over."""
+        record = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "tool": str(name)[:60],
+                  "arguments": _bounded(arguments), "outcome": redact(str(outcome)[:812])[0][:300],
+                  "seconds": round(seconds, 2)}
+        line = json.dumps(record, ensure_ascii=True, allow_nan=False)
+        if len(line) > RECORD_LINE:
+            record["arguments"] = {"left out": f"too long for the record ({len(line)} characters)"}
+            line = json.dumps(record, ensure_ascii=True, allow_nan=False)
+        path = _calls_file(self.environ)
         try:
-            os.makedirs(directory, mode=0o700, exist_ok=True)
-            fd = os.open(os.path.join(directory, "agent-calls.jsonl"),
-                         os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as handle:
-                handle.write(line[:8192] + "\n")
-        except OSError:
-            pass
+            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+            _append(path, (line + "\n").encode("ascii"))
+        except OSError as exc:
+            problem = f"{path}: {exc.strerror or exc}"
+            if problem != self.record_problem:
+                self._say(f"what agents ask for is not being recorded ({problem}); Settings > AI agents will not "
+                          "show these calls")
+            self.record_problem = problem
+        else:
+            self.record_problem = ""
+
+
+def _append(path: str, line: bytes) -> None:
+    """Adds one line to the record, putting the file aside as `path`.1 first when it is over RECORD_MAX. Under
+    a lock on the file, and only on the file that `path` still names: two connectors that find it full at the
+    same moment put it aside once (the second would otherwise replace the history with the few lines written
+    since)."""
+    for _ in range(4):
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            mine = os.fstat(fd)
+            try:
+                named = os.lstat(path)
+            except FileNotFoundError:
+                continue                              # put aside by another connector meanwhile
+            if (named.st_dev, named.st_ino) != (mine.st_dev, mine.st_ino):
+                continue
+            if mine.st_size > RECORD_MAX:
+                os.replace(path, path + ".1")
+                continue
+            os.write(fd, line)
+            return
+        finally:
+            os.close(fd)
+    raise OSError(0, "the record kept being put aside")
 
 
 def _calls_file(environ) -> str:
@@ -449,6 +755,11 @@ def _calls_file(environ) -> str:
 
 def _recent_calls(environ, limit: int) -> list[dict]:
     """The last `limit` records of agent-calls.jsonl, newest first."""
+    return _read_calls(environ, limit)[0]
+
+
+def _read_calls(environ, limit: int) -> tuple[list[dict], int]:
+    """The last `limit` records, newest first, and how many lines among them are not records."""
     try:
         with open(_calls_file(environ), "rb") as handle:
             handle.seek(0, os.SEEK_END)
@@ -456,20 +767,24 @@ def _recent_calls(environ, limit: int) -> list[dict]:
             handle.seek(max(0, size - 256 * 1024))
             lines = handle.read().decode("utf-8", errors="replace").splitlines()
     except OSError:
-        return []
+        return [], 0
     if size > 256 * 1024:
         lines = lines[1:]
-    found = []
+    found, unreadable = [], 0
     for line in reversed(lines):
+        if not line.strip():
+            continue
         try:
             record = json.loads(line)
         except ValueError:
-            continue
+            record = None
         if isinstance(record, dict):
             found.append(record)
             if len(found) >= limit:
                 break
-    return found
+        else:
+            unreadable += 1
+    return found, unreadable
 
 
 def applications(environ) -> list[dict]:
@@ -529,20 +844,59 @@ def _operation(args: dict) -> tuple[str, list[str]]:
     return operation, arguments
 
 
-def _pkexec_outcome(what: str, code: int, out: str, err: str) -> str:
+def _pkexec_refusal(what: str, code: int) -> None:
     # pkexec: 126 the person refused or did not authenticate, 127 not authorised.
     if code == 126:
         raise ToolError(f"{what} did not run: the person did not give the administrator's password.")
     if code == 127:
         raise ToolError(f"{what} did not run: this account may not authorise it.")
-    text = (out[-OUTPUT_MAX:] + ("\n" + err[-4096:] if err.strip() else "")).strip()
+
+
+def _pkexec_outcome(what: str, code: int, out: str, err: str) -> str:
+    _pkexec_refusal(what, code)
+    text = _filtered((out[-OUTPUT_MAX:] + ("\n" + err[-4096:] if err.strip() else "")).strip())
+    if code == 124 and not out.strip():
+        raise ToolError(f"{what} took too long. {err.strip()[:300]}".strip(), ran=True)
     if code != 0:
-        raise ToolError(f"{what} ended with code {code}.\n{text}")
+        raise ToolError(f"{what} ended with code {code}.\n{text}", ran=True)
     return text or f"{what} succeeded."
 
 
+def _root_outcome(code: int, out: str, err: str) -> str:
+    """agent-root's result as the tool's. agent-root ends with 0 once the command ran and says in its JSON how
+    the command itself ended: that is read first, from what agent-root wrote and nothing else, and decides.
+    Then the command's output is filtered, as the text it is. A result that cannot be read is a failure: the
+    command may have run."""
+    _pkexec_refusal("The command", code)
+    if code == 124:
+        raise ToolError(f"The command took too long. {err.strip()[:300]}".strip(), ran=True)
+    if code != 0:                                     # agent-root's own refusal: nothing ran
+        raise ToolError(f"The command did not run (agent-root ended with code {code}). "
+                        + redact(err.strip()[-2000:])[0])
+    try:
+        result = json.loads(out)
+    except (ValueError, RecursionError):
+        result = None
+    if not isinstance(result, dict) or type(result.get("exit")) is not int:
+        raise ToolError("The command's result could not be read. It may have run: look before running it again.",
+                        ran=True)
+    count = [0]
+    for stream in ("stdout", "stderr"):
+        if isinstance(result.get(stream), str):
+            result[stream] = _redact_value(result[stream], count)
+    if count[0]:
+        result["left_out"] = _values(count[0]) + " that looked like a credential or an address"
+    text = json.dumps(result, ensure_ascii=False)
+    if result.get("timed_out"):
+        raise ToolError(f"The command was stopped: it ran longer than allowed.\n{text}", ran=True)
+    if result["exit"] != 0:
+        raise ToolError(f"The command ran and ended with code {result['exit']}.\n{text}", ran=True)
+    return text
+
+
 def _failed(what: str, code: int, err: str) -> str:
-    return f"{what} failed (code {code}): {err.strip()[:2000]}"
+    said = redact(err.strip()[:2000])[0]
+    return f"{what} failed (code {code})" + (f": {said}" if said else ".")
 
 
 def _json(value) -> str:
@@ -560,38 +914,155 @@ def _error(ident, code: int, message: str, data: dict | None = None) -> dict:
     return {"jsonrpc": "2.0", "id": ident, "error": error}
 
 
-def _run(argv: list[str], timeout: float) -> tuple[int, str, str]:
-    """A program without a shell, stdin from /dev/null, its output capped; (code, stdout, stderr)."""
+def _ident(value: object):
+    """A request's id as it may be sent back: a text or a finite number; None for anything else."""
+    if isinstance(value, str):
+        return value[:200]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value if math.isfinite(value) and abs(value) < 2 ** 63 else None
+
+
+class _Tail:
+    """The end of a pipe, read as it comes: at most `limit` bytes are kept and at most twice that held, so a
+    program that prints without end fills no memory. The reader owns the pipe: it closes it when the other end
+    is closed, and nothing else does (a pipe closed under a waiting reader could be another file by then)."""
+
+    def __init__(self, stream, limit: int):
+        self.limit, self.data = limit, bytearray()
+        self.thread = threading.Thread(target=self._read, args=(stream,), daemon=True)
+        self.thread.start()
+
+    def _read(self, stream) -> None:
+        try:
+            with stream:
+                while True:
+                    chunk = os.read(stream.fileno(), 65536)
+                    if not chunk:
+                        break
+                    self.data += chunk
+                    if len(self.data) > 2 * self.limit:
+                        del self.data[:-self.limit]
+        except (OSError, ValueError):
+            pass
+
+    def text(self, wait: float) -> str:
+        self.thread.join(wait)
+        return bytes(self.data[-self.limit:]).decode("utf-8", errors="replace")
+
+
+def _run(argv: list[str], timeout: float, limit: int = CAPTURE_MAX) -> tuple[int, str, str]:
+    """A program without a shell, stdin from /dev/null; (code, stdout, stderr), each the last `limit` bytes.
+    Code 124: it took too long. It is stopped then, where this person may stop it: what pkexec started runs as
+    root and cannot be stopped from here (agent-root and boswas-sysops have their own limits)."""
     try:
-        proc = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, check=False)
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                bufsize=0)
     except FileNotFoundError:
         return 127, "", f"{argv[0]} is not installed"
+    except OSError as exc:
+        return 126, "", f"{argv[0]} could not be started ({exc.strerror or exc})"
+    out, err = _Tail(proc.stdout, limit), _Tail(proc.stderr, limit)
+    try:
+        code, note = proc.wait(timeout=timeout), ""
     except subprocess.TimeoutExpired:
-        return 124, "", "it took too long and was stopped"
-    decode = lambda b: b[-OUTPUT_MAX:].decode("utf-8", errors="replace")  # noqa: E731
-    return proc.returncode, decode(proc.stdout), decode(proc.stderr)
+        code, note = 124, "it took too long and was stopped"
+        try:
+            proc.kill()
+            proc.wait(timeout=10)
+        except (PermissionError, subprocess.TimeoutExpired):
+            note = "it took too long; it runs as root and could not be stopped from here"
+        except ProcessLookupError:
+            pass
+    return code, out.text(2.0), (note or err.text(2.0))
+
+
+def _start(argv: list[str], wait: float = START_WAIT) -> tuple[int | None, str]:
+    """Starts a desktop program that stays open, apart from the connector: a session of its own, and nothing
+    of the connector's for input or output. (Not a pipe for what it says: it would hold the pipe as long as it
+    runs, and once the connector is gone its next line would end it.) Returns its exit code if it ended within
+    `wait`, else None; the text is why it could not be started at all."""
+    try:
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+    except FileNotFoundError:
+        return 127, f"{argv[0]} is not installed"
+    except OSError as exc:
+        return 126, f"{argv[0]} could not be started ({exc.strerror or exc})"
+    try:
+        return proc.wait(timeout=wait), ""
+    except subprocess.TimeoutExpired:
+        # It is running: the person closes it. Its end is collected when it comes.
+        threading.Thread(target=proc.wait, daemon=True).start()
+        return None, ""
+
+
+def _start_through(run):
+    def start(argv: list[str]) -> tuple[int | None, str]:
+        code, _out, err = run(argv, 30)
+        return code, err
+    return start
+
+
+def _read_message(stdin) -> tuple[str | None, bool]:
+    """One line of input and whether it was too long (the rest of it is read and dropped); (None, False) at the
+    end of input."""
+    line = stdin.readline(MAX_MESSAGE + 1)
+    if not line:
+        return None, False
+    if len(line) <= MAX_MESSAGE or line.endswith("\n"):
+        return line, len(line.rstrip("\n")) > MAX_MESSAGE
+    while True:
+        rest = stdin.readline(65536)
+        if not rest or rest.endswith("\n"):
+            return "", True
 
 
 def serve(stdin=None, stdout=None, connector: Connector | None = None) -> int:
-    """Reads one JSON-RPC message per line until the end of input; answers each request on one line."""
-    stdin = stdin or sys.stdin
-    stdout = stdout or sys.stdout
-    connector = connector or Connector()
-    for line in stdin:
-        line = line.strip()
-        if not line:
-            continue
+    """Reads one JSON-RPC message per line until the end of input; answers each request on one line. A line
+    that is too long, is not JSON, or is a batch that is empty or too long gets an error, and the next line is
+    read: nothing a client sends ends the connector."""
+    if stdin is None:
+        stdin = sys.stdin
+        try:                                          # bytes that are not UTF-8 become a parse error, not a crash
+            stdin.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+    if stdout is None:
+        stdout = sys.stdout
         try:
-            message = json.loads(line)
-        except ValueError:
-            reply = _error(None, -32700, "Parse error")
+            stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (AttributeError, ValueError, OSError):
+            pass
+    connector = connector or Connector()
+    while True:
+        try:
+            line, too_long = _read_message(stdin)
+        except (OSError, ValueError):
+            return 0
+        if line is None:
+            return 0
+        if too_long:
+            reply = _error(None, -32600, f"Invalid Request: a message is at most {MAX_MESSAGE} characters")
+        elif not line.strip():
+            continue
         else:
-            if isinstance(message, list):          # a batch (older protocol versions)
-                replies = [r for r in (connector.handle(m) for m in message) if r is not None]
-                reply = replies or None
+            try:
+                message = json.loads(line)
+            except (ValueError, RecursionError):
+                reply = _error(None, -32700, "Parse error")
             else:
-                reply = connector.handle(message)
+                if isinstance(message, list):          # a batch (older protocol versions)
+                    if not message or len(message) > MAX_BATCH:
+                        reply = _error(None, -32600, f"Invalid Request: a batch holds 1 to {MAX_BATCH} messages")
+                    else:
+                        replies = [r for r in (connector.handle(m) for m in message) if r is not None]
+                        reply = replies or None
+                else:
+                    reply = connector.handle(message)
         if reply is not None:
-            stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
-            stdout.flush()
-    return 0
+            try:
+                stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
+                stdout.flush()
+            except (BrokenPipeError, ValueError):
+                return 0                              # the client went away

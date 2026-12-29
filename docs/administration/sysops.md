@@ -131,13 +131,28 @@ package that runs a command it did not choose itself, and is kept apart from
 | Property | How |
 |----------|-----|
 | Authorisation | Its own polkit action, `com.boswas.agent.root-command`: the administrator's password **every time** (`auth_admin`, never kept), and the prompt shows the whole command line; remote and inactive sessions get nothing |
-| Policy | `/etc/boswas/agents.conf`: `AGENTS="allow"` and `ROOT_COMMANDS="allow"` are checked again as root; anything else refuses (exit 77) |
+| Policy | `/etc/boswas/agents.conf`: `AGENTS="allow"` and `ROOT_COMMANDS="allow"` are checked again as root; anything else refuses (exit 77). The shipped file says `ROOT_COMMANDS="deny"` (ADR-0100) |
 | The command | A program and its arguments, never a shell line: an absolute path, or a name found in `/usr/sbin`, `/usr/bin`, `/sbin`, `/bin`; at most 64 arguments of 4096 bytes, no NUL |
-| How it runs | Standard input `/dev/null`, a fixed environment (`PATH`, `LANG=C.UTF-8`, `HOME=/root`, `DEBIAN_FRONTEND=noninteractive`), in `/`, in its own process group, at most 30 minutes; output kept to 256 KiB each |
+| The program | Root's own (ADR-0100): on the way from `/` to it, as the path was given and through every link on that way, each folder and the file itself must belong to root and be writable by nobody else. A script in a home folder or in `/tmp`, a link there to a program of the system, or a program under `/usr/local` (which the group `staff` may write) is refused (exit 77, `NOT_ROOTS_PROGRAM` in the log). The file found on that way runs under the name it was asked for by (`reboot`, `mkfs.ext4` and others are links to one program). One that cannot be started is `NOT_STARTED` in the log (exit 64) |
+| How it runs | Standard input `/dev/null`, a fixed environment (`PATH`, `LANG=C.UTF-8`, `HOME=/root`, `DEBIAN_FRONTEND=noninteractive`), in `/`, in its own session, at most 30 minutes, then it and everything it started are stopped; what it leaves running with its output still open is stopped when it ends |
+| Output | Read as it comes, the last 256 KiB of each stream kept (a command that prints without end fills no memory) |
+| Result | One JSON object: `exit` (the command's own; 124 when stopped), `stdout`, `stderr`, `truncated`, `timed_out`, `seconds`. agent-root ends with 0 once the command ran; the connector reads `exit` and reports a failure as one |
 | Audit | One line in `/var/log/boswas/sysops.log` per run (operation `agent-root`, the uid, the command, the exit code or the refusal) |
 
-Turning it off for a device: `ROOT_COMMANDS="deny"` in
-`/etc/boswas/agents.conf`; `AGENTS="read"` or `"deny"` limits agents further.
+It is off as shipped. The password prompt shows the command; it does not
+limit what the command does as root, and the arguments are not checked (a
+shell run on a script is visible in the prompt, and still runs it). Turning
+it on for a device is its administrator's decision: `ROOT_COMMANDS="allow"`
+in `/etc/boswas/agents.conf`. `AGENTS="read"` or `"deny"` limits agents
+further.
+
+The policy file is read strictly, here and by `boswas mcp`: what it does not
+say is not allowed, and a file that cannot be relied on (a line that is
+neither a comment nor `KEY="value"`, a value a setting does not have, a
+setting made twice, a control character other than tab and the line end,
+text that is not UTF-8, more than 64 KiB) allows nothing. Settings of a
+newer version are left alone.
+`boswas agents` tells the person which line is wrong.
 
 ## Flatpak remotes
 

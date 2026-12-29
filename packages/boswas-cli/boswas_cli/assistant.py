@@ -555,7 +555,7 @@ Type a question and press Enter. Boswas AI answers from this computer; nothing l
   /quit     leave (also Ctrl+D)"""
 
 
-def access_line(environ, policy_path: str = agents.POLICY_FILE) -> str:
+def access_line(environ, policy_path: str | None = None) -> str:
     access = agents.access(environ, policy_path)
     if access.level == "off":
         return ("It cannot look at this computer: AI agent access is off. `boswas agents read` lets it read "

@@ -167,6 +167,8 @@ class CliTest(unittest.TestCase):
                                 agents_policy=str(policy))
 
             self.assertEqual(run("plan-approve", "apt-clean", agent=False), EXIT_CODES["INVALID_ARGUMENT"])
+            self.assertEqual(run("plan-approve", "apt-clean"), EXIT_CODES["NOT_ALLOWED"], "no device policy: nothing")
+            policy.write_text('AGENTS="allow"\nROOT_COMMANDS="deny"\n')   # as shipped (ADR-0100)
             self.assertEqual(run("plan-approve", "apt-clean"), 0)
             policy.write_text('AGENTS="read"\n')
             self.assertEqual(run("plan-approve", "apt-clean"), EXIT_CODES["NOT_ALLOWED"])

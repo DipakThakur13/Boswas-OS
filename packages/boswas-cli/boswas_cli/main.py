@@ -265,6 +265,8 @@ def cmd_agents(args) -> int:
     lines = [_LEVEL_WORDS[access.level]]
     if access.level != access.chosen:
         lines.append(f"You chose {access.chosen}; this device's policy allows at most {access.allowed}.")
+    if access.problem:
+        lines.append(f"The device's policy is not followed as written: {access.problem}.")
     if access.level == "admin":
         lines.append("Commands as root: " + ("allowed, each with the administrator's password." if access.root_commands
                                              else "not allowed by this device's policy."))
