@@ -107,12 +107,13 @@ class RadixRow(QAbstractButton):
         font = fluent.font("body-strong" if self.isChecked() else "body")
         painter.setFont(font)
         painter.setPen(fluent.qcolor("text" if self.isChecked() else "text-secondary"))
-        painter.drawText(QRect(12, 0, 40, self.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                         RADIX_LABELS[self.radix])
+        label = fluent.scaled(40)                     # "HEX", "DEC", "OCT", "BIN" at any text size
+        painter.drawText(QRect(12, 0, label, self.height()),
+                         int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), RADIX_LABELS[self.radix])
         painter.setFont(fluent.font("body"))
         painter.setPen(fluent.qcolor("text"))
         flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap
-        painter.drawText(QRect(56, 0, self.width() - 60, self.height()), int(flags), self._value)
+        painter.drawText(QRect(16 + label, 0, self.width() - 20 - label, self.height()), int(flags), self._value)
 
 
 class BitButton(QAbstractButton):

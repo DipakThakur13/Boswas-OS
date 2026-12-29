@@ -39,6 +39,25 @@ the disk encryption check names the disk's protectors and whether its
 recovery key is escrowed to the Control Plane; Secure Boot that is off fails
 (instead of warning) on an installed system whose signed policy requires it.
 .TP
+.B diagnostics \fR[\fB\-\-save\fR [\fIFILE\fR]] [\fB\-\-lines\fR \fIN\fR]
+A report for whoever helps with a problem: the version and kind of the
+system, the posture checks, the versions of the Boswas packages, the kind of
+hardware, and the warnings and errors of this start from the system log
+.RI ( N
+lines, 200 by default, at most 500). Printed, it is the preview and nothing
+is written.
+.B \-\-save
+writes exactly that text to a new file readable only by its owner
+.RI ( ~/boswas\-diagnostics\- DATE\-TIME .txt
+unless
+.I FILE
+is given); a file that exists, or a link, is never written to. Nothing is
+sent anywhere. Taken out first, and counted: what looks like a credential or
+an e\-mail address, the person's name (USER), their home folder (~), the
+device's name (HOST) and hardware addresses (MAC). Serial numbers and the
+device ID are never collected. Network addresses stay, and the report's
+first lines say so.
+.TP
 .B security status
 Security checks only.
 .TP

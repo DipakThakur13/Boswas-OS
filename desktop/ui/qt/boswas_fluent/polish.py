@@ -431,9 +431,17 @@ def polish_widget(widget: QWidget) -> None:
             editor.setTextMargins(_SPIN_TEXT_INSET, 0, 0, 0)
     elif isinstance(widget, QAbstractItemView):
         widget.scheduleDelayedItemsLayout()
+        scale = _theme.current_theme().text_scale
+        columns = (widget.horizontalHeader() if isinstance(widget, QTableView)
+                   else widget.header() if isinstance(widget, QTreeView) else None)
+        if columns is not None and scale > 100 and columns.property("_fluentTextScale") is None:
+            # Qt's 100 px for a column that nobody gave a width are for text of the normal size: with
+            # Accessibility > Text size the headings ("New version") and the cells need that much more.
+            columns.setProperty("_fluentTextScale", scale)
+            columns.setDefaultSectionSize(columns.defaultSectionSize() * scale // 100)
         if isinstance(widget, QTableView):
             rows = widget.verticalHeader()
-            height = _theme.current_theme().spacing(_TABLE_ROW_HEIGHT_UNITS)
+            height = _theme.grown(_theme.current_theme().spacing(_TABLE_ROW_HEIGHT_UNITS))
             if rows.defaultSectionSize() < height:
                 rows.setDefaultSectionSize(height)
             # Qt draws the header of a selected column bold; in a Fluent table the header stays quiet.

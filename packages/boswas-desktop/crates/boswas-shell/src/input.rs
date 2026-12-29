@@ -740,7 +740,12 @@ impl Shell {
         match act {
             Act::ToastBody(id) | Act::Body(id) => {
                 if !self.open_note(id, "default") {
-                    self.service(Command::NotificationAction { id, action: "default".into() });
+                    if self.st.notes.can_invoke(id) {
+                        self.service(Command::NotificationAction { id, action: "default".into() });
+                    } else {
+                        // Its sender would not hear of it any more.
+                        self.show_sender(id);
+                    }
                 }
                 self.st.notes.dismiss(id, now, reduced);
                 if matches!(act, Act::Body(_)) {
@@ -748,7 +753,7 @@ impl Shell {
                 }
             }
             Act::ToastAction(id, key) | Act::Invoke(id, key) => {
-                if !self.open_note(id, &key) {
+                if !self.open_note(id, &key) && self.st.notes.can_invoke(id) {
                     self.service(Command::NotificationAction { id, action: key });
                 }
                 self.st.notes.dismiss(id, now, reduced);

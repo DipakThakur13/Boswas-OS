@@ -16,7 +16,9 @@ configuration), private ``XDG_*_HOME`` directories and ``XDG_RUNTIME_DIR``
 under a temporary directory (``self.tmp``) and no session bus, fails the
 test when a Qt callback raised, and closes the widgets given to ``keep``.
 Nothing is read from or written to the home directory of whoever runs the
-tests.
+tests. ``set_text_scale(percent)`` is Accessibility > Text size for the
+widgets built after it (100 again when the test ends); ``layoutcheck`` holds
+the checks of a window's layout that go with it.
 
 Import this module before anything creates a QApplication: it selects the
 offscreen platform unless ``QT_QPA_PLATFORM`` is already set, and the C
@@ -26,6 +28,8 @@ that the tests read the same on any desktop's language and region.
 
 from __future__ import annotations
 
+import dataclasses
+import gc
 import os
 import sys
 import tempfile
@@ -92,6 +96,20 @@ def set_glass(on: bool | None) -> None:
     """Draw with Boswas glass (True), opaque (False: what tests get by default) or as the desktop says (None)."""
     app(_theme.manager().scheme)
     _theme.manager().set_glass(on)
+    process()
+
+
+def set_text_scale(percent: int) -> None:
+    """Accessibility > Text size for the running application: 100 to 225 percent of the type ramp.
+
+    Set it before the widgets of the test are built, as a person sets it before an application starts.
+    ``FluentTestCase`` puts 100 back when the test ends.
+    """
+    app(_theme.manager().scheme)
+    manager = _theme.manager()
+    if manager._appearance.text_scale != percent:
+        manager._appearance = dataclasses.replace(manager._appearance, text_scale=percent)
+        manager._update()
     process()
 
 
@@ -254,6 +272,12 @@ class FluentTestCase(unittest.TestCase):
             _theme.manager().set_scheme("dark")
         if _theme.manager()._forced_glass is not GLASS:
             _theme.manager().set_glass(GLASS)
+        if _theme.manager().theme.text_scale != 100:
+            set_text_scale(100)
+            # The windows of the test are garbage with reference cycles now. Collected only when Python
+            # ends, after the application is gone, they crashed it (Clock at 150 %, PySide6 6.8.3).
+            self._kept.clear()
+            gc.collect()
         self._tmp.cleanup()
         if self.callback_errors:
             self.fail("exceptions in Qt callbacks:\n" + "\n".join(self.callback_errors))

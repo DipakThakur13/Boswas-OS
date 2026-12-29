@@ -24,7 +24,7 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QFileSystemWatcher, QObject, QPointF, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPalette
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QIcon, QPalette
 from PySide6.QtWidgets import QApplication, QToolTip, QWidget
 
 from . import appearance, assets, qss
@@ -95,6 +95,7 @@ class ThemeManager(QObject):
         self._scrollbars = self._appearance.always_show_scrollbars
         self._glass = self._wants_glass()
         self._wallpaper = self._appearance.wallpaper
+        self._high_contrast = self._appearance.high_contrast
         self._app: QApplication | None = None
         self._watcher: QFileSystemWatcher | None = None
         self._debounce: QTimer | None = None
@@ -196,11 +197,15 @@ class ThemeManager(QObject):
                 or text_scale != self._theme.text_scale or contrast != self._theme.contrast):
             self._theme = Theme(scheme, tokens, accent=accent, text_scale=text_scale, contrast=contrast)
         elif (scrollbars == self._scrollbars and self._wants_glass() == self._glass
-              and self._appearance.wallpaper == self._wallpaper):
+              and self._appearance.wallpaper == self._wallpaper
+              and self._appearance.high_contrast == self._high_contrast):
             return
         self._scrollbars = scrollbars
         self._glass = self._wants_glass()
         self._wallpaper = self._appearance.wallpaper
+        # The high-contrast preset changes what applications draw (their own colours, held to 7:1) even where
+        # glass was off already: they are told of it as of any other change (ADR-0102).
+        self._high_contrast = self._appearance.high_contrast
         if self.applied:
             self._restyle()
         self.changed.emit(self._theme)
@@ -339,6 +344,28 @@ def ensure_applied() -> None:
 def font(style: str = "body") -> QFont:
     """The font of a step of the type ramp: caption, body, body-strong, body-large, subtitle, title, title-large."""
     return build_font(current_theme(), style)
+
+
+def grown(pixels: int, style: str = "body") -> int:
+    """``pixels``, plus what a line of ``style`` text is higher than at the normal text size.
+
+    For the height of a row or a control that is fixed and holds a line of text: with Accessibility > Text
+    size at 100 % it is ``pixels``; at 200 %, where a line of body text is 17 px higher, 17 px more. The
+    text is not cut at the top and bottom, and the room around it stays what the design gave it.
+    """
+    theme = current_theme()
+    if theme.text_scale == 100:
+        return pixels
+    normal = QFontMetrics(build_font(Theme(theme.scheme, theme.tokens), style)).height()
+    return pixels + max(0, QFontMetrics(build_font(theme, style)).height() - normal)
+
+
+def scaled(pixels: int) -> int:
+    """``pixels`` in proportion to Accessibility > Text size: 100 stays 100 at 100 % and is 150 at 150 %.
+
+    For a width that is fixed and holds text: a column of a table, a label beside a slider.
+    """
+    return round(pixels * current_theme().text_scale / 100)
 
 
 def duration(name: str = "normal") -> int:

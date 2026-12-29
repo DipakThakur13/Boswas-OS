@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLayout, QMenu, QSizePolicy, QStyleO
                                QWidget)
 
 from .. import icons
+from ..theming import grown
 from .basic import Separator, to_icon
 
 
@@ -25,7 +26,7 @@ class CommandButton(QToolButton):
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if beside
                                 else Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.setIconSize(QSize(16, 16))
-        self.setFixedHeight(32)
+        self.setFixedHeight(grown(32))             # the label is not cut at larger text
         self.setAccessibleName(action.text().replace("&", ""))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
@@ -215,7 +216,11 @@ class CommandBar(QWidget):
                     if action is None or action.isVisible())
         if self._secondary:
             width += self.more_button.width() + spacing
-        return QSize(width + self._trailing_width(), 32)
+        return QSize(width + self._trailing_width(), self._height())
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(self.more_button.width() + self._trailing_width(), 32)
+        return QSize(self.more_button.width() + self._trailing_width(), self._height())
+
+    def _height(self) -> int:
+        """32 px; more where the text size or a widget of the bar (a search box) needs it."""
+        return max(grown(32), self._trailing.sizeHint().height())

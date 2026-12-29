@@ -15,7 +15,9 @@ pub const DEFAULT_TASKBAR: &[&str] = &["com.boswas.Files", "firefox-esr", "com.b
 /// and the office applications and mail first (Windows pins Word, Excel,
 /// PowerPoint and Outlook there; here LibreOffice Writer, Calc and Impress
 /// and Thunderbird, by their Debian desktop file ids); then the everyday
-/// applications, the tools and media; then the system's own utilities.
+/// applications with Boswas Docs, the guide to the system, among them (as
+/// Windows pins Get Started), the tools and media; then the system's own
+/// utilities.
 /// With eight columns the first row is the first group. An application that
 /// is not installed is left out and Start fills its first rows with other
 /// installed applications.
@@ -32,6 +34,7 @@ pub const DEFAULT_START: &[&str] = &[
     "com.boswas.Calendar",
     "com.boswas.Weather",
     "com.boswas.Clock",
+    "com.boswas.Docs",
     "com.boswas.Calculator",
     "com.boswas.TextEditor",
     "com.boswas.MediaPlayer",

@@ -1032,6 +1032,41 @@ After ADR-0064 a taskbar hover costs the shell less than before glass
 (see [Frame cost, measured](#frame-cost-measured)). Live blur's cost was
 not measured: llvmpipe says nothing about a GPU.
 
+## Round 9: the guide, panes, highlighting, notifications across a shell restart, layouts (ADR-0102)
+
+What ran, where: the development container (Ubuntu 24.04, as root; Python
+3.13, PySide6-Essentials 6.8.3 on Qt's offscreen platform; Rust 1.97 for
+the tests and 1.85.1 for a type check of `boswas-shell` and
+`boswas-services`). No image was built and nothing was booted.
+[The report](../reports/2026-12-29-gui-maturity.md) sets this against the
+33 subsystems of the GUI maturity review.
+
+| What | How it was checked | Not checked |
+|------|--------------------|-------------|
+| Boswas Docs | 55 tests: the chapter format and its errors (a fuzz of 3,000 texts), every link of the 34 chapters against the guide, against Control Center's catalogue of pages and against the launchers of the tree, every application of the package having a chapter, the search, plain text, the command line, the window (links, search, text size, schemes, contrast), its layout at 100, 150 and 200 % text. Started on the headless compositor and pictured | The installed paths: F1 and the links that open Settings or an application start programs under `/usr/bin`, which a checkout does not have; stand-ins took their place. A screen reader on the article |
+| F1 | The toolkit's window: the key that no widget took opens the guide at the application's ID; a widget that accepts F1 keeps it; Terminal's view does (its suite presses it) | Pressed on a device |
+| Terminal: panes | 345 tests (305 before): the tree of splits, the keys through Qt's shortcut table, closing, the questions, real shells on real pseudo-terminals with their descriptors counted. Pictured on the headless compositor with three shells | A real keyboard layout (Alt+Shift+Plus on layouts where plus is not Shift+=), fractional scale, a screen reader |
+| Text Editor: highlighting | 213 tests (132 before): the twenty lexers, every expression parsed to show that none can go back into a repetition, lines of 200,000 characters of the worst kind timed, the colours' contrast in every scheme and contrast theme, the document never touched (not marked changed, nothing in undo, copy and print as without colours), the session. The lexers also read about 2,500 real files of the tree and the system. Pictured on the headless compositor | Very large real files on a slow machine; a printer |
+| Notifications across a restart | Unit tests of the store (format, limits, links, modes, another sign-in, three restarts) and a fuzz of the file; `tests/restart.rs`: the headless compositor, the shell killed with SIGKILL, the new shell holding the three notifications, a replacement keeping its id, a close answered by the new owner | libnotify, Qt and Chromium as senders; a restart while locked; what the person sees (no banner again) on a screen |
+| Start's Uninstall | The command line the shell builds and the rule for the id (a Rust test reads Control Center's rule so the two cannot drift); Control Center: the argument, the row found for each kind of application, what cannot be uninstalled, what is not listed. The page pictured on the headless compositor | The click in the real Start opening the real Control Center |
+| `boswas diagnostics` | 10 tests: what is taken out, a part that fails, the file (new, 0600, never over a file or through a link), the command line | The log of a real system (the container has no journal) |
+| Layouts | `boswas_fluent.layoutcheck` with 36 tests of its own; three tests in the toolkit's suite (the gallery), Control Center's (72 places), the Compatibility Manager's and every application's but Document Viewer's | Real displays, the Rust shell, GTK programs, dialogs and menus, text sizes between the three, 225 % |
+| Pictures | `tests/desktop/screens.py`: 13 scenes, dark and light | They are not compared with anything |
+
+Suites after the change: the toolkit 236, Control Center 891 (6 skipped),
+the Compatibility Manager 115, boswas-cli 244, boswas-sysops 244, the
+device agent 128, the icon pack 52; `boswas-apps`: Archive Manager 263,
+Calculator 167, Calendar 121, Camera 43, Clock 63, Boswas Docs 55, Files
+235, Media Player 139, Photos 214, the reminders service 103, Scanner 17,
+Snipping Tool 121, Task Manager 265, Terminal 345, Weather 133 and Text
+Editor 213; Document Viewer's 32 tests need Qt's PDF module,
+which the container does not have, and did not run. Rust: the shell 326
+(9 ignored) and five end-to-end tests, `boswas-services` 80 and 100. The
+static checks: 99. The whole desktop workspace's Rust tests were run once
+more at the end (the compositor's among them) and passed. The boot
+screen's suite, the Control Plane's and the package builds were not run in
+this round: nothing of theirs changed.
+
 ## Not verified
 
 Apart from the boots above, nothing below could be exercised in the build
@@ -1067,8 +1102,8 @@ do on purpose or not yet; "not verified" is what could not be tried here.
 | Application | Left out | Not verified |
 |-------------|----------|--------------|
 | Files | Thumbnails for videos and PDFs; password-protected ZIP archives; view settings per folder; special handling of hard links and sparse files | A real udisks service with its polkit question (mount, unlock, eject); notification of mount changes (a 15 second poll is the fallback); real drag gestures (the drop logic is tested) |
-| Terminal | Split panes; screen-reader access to the text; the kitty keyboard protocol; sixel; an audible bell; blinking text; shaping across cells (Indic clusters are drawn cell by cell). The question before closing a busy tab does not appear for a program started with `-e` | A real Wayland session (activation, primary selection, an input method's window); a run as an ordinary user; automatic scrolling while dragging; the Hack font (rendered in DejaVu Sans Mono here). Tried with real bash, vim, tmux, less and top in the window |
-| Text Editor | Syntax highlighting; spell checking; tear-off tabs; the page set-up is not remembered; saving by rename leaves other hard links with the old content | Started through its launcher (the environment is root) |
+| Terminal | Pane layouts are not restored at start, panes cannot be swapped or zoomed, and a pane of a profile with its own command closes without a question (panes exist since ADR-0102); screen-reader access to the text; the kitty keyboard protocol; sixel; an audible bell; blinking text; shaping across cells (Indic clusters are drawn cell by cell). The question before closing a busy tab does not appear for a program started with `-e` | A real Wayland session (activation, primary selection, an input method's window); a run as an ordinary user; automatic scrolling while dragging; the Hack font (rendered in DejaVu Sans Mono here). Tried with real bash, vim, tmux, less and top in the window |
+| Text Editor | Spell checking (syntax highlighting exists since ADR-0102); tear-off tabs; the page set-up is not remembered; saving by rename leaves other hard links with the old content | Started through its launcher (the environment is root) |
 | Calculator | Graphing; currency conversion; a settings page; memory and history are not kept between runs | Its 739 expected results were written from the documented behaviour of the Windows calculator, not compared with a running one |
 | Photos | XMP and IPTC data are lost on save; an edit of a picture above 48 megapixels is saved reduced; crop handles need a pointer; AVIF, HEIF and JPEG XL need `kimageformat6-plugins`; the gallery sorts by file time, not by the date in the picture | A real printer; "Set as desktop background" against the running compositor (since ADR-0061 it writes `appearance.toml`, and Control Center's reader of that file was shown to read the result) and "Show in Files" against the running file manager (tested through replaced hooks); animated WebP; a pinch on a touch screen |
 | Document Viewer | PDF only (office documents are handed to `libreoffice --view`, ADR-0067); no annotations (Qt PDF cannot write); no selection across pages; open tabs are not restored | Only PDFs written by the tests were opened: no real-world file with pictures, CJK fonts, AES encryption or forms. Ran on one version of PySide6 (6.12) |

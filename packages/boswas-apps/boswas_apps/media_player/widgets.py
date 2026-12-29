@@ -573,7 +573,7 @@ class TrackTable(QTableView):
                 header.setSectionResizeMode(section, QHeaderView.ResizeMode.Stretch)
             else:
                 header.setSectionResizeMode(section, QHeaderView.ResizeMode.Interactive)
-                self.setColumnWidth(section, widths.get(name, 120))
+                self.setColumnWidth(section, fluent.scaled(widths.get(name, 120)))   # wider with larger text
         if sortable:
             self.setSortingEnabled(True)
             self.sortByColumn(0, Qt.SortOrder.AscendingOrder)

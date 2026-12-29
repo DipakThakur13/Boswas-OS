@@ -1,4 +1,4 @@
-.TH BOSWAS-TERMINAL 1 "November 2026" "Boswas OS" "User Commands"
+.TH BOSWAS-TERMINAL 1 "December 2026" "Boswas OS" "User Commands"
 .SH NAME
 boswas\-terminal \- the terminal emulator of Boswas OS
 .SH SYNOPSIS
@@ -16,8 +16,9 @@ boswas\-terminal \- the terminal emulator of Boswas OS
 .SH DESCRIPTION
 .B boswas\-terminal
 shows the command line in a window with tabs.
-Each tab runs one program on a pseudo\-terminal: your login shell, the
-command of a profile, or the command given after
+A tab holds one terminal, or several side by side and one above the other
+(panes). Each terminal runs one program on a pseudo\-terminal: your login
+shell, the command of a profile, or the command given after
 .BR \-e .
 The terminal understands the control sequences of an xterm with 256 and
 24\-bit colours
@@ -38,6 +39,24 @@ kept in the scrollback, which can be searched. Addresses in the text open
 with Ctrl+click. Text is selected by dragging: a double\-click selects a
 word, a triple\-click a line, dragging with Alt a rectangle; Shift with the
 mouse selects even while a program uses the mouse itself.
+.PP
+A tab is split into panes with Alt+Shift+Plus (a new pane to the right of
+the current one) and Alt+Shift+Minus (a new pane below it); each of the two
+gets half of the room, and a pane can be split again. Every pane is a
+terminal of its own with its own program. A new pane uses the profile of
+the pane it was split from and starts in the directory that pane is in,
+with its text size. A pane too small for two terminals is not split.
+.PP
+The pane the keyboard goes to is the current one. While a tab has more
+than one pane, the current one has a frame around it and the cursor of the
+others is an outline. A click, or Alt with an arrow key, makes another pane
+the current one. Copy, paste, select all, find and the text size act on the
+current pane, and the tab shows its title and its colours; a title given
+to the tab stays whichever pane is the current one. The lines between
+panes are dragged with the pointer or moved with Alt+Shift and an arrow
+key. When the program of a pane ends, the pane closes as a tab would, the
+pane beside it takes its room, and the tab closes with its last pane.
+Panes are not kept when the window is closed.
 .PP
 The colour scheme "Boswas Prism" follows the dark or light scheme of the
 desktop. Profiles (program, starting directory, font, colour scheme,
@@ -87,10 +106,22 @@ New tab, in the directory of the current tab.
 New window.
 .TP
 .B Ctrl+Shift+W
-Close the tab.
+Close the current pane; with the last pane of a tab, the tab. A program
+that is still running in it is asked about first (this can be turned off).
+.TP
+.B Alt+Shift+Plus, Alt+Shift+Minus
+Split the current pane: a new pane to its right, below it (the menus show
+these keys as Alt+Shift++ and Alt+Shift+\-).
+.TP
+.B Alt+Left, Alt+Right, Alt+Up, Alt+Down
+Go to the pane in that direction.
+.TP
+.B Alt+Shift+Left, Alt+Shift+Right, Alt+Shift+Up, Alt+Shift+Down
+Resize the current pane: move the line between it and its neighbour that
+way.
 .TP
 .B Ctrl+Shift+D
-Duplicate the tab.
+Duplicate the tab: a new tab like the current pane.
 .TP
 .B Ctrl+Shift+1 ... 9
 New tab with the first ... ninth profile.
@@ -137,6 +168,12 @@ The menu of profiles.
 With text selected, Ctrl+C copies it (this can be turned off); otherwise
 Ctrl+C reaches the program. The middle mouse button pastes the primary
 selection.
+.PP
+Alt and Alt+Shift with the arrow keys are taken by the terminal only while
+the current tab has more than one pane. In a tab with one terminal they
+reach the program in it, as every key does that is not listed here. The
+menu of profiles and the menu of a terminal (the right mouse button, or
+the Menu key) have the commands for panes as well.
 .SH ENVIRONMENT
 The program in a tab gets the environment of the terminal with
 .BR TERM=xterm\-256color ,
@@ -165,7 +202,11 @@ a wrong command line, 4 when started as root.
 .SH NOTES
 Programs may write to the clipboard with the OSC 52 sequence only when
 that is allowed in the settings; reading the clipboard this way is never
-answered. Pasted text is stripped of control characters.
+answered. Pasted text is stripped of control characters. Before text of
+several lines is pasted, and before more than 5120 characters are pasted
+at once, the terminal asks, because a shell runs every line as a command
+and a program takes pasted text as typed; each of the two questions can be
+turned off in the settings.
 .SH SEE ALSO
 .BR bash (1),
 .BR terminfo (5),

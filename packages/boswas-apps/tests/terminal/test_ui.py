@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication
 
 import boswas_fluent as fluent
 
-from boswas_apps.terminal import APP_ID, cli, session
+from boswas_apps.terminal import APP_ID, cli, keys, session
 from boswas_apps.terminal import app as app_module
 from boswas_apps.terminal import settings as settings_module
 from boswas_apps.terminal.pane import HIGH_WATER, start_session
@@ -69,7 +69,7 @@ class Tabs(WindowCase):
         window.new_tab_here()
         testing.process(20)
         self.assertEqual(self.sessions.launches[2].directory, "/usr")
-        self.assertEqual(window.tabs.index(window.current_pane()), 1)       # beside the tab it came from
+        self.assertEqual(window.tabs.index(window.current_tab()), 1)        # beside the tab it came from
 
     def test_switching_tabs(self):
         window = self.window()
@@ -84,7 +84,7 @@ class Tabs(WindowCase):
         window.trigger("Alt+2")
         self.assertEqual(window.strip.current(), 1)
         self.assertIs(window.stack.currentWidget(), window.tabs[1])
-        self.assertTrue(window.tabs[1].view.hasFocus())
+        self.assertTrue(window.tabs[1].current_pane().view.hasFocus())
         window.trigger("Alt+9")
         self.assertEqual(window.strip.current(), 3)
         testing.click(window.strip, window.strip.tab_rect(2).center())
@@ -135,7 +135,7 @@ class Tabs(WindowCase):
         testing.process(20)
         copy = window.current_pane()
         self.assertIsNot(copy, pane)
-        self.assertEqual(window.tabs.index(copy), 1)
+        self.assertEqual(window.tabs.index(window.tab_of(copy)), 1)
         self.assertEqual(self.sessions.launches[1].argv, ("/bin/cat", "-n"))
         self.assertEqual(self.sessions.launches[1].directory, "/usr")
         self.assertEqual((copy.title(), copy.view.zoom()), ("numbers", 2))
@@ -212,7 +212,8 @@ class Tabs(WindowCase):
         menu = window.build_menu()
         texts = [action.text() for action in menu.actions() if not action.isSeparator()]
         self.assertEqual(texts[:2], [self.store.settings.default().name + "  (default)", "Second"])
-        self.assertEqual(texts[2:], ["New window", "Find", "Full screen", "Settings", "About Terminal"])
+        self.assertEqual(texts[2:], ["New window", "Split right", "Split down", "Panes", "Find", "Full screen",
+                                     "Settings", "About Terminal"])
         menu.actions()[1].trigger()
         testing.process(20)
         self.assertEqual(self.sessions.launches[-1].argv, ("/bin/cat",))
@@ -235,7 +236,8 @@ class Tabs(WindowCase):
         pane = self.play(window, "https://example.org text")
         pane._menu(QPoint(10, 10), "https://example.org")
         texts = [action.text() for action in pane.context_menu.actions() if not action.isSeparator()]
-        self.assertEqual(texts, ["Open link", "Copy link address", "Copy", "Paste", "Select all", "Find"])
+        self.assertEqual(texts, ["Open link", "Copy link address", "Copy", "Paste", "Select all", "Find",
+                                 "Split right", "Split down", "Close pane"])
         actions = {action.text(): action for action in pane.context_menu.actions()}
         self.assertFalse(actions["Copy"].isEnabled())
         actions["Copy link address"].trigger()
@@ -394,7 +396,7 @@ class ProgramEnds(WindowCase):
         self.sessions.made[1].end(0)
         testing.process(20)
         self.assertEqual(len(window.tabs), 2)
-        self.assertIn("exit code 0", window.tabs[1].view.term.screen_text()[0])
+        self.assertIn("exit code 0", window.tabs[1].current_pane().view.term.screen_text()[0])
         self.profile(close_on_exit="always")
         self.sessions.made[0].end(9)
         testing.process(20)
@@ -577,6 +579,57 @@ class Pasting(WindowCase):
         pane.view.paste_text("d\ne")
         self.assertEqual(bytes(pane.session.written), b"a\rb\rcd\re")
 
+    def test_a_lot_of_text_asks(self):
+        window = self.window()
+        pane = window.current_pane()
+        asked = []
+        pane.confirm_paste = lambda text: (asked.append(len(text)), False)[1]
+        pane.view.paste_text("x" * keys.LARGE_PASTE)                # one line, not more than the limit
+        self.assertEqual((asked, len(pane.session.written)), ([], keys.LARGE_PASTE))
+        pane.view.paste_text("x" * (keys.LARGE_PASTE + 1))
+        self.assertEqual((asked, len(pane.session.written)), ([keys.LARGE_PASTE + 1], keys.LARGE_PASTE))
+        self.store.settings.large_paste_warning = False
+        pane.view.paste_text("y" * (keys.LARGE_PASTE + 1))
+        self.assertEqual((len(asked), len(pane.session.written)), (1, 2 * keys.LARGE_PASTE + 1))
+        pane.view.paste_text("a\nb")                                # the other warning is still on
+        self.assertEqual(len(asked), 2)
+
+    def test_the_dialog_for_a_lot_of_text(self):
+        window = self.window()
+        pane = window.current_pane()
+        seen = []
+
+        def answer(confirm, remember):
+            from PySide6.QtWidgets import QCheckBox
+            dialog = window.findChild(fluent.ContentDialog)
+            seen.append((dialog.title_label.text(), dialog.text_label.text()))
+            dialog.findChild(QCheckBox).setChecked(remember)
+            (dialog.primary_button if confirm else dialog.close_button).click()
+
+        long = "x" * 6000
+        QTimer.singleShot(50, lambda: answer(False, True))
+        pane.view.paste_text(long)
+        self.assertEqual(bytes(pane.session.written), b"")
+        self.assertEqual(seen[0][0], "Paste a lot of text?")
+        self.assertIn("6,000 characters", seen[0][1])
+        self.assertTrue(self.store.settings.large_paste_warning)    # cancelling does not change the setting
+        QTimer.singleShot(50, lambda: answer(True, True))
+        pane.view.paste_text(long)
+        self.assertEqual(len(pane.session.written), 6000)
+        settings = self.store.settings
+        self.assertEqual((settings.large_paste_warning, settings.paste_warning), (False, True))
+        pane.view.paste_text(long)                                  # not asked again
+        self.assertEqual(len(pane.session.written), 12000)
+        # Long and of several lines: one question for both, and "do not ask again" is for both.
+        settings.large_paste_warning = True
+        QTimer.singleShot(50, lambda: answer(True, True))
+        pane.view.paste_text("line\n" * 1200)
+        self.assertEqual(seen[2][0], "Paste a lot of text with several lines?")
+        self.assertIn("1,200 lines and 6,000 characters", seen[2][1])
+        self.assertEqual(len(seen), 3)
+        self.assertEqual((settings.large_paste_warning, settings.paste_warning), (False, False))
+        self.assertEqual(len(pane.session.written), 18000)
+
     def test_clipboard_request_without_permission_is_explained_once(self):
         window = self.window()
         pane = self.play(window, "\x1b]52;c;aGk=\x07")
@@ -694,7 +747,10 @@ class Settings(WindowCase):
         testing.click(page.controls["paste_warning"])
         saved = self.saved()
         self.assertEqual((saved["copy_on_select"], saved["clipboard_write"], saved["paste_warning"]), (True, True, False))
-        view = window.tabs[0].view
+        self.assertTrue(saved["large_paste_warning"])
+        testing.click(page.controls["large_paste_warning"])
+        self.assertFalse(self.saved()["large_paste_warning"])
+        view = window.tabs[0].current_pane().view
         self.assertTrue(view.copy_on_select)
         self.assertTrue(view.term.allow_clipboard_write)
 
@@ -708,7 +764,7 @@ class Settings(WindowCase):
     def test_profile_changes_reach_open_tabs(self):
         window, page = self.page()
         key = self.store.settings.default_profile
-        view = window.tabs[0].view
+        view = window.tabs[0].current_pane().view
         cell = view.cell_size()
         page.controls[f"{key}.font_size"].setValue(16)
         self.assertEqual(view.font_points(), 16)

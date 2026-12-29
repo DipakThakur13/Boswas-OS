@@ -62,6 +62,8 @@ pub(crate) struct Ctx {
     pub power_actions: bool,
     /// The Bluetooth service registers the session's pairing agent.
     pub pairing_agent: bool,
+    /// What the notification server goes on from (empty at a first start).
+    pub restored: Arc<crate::RestoredNotifications>,
 }
 
 impl Ctx {

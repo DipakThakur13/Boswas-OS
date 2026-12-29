@@ -33,10 +33,13 @@ APP_ID = "com.boswas.FluentGallery"
 # --- small helpers of the gallery ------------------------------------------------------------------------
 
 def page(*sections: QWidget) -> QScrollArea:
-    """A scrolling page: the sections under each other with the page margins of a NavigationView."""
+    """A scrolling page: the sections under each other with the page margins of a NavigationView.
+
+    The rows of samples do not wrap, so the page also scrolls sideways where the window is too narrow for
+    them (a small screen, large text): nothing is cut off without a way to reach it.
+    """
     area = QScrollArea()
     area.setWidgetResizable(True)
-    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     content = QWidget()
     layout = QVBoxLayout(content)
     layout.setContentsMargins(32, 4, 32, 32)
@@ -72,6 +75,17 @@ def row(*widgets: QWidget, spacing: int = 12) -> QWidget:
     for widget in widgets:
         layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
     layout.addStretch(1)
+    return holder
+
+
+def beside(fixed: QWidget, wrapping: QWidget) -> QWidget:
+    """A widget of a fixed size and, in the room beside it, one whose text wraps (its height follows its width)."""
+    holder = QWidget()
+    layout = QHBoxLayout(holder)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(12)
+    layout.addWidget(fixed, 0, Qt.AlignmentFlag.AlignTop)
+    layout.addWidget(wrapping, 1)
     return holder
 
 
@@ -146,7 +160,8 @@ class Swatch(QWidget):
     def __init__(self, name: str) -> None:
         super().__init__()
         self._name = name
-        self.setFixedSize(108, 64)
+        self._label = fluent.grown(18, "caption")           # the room of the name: a line of caption text
+        self.setFixedSize(108, 46 + self._label)
         self.setToolTip(name)
         self.setAccessibleName(name)
 
@@ -154,8 +169,8 @@ class Swatch(QWidget):
         from PySide6.QtGui import QPainter
         painter = QPainter(self)
         theme = fluent.theme()
-        fluent.paint.rounded_rect(painter, self.rect().adjusted(0, 0, 0, -20), theme.radius("card"), self._name,
-                                  "stroke-surface")
+        fluent.paint.rounded_rect(painter, self.rect().adjusted(0, 0, 0, -self._label - 2), theme.radius("card"),
+                                  self._name, "stroke-surface")
         fluent.paint.elided(painter, self.rect().adjusted(0, 46, 0, 0), self._name, fluent.font("caption"),
                             "text-secondary")
 
@@ -422,6 +437,7 @@ def lists_page() -> QWidget:
     table.horizontalHeader().setStretchLastSection(True)
     table.setSortingEnabled(True)
     table.selectRow(1)
+    table.resizeColumnsToContents()                  # the headers are whole at any text size
     table.setColumnWidth(0, 220)
     table.setFixedHeight(196)
     rows = QWidget()
@@ -615,11 +631,11 @@ def containers_page() -> QWidget:
     splitter.setFixedHeight(120)
     calendar = QCalendarWidget()
     calendar.setSelectedDate(QDate(2026, 11, 15))
-    calendar.setFixedSize(320, 260)
     calendar.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
+    calendar.setFixedSize(calendar.sizeHint().expandedTo(QSize(320, 260)))     # larger text needs a larger month
     empty = fluent.EmptyState("No results", "Nothing matches your search. Try another word.",
                               fluent.icon("system-search", symbolic=True), "Clear search")
-    empty.setFixedHeight(240)
+    empty.setMinimumHeight(240)                      # more when larger text wraps onto more lines
     people = row(fluent.Avatar("Ada Lovelace", size=48), fluent.Avatar("Grace Hopper", size=40),
                  fluent.Avatar("linus", size=32), fluent.Avatar("", size=32), spacing=16)
     dock_host = QMainWindow()
@@ -630,7 +646,7 @@ def containers_page() -> QWidget:
     dock_host.setCentralWidget(fluent.Label("  Central widget", tone="secondary"))
     dock_host.setFixedHeight(96)
     return page(section("Card", plain), section("QGroupBox", row(group, checkable, spacing=16)),
-                section("QSplitter", splitter), section("QCalendarWidget, EmptyState", row(calendar, card(empty))),
+                section("QSplitter", splitter), section("QCalendarWidget, EmptyState", beside(calendar, card(empty))),
                 section("Avatar", people), section("QDockWidget", dock_host))
 
 

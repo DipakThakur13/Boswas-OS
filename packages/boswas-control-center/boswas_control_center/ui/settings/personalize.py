@@ -45,6 +45,13 @@ from .display import ConfigSection, combo, select
 
 THUMBNAIL = QSize(320, 180)                    # decoded size; tiles show it smaller
 TILE_WIDTH, TILE_HEIGHT, TILE_GAP = 168, 96, 8
+
+
+def tile_height() -> int:
+    """A tile with its name under the picture: the name is a line of text, higher at a larger text size."""
+    return TILE_HEIGHT + 4 + fluent.grown(22)
+
+
 TIMES = ((60, "1 minute"), (120, "2 minutes"), (300, "5 minutes"), (600, "10 minutes"), (900, "15 minutes"),
          (1800, "30 minutes"), (0, "Never"))
 _thumbnails = wallpapers.ThumbnailCache()
@@ -102,7 +109,7 @@ class Tile(QAbstractButton):
         self.toggled.connect(lambda on: self.setAccessibleDescription("Selected" if on else ""))
 
     def sizeHint(self) -> QSize:
-        return QSize(TILE_WIDTH, TILE_HEIGHT + 26)
+        return QSize(TILE_WIDTH, tile_height())
 
     def keyPressEvent(self, event) -> None:
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -134,7 +141,7 @@ class Tile(QAbstractButton):
             fluent.paint.glyph(painter, mark, "check", "on-accent", 10)
         else:
             fluent.paint.rounded_rect(painter, box, 6, None, "stroke-surface")
-        label = QRectF(2, TILE_HEIGHT + 2, self.width() - 4, 22)
+        label = QRectF(2, TILE_HEIGHT + 2, self.width() - 4, fluent.grown(22))
         fluent.paint.elided(painter, label, self.text(), fluent.font("body-strong" if self.isChecked() else "body"),
                             "text", Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
 
@@ -147,7 +154,7 @@ class SchemeTile(Tile):
         self.scheme = scheme
 
     def sizeHint(self) -> QSize:
-        return QSize(TILE_WIDTH + 24, TILE_HEIGHT + 26)
+        return QSize(TILE_WIDTH + 24, tile_height())
 
     def paint_picture(self, painter: QPainter, box: QRectF) -> None:
         theme = fluent.Theme(self.scheme)
@@ -232,7 +239,7 @@ class TileGrid(QWidget):
 
     def heightForWidth(self, width: int) -> int:
         rows = -(-len(self.tiles) // self._columns(width))
-        return rows * (TILE_HEIGHT + 26) + max(0, rows - 1) * TILE_GAP
+        return rows * (tile_height()) + max(0, rows - 1) * TILE_GAP
 
     def sizeHint(self) -> QSize:
         width = max(self.width(), TILE_WIDTH)
@@ -250,7 +257,7 @@ class TileGrid(QWidget):
         columns = self._columns(self.width())
         for index, tile in enumerate(self.tiles):
             tile.setGeometry((index % columns) * (TILE_WIDTH + TILE_GAP),
-                             (index // columns) * (TILE_HEIGHT + 26 + TILE_GAP), TILE_WIDTH, TILE_HEIGHT + 26)
+                             (index // columns) * (tile_height() + TILE_GAP), TILE_WIDTH, tile_height())
 
 
 class ColourModeSection(ConfigSection):

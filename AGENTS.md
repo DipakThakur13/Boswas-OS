@@ -41,6 +41,7 @@ cd packages/boswas-sysops && python3 -B -m unittest discover -s tests       # an
 QT_QPA_PLATFORM=offscreen python3 -B -m unittest discover -s tests         # Qt suites (Control Center, desktop/ui/qt)
 cd packages/boswas-desktop && cargo test --locked --workspace               # Rust: 1.85, Debian 13's
 bash tests/static/test_sources.sh                                           # static checks of the whole tree
+tests/desktop/screens.py OUT                                                # pictures of the real desktop, headless (not as root)
 boswas dev test --project packages/boswas-cli --json                        # on Boswas OS: finds and runs it
 ```
 
@@ -80,6 +81,13 @@ test to match your machine.
   other programs wrote (a log, a file) goes through `_filtered` and needs a consent of its own, as `read_log` has.
 - **Qt with PySide6 6.8.** Do not install an application-wide Python event filter: it crashes on Qt Quick items.
   Per-widget work goes through `boswas_fluent.polish.PolishingStyle` (`desktop/ui/qt/boswas_fluent/polish.py`).
+- **Text grows (ADR-0102).** A window has to hold at 1024 by 720 and at 200 % text: no fixed pixel height or width
+  around text (take them from the toolkit's `grown` and `scaled`), and a layout test with the application's suite
+  (`desktop/ui/qt/boswas_fluent/layoutcheck.py`; a finding that is left is written into the test with its reason).
+- **The guide follows the system (ADR-0102).** Boswas Docs explains every feature to the person who uses it. A new
+  application gets a chapter, and a renamed page of Settings or a changed shortcut is changed there too
+  (`packages/boswas-apps/boswas_apps/docs/guide`); the guide's tests check every link against the tree and fail
+  for an application without a chapter. What the system does not do is said in its chapter "What is not there yet".
 - **Rust 1.85.** `rust-version = "1.85"`; code and dependencies must build with Debian 13's toolchain.
 - **New packages in the image** go into `docs/architecture/package-manifest.md`, with the reason.
 - **Version bumps** touch `config/boswas/release.conf`, every package's Debian changelog and

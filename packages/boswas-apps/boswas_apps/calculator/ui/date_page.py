@@ -27,7 +27,9 @@ class DatePage(QScrollArea):
     def __init__(self, mode: str = DIFFERENCE, parent: QWidget | None = None, *, today: date | None = None) -> None:
         super().__init__(parent)
         self.setWidgetResizable(True)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # Sideways only when it must: at a large text size the date boxes are wider than the 360 px the
+        # window starts with, and with the scroll bar off their ends were cut.
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         today = today or date.today()
         start = QDate(today.year, today.month, today.day)
         content = QWidget()

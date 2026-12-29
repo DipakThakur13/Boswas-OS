@@ -551,6 +551,65 @@ class InstalledAppsTest(unittest.TestCase):
         self.assertEqual(installed.view(apps, order="name-desc")[0].name, "Sys")
         self.assertEqual([a.name for a in installed.view(apps, "kat")], ["Kate"])
 
+    def test_an_application_is_found_by_its_desktop_entry(self):
+        """Start names an application by its desktop file id: each row knows the entries that start it."""
+        from boswas_control_center import software
+        entry = vm.DesktopEntry
+        entries = [entry("org.kde.kate", "/usr/share/applications/org.kde.kate.desktop", "Kate"),
+                   entry("com.boswas.Files", "/usr/share/applications/com.boswas.Files.desktop", "Files"),
+                   entry("org.gimp.GIMP", "/h/.local/share/flatpak/exports/share/applications/org.gimp.GIMP.desktop",
+                         "GIMP"),
+                   entry("org.x.Sys", "/var/lib/flatpak/exports/share/applications/org.x.Sys.desktop", "Sys"),
+                   entry("boswas-appimage-krita", "/h/.local/share/applications/boswas-appimage-krita.desktop",
+                         "Krita"),
+                   entry("com.boswas.WebApp.outlook", "/h/.local/share/applications/com.boswas.WebApp.outlook.desktop",
+                         "Outlook"),
+                   entry("custom", "/h/.local/share/applications/custom.desktop", "Custom"),
+                   entry("kde4-oldapp", "/usr/share/applications/kde4/oldapp.desktop", "Old App"),
+                   entry("boswas-winapp-x", "/h/.local/share/applications/boswas-winapp-x.desktop", "X",
+                         winapp_id="com.example.x"),
+                   entry("boswas-winapp-x-setup", "/h/.local/share/applications/boswas-winapp-x-setup.desktop",
+                         "X Setup", winapp_id="com.example.x"),
+                   entry("boswas-winapp-gone", "/h/.local/share/applications/boswas-winapp-gone.desktop", "Gone",
+                         winapp_id="com.example.gone")]
+        apps = installed.assemble(entries, {entries[0].path: "kate", entries[1].path: "boswas-apps"},
+                                  {"kate": ("ii ", "24.12", 9216000)},
+                                  [software.FlatpakApp("org.gimp.GIMP", "GIMP", "", "3.0", "flathub", "user")],
+                                  [userfiles.AppImage("krita", "Krita", "/h/Applications/krita.AppImage", "", 5000)],
+                                  [{"id": "com.example.x", "name": "Example X", "version": "2"},
+                                   {"id": "com.example.y", "name": "Example Y"}], "/h")
+        found = {desktop_id: installed.find(apps, desktop_id) for desktop_id in (
+            "org.kde.kate", "com.boswas.Files", "org.gimp.GIMP", "org.x.Sys", "boswas-appimage-krita",
+            "com.boswas.WebApp.outlook", "custom", "kde4-oldapp", "boswas-winapp-x", "boswas-winapp-x-setup")}
+        self.assertEqual({desktop_id: app.key for desktop_id, app in found.items()}, {
+            "org.kde.kate": "debian:org.kde.kate", "com.boswas.Files": "debian:com.boswas.Files",
+            "org.gimp.GIMP": "flatpak:org.gimp.GIMP", "org.x.Sys": "flatpak:org.x.Sys",
+            "boswas-appimage-krita": "appimage:krita", "com.boswas.WebApp.outlook": "other:com.boswas.WebApp.outlook",
+            "custom": "other:custom", "kde4-oldapp": "other:kde4-oldapp",
+            # a Windows application's row, by any of its menu entries
+            "boswas-winapp-x": "windows:com.example.x", "boswas-winapp-x-setup": "windows:com.example.x"})
+        self.assertEqual(found["boswas-winapp-x"].entries, ("boswas-winapp-x", "boswas-winapp-x-setup"))
+        self.assertEqual(next(a for a in apps if a.key == "windows:com.example.y").entries, ())
+        # Exact ids only: no row for a name, a package, a part of an id, the Windows id, an entry whose
+        # application the session service does not list, or something that is no id at all.
+        for unknown in ("Kate", "kate", "org.kde", "org.kde.kate.desktop", "com.example.x", "boswas-winapp-gone",
+                        "krita", "", "../org.kde.kate", "org.kde.kate\n", "a/b", None, 7, ["org.kde.kate"]):
+            self.assertIsNone(installed.find(apps, unknown), repr(unknown))
+        # What has no Uninstall says why, in the row and for the application that was asked for.
+        self.assertEqual(installed.not_removable_text(found["com.boswas.Files"]),
+                         "Files cannot be uninstalled here: a part of Boswas OS.")
+        self.assertEqual(installed.not_removable_text(found["org.x.Sys"]),
+                         "Sys cannot be uninstalled here: installed for all users by your administrator.")
+        self.assertEqual(found["com.boswas.WebApp.outlook"].why_not, "A web app, uninstalled in Apps > Web apps.")
+        self.assertEqual(installed.not_removable_text(found["com.boswas.WebApp.outlook"]),
+                         "Outlook cannot be uninstalled here: a web app, uninstalled in Apps > Web apps.")
+        self.assertEqual(installed.not_removable_text(found["custom"]),
+                         "Custom cannot be uninstalled here: added in your home folder.")
+        self.assertEqual(installed.not_removable_text(found["kde4-oldapp"]),
+                         "Old App cannot be uninstalled here: installed outside the package manager.")
+        self.assertTrue(all(found[key].removable for key in ("org.kde.kate", "org.gimp.GIMP", "boswas-appimage-krita",
+                                                             "boswas-winapp-x")))
+
 
 class FeaturesTest(unittest.TestCase):
     def test_features(self):

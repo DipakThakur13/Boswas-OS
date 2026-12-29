@@ -45,6 +45,8 @@ mod lock;
 mod magnify;
 mod menu;
 mod netprompt;
+// The notification centre across a restart of the shell.
+mod notestore;
 mod notify;
 mod open;
 mod osd;
@@ -474,6 +476,9 @@ pub(crate) struct Shell {
     /// Files behind the shell's own notifications (captured pictures).
     pub shell_notes: HashMap<u32, PathBuf>,
     pub next_note_id: u32,
+    /// Keeps the notification centre across a restart of the shell
+    /// (the desktop only; notestore.rs).
+    pub note_store: notestore::Store,
     /// The taskbars were made to hide themselves (Personalization >
     /// Taskbar > Automatically hide the taskbar).
     pub taskbar_auto_hide: bool,
@@ -747,6 +752,7 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
         tray_menu: None,
         shell_notes: HashMap::new(),
         next_note_id: u32::MAX,
+        note_store: notestore::Store::default(),
         taskbar_auto_hide: false,
         taskbar_hidden: false,
         taskbar_hide_at: None,
@@ -874,9 +880,24 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
             Mode::Greeter => boswas_services::Config::greeter(),
             _ => boswas_services::Config::status_only(),
         };
-        shell.services = Some(Services::start(config, move |event| {
+        // A shell that was started again shows what its notification centre
+        // held, and its notification service goes on from the ids the
+        // applications still have (notestore.rs). The desktop only: the
+        // lock screen and the login screen never read what was kept.
+        let restored = if mode == Mode::Desktop {
+            let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+            shell.restore_notes(runtime.as_deref())
+        } else {
+            boswas_services::RestoredNotifications::default()
+        };
+        shell.services = Some(Services::start_restoring(config, boswas_services::Environment::from_env(), restored, move |event| {
             let _ = service_sender.send(event);
         }));
+        if shell.st.notes.dnd {
+            // Do not disturb was on for the session: applications are told
+            // again (the service's `Inhibited`).
+            shell.service(Command::SetDoNotDisturb(true));
+        }
     }
 
     // The clock: checked every second, redrawn when the minute changes.
@@ -1551,6 +1572,7 @@ impl Shell {
         consider(self.st.tooltip.as_ref().filter(|t| !t.shown).map(|t| t.due));
         consider(self.st.osd.as_ref().map(|o| o.until));
         consider(self.st.notes.next_deadline(now));
+        consider(self.notes_due(now));
         consider(self.st.preview.as_ref().and_then(|p| p.left_at).map(|at| at + desk::PREVIEW_GRACE));
         consider(self.slider_pending.as_ref().map(|_| self.slider_sent + desk::SLIDER_INTERVAL));
         consider(self.taskbar_hide_at);

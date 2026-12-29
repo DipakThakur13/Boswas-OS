@@ -486,6 +486,34 @@ class DesktopTest(Base):
         self.assertTrue(testing.wait_until(lambda: record.exists() and record.stat().st_size > 0, 5))
         self.assertEqual(record.read_text().splitlines(), ["1", str(target)], "one argument, never a shell")
 
+    def test_help_starts_the_guide_at_a_topic(self):
+        record = self.tmp / "help-argv"
+        program = self.tmp / "boswas-docs"
+        program.write_text(f'#!/bin/sh\nprintf "%s\\n" "$#" "$@" > "{record}"\n')
+        program.chmod(0o755)
+        self.addCleanup(setattr, desktop, "DOCS", desktop.DOCS)
+        self.assertEqual(desktop.DOCS, "/usr/bin/boswas-docs", "a fixed absolute path")
+        desktop.DOCS = str(program)
+        self.assertTrue(fluent.open_help("com.boswas.Files"))
+        self.assertTrue(testing.wait_until(lambda: record.exists() and record.stat().st_size > 0, 5))
+        self.assertEqual(record.read_text().splitlines(), ["2", "--topic", "com.boswas.Files"])
+        record.unlink()
+        self.assertTrue(fluent.open_help("files#copying-and-moving"))
+        self.assertTrue(testing.wait_until(lambda: record.exists() and record.stat().st_size > 0, 5))
+        self.assertEqual(record.read_text().splitlines(), ["2", "--topic", "files#copying-and-moving"])
+        record.unlink()
+        self.assertTrue(fluent.open_help())
+        self.assertTrue(testing.wait_until(lambda: record.exists() and record.stat().st_size > 0, 5))
+        self.assertEqual(record.read_text().splitlines(), ["0"], "the first page")
+        record.unlink()
+        # What is not a topic never becomes an argument.
+        for bad in ("--help", "-x", "a b", "a;b", "../x", "x" * 200, "files#UPPER", "files#a#b", "a\nb", None, 5):
+            self.assertFalse(fluent.open_help(bad), repr(bad)[:40])
+        testing.process(100)
+        self.assertFalse(record.exists())
+        desktop.DOCS = str(self.tmp / "not-installed")
+        self.assertFalse(fluent.open_help("files"))
+
     def test_notify_without_a_service_does_nothing(self):
         self.assertEqual(fluent.notify("Done", "The copy finished."), 0)
         self.assertEqual(fluent.notify("", "empty summary"), 0)

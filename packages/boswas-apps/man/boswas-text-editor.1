@@ -1,4 +1,4 @@
-.TH BOSWAS-TEXT-EDITOR 1 "November 2026" "Boswas OS" "User Commands"
+.TH BOSWAS-TEXT-EDITOR 1 "December 2026" "Boswas OS" "User Commands"
 .SH NAME
 boswas-text-editor \- plain text editor with tabs
 .SH SYNOPSIS
@@ -49,6 +49,36 @@ wrap around, regular expressions in Perl syntax with
 in the replacement), go to line, time and date, indentation of the
 selected lines with Tab and Shift+Tab, zoom, word wrap, optional line
 numbers, printing to a printer or a PDF file.
+.SS Syntax highlighting
+Programs and configuration files are coloured by their language: C, C++,
+CSS, diff and patch, Go, HTML, INI (also desktop entries and systemd
+unit files), Java, JavaScript, JSON, Makefile, Markdown, Python, Rust,
+shell, SQL, TOML, TypeScript, XML and YAML. The language is taken from
+the name of the file and, failing that, from a first line that starts
+with
+.BR #! .
+Any other file is plain text, and so is a tab that was never saved.
+.PP
+The status bar shows the language. It opens a menu that chooses another
+one,
+.B Plain text
+or
+.B Automatic
+again. The choice belongs to the tab and is kept with the session; it
+changes how the text is shown and never the file.
+.B View > Syntax highlighting
+and the settings turn the colours off and on for every tab.
+.PP
+The colours are those of the theme: they follow light and dark, the
+contrast themes and the high\-contrast preset, and each keeps a contrast
+of at least 4.5:1 against the page (7:1 in a contrast theme and with the
+high\-contrast preset). They are no part of the text: nothing of them is
+saved, copied, printed or undone.
+.PP
+A text of more than 2,000,000 characters is not highlighted, which the
+status bar says, and of a line of more than 20,000 characters only the
+beginning is. The colours of a long text come while the editor is used,
+the lines from the top first.
 .SH OPTIONS
 .TP
 .B \-\-new\-window
@@ -75,8 +105,8 @@ The settings.
 .TP
 .I $XDG_STATE_HOME/com.boswas.TextEditor/session.json
 The tabs of the last session, with unsaved text of up to 4 MiB a tab and
-16 MiB in all (mode 0600). A tab with more unsaved text is asked about
-when the window closes.
+16 MiB in all (mode 0600), and the language chosen for a tab. A tab with
+more unsaved text is asked about when the window closes.
 .TP
 .I $XDG_STATE_HOME/com.boswas.TextEditor/recent.json
 The ten files used last.

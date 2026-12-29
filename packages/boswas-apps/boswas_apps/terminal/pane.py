@@ -1,8 +1,16 @@
-"""TerminalPane: the content of one tab: a terminal view, its child process, its search bar and messages.
+"""TerminalPane: one terminal: a terminal view, its child process, its search bar and messages.
 
-The pane starts the program of its profile, hands the program's output to
-the view in slices so the window stays responsive during a flood of output,
-and decides what happens when the program ends.
+A tab shows one pane or several, side by side and one above the other
+(``tab.py``). The pane starts the program of its profile, hands the
+program's output to the view in slices so the window stays responsive
+during a flood of output, and decides what happens when the program ends.
+
+Among several panes the one the keyboard goes to is framed with the focus
+ring of the toolkit (two pixels in the ``focus`` colour, a line in the page
+colour inside it), so it is told from the others by more than a colour and
+in the contrast themes too; the cursor of the others is an outline. With
+one pane in the tab there is no frame: the cursor says where the keyboard
+goes, as before.
 """
 
 from __future__ import annotations
@@ -14,7 +22,8 @@ from collections import deque
 from typing import Callable
 from urllib.parse import unquote, urlsplit
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QRect, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QCheckBox, QVBoxLayout, QWidget
 
 import boswas_fluent as fluent
@@ -29,6 +38,8 @@ SLICE_BYTES = 16384              # bytes handed to the emulator at a time
 PUMP_SECONDS = 0.008             # time spent on output before events get their turn again
 HIGH_WATER = 1 << 20             # bytes waiting: stop reading from the child
 LOW_WATER = 1 << 18
+RING = 2                         # logical pixels of the frame around the current pane, as the toolkit's focus ring
+FRAME = RING + 1                 # with the line inside it: the room every pane of several keeps around itself
 
 SessionFactory = Callable[[settings_module.Launch, int, int, int, int], Session]
 
@@ -48,8 +59,10 @@ def signal_name(number: int) -> str:
 
 
 class TerminalPane(QWidget):
-    changed = Signal()                   # the title, the marks or the colours of the tab changed
-    close_requested = Signal()
+    changed = Signal()                   # the title, the marks or the colours of the pane changed
+    close_requested = Signal()           # the program ended and the pane should go (nothing to ask)
+    close_asked = Signal()               # the user wants the pane closed (the window asks when a program runs)
+    split_requested = Signal(object)     # the user wants a pane beside this one: Qt.Orientation (Horizontal: right)
     settings_requested = Signal()
 
     def __init__(self, store, profile_id: str, *, directory: str = "", fallback_directory: str = "",
@@ -69,6 +82,9 @@ class TerminalPane(QWidget):
         self.exit_status: int | None = None
         self.indicator = ""              # "", "activity", "bell": what happened while the tab was not shown
         self.active = False              # the tab is the one on screen
+        self.number = 1                  # the place among the panes of the tab, in reading order
+        self.count = 1                   # how many panes the tab has
+        self.marked = False              # framed: the current pane of several
         self._pending: deque[bytes] = deque()
         self._pending_bytes = 0
         self._offset = 0
@@ -76,6 +92,8 @@ class TerminalPane(QWidget):
         self._paused = False
         self._told_clipboard = False
         self._closed = False
+        self._asking = False             # a question of this pane is open (the paste warning)
+        self._close_waits = False        # ...and the pane is to close as soon as it is answered
         self.confirm_paste: Callable[[str], bool] = self._ask_paste
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -97,6 +115,7 @@ class TerminalPane(QWidget):
         view.title_changed.connect(lambda _title: self.changed.emit())
         view.bell_rang.connect(self._bell)
         view.colours_changed.connect(self.changed)
+        view.colours_changed.connect(self.update)        # the frame around the pane has the view's background
         view.content_changed.connect(self._content_changed)
         view.menu_requested.connect(self._menu)
         view.link_activated.connect(self.open_link)
@@ -114,6 +133,7 @@ class TerminalPane(QWidget):
     def apply_settings(self) -> None:
         if not self._closed:
             self.view.configure(self.profile(), self.store.settings)
+            self._describe()
             self.changed.emit()
 
     # --- the program ---
@@ -145,6 +165,7 @@ class TerminalPane(QWidget):
         session.finished.connect(self._finished)
         self.state = "running"
         self.exit_status = None
+        self._describe()
         self.changed.emit()
 
     def _send(self, data: bytes) -> None:
@@ -154,7 +175,7 @@ class TerminalPane(QWidget):
             if data in (b"\r", b"\r\n", b"\x1bOM"):
                 self.start()
             elif data == b"\x04":
-                self.close_requested.emit()
+                self._want_close()
 
     def _grid_resized(self, cols: int, rows: int) -> None:
         if self.session is not None and self.state == "running":
@@ -215,14 +236,23 @@ class TerminalPane(QWidget):
         if self.session is not None:
             self.session.close()
         if policy == "always" or (policy == "graceful" and status == 0 and not number):
-            self.close_requested.emit()
+            self._want_close()
             return
         if number:
             reason = f"[The program was ended by {signal_name(number)}.]"
         else:
             reason = f"[The program ended with exit code {status}.]"
-        self.view.write_text(f"{reason}\nPress Enter to start it again, or Ctrl+D to close this tab.\n")
+        what = "pane" if self.count > 1 else "tab"
+        self.view.write_text(f"{reason}\nPress Enter to start it again, or Ctrl+D to close this {what}.\n")
         self.changed.emit()
+
+    def _want_close(self) -> None:
+        """Have the pane closed. While a question of the pane is open, not before it is answered: a pane
+        does not go away under its own question."""
+        if self._asking:
+            self._close_waits = True
+        else:
+            self.close_requested.emit()
 
     def is_busy(self) -> str | None:
         """The name of a program that runs in the foreground of this terminal (not the shell itself), or None."""
@@ -240,7 +270,7 @@ class TerminalPane(QWidget):
         return ""
 
     def shutdown(self) -> None:
-        """The tab is going away: hang up on the program."""
+        """The pane is going away: hang up on the program."""
         self._closed = True
         self._pump_timer.stop()
         self._pending.clear()
@@ -255,15 +285,16 @@ class TerminalPane(QWidget):
         self.state = "ended"
 
     # --- the tab ---
-    def title(self) -> str:
-        if self.fixed_title:
-            return self.fixed_title
-        reported = self.view.term.title
-        if reported:
-            return reported
+    def name(self) -> str:
+        """What the pane is called while its program has set no title: its command, else its profile."""
         if self.launch is not None and self.command:
             return self.launch.name
         return self.profile().name
+
+    def title(self) -> str:
+        if self.fixed_title:
+            return self.fixed_title
+        return self.view.term.title or self.name()
 
     def set_fixed_title(self, title: str) -> None:
         self.fixed_title = title.strip()[:256]
@@ -284,6 +315,43 @@ class TerminalPane(QWidget):
         if not self.active and not self.indicator:
             self.indicator = "activity"
             self.changed.emit()
+
+    # --- among the panes of a tab ---
+    def set_place(self, number: int, count: int, current: bool) -> None:
+        """Where the pane is in its tab: the ``number``th of ``count`` in reading order, and whether it is the
+        one the keyboard goes to. Several panes keep room for the frame around them; one pane fills the tab."""
+        self.number, self.count = number, count
+        margin = FRAME if count > 1 else 0
+        if self.layout().contentsMargins().left() != margin:
+            self.layout().setContentsMargins(margin, margin, margin, margin)
+            self.layout().activate()                 # now, so the terminal is resized once and not a turn later
+        marked = current and count > 1
+        if marked != self.marked:
+            self.marked = marked
+            self.update()
+        self._describe()
+
+    def accessible_name(self) -> str:
+        """The name of the terminal for assistive technology: its place when the tab has several panes."""
+        if self.count > 1:
+            return f"Pane {self.number} of {self.count}, {self.name()}"
+        return "Terminal"
+
+    def _describe(self) -> None:
+        name = self.accessible_name()
+        if self.view.accessibleName() != name:
+            self.view.setAccessibleName(name)
+
+    def paintEvent(self, _event) -> None:
+        margin = self.layout().contentsMargins().left()
+        if margin <= 0:
+            return
+        painter = QPainter(self)
+        box = self.rect()
+        _frame(painter, box, margin, self.view.background())
+        if self.marked:
+            _frame(painter, box, RING, fluent.qcolor("focus"))
+            _frame(painter, box.adjusted(RING, RING, -RING, -RING), margin - RING, fluent.qcolor("background"))
 
     # --- search ---
     def show_find(self) -> None:
@@ -307,30 +375,56 @@ class TerminalPane(QWidget):
         QTimer.singleShot(0, self.ensure_started)
 
     # --- paste ---
+    def _paste_doubts(self, text: str) -> tuple[bool, bool]:
+        """What there is to ask about before ``text`` is pasted: (it has several lines, it is a lot of text),
+        each only while its warning is on in the settings."""
+        settings = self.store.settings
+        return (settings.paste_warning and keys.has_several_lines(text),
+                settings.large_paste_warning and keys.is_large(text))
+
     def _may_paste(self, text: str) -> bool:
         if self.state != "running":
             return False
-        if self.store.settings.paste_warning and keys.has_several_lines(text):
+        if any(self._paste_doubts(text)):
             return self.confirm_paste(text)
         return True
 
     def _ask_paste(self, text: str) -> bool:
+        """One question for a paste with several lines, a very long one, or both."""
+        several, large = self._paste_doubts(text)
         lines = text.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n").count("\n") + 1
-        dialog = fluent.ContentDialog(
-            self, "Paste text with several lines?",
-            f"The text has {lines} lines. In a shell every line break runs what is before it as a command.",
-            primary="Paste", close="Cancel", default="close")
+        risk = "In a shell every line break runs what is before it as a command."
+        if several and large:
+            title = "Paste a lot of text with several lines?"
+            message = f"The text has {lines:,} lines and {len(text):,} characters. {risk}"
+        elif large:
+            title = "Paste a lot of text?"
+            message = (f"The text has {len(text):,} characters. The program in the terminal takes all of it as "
+                       "if you had typed it.")
+        else:
+            title = "Paste text with several lines?"
+            message = f"The text has {lines:,} lines. {risk}"
+        dialog = fluent.ContentDialog(self, title, message, primary="Paste", close="Cancel", default="close")
         again = QCheckBox("Do not ask again", dialog)
         dialog.set_content(again)
+        self._asking = True
         try:
             accepted = dialog.exec() == fluent.ContentDialog.Result.PRIMARY
             if accepted and again.isChecked():
-                self.store.settings.paste_warning = False
+                if several:
+                    self.store.settings.paste_warning = False
+                if large:
+                    self.store.settings.large_paste_warning = False
                 self.store.update()
-            return accepted
+            return accepted and self.state == "running"      # the program may have ended meanwhile
         finally:
+            self._asking = False
             dialog.deleteLater()
-            self.view.setFocus(Qt.FocusReason.OtherFocusReason)
+            if not self._closed:                             # the window may have been closed meanwhile
+                self.view.setFocus(Qt.FocusReason.OtherFocusReason)
+                if self._close_waits:
+                    self._close_waits = False
+                    self.close_requested.emit()
 
     def _clipboard_denied(self) -> None:
         if not self._told_clipboard:
@@ -372,6 +466,12 @@ class TerminalPane(QWidget):
         menu.add_item("Select all", view.select_all, shortcut="Ctrl+Shift+A")
         menu.addSeparator()
         menu.add_item("Find", self.show_find, icon="edit-find-symbolic", shortcut="Ctrl+Shift+F")
+        menu.addSeparator()
+        menu.add_item("Split right", lambda: self.split_requested.emit(Qt.Orientation.Horizontal),
+                      shortcut="Alt+Shift++")
+        menu.add_item("Split down", lambda: self.split_requested.emit(Qt.Orientation.Vertical),
+                      shortcut="Alt+Shift+-")
+        menu.add_item("Close pane", self.close_asked.emit, icon="window-close-symbolic", shortcut="Ctrl+Shift+W")
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.context_menu = menu
         menu.popup(position)
@@ -380,3 +480,14 @@ class TerminalPane(QWidget):
     def _copy_text(text: str) -> None:
         from PySide6.QtGui import QGuiApplication
         QGuiApplication.clipboard().setText(text)
+
+
+def _frame(painter: QPainter, box: QRect, thickness: int, colour: QColor) -> None:
+    """Fill the ``thickness`` pixels along the inside of the four edges of ``box``."""
+    if thickness <= 0 or box.width() <= 2 * thickness or box.height() <= 2 * thickness:
+        return
+    left, top, width, height = box.x(), box.y(), box.width(), box.height()
+    painter.fillRect(left, top, width, thickness, colour)
+    painter.fillRect(left, top + height - thickness, width, thickness, colour)
+    painter.fillRect(left, top + thickness, thickness, height - 2 * thickness, colour)
+    painter.fillRect(left + width - thickness, top + thickness, thickness, height - 2 * thickness, colour)

@@ -1,7 +1,8 @@
 //! Fuzz-style tests of the shell's parsers of untrusted input: the shared
 //! background file (written by the desktop, read by the lock screen),
 //! desktop entries, the emoji panel's and the clipboard history's files, the
-//! saved desktop layout, and the compositor's control messages.
+//! kept notification centre, the saved desktop layout, and the compositor's
+//! control messages.
 //!
 //! Thousands of random and mutated inputs from a small seeded generator (the
 //! same inputs on every run): no input may panic, and what is accepted must
@@ -244,6 +245,141 @@ fn the_pinned_clipboard_file_survives_any_content() {
         let pinned = crate::clipboard::parse_pinned(&text);
         assert!(pinned.len() <= crate::clipboard::MAX_PINNED, "seed {seed}");
     }
+}
+
+// --- the notification centre kept across a restart of the shell ----------------------------------------
+
+#[test]
+fn the_kept_notifications_file_survives_any_content() {
+    use crate::notestore::{carried_over, decode, encode, restore, Kept, Snapshot, MAX_BYTES, MAX_FILES, MAX_NOTES, MAX_RESTARTS, SERVICE_IDS};
+    use boswas_services::{Notification, Urgency};
+    const SESSION: &str = "77:123456";
+    const TOP: &[&str] = &["version", "session", "next_id", "next_own_id", "unread", "dnd", "notes"];
+    const FIELDS: &[&str] = &[
+        "id", "app", "icon", "entry", "summary", "body", "actions", "urgency", "timeout_ms", "progress", "time", "open", "file", "restarts",
+    ];
+    let note = |id: u32, app: &str| Notification {
+        id,
+        app_name: app.into(),
+        app_icon: "mail-unread".into(),
+        desktop_entry: Some("org.example.Mail".into()),
+        summary: "A summary".into(),
+        body: "Two lines\nof body".into(),
+        actions: vec![("default".into(), "Open".into()), ("reply".into(), "Reply".into())],
+        urgency: Urgency::Normal,
+        timeout_ms: Some(8000),
+        transient: false,
+        progress: Some(40),
+        time: 1_767_000_000,
+        replaces_existing: false,
+    };
+    let mut own = note(u32::MAX - 1, "Boswas OS");
+    own.desktop_entry = None;
+    let valid = encode(
+        SESSION,
+        &Snapshot {
+            next_id: 9,
+            next_own_id: u32::MAX - 2,
+            unread: 2,
+            dnd: false,
+            notes: vec![
+                Kept { note: note(3, "Mail"), open: true, file: None, restarts: 0 },
+                Kept { note: note(8, "Chat"), open: false, file: None, restarts: 1 },
+                Kept { note: own, open: true, file: Some("/home/asha/Pictures/Screenshots/a.png".into()), restarts: 0 },
+            ],
+        },
+    )
+    .unwrap();
+    let document: Value = serde_json::from_str(&valid).unwrap();
+    assert!(decode(&valid, SESSION).is_some(), "the unchanged file is read");
+    let mut accepted = 0;
+    for seed in 0..ROUNDS * 3 {
+        let mut rng = Rng::new(seed);
+        let text = match rng.below(6) {
+            0 => rng.value(&[TOP, FIELDS].concat(), 0).to_string(),
+            1 => rng.text(80),
+            2 => {
+                // The file's bytes: a bit turned, cut short, something added.
+                let mut bytes = valid.clone().into_bytes();
+                for _ in 0..1 + rng.below(3) {
+                    match rng.below(3) {
+                        0 => {
+                            let at = rng.below(bytes.len());
+                            bytes[at] ^= 1 << rng.below(8);
+                        }
+                        1 => bytes.truncate(rng.below(bytes.len() + 1)),
+                        _ => bytes.extend(rng.bytes(16)),
+                    }
+                }
+                String::from_utf8_lossy(&bytes).into_owned()
+            }
+            _ => {
+                // The document with one to three of its values replaced.
+                let mut copy = document.clone();
+                for _ in 0..1 + rng.below(3) {
+                    let value = match rng.below(5) {
+                        0 => Value::String(rng.text(12)),
+                        1 => rng.number(),
+                        2 => Value::Bool(rng.chance(2)),
+                        3 => json!(*rng.pick(&[0u64, 1, 2, 3, 100, 101, 4_294_967_295, 4_294_967_296, 2_147_483_647, 2_147_483_646])),
+                        _ => rng.value(FIELDS, 2),
+                    };
+                    if rng.chance(3) {
+                        copy[*rng.pick(TOP)] = value;
+                    } else {
+                        let index = rng.below(4);
+                        if let Some(entry) = copy["notes"].get_mut(index).and_then(Value::as_object_mut) {
+                            entry.insert((*rng.pick(FIELDS)).to_owned(), value);
+                        }
+                    }
+                }
+                if rng.chance(6) {
+                    // Many copies of an entry: over the centre's limit, or ids twice.
+                    let entry = copy["notes"][0].clone();
+                    let many: Vec<Value> = (0..rng.below(300)).map(|_| entry.clone()).collect();
+                    copy["notes"] = many.into();
+                }
+                copy.to_string()
+            }
+        };
+        let session = if rng.chance(12) { rng.text(6) } else { SESSION.to_owned() };
+        let Some(snapshot) = decode(&text, &session) else {
+            continue;
+        };
+        accepted += 1;
+        assert_eq!(session, SESSION, "seed {seed}: only this sign-in's file is read");
+        assert!(text.len() <= MAX_BYTES && snapshot.notes.len() <= MAX_NOTES && snapshot.unread <= snapshot.notes.len(), "seed {seed}");
+        assert!(snapshot.next_id >= 1 && snapshot.next_id < SERVICE_IDS && snapshot.next_own_id >= SERVICE_IDS, "seed {seed}");
+        let mut ids: Vec<u32> = snapshot.notes.iter().map(|kept| kept.note.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), snapshot.notes.len(), "seed {seed}: each id once");
+        for kept in &snapshot.notes {
+            let note = &kept.note;
+            let own = note.id >= SERVICE_IDS;
+            assert!(note.id != 0 && (own || note.id < snapshot.next_id), "seed {seed}");
+            assert!(!note.transient && !note.replaces_existing && kept.restarts <= MAX_RESTARTS, "seed {seed}");
+            assert!(note.app_name.chars().count() <= 128 && note.summary.chars().count() <= 256 && note.body.chars().count() <= 4096, "seed {seed}");
+            for (text, multiline) in [(&note.app_name, false), (&note.summary, false), (&note.body, true)] {
+                assert!(!text.chars().any(|c| (c.is_control() && !(multiline && c == '\n')) || c == '\u{202e}'), "seed {seed}: {text:?}");
+            }
+            assert!(note.actions.len() <= 16 && note.progress.is_none_or(|value| value <= 100), "seed {seed}");
+            assert!(note.desktop_entry.as_deref().is_none_or(|entry| !entry.contains('/')), "seed {seed}");
+            assert!(kept.file.as_deref().is_none_or(|file| own && file.is_absolute()), "seed {seed}: {:?}", kept.file);
+        }
+        // What was read can be written again and reads back the same.
+        let again = encode(&session, &snapshot).unwrap_or_else(|| panic!("seed {seed}: not written again"));
+        assert_eq!(decode(&again, &session).as_ref(), Some(&snapshot), "seed {seed}");
+        // And it is restored without ado, whatever the clock says.
+        let random = rng.next();
+        let now = *rng.pick(&[0, 1_767_000_003, u64::MAX, random]);
+        let restored = restore(carried_over(snapshot.clone()), now);
+        assert!(restored.history.len() <= snapshot.notes.len() && restored.unread <= restored.history.len(), "seed {seed}");
+        assert!(restored.files.len() <= MAX_FILES && restored.next_own_id >= SERVICE_IDS, "seed {seed}");
+        assert!(restored.service.open.iter().all(|open| open.id < restored.service.next_id && open.id < SERVICE_IDS), "seed {seed}");
+        assert!(restored.history.iter().all(|note| note.id >= SERVICE_IDS || note.id <= restored.last_id), "seed {seed}");
+    }
+    assert!(accepted > 50, "some changes leave a valid file: {accepted}");
 }
 
 // --- the saved desktop layout and the compositor's messages --------------------------------------------

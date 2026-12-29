@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLayout, QMenu, QSiz
 
 from .. import icons, paint
 from ..animation import Animation
-from ..theming import current_theme, duration, easing, font, qcolor
+from ..theming import current_theme, duration, easing, font, grown, qcolor
 from .basic import to_icon
 
 
@@ -31,7 +31,7 @@ class _SelectorItem(QAbstractButton):
         width = metrics.horizontalAdvance(self.text()) + 2 * self.owner.PADDING
         if not self.icon().isNull():
             width += 16 + (8 if self.text() else 0)
-        return QSize(max(width, 40), self.owner.ITEM_HEIGHT)
+        return QSize(max(width, 40), grown(self.owner.ITEM_HEIGHT))
 
     def minimumSizeHint(self) -> QSize:
         return self.sizeHint()
@@ -332,7 +332,14 @@ class _Crumb(QAbstractButton):
             colour = "text-secondary" if self.isDown() or not self.underMouse() else "text"
         painter.setFont(self.font())
         painter.setPen(qcolor(colour))
-        painter.drawText(self.rect(), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
+        # The last crumb of a path that is wider than the bar is cut with an ellipsis; its tool tip says it whole.
+        text = QFontMetrics(self.font()).elidedText(self.text(), Qt.TextElideMode.ElideRight, self.width())
+        painter.drawText(self.rect(), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        cut = QFontMetrics(self.font()).horizontalAdvance(self.text()) > self.width()
+        self.setToolTip(self.text() if cut else "")
 
 
 class _Chevron(QWidget):

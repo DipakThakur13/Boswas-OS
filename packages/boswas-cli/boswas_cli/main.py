@@ -18,7 +18,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-from . import (JSON_SCHEMA, __version__, agentdesk, agents, ai, assistant, checks, dev, hwreport, identity,
+from . import (JSON_SCHEMA, __version__, agentdesk, agents, ai, assistant, checks, dev, diagnostics, hwreport, identity,
                sandbox, system)
 
 EXIT_OK, EXIT_CHECK_FAILED, EXIT_USAGE, EXIT_UNAVAILABLE, EXIT_SOFTWARE = 0, 1, 2, 69, 70
@@ -102,6 +102,27 @@ def _status(args, command: str, selected) -> int:
 
 def cmd_status(args) -> int:
     return _status(args, "status", checks.ALL_CHECKS)
+
+
+def cmd_diagnostics(args) -> int:
+    """A report for whoever helps with a problem. Printed, it is the preview; saved only with --save."""
+    try:
+        report = diagnostics.collect(args.lines)
+        saved = None
+        if args.save is not None:
+            saved = diagnostics.save(report["text"], args.save or diagnostics.default_path())
+    except diagnostics.DiagnosticsError as exc:
+        sys.stderr.write(f"boswas diagnostics: {exc}\n")
+        return 2
+    payload = {"parts": report["parts"], "removed": report["removed"], "saved": saved}
+    if saved is None:
+        payload["text"] = report["text"]
+        text = report["text"] + "\nNothing was saved. `boswas diagnostics --save` writes this text to a file of yours."
+    else:
+        text = (f"Saved to {saved} (readable only by you). It is the text `boswas diagnostics` prints: read it "
+                "before you give it to anyone. Nothing was sent anywhere.")
+    _emit(args, "diagnostics", payload, text)
+    return 0
 
 
 def cmd_security_status(args) -> int:
@@ -585,6 +606,13 @@ def build_parser() -> argparse.ArgumentParser:
     add("info", cmd_info, "show OS identity, build and device summary")
     add("status", cmd_status, "run all local posture checks")
     add("version", cmd_version, "show the boswas CLI version")
+    dg = add("diagnostics", cmd_diagnostics, "a report for whoever helps with a problem: shown first (credentials, "
+                                             "your name and the device's name left out), saved only with --save")
+    dg.add_argument("--save", nargs="?", const="", metavar="FILE",
+                    help="write the report to a new file (default: ~/boswas-diagnostics-DATE-TIME.txt)")
+    dg.add_argument("--lines", type=int, default=diagnostics.DEFAULT_LINES,
+                    help=f"how many lines of warnings from the log (default {diagnostics.DEFAULT_LINES}, at most "
+                         f"{diagnostics.MAX_LINES})")
     ag = add("agents", cmd_agents, "what AI agents may do on this device: off, read, interact or admin; and "
                                    "whether they are given the log")
     ag.add_argument("level", nargs="?", default="status",

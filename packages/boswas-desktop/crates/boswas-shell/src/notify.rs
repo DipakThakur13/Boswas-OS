@@ -1,5 +1,11 @@
 //! Notifications: the toasts above the taskbar, and the notification
 //! centre with its calendar.
+//!
+//! The centre also holds notifications whose sender can no longer be told
+//! of anything: it was told they expired, or the shell was started again
+//! and could not take them up (`notestore.rs` keeps the centre across a
+//! restart). Those are shown without their buttons, and a click on one
+//! brings its application forward instead.
 
 use std::{
     collections::VecDeque,
@@ -79,6 +85,17 @@ pub struct Notes {
     /// Cards scrolled past in the centre.
     pub scroll: usize,
     hovered: bool,
+    /// Notifications of the centre whose actions cannot be carried out any
+    /// more: the sender was told they closed (they expired there).
+    expired: Vec<u32>,
+    /// Restarts of the shell a notification of the centre has been carried
+    /// across (notestore.rs); one that is not listed, none.
+    carried: Vec<(u32, u8)>,
+    /// The highest id the notification service has used, as far as seen.
+    last_id: u32,
+    /// Counts the changes to what the centre holds and what is known of it
+    /// (the file that keeps it is written when this moved).
+    revision: u64,
 }
 
 /// How long a toast stays: what the application asks for, within limits,
@@ -106,6 +123,10 @@ impl Default for Notes {
             expanded: Vec::new(),
             scroll: 0,
             hovered: false,
+            expired: Vec::new(),
+            carried: Vec::new(),
+            last_id: 0,
+            revision: 0,
         }
     }
 }
@@ -116,11 +137,19 @@ impl Notes {
     pub fn receive(&mut self, note: Notification, now: Instant, quiet: bool, reduced_motion: bool) {
         let replaced = self.history.iter().any(|n| n.id == note.id);
         self.history.retain(|n| n.id != note.id);
+        // What arrives is open at its sender, and new to this shell.
+        self.expired.retain(|id| *id != note.id);
+        self.carried.retain(|(id, _)| *id != note.id);
+        if note.id < crate::notestore::SERVICE_IDS {
+            self.last_id = self.last_id.max(note.id);
+        }
         if !note.transient {
             self.history.push(note.clone());
             let extra = self.history.len().saturating_sub(MAX_HISTORY);
             self.history.drain(..extra);
         }
+        self.forget_gone();
+        self.revision += 1;
         if !replaced {
             self.unread = (self.unread + 1).min(MAX_HISTORY);
         }
@@ -157,12 +186,77 @@ impl Notes {
     }
 
     /// The application closed a notification, or the service expired it.
+    /// One that expired stays in the centre, but its sender has been told
+    /// that it is closed: nothing can be invoked on it any more.
     pub fn closed(&mut self, id: u32, withdrawn: bool, now: Instant, reduced_motion: bool) {
         self.leave(id, now, reduced_motion);
         self.waiting.retain(|n| n.id != id);
         if withdrawn {
+            let before = self.history.len();
             self.history.retain(|n| n.id != id);
+            if self.history.len() != before {
+                self.forget_gone();
+                self.revision += 1;
+            }
+        } else {
+            self.sender_closed(id);
         }
+    }
+
+    /// The sender of a notification can no longer be told of an action on
+    /// it (or, for one of the shell's own, the action can no longer be
+    /// carried out): the centre keeps it without its buttons.
+    pub fn sender_closed(&mut self, id: u32) {
+        if self.history.iter().any(|n| n.id == id) && !self.expired.contains(&id) {
+            self.expired.push(id);
+            self.revision += 1;
+        }
+    }
+
+    /// Whether an action of a notification can still be carried out.
+    pub fn can_invoke(&self, id: u32) -> bool {
+        !self.expired.contains(&id)
+    }
+
+    /// Restarts of the shell a notification has been carried across.
+    pub fn carried(&self, id: u32) -> u8 {
+        self.carried.iter().find(|(carried, _)| *carried == id).map_or(0, |(_, restarts)| *restarts)
+    }
+
+    /// The highest id the notification service has used, as far as seen.
+    pub fn last_id(&self) -> u32 {
+        self.last_id
+    }
+
+    /// Counts the changes to what the centre holds.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// What is known about notifications holds only while the centre has
+    /// them.
+    fn forget_gone(&mut self) {
+        let history = &self.history;
+        self.expired.retain(|id| history.iter().any(|n| n.id == *id));
+        self.carried.retain(|(id, _)| history.iter().any(|n| n.id == *id));
+    }
+
+    /// Puts back what the centre held before the shell was started again
+    /// (notestore.rs), oldest first. Nothing of it pops up or counts as
+    /// having arrived now: no toast, nothing waiting for one, and the
+    /// unread count as it was, never more than the centre holds.
+    pub fn restore(&mut self, history: Vec<Notification>, expired: Vec<u32>, carried: Vec<(u32, u8)>, unread: usize, last_id: u32) {
+        self.history = history;
+        let extra = self.history.len().saturating_sub(MAX_HISTORY);
+        self.history.drain(..extra);
+        self.history.retain(|n| !n.transient);
+        self.expired = expired;
+        self.carried = carried;
+        self.forget_gone();
+        self.unread = unread.min(self.history.len());
+        self.last_id = self.last_id.max(last_id);
+        self.scroll = 0;
+        self.revision += 1;
     }
 
     /// Starts a toast's exit.
@@ -295,6 +389,16 @@ pub fn relative_time(now: u64, then: u64) -> String {
     }
 }
 
+/// The installed application that sent a notification, as the taskbar's
+/// badges tell it: the one its desktop entry names, else the one it calls
+/// itself by.
+pub fn sender_app(apps: &[crate::apps::App], note: &Notification) -> Option<usize> {
+    let entry = note.desktop_entry.as_deref().map(|entry| entry.strip_suffix(".desktop").unwrap_or(entry));
+    apps.iter()
+        .position(|app| entry == Some(app.id.as_str()))
+        .or_else(|| apps.iter().position(|app| !note.app_name.is_empty() && app.name == note.app_name))
+}
+
 fn icon_names(note: &Notification) -> [&str; 3] {
     [note.app_icon.as_str(), note.desktop_entry.as_deref().unwrap_or(""), "dialog-information-symbolic"]
 }
@@ -331,8 +435,10 @@ pub fn toasts_size(text: &mut TextEngine, notes: &Notes) -> (f32, f32) {
     (width + 2.0 * margin, stack + 2.0 * margin - TOAST_GAP.min(stack))
 }
 
+/// Draws a notification's card. `live`: its actions can still be carried
+/// out, so its buttons are offered.
 #[allow(clippy::too_many_arguments)]
-fn draw_card(f: &mut Frame, note: &Notification, card: Rect, toast: bool, now_secs: u64, body_lines: usize) {
+fn draw_card(f: &mut Frame, note: &Notification, card: Rect, toast: bool, now_secs: u64, body_lines: usize, live: bool) {
     let theme = f.theme();
     // The card's own corners: a toast is a flyout, a notification in the
     // centre a card on the panel.
@@ -386,7 +492,7 @@ fn draw_card(f: &mut Frame, note: &Notification, card: Rect, toast: bool, now_se
         f.canvas.fill_rounded_rect(x, y + 6.0, w * f32::from(progress.min(100)) / 100.0, 4.0, 2.0, theme.accent);
         y += 14.0;
     }
-    let actions = buttons(note);
+    let actions = if live { buttons(note) } else { Vec::new() };
     if !actions.is_empty() {
         let gap = 8.0;
         let width = (w - gap * (actions.len() as f32 - 1.0)) / actions.len() as f32;
@@ -422,7 +528,7 @@ pub fn draw_toasts(f: &mut Frame, st: &State, now: Instant) {
             f.canvas.fill_rounded_rect(card.x + 1.0, card.y + 10.0, 3.0, card.h - 20.0, 1.5, danger);
         }
         if slide < 1.0 {
-            draw_card(f, &toast.note, card, true, now_secs, 4);
+            draw_card(f, &toast.note, card, true, now_secs, 4, true);
         } else {
             // Still moving: drawn, but not yet clickable.
             let mut hits = Vec::new();
@@ -435,21 +541,22 @@ pub fn draw_toasts(f: &mut Frame, st: &State, now: Instant) {
                 focus: None,
                 origin: f.origin,
             };
-            draw_card(&mut moving, &toast.note, card, true, now_secs, 4);
+            draw_card(&mut moving, &toast.note, card, true, now_secs, 4, true);
         }
         bottom -= height + TOAST_GAP;
     }
 }
 
-/// Height of a notification's card in the centre.
-fn card_height(f: &mut Frame, note: &Notification, width: f32, lines: usize) -> f32 {
+/// Height of a notification's card in the centre (`live`: with its
+/// buttons).
+fn card_height(f: &mut Frame, note: &Notification, width: f32, lines: usize, live: bool) -> f32 {
     let body = ramp("body", Rgba::WHITE);
     let wrapped = if note.body.trim().is_empty() { 0 } else { f.res.text.wrap(&note.body, &body, width - 2.0 * CARD_PAD, lines).len() };
     let mut height = 10.0 + 22.0 + wrapped as f32 * body.line_height() + 12.0;
     if note.progress.is_some() {
         height += 14.0;
     }
-    if !buttons(note).is_empty() {
+    if live && !buttons(note).is_empty() {
         height += 40.0;
     }
     height
@@ -515,7 +622,7 @@ pub fn draw_centre(f: &mut Frame, st: &State, area: Rect) {
             let shown = if expanded { group.notes.len() } else { 1 };
             // The group's line: icon, name, count, show more or fewer, clear.
             if skip == 0 {
-                let first = card_height(f, group.notes[0], panel.w - 16.0, if expanded { 4 } else { 2 });
+                let first = card_height(f, group.notes[0], panel.w - 16.0, if expanded { 4 } else { 2 }, st.notes.can_invoke(group.notes[0].id));
                 if y + 32.0 + first > bottom {
                     hidden_below = true;
                     break;
@@ -541,14 +648,15 @@ pub fn draw_centre(f: &mut Frame, st: &State, area: Rect) {
                     continue;
                 }
                 let lines = if expanded { 4 } else { 2 };
-                let height = card_height(f, note, panel.w - 16.0, lines);
+                let live = st.notes.can_invoke(note.id);
+                let height = card_height(f, note, panel.w - 16.0, lines, live);
                 if y + height > bottom {
                     hidden_below = true;
                     break 'groups;
                 }
                 let card = Rect::new(panel.x + 8.0, y, panel.w - 16.0, height);
                 f.card(card, radius);
-                draw_card(f, note, card, false, now_secs, lines);
+                draw_card(f, note, card, false, now_secs, lines, live);
                 y += height + 6.0;
             }
             y += 4.0;
@@ -706,6 +814,122 @@ mod tests {
         notes.receive(note(1, "App", Urgency::Normal), now, false, true);
         assert!(!notes.tick(now + Duration::from_secs(29), true));
         assert!(notes.tick(now + Duration::from_secs(31), true));
+    }
+
+    #[test]
+    fn an_expired_notification_stays_without_its_buttons() {
+        let now = Instant::now();
+        let mut notes = Notes::default();
+        notes.receive(note(1, "Mail", Urgency::Normal), now, false, true);
+        notes.receive(note(2, "Chat", Urgency::Normal), now, false, true);
+        assert!(notes.can_invoke(1) && notes.can_invoke(2));
+        let before = notes.revision();
+        // The service expired it: its sender was told it is closed.
+        notes.closed(1, false, now, true);
+        assert!(!notes.can_invoke(1) && notes.can_invoke(2));
+        assert_eq!(notes.history.len(), 2, "it stays in the centre");
+        assert!(notes.revision() > before, "and the file that keeps the centre is behind");
+        // Drawn in the centre: the body of each, the buttons of the open one only.
+        let mut st = State::for_tests();
+        st.notes = notes;
+        let (_, hits) = crate::ui::testing::render(388.0, 760.0, 1.0, boswas_ui::Scheme::Dark, None, None, |f| draw_centre(f, &st, Rect::new(12.0, 12.0, 364.0, 736.0)));
+        let has = |act: Act| hits.iter().any(|h| h.action == Action::Notify(act.clone()));
+        assert!(has(Act::Body(1)) && has(Act::Body(2)));
+        assert!(has(Act::Invoke(2, "reply".into())));
+        assert!(!has(Act::Invoke(1, "reply".into())), "no button that nobody would hear of");
+        let mut notes = st.notes;
+        // The application sends it again under the same id: open again.
+        notes.receive(note(1, "Mail", Urgency::Normal), now, true, true);
+        assert!(notes.can_invoke(1));
+        // What is known of a notification goes with it.
+        notes.closed(2, false, now, true);
+        notes.dismiss(2, now, true);
+        notes.receive(note(2, "Chat", Urgency::Normal), now, true, true);
+        assert!(notes.can_invoke(2));
+        notes.sender_closed(77);
+        assert!(notes.can_invoke(77), "nothing is known of what the centre does not hold");
+        // The ids the service used are followed, the shell's own are not.
+        let mut transient = note(40, "Volume", Urgency::Normal);
+        transient.transient = true;
+        notes.receive(transient, now, true, true);
+        notes.receive(note(u32::MAX - 3, "Boswas OS", Urgency::Normal), now, true, true);
+        assert_eq!(notes.last_id(), 40);
+    }
+
+    #[test]
+    fn a_restored_centre_shows_what_it_held_and_nothing_pops_up_again() {
+        let now = Instant::now();
+        let mut notes = Notes::default();
+        let history: Vec<Notification> = [(3, "Mail"), (5, "Files"), (8, "Mail"), (9, "Chat")].into_iter().map(|(id, app)| note(id, app, Urgency::Normal)).collect();
+        let mut critical = note(11, "Battery", Urgency::Critical);
+        critical.timeout_ms = None;
+        let history: Vec<Notification> = history.into_iter().chain([critical]).collect();
+        let before = notes.revision();
+        notes.restore(history.clone(), vec![5, 404], vec![(3, 2), (404, 1)], 2, 1035);
+        // The centre as it was: grouped by application, newest first, with
+        // the times they arrived at.
+        assert_eq!(notes.history, history);
+        let groups = notes.groups();
+        assert_eq!(groups.iter().map(|g| g.app).collect::<Vec<_>>(), ["Battery", "Chat", "Mail", "Files"]);
+        assert_eq!(groups[2].notes.iter().map(|n| (n.id, n.time)).collect::<Vec<_>>(), [(8, 1008), (3, 1003)]);
+        // No toast, not even for the critical one, and none waiting; time
+        // passing shows none either.
+        assert!(notes.toasts.is_empty());
+        assert!(!notes.tick(now + Duration::from_secs(60), true));
+        assert!(notes.toasts.is_empty());
+        assert_eq!(notes.next_deadline(now), None);
+        assert_eq!(notes.unread, 2, "the count on the bell is the one it had");
+        // Who can still be told, and what was carried, only for what is held.
+        assert!(!notes.can_invoke(5) && notes.can_invoke(3) && notes.can_invoke(404));
+        assert_eq!((notes.carried(3), notes.carried(5), notes.carried(404)), (2, 0, 0));
+        assert!(notes.revision() > before);
+        // Ids go on above everything the service used before.
+        assert_eq!(notes.last_id(), 1035);
+        // The application replaces one it still holds: its entry is
+        // replaced, shown as an update (a toast like any other), and it is
+        // new to this shell.
+        let mut update = note(3, "Mail", Urgency::Normal);
+        update.summary = "Updated".into();
+        update.replaces_existing = true;
+        notes.receive(update, now, false, true);
+        assert_eq!(notes.history.len(), 5);
+        assert_eq!(notes.history.iter().find(|n| n.id == 3).unwrap().summary, "Updated");
+        assert_eq!(notes.unread, 2, "a replacement is not a new notification");
+        assert_eq!(notes.carried(3), 0);
+        // The application closes one it still holds: withdrawn.
+        notes.closed(8, true, now, true);
+        assert!(!notes.history.iter().any(|n| n.id == 8));
+        // Dismissing and "Clear all" empty it as ever.
+        for id in notes.history.iter().map(|n| n.id).collect::<Vec<_>>() {
+            notes.dismiss(id, now, true);
+        }
+        assert!(notes.history.is_empty() && notes.can_invoke(5));
+        // Never more than the centre holds, never more unread than held,
+        // never a transient one.
+        let mut many: Vec<Notification> = (1..=(MAX_HISTORY as u32 + 20)).map(|id| note(id, "App", Urgency::Low)).collect();
+        many[MAX_HISTORY + 19].transient = true;
+        let mut notes = Notes::default();
+        notes.restore(many, Vec::new(), Vec::new(), 5000, 0);
+        assert_eq!(notes.history.len(), MAX_HISTORY - 1);
+        assert_eq!(notes.history[0].id, 21);
+        assert_eq!(notes.unread, MAX_HISTORY - 1);
+    }
+
+    #[test]
+    fn a_click_on_what_expired_finds_the_application_that_sent_it() {
+        let st = State::for_tests();
+        let mut n = note(1, "Somebody", Urgency::Normal);
+        assert_eq!(sender_app(&st.apps, &n), None, "no application calls itself that");
+        n.desktop_entry = Some("firefox-esr".into());
+        let firefox = st.app_index("firefox-esr").unwrap();
+        assert_eq!(sender_app(&st.apps, &n), Some(firefox));
+        n.desktop_entry = Some("firefox-esr.desktop".into());
+        assert_eq!(sender_app(&st.apps, &n), Some(firefox));
+        n.desktop_entry = Some("no.such.App".into());
+        n.app_name = st.apps[firefox].name.clone();
+        assert_eq!(sender_app(&st.apps, &n), Some(firefox), "by the name it sends");
+        n.app_name = String::new();
+        assert_eq!(sender_app(&st.apps, &n), None);
     }
 
     #[test]

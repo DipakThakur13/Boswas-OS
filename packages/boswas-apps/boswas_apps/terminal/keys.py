@@ -152,11 +152,17 @@ def encode_mouse(event: str, button: int, column: int, row: int, modifiers: int 
 _PASTE_UNSAFE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 BRACKET_START, BRACKET_END = b"\x1b[200~", b"\x1b[201~"
 MAX_PASTE = 16 << 20
+LARGE_PASTE = 5 * 1024                         # characters; a longer paste is asked about, as in Windows Terminal
 
 
 def has_several_lines(text: str) -> bool:
     """Whether pasted text would press Enter for the user (a line break before its end)."""
     return "\n" in text.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+
+
+def is_large(text: str) -> bool:
+    """Whether pasted text is so long that it is more often a wrong clipboard than what was meant."""
+    return len(text) > LARGE_PASTE
 
 
 def encode_paste(text: str, bracketed: bool) -> bytes:

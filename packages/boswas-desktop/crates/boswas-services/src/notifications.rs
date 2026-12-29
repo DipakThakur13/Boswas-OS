@@ -25,7 +25,7 @@ use crate::{
     runtime::{idle, owner_change, owner_rule, subscribe, unix_time, wake, Backoff, Bus, BusKind, CallResult, Ctx, Exec, IdleEnd, Service, Wake, PROPERTIES},
     text::strip_markup,
     var::{as_bool, as_i64, as_str, clean, file_uri_path},
-    Command, Event, Notification, Urgency,
+    Command, Event, Notification, RestoredNotifications, Urgency, RESTORED_ID_LIMIT,
 };
 
 pub(crate) const NAME: &str = "org.freedesktop.Notifications";
@@ -174,13 +174,44 @@ impl Server {
     async fn action_invoked(emitter: &SignalEmitter<'_>, id: u32, action_key: &str) -> zbus::Result<()>;
 }
 
+/// Where the server goes on after a restart of its program: the next id,
+/// never below one that is open again or was handed out before, and the
+/// notifications that were open. What is not as the server itself would
+/// have it (an id of zero or beyond the limit, too many, oversized keys) is
+/// left out.
+fn restore(restored: &RestoredNotifications, now: Instant) -> (u32, BTreeMap<u32, Live>) {
+    let mut live = BTreeMap::new();
+    for open in restored.open.iter().filter(|open| (1..RESTORED_ID_LIMIT).contains(&open.id)).take(MAX_LIVE) {
+        live.insert(
+            open.id,
+            Live {
+                // A time that cannot be told is no time: it stays open.
+                expires: open.expires_in.and_then(|left| now.checked_add(left)),
+                resident: false,
+                critical: open.critical,
+                action_keys: open
+                    .action_keys
+                    .iter()
+                    .filter(|key| !key.is_empty() && key.len() <= MAX_ACTION_TEXT)
+                    .take(SHOWN_ACTIONS)
+                    .cloned()
+                    .collect(),
+            },
+        );
+    }
+    let after_open = live.keys().next_back().map_or(1, |id| id + 1);
+    let handed_out = if restored.next_id < RESTORED_ID_LIMIT { restored.next_id } else { 1 };
+    (handed_out.max(after_open), live)
+}
+
 impl Service for Notifications {
     fn new(ctx: Ctx, ex: Exec) -> Self {
+        let (next_id, live) = restore(&ctx.restored, Instant::now());
         Self {
             ctx,
             ex,
-            next_id: 1,
-            live: BTreeMap::new(),
+            next_id,
+            live,
             inhibited: Arc::default(),
         }
     }
@@ -196,12 +227,15 @@ impl Service for Notifications {
                         Ok(false) => {}
                         Err(error) => tracing::debug!(%error, "notifications: the session bus stopped answering"),
                     }
+                    // The applications are gone with the bus; so is what they
+                    // sent. (A bus that was never reached took nothing with
+                    // it: what an earlier run left open stays until there
+                    // is one.)
+                    for id in std::mem::take(&mut self.live).into_keys() {
+                        self.ctx.emit(Event::NotificationClosed { id, withdrawn: true });
+                    }
                 }
                 Err(error) => tracing::debug!(%error, "notifications: no session bus"),
-            }
-            // The applications are gone with the bus; so is what they sent.
-            for id in std::mem::take(&mut self.live).into_keys() {
-                self.ctx.emit(Event::NotificationClosed { id, withdrawn: true });
             }
             if let IdleEnd::Closed = idle(&commands, backoff.next(), |_| false).await {
                 return;
@@ -486,6 +520,44 @@ mod tests {
         // A desktop entry is an id, not a path.
         let read = Hints::read(&hints(vec![("desktop-entry", Value::from("../../etc/passwd"))]));
         assert_eq!(read.desktop_entry, None);
+    }
+
+    #[test]
+    fn a_restarted_server_goes_on_from_the_ids_it_is_given() {
+        use crate::OpenNotification;
+        let now = Instant::now();
+        let open = |id: u32| OpenNotification { id, action_keys: vec!["reply".into()], critical: false, expires_in: None };
+        // Nothing to go on from: ids start at 1.
+        let (next, live) = restore(&RestoredNotifications::default(), now);
+        assert_eq!((next, live.len()), (1, 0));
+        // The next id is the one given, and never one that is open again.
+        let (next, live) = restore(&RestoredNotifications { next_id: 40, open: vec![open(7), open(12)] }, now);
+        assert_eq!(next, 40);
+        assert_eq!(live.keys().copied().collect::<Vec<_>>(), [7, 12]);
+        assert!(!live[&7].resident && live[&7].action_keys == ["reply"] && live[&7].expires.is_none());
+        let (next, _) = restore(&RestoredNotifications { next_id: 3, open: vec![open(7), open(12)] }, now);
+        assert_eq!(next, 13, "an open id is not handed out again");
+        // Times: what is left runs from now; a time beyond telling is none.
+        let timed = OpenNotification { expires_in: Some(Duration::from_secs(4)), critical: true, ..open(5) };
+        let endless = OpenNotification { expires_in: Some(Duration::MAX), ..open(6) };
+        let (_, live) = restore(&RestoredNotifications { next_id: 9, open: vec![timed, endless] }, now);
+        assert_eq!(live[&5].expires, Some(now + Duration::from_secs(4)));
+        assert!(live[&5].critical && live[&6].expires.is_none());
+        // What the server itself would never hold is left out.
+        let mut strange = open(8);
+        strange.action_keys = vec![String::new(), "k".repeat(MAX_ACTION_TEXT + 1), "ok".into()];
+        strange.action_keys.extend((0..40).map(|i| format!("key{i}")));
+        let (next, live) = restore(
+            &RestoredNotifications { next_id: u32::MAX, open: vec![open(0), open(RESTORED_ID_LIMIT), open(u32::MAX), strange] },
+            now,
+        );
+        assert_eq!(live.keys().copied().collect::<Vec<_>>(), [8]);
+        assert_eq!(next, 9, "an id beyond the limit is not a place to go on from");
+        assert_eq!(live[&8].action_keys.len(), SHOWN_ACTIONS);
+        assert_eq!(live[&8].action_keys[0], "ok");
+        let many: Vec<OpenNotification> = (1..=MAX_LIVE as u32 + 50).map(open).collect();
+        let (next, live) = restore(&RestoredNotifications { next_id: 2000, open: many }, now);
+        assert_eq!((next, live.len()), (2000, MAX_LIVE));
     }
 
     #[test]

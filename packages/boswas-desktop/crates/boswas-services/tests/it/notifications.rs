@@ -139,6 +139,80 @@ fn ids_count_up_and_replacing_keeps_the_id() {
 }
 
 #[test]
+fn a_restarted_server_still_answers_for_what_was_open() {
+    use boswas_services::{OpenNotification, RestoredNotifications, Services};
+    let harness = Harness::new();
+    let client = harness.session.connect();
+    let config = || only(|config| config.notifications = true);
+    // The first run: an application holds two notifications.
+    let first = harness.start(config());
+    wait_for_name(&client, NAME);
+    let kept = notify(&client, Note { summary: "kept", actions: vec!["reply", "Reply"], ..Note::default() }).unwrap();
+    let timed = notify(&client, Note { summary: "timed", timeout: 60_000, ..Note::default() }).unwrap();
+    assert_eq!((kept, timed), (1, 2));
+    shown_with_id(&harness.events, timed);
+    // The program ends: the name is free, the application is still there.
+    drop(first);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while client.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "GetNameOwner", &(NAME,)).is_ok() {
+        assert!(std::time::Instant::now() < deadline, "the name was not released");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    // The second run is given what was open: one notification as it was,
+    // one whose time ran out meanwhile.
+    let signals = Signals::listen(&client, NAME);
+    let events = Events::default();
+    let open = |id: u32, expires_in| OpenNotification { id, action_keys: vec!["reply".into()], critical: false, expires_in };
+    let restored = RestoredNotifications { next_id: 40, open: vec![open(kept, None), open(timed, Some(std::time::Duration::ZERO))] };
+    let second = Services::start_restoring(config(), harness.env(), restored, events.sink());
+    wait_for_name(&client, NAME);
+    // The overdue one expires for its application at once and stays in the
+    // centre (not withdrawn).
+    let signal = signals.next("NotificationClosed");
+    assert_eq!(signal.body().deserialize::<(u32, u32)>().unwrap(), (timed, 1));
+    assert!(!closed(&events, timed));
+    // The application updates the one it still holds: the same id.
+    assert_eq!(notify(&client, Note { summary: "kept, updated", replaces: kept, actions: vec!["reply", "Reply"], ..Note::default() }).unwrap(), kept);
+    let update = events.wait("the replacement", |events| events.iter().filter_map(shown).find(|n| n.id == kept));
+    assert!(update.replaces_existing && update.summary == "kept, updated");
+    // A new notification never gets an id of the earlier run.
+    assert_eq!(notify(&client, Note::default()).unwrap(), 40);
+    // Its action still reaches the application, and closes it.
+    second.send(Command::NotificationAction { id: kept, action: "reply".into() });
+    let signal = signals.next("ActionInvoked");
+    assert_eq!(signal.body().deserialize::<(u32, String)>().unwrap(), (kept, "reply".to_owned()));
+    let signal = signals.next("NotificationClosed");
+    assert_eq!(signal.body().deserialize::<(u32, u32)>().unwrap(), (kept, 2));
+    // What expired takes no action any more.
+    second.send(Command::NotificationAction { id: timed, action: "reply".into() });
+    client.call_method(Some(NAME), PATH, Some(NAME), "CloseNotification", &(40u32,)).unwrap();
+    let signal = signals.next("NotificationClosed");
+    assert_eq!(signal.body().deserialize::<(u32, u32)>().unwrap(), (40, 3));
+    assert!(signals.drain().is_empty());
+}
+
+#[test]
+fn the_application_can_still_close_what_a_restarted_server_took_over() {
+    use boswas_services::{OpenNotification, RestoredNotifications, Services};
+    let harness = Harness::new();
+    let client = harness.session.connect();
+    let restored = RestoredNotifications {
+        next_id: 8,
+        open: vec![OpenNotification { id: 5, action_keys: Vec::new(), critical: true, expires_in: None }],
+    };
+    let _services = Services::start_restoring(only(|config| config.notifications = true), harness.env(), restored, harness.events.sink());
+    wait_for_name(&client, NAME);
+    let signals = Signals::listen(&client, NAME);
+    client.call_method(Some(NAME), PATH, Some(NAME), "CloseNotification", &(5u32,)).unwrap();
+    assert!(closed(&harness.events, 5), "closed by its application: withdrawn from the centre");
+    let signal = signals.next("NotificationClosed");
+    assert_eq!(signal.body().deserialize::<(u32, u32)>().unwrap(), (5, 3));
+    // "Replacing" it now is a new notification with a new id.
+    assert_eq!(notify(&client, Note { replaces: 5, ..Note::default() }).unwrap(), 8);
+}
+
+#[test]
 fn the_server_describes_itself() {
     let (_harness, _services, client) = setup();
     let reply = client.call_method(Some(NAME), PATH, Some(NAME), "GetServerInformation", &()).unwrap();

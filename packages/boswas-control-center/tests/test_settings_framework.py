@@ -504,6 +504,74 @@ class SingleInstanceTest(unittest.TestCase):
             finally:
                 first.close()
 
+    @unittest.skipUnless(PYSIDE, "PySide6 is not installed")
+    def test_start_uninstall_reaches_the_window_at_the_first_and_at_a_second_start(self):
+        """`--page installed-apps --app ID` (Start's Uninstall): the first start opens its window at the
+        application; a second start hands the arguments over, and the open window is asked for it."""
+        import subprocess
+        from unittest import mock
+
+        from boswas_control_center import app
+        from boswas_control_center.ui import main_window
+        arguments = ["--page", "installed-apps", "--app", "org.kde.kate"]
+        made = []
+
+        class Window:
+            def __init__(self, backend, **options):
+                made.append(options)
+                self.runner = mock.MagicMock()
+                self.runner.running.return_value = False
+
+            def shutdown(self):
+                pass
+
+        def fake_run(app_id, factory, **options):
+            factory(options["argv"][1:])
+            return 0
+
+        fake = mock.MagicMock()
+        fake.run = fake_run
+        with mock.patch.dict(sys.modules, {"boswas_fluent": fake}), mock.patch.object(main_window, "MainWindow", Window), \
+                mock.patch.object(app, "running_as_root", return_value=False), \
+                mock.patch("boswas_control_center.backend.Backend"):
+            self.assertEqual(app.main(["boswas-control-center", *arguments]), 0)
+            self.assertEqual(app.main(["boswas-control-center", "--app", "firefox-esr.desktop"]), 0)
+            self.assertEqual(app.main(["boswas-control-center", "--page", "display"]), 0)
+        self.assertEqual(made, [
+            {"initial_page": "installed-apps", "initial_section": None, "initial_app": "org.kde.kate"},
+            {"initial_page": None, "initial_section": None, "initial_app": "firefox-esr"},
+            {"initial_page": "display", "initial_section": None, "initial_app": None}])
+        # A second process, through the toolkit's SingleInstance as run() uses it.
+        second = ("import sys\n"
+                  "sys.path[:0] = sys.argv[1].split(':')\n"
+                  "from PySide6.QtCore import QCoreApplication\n"
+                  "import boswas_fluent as fluent\n"
+                  "app = QCoreApplication([])\n"
+                  "instance = fluent.SingleInstance('com.boswas.ControlCenter', directory=sys.argv[2])\n"
+                  "sys.exit(0 if instance.start(sys.argv[3:]) is False else 3)\n")
+        paths = ":".join(str(path) for path in (fx.PACKAGE.parents[1] / "desktop" / "ui" / "qt", fx.PACKAGE))
+        with tempfile.TemporaryDirectory(prefix="cc") as tmp:
+            os.chmod(tmp, 0o700)
+            first = fluent.SingleInstance("com.boswas.ControlCenter", directory=tmp)
+            received = []
+            first.message_received.connect(received.append)
+            self.assertTrue(first.start([]))
+            try:
+                child = subprocess.Popen([sys.executable, "-B", "-c", second, paths, tmp, *arguments],
+                                         stdin=subprocess.DEVNULL)
+                self.assertTrue(fluent.testing.wait_until(lambda: child.poll() is not None, 30))
+                self.assertEqual(child.returncode, 0)
+                self.assertEqual(received, [arguments])
+                self.assertEqual(app.requested_app(received[0]), "org.kde.kate")
+                shown = []
+                window = mock.MagicMock()
+                window.show_installed_app = shown.append
+                main_window.MainWindow.handle_arguments(window, received[0])
+                self.assertEqual(shown, ["org.kde.kate"])
+                window.show_page.assert_not_called()                 # show_installed_app shows the page itself
+            finally:
+                first.close()
+
 
 if __name__ == "__main__":
     unittest.main()

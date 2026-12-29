@@ -145,7 +145,19 @@ manage their windows themselves (Files, Text Editor, Terminal).
 8. **Text grows, the rest does not.** Accessibility > Text size makes the
    type ramp up to 225 % larger: take sizes from `fluent.font(...)` and lay
    rows out with layouts, not fixed pixel heights, so that larger text has
-   room.
+   room. Where a height or a width has to be fixed and holds text, take it
+   from `fluent.grown(px)` (a height: grows by what a line of text grows)
+   or `fluent.scaled(px)` (a width: in proportion to the text size); both
+   are `px` at 100 %. One line that may not fit is `fluent.Label(text,
+   elide=True)`: it is cut with an ellipsis and says the whole text in its
+   tool tip. Check the window with `layoutcheck` ([Testing](#testing)).
+9. **F1 is help.** `FluentWindow` opens Boswas Docs, the guide to the
+   system, at the chapter about the application (`help_topic()`, by
+   default the application's ID; a chapter's `apps:` line in
+   `packages/boswas-apps/boswas_apps/docs/guide/` names the applications
+   it is the help of). A widget that needs F1 itself accepts the key and
+   keeps it. A new application gets a chapter; the guide's tests fail
+   without one.
 
 ### Adding a page
 
@@ -185,6 +197,40 @@ before anything creates a QApplication (it selects Qt's offscreen platform).
 `QTimer.singleShot(20, dialog.primary_button.click)`, or route questions
 through an attribute of your window that tests replace.
 
+**Does the layout hold?** (ADR-0102) `boswas_fluent.layoutcheck` looks at a
+shown window and returns what is wrong with it: text that does not fit its
+widget (labels, buttons, tabs, headers, and text a widget paints itself),
+siblings that overlap, controls outside the visible part of the window and
+not in a scroll area, and a window whose minimum size is larger than 1024
+by 720, the smallest screen the desktop promises. Mix `FitTests` into a
+test case to get three tests, at 100, 150 and 200 % text, each in the
+sizes, schemes and states you name:
+
+```python
+from boswas_fluent import layoutcheck
+
+class FitTest(layoutcheck.FitTests, testing.FluentTestCase):
+    fit_sizes = (layoutcheck.SMALLEST, (1100, 720))     # the smallest screen; the size the window starts at
+    fit_known = {}                                      # {finding: (text sizes, why it is left)}
+
+    def fit_window(self):
+        return self.show(NotesWindow([]), 1100, 720)
+
+    def fit_states(self, window):                       # optional
+        return {key: lambda key=key: window.navigation.set_current(key) for key in ("notes", "settings")}
+```
+
+A finding that is not in `fit_known` fails the test, and so does an entry
+of `fit_known` that is no longer found. Text that is cut on purpose is
+accepted only where the whole text is offered: in a tool tip, or by a
+widget with the dynamic property `fluentElides` (a list whose rows are
+said whole beside it); a widget that lies over its siblings on purpose has
+`fluentFloats`. `testing.set_text_scale(percent)` sets the text size
+before a window is built. Every Boswas application has such a test
+(`tests/<app>/test_fit.py`). It runs on Qt's offscreen platform with the
+fonts of the machine: it shows that the layout holds, not how a device
+draws it.
+
 ## Reference
 
 ### Theme: `tokens`, `appearance`, `theming`
@@ -196,6 +242,7 @@ through an attribute of your window that tests replace.
 | `fluent.apply(app=None, *, scheme=None, watch=True)` | Style the application: Fusion as base, palette, generated style sheet, Inter at the body size, icon theme `Boswas-Prism` / `Boswas-Prism-Light` (fallback Breeze), focus ring, round popups; then follow the desktop. Returns the manager. `FluentWindow` and `run` call it for you |
 | `fluent.manager()` | The `ThemeManager`: `scheme`, `theme`, `reduced_motion`, `always_show_scrollbars`, `glass`, `wallpaper`, `high_contrast`, `follows_desktop`, `applied`, `font_family()`, `set_scheme("dark"/"light"/None)`, `set_reduced_motion(bool/None)`, `set_glass(bool/None)`, `reload()`, signal `changed(Theme)` |
 | `fluent.font(style="body")` | QFont of a ramp step: `caption` 12, `body` 14, `body-strong`, `body-large` 16, `subtitle` 20, `title` 28, `title-large` 40 |
+| `fluent.grown(pixels, style="body")`, `fluent.scaled(pixels)` | A fixed height that holds a line of text, and a fixed width that holds text, at the desktop's text size: `pixels` at 100 % (ADR-0102) |
 | `fluent.qcolor(name)` | QColor of a colour or layer (with its opacity) |
 | `fluent.duration(name)`, `fluent.easing(name)` | `fast` 150, `normal` 200, `slow` 250 ms (0 with reduced motion); `decelerate`, `accelerate`, `standard` as QEasingCurve |
 | `fluent.repolish(widget)` | After changing a dynamic property that the style sheet looks at |
@@ -376,10 +423,10 @@ Constructor arguments after `*` are keyword-only. Every widget takes
 | `NumberBox(parent=None, *, value=0, minimum=0, maximum=100, step=1, decimals=0, suffix="")` | QDoubleSpinBox; `int_value()`; signal `valueChanged(float)` |
 | `ToggleSwitch(name="", parent=None, *, checked=False, on_text="On", off_text="Off", show_state=True)` | QAbstractButton: `isChecked()`, `setChecked()`, signal `toggled(bool)` |
 | `Button(text="", parent=None, *, icon=None, accent=False, subtle=False)` | QPushButton, a pill (NEW ERA); `set_accent(bool)`, `set_subtle(bool)` |
-| `IconButton(icon=None, tooltip="", parent=None, *, size=32, icon_size=16, checkable=False)` | QToolButton with an icon only |
+| `IconButton(icon=None, tooltip="", parent=None, *, size=32, icon_size=16, checkable=False)` | QToolButton with an icon only. A `size` under 32 is the size it has (the dynamic property `fluentSize` tells the style sheet, whose least size for a tool button is 32) |
 | `HyperlinkButton(text="", url=None, parent=None)` | Opens `url` with `open_url` when clicked |
 | `ProgressRing(parent=None, *, size=32, stroke=None, indeterminate=True)` | `set_value(0..100)`, `set_indeterminate(bool)`; spins only while visible |
-| `Label(text="", style="body", parent=None, *, tone=None, wrap=False, selectable=False)` | Plain-text QLabel in a ramp step; tones `secondary`, `muted`, `accent`, `success`, `warning`, `danger`, `info`, `on-accent`; `set_style`, `set_tone` |
+| `Label(text="", style="body", parent=None, *, tone=None, wrap=False, selectable=False, elide=False)` | Plain-text QLabel in a ramp step; tones `secondary`, `muted`, `accent`, `success`, `warning`, `danger`, `info`, `on-accent`; `set_style`, `set_tone`; `elide=True`: one line, cut with an ellipsis where it has no room, the whole text then in its tool tip (`elides()`, `is_cut()`) |
 | `IconWidget(icon=None, size=20, parent=None)` | Shows an icon; follows scheme and enabled state; `set_icon`, `set_icon_size`, `icon_size()`; `set_magnification(m)` makes the widget `m` times larger (`cell()`), `set_scale(s, settled=True)` draws the icon at `s` times its size in it |
 | `StatusIcon(kind="info", size=16, parent=None)` | `info`, `success`, `warning`, `danger`, `attention`, `neutral`, `busy`: a shape per state |
 | `Badge(text="", parent=None, *, kind="neutral", icon=None)`, `InfoBadge(value=None, parent=None, *, kind="attention")` | A word in a pill; a dot or a count |
@@ -406,6 +453,7 @@ colour names; `clear_glass_cache()`.
 | `fluent.notify(summary, body="", *, app_name=None, icon="", timeout_ms=-1, replaces_id=0, desktop_entry=None) -> int` | org.freedesktop.Notifications through `notifications` (below); returns the ID, 0 (and does nothing) without a service or when the call cannot be made with the right types. The body is sent as plain text (markup escaped); waits at most 3 s |
 | `fluent.notifications` | `Notify` and `CloseNotification` with exactly the specification's types (`susssasa{sv}i`), which a zbus or GLib service such as the shell's requires and plain QtDBus calls do not give. `proxy(bus=None, parent=None)`: the service's interface on a connection of its own (`CONNECTION`, or `bus`), typed by declaring the interface locally first; raises `NotificationError` when it cannot be typed. `notify(interface, *, app_name, summary, body="", icon="", replaces_id=0, actions=(), hints=None, timeout_ms=-1) -> int` (actions: key, label pairs, at most 16; hints: `str`, `bool`, `int` or `urgency_byte(level)`, the urgency as a D-Bus byte, `None` where this PySide cannot build one; raises `NotificationError` when nothing was shown); `close(interface, id)`. Every call waits at most `TIMEOUT_MS` (3 s); subscribe to `ActionInvoked` on `interface.connection()`. Tests: `tests/notification_service.py` is a strict stand-in service |
 | `fluent.open_url(url)`, `fluent.open_path(path)` | Through the desktop portal, else `xdg-open` with one argument. `open_url` takes `http`, `https`, `mailto` only. Return whether the request was handed over |
+| `fluent.open_help(topic="")` | Start Boswas Docs (`/usr/bin/boswas-docs`) at a chapter (`files`), a section (`files#keys`) or the chapter about an application (`com.boswas.Files`); anything else is refused. False where it is not installed. `FluentWindow` calls it for F1 (`help_topic()`, `show_help()`) |
 | `fluent.config_dir(app_id)`, `state_dir`, `cache_dir`, `data_dir`, `runtime_dir()` | The XDG directories of an application (created, mode 0700) |
 | `fluent.add_shortcut(widget, keys, slot)`, `fluent.add_shortcuts(widget, find=..., refresh=..., quit=...)` | Standard names: `new`, `open`, `save`, `save_as`, `print`, `close`, `quit`, `undo`, `redo`, `cut`, `copy`, `paste`, `select_all`, `delete`, `find`, `find_next`, `find_previous`, `replace`, `refresh`, `zoom_in`, `zoom_out`, `zoom_reset`, `back`, `forward`, `help`, `fullscreen`, `preferences`, `rename`, `properties`, `new_tab`, `next_tab`, `previous_tab` |
 

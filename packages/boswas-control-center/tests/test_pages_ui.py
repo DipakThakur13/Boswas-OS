@@ -895,6 +895,189 @@ class AppsTest(PageCase):
         self.settle(w)
         self.assertEqual(self.cmd.started[-1], [E["boswas-compat-manager"]])
 
+    # --- Start's "Uninstall": --page installed-apps --app ID ---
+    def asked_for(self, w, *arguments):
+        """Another start hands over ``arguments``; the Installed apps section once it has settled."""
+        w.handle_arguments(list(arguments))
+        self.settle(w)
+        testing.process(300)
+        self.assertEqual(w.current_page(), "installed-apps")
+        return w.page("installed-apps").section("installed-apps")
+
+    @staticmethod
+    def marked(section) -> list[str]:
+        return [section.list.row(key).title() for key in section.list.keys() if section.list.row(key).marked()]
+
+    def in_view(self, w, widget) -> bool:
+        viewport = w.page("installed-apps").scroll.viewport()
+        top = widget.mapTo(viewport, widget.rect().topLeft()).y()
+        return 0 <= top and top + widget.height() <= viewport.height()
+
+    def test_start_uninstall_goes_to_the_application_and_uninstalls_nothing(self):
+        w = self.window()
+        w.resize(1100, 520)                    # a short window: the list does not fit
+        w.show()
+        section = self.asked_for(w, "--page", "installed-apps", "--app", "org.kde.kate")
+        kate = section.list.row("debian:org.kde.kate")
+        self.assertEqual(self.marked(section), ["Kate"])                    # selected: this row and no other
+        self.assertEqual(kate.row_state(), "hover")                         # drawn as the selected row of a list
+        self.assertTrue(self.in_view(w, kate))                              # scrolled into view
+        self.assertGreater(w.page("installed-apps").scroll.verticalScrollBar().value(), 0)
+        self.assertTrue(kate.action.isVisible())                            # its Uninstall is there to press
+        self.assertEqual(kate.action.text(), "Uninstall")
+        self.assertIs(QApplication.focusWidget(), kate.action)              # and has the keyboard
+        self.assertTrue(section.notice.isHidden())
+        # Nothing was asked, nothing ran: the person decides.
+        self.assertEqual(self.questions, [])
+        self.assertEqual(self.cmd.streamed, [])
+        self.assertEqual(self.cmd.changes(), [])
+        self.answer = False
+        kate.action.click()
+        self.settle(w)
+        self.assertEqual(self.questions[-1][0], "Uninstall Kate?")
+        self.assertEqual(self.cmd.streamed, [])                             # Cancel: still nothing
+        self.answer = True
+        kate.action.click()
+        self.settle(w)
+        self.assertEqual(self.cmd.streamed, [commands.sysops_argv("apt-remove", "kate")])
+
+    def test_start_uninstall_finds_each_kind_of_application(self):
+        w = self.window()
+        w.show()
+        # A Windows application, by its menu entry: its row, with Manage (the Compatibility Manager).
+        section = self.asked_for(w, "--app", "boswas-winapp-com.example.notepad")
+        notepad = section.list.row("windows:com.example.notepad")
+        self.assertEqual(self.marked(section), ["Example Notepad"])
+        self.assertEqual(notepad.action.text(), "Manage")
+        self.assertIs(QApplication.focusWidget(), notepad.action)
+        # Asking for another one moves the mark; the id may carry ".desktop".
+        section = self.asked_for(w, "--page=installed-apps", "--app=org.kde.dolphin.desktop")
+        self.assertEqual(self.marked(section), ["Dolphin"])
+        self.assertIs(QApplication.focusWidget(), section.list.row("debian:org.kde.dolphin").action)
+        # A search and a filter that hide the application are cleared for it.
+        section.search.setText("notepad")
+        section.source.setCurrentIndex(section.source.findData("windows"))
+        section.populate()
+        self.assertNotIn("debian:org.kde.kate", section.list.keys())
+        section = self.asked_for(w, "--page", "installed-apps", "--app", "org.kde.kate")
+        self.assertEqual((section.search.text(), section.source.currentData()), ("", "all"))
+        self.assertEqual(self.marked(section), ["Kate"])
+        self.assertTrue(self.in_view(w, section.list.row("debian:org.kde.kate")))
+        # A search that still shows it stays as it is.
+        section.search.setText("kat")
+        section = self.asked_for(w, "--app", "org.kde.kate")
+        self.assertEqual(section.search.text(), "kat")
+        self.assertEqual(section.list.keys(), ["debian:org.kde.kate"])
+        self.assertEqual(self.marked(section), ["Kate"])
+        # Leaving the page lets go of the mark.
+        w.show_page("display")
+        self.settle(w)
+        w.show_page("installed-apps")
+        self.settle(w)
+        self.assertEqual(self.marked(section), [])
+        self.assertEqual(self.questions, [])
+        self.assertEqual(self.cmd.streamed, [])
+
+    def test_start_uninstall_of_what_cannot_be_uninstalled_says_so(self):
+        w = self.window()
+        w.resize(1100, 520)
+        w.show()
+        # A part of the system: its row is shown and marked, there is no Uninstall, and the page says why.
+        section = self.asked_for(w, "--page", "installed-apps", "--app", "com.boswas.ControlCenter")
+        own = section.list.row("debian:com.boswas.ControlCenter")
+        self.assertEqual(self.marked(section), ["Boswas Control Center"])
+        self.assertTrue(own.action.isHidden())
+        self.assertFalse(section.notice.isHidden())
+        self.assertEqual(section.notice.message(),
+                         "Boswas Control Center cannot be uninstalled here: a part of Boswas OS.")
+        self.assertEqual(section.notice.severity(), "info")
+        self.assertIn("A part of Boswas OS.", own.description())
+        self.assertTrue(own.state_label.isVisible())                        # and the row, where its button would be
+        self.assertEqual(own.state_label.text(), "Cannot be uninstalled")
+        self.assertIs(QApplication.focusWidget(), own)                      # the keyboard is on the row itself
+        self.assertTrue(self.in_view(w, own))
+        self.assertTrue(self.in_view(w, section.notice))                    # the message is in view with it
+        # An entry outside the package manager, at the end of the list: scrolled to, with its reason.
+        section = self.asked_for(w, "--app", "kde4-oldapp")
+        old = section.list.row("other:kde4-oldapp")
+        self.assertEqual(self.marked(section), ["Old App"])
+        self.assertTrue(self.in_view(w, old))
+        self.assertEqual(section.notice.message(),
+                         "Old App cannot be uninstalled here: installed outside the package manager.")
+        self.assertFalse(own.marked())
+        self.assertTrue(own.state_label.isHidden())                         # only the row that was asked for says so
+        self.assertEqual(own.focusPolicy(), Qt.FocusPolicy.NoFocus)         # only the marked row takes the keyboard
+        # An application that can be uninstalled: the notice goes.
+        section = self.asked_for(w, "--app", "org.kde.kate")
+        self.assertTrue(section.notice.isHidden())
+        self.assertTrue(section.list.row("debian:org.kde.kate").state_label.isHidden())
+        self.assertEqual(self.questions, [])
+        self.assertEqual(self.cmd.streamed, [])
+
+    def test_start_uninstall_of_an_unknown_application_says_so(self):
+        w = self.window()
+        w.resize(1100, 520)
+        w.show()
+        section = self.asked_for(w, "--page", "installed-apps", "--app", "org.kde.kate")
+        self.assertEqual(self.marked(section), ["Kate"])
+        # No such application (uninstalled meanwhile, or never there): said on the page, nothing marked.
+        section = self.asked_for(w, "--page", "installed-apps", "--app", "org.example.Gone")
+        self.assertEqual(self.marked(section), [])
+        self.assertFalse(section.notice.isHidden())
+        self.assertEqual(section.notice.severity(), "warning")
+        self.assertIn("No installed app has the id “org.example.Gone”", section.notice.message())
+        self.assertTrue(self.in_view(w, section.notice))
+        # A hidden entry is not an installed app of the list either.
+        section = self.asked_for(w, "--app", "hidden")
+        self.assertIn("“hidden”", section.notice.message())
+        # What is not an id at all never reaches the page: the arguments are ignored as a whole.
+        w.show_page("display")
+        self.settle(w)
+        for arguments in (["--page", "installed-apps", "--app", "../../etc/passwd"], ["--app", "a b"], ["--app"],
+                          ["--page", "display", "--app", "org.kde.kate"]):
+            w.handle_arguments(arguments)
+            self.settle(w)
+            self.assertIn(w.current_page(), ("display", "installed-apps"), arguments)
+            self.assertEqual(self.marked(section), [], arguments)
+            self.assertIsNone(section.wanted, arguments)
+        # Nor does anything else that is handed to the window or the section directly.
+        for value in ("../../etc/passwd", "a b", "", "x" * 300, "a\nb", None):
+            w.show_installed_app(value)
+            self.settle(w)
+            self.assertIsNone(section.wanted, repr(value))
+            self.assertTrue(section.notice.isHidden(), repr(value))
+        self.assertEqual(self.questions, [])
+        self.assertEqual(self.cmd.streamed, [])
+
+    def test_start_uninstall_reads_the_list_again_and_works_at_the_first_start(self):
+        # The first start of the program: the window opens at the application.
+        w = MainWindow(self.rig.backend, initial_app="org.kde.kate")
+        w.ask = self._ask
+        self.windows.append(w)
+        w.show()
+        self.settle(w)
+        testing.process(300)
+        self.assertEqual(w.current_page(), "installed-apps")
+        section = w.page("installed-apps").section("installed-apps")
+        self.assertEqual(self.marked(section), ["Kate"])
+        self.assertIs(QApplication.focusWidget(), section.list.row("debian:org.kde.kate").action)
+        self.assertEqual(w.history, [])                                     # Back leads to the category, as ever
+        # An application for another page is none: the page wins.
+        other = MainWindow(self.rig.backend, initial_page="display", initial_app="org.kde.kate")
+        self.windows.append(other)
+        self.settle(other)
+        self.assertEqual(other.current_page(), "display")
+        # An application installed after the list was read is found: the list is read again first.
+        fx.write(Path(self.tmp.name) / "usr/share/applications/org.example.New.desktop",
+                 fx.DESKTOP + "Name=New Tool\nExec=kate\n")
+        self.assertIsNone(section.list.row("other:org.example.New"))
+        section = self.asked_for(w, "--page", "installed-apps", "--app", "org.example.New")
+        self.assertEqual(self.marked(section), ["New Tool"])
+        self.assertEqual(section.notice.message(),
+                         "New Tool cannot be uninstalled here: installed outside the package manager.")
+        self.assertEqual(self.questions, [])
+        self.assertEqual(self.cmd.streamed, [])
+
     def test_optional_features(self):
         w = self.window()
         section = self.section(w, "optional-features", "optional-features")

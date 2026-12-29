@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QAbstractButton, QLabel, QPushButton, QSizePolicy,
 
 from .. import icons, paint
 from ..animation import Animation
-from ..theming import current_theme, duration, easing, font, manager, qcolor, repolish
+from ..theming import current_theme, duration, easing, font, grown, manager, qcolor, repolish
 
 TONES = ("secondary", "muted", "accent", "success", "warning", "danger", "info", "on-accent")
 
@@ -29,11 +29,16 @@ class Label(QLabel):
 
     ``style``: caption, body, body-strong, body-large, subtitle, title, title-large.
     ``tone``: None (the text colour) or secondary, muted, accent, success, warning, danger, info, on-accent.
+    ``elide``: one line that is cut with an ellipsis where it has no room, and then says the whole text in
+    its tool tip (for a title or a name that may be longer than any window: the label can be narrower
+    than its text, which a QLabel cannot, so it never makes its window wider). Not together with ``wrap``.
     """
 
     def __init__(self, text: str = "", style: str = "body", parent: QWidget | None = None, *,
-                 tone: str | None = None, wrap: bool = False, selectable: bool = False) -> None:
+                 tone: str | None = None, wrap: bool = False, selectable: bool = False, elide: bool = False) -> None:
         super().__init__(parent)
+        self._eliding = elide and not wrap
+        self._eliding_tip = False
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setText(text)
         self._style = style
@@ -51,6 +56,49 @@ class Label(QLabel):
     def set_tone(self, tone: str | None) -> None:
         self.setProperty("tone", tone or "")
         repolish(self)
+
+    # --- a label that elides ---
+    def elides(self) -> bool:
+        return self._eliding
+
+    def is_cut(self) -> bool:
+        """Whether the text is shown with an ellipsis now (an eliding label that is narrower than its text)."""
+        return self._eliding and self.fontMetrics().horizontalAdvance(self.text()) > self.contentsRect().width()
+
+    def _sync_tool_tip(self) -> None:
+        cut = self.is_cut()
+        if cut:
+            self.setToolTip(self.text())
+        elif self._eliding_tip:
+            self.setToolTip("")
+        self._eliding_tip = cut
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        if self._eliding:
+            self._sync_tool_tip()
+            self.update()
+
+    def minimumSizeHint(self) -> QSize:
+        hint = super().minimumSizeHint()
+        if self._eliding:                       # room for a letter and the ellipsis; the rest may go
+            hint.setWidth(min(hint.width(), self.fontMetrics().horizontalAdvance("M…") + 2))
+        return hint
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self._eliding:
+            self._sync_tool_tip()
+
+    def paintEvent(self, event) -> None:
+        if not self._eliding:
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        rect = self.contentsRect()
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.drawText(rect, int(self.alignment()) | int(Qt.TextFlag.TextSingleLine),
+                         self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, rect.width()))
 
 
 class IconWidget(QWidget):
@@ -211,6 +259,8 @@ class IconButton(QToolButton):
         super().__init__(parent)
         self.setIcon(to_icon(icon))
         self.setIconSize(QSize(icon_size, icon_size))
+        if size < 32:
+            self.setProperty("fluentSize", size)       # the style sheet's rule for a small button (qss.py)
         self.setFixedSize(size, size)
         self.setAutoRaise(True)
         self.setCheckable(checkable)
@@ -596,7 +646,8 @@ class InfoBadge(QWidget):
         text = self.text()
         if not text:
             return QSize(8, 8)
-        return QSize(max(16, QFontMetrics(self.font()).horizontalAdvance(text) + 8), 16)
+        metrics = QFontMetrics(self.font())
+        return QSize(max(16, metrics.horizontalAdvance(text) + 8), max(16, metrics.height()))
 
     def minimumSizeHint(self) -> QSize:
         return self.sizeHint()
@@ -644,7 +695,7 @@ class TagChip(QAbstractButton):
             width += 20
         if self._closable:
             width += self._CLOSE
-        return QSize(width, self._HEIGHT)
+        return QSize(width, grown(self._HEIGHT))
 
     def minimumSizeHint(self) -> QSize:
         return self.sizeHint()

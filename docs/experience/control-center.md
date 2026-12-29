@@ -86,7 +86,11 @@ the Start button and Super+X (`installed-apps`, `power`, `about`,
 `network`), the menus of the clock (`date-time`, `notifications`), of
 the network, volume and battery button (`network`, `sound`, `power`) and
 of the keyboard layout (`region`, `keyboard`), Uninstall in Start's
-menus (`installed-apps`), Change a password on the Ctrl+Alt+Del screen
+menus (`--page installed-apps --app ID`, ADR-0102: the page opens with
+that application's row in view and marked, and uninstalls nothing by
+itself; ID is the application's desktop file id, checked on both sides
+and only ever compared with the ids of the listed applications), Change
+a password on the Ctrl+Alt+Del screen
 (`--page users --section your-account`), and Super+U, which the
 compositor handles (`--page accessibility`). Tests check that every key
 the shell passes exists in the catalogue.

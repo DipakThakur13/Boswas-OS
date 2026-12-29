@@ -100,9 +100,9 @@ screenshot tool; the portal path is not tested).
 | Component | Status |
 |-----------|--------|
 | Taskbar | **Implemented**: at the bottom edge of every output, with Start, Task View and the pinned and running applications as one centred group (indicators, context menus, window previews), the tray with its overflow and menus, the keyboard layout, network, sound and battery state, and the clock. Its settings (ADR-0049): the group at the left, automatic hiding, the Task View button, seconds in the clock, notification badges; the widgets button with the weather (ADR-0059). Open: other edges |
-| Start and search | **Implemented**: search over applications, settings pages and commands; one scrolling page as in the 2025 Windows 11 Start, with the pinned applications, recommendations (recently added and most used) and all applications by category, as a grid or as a list with a letter index, sized to the screen (ADR-0053); the user menu and the power menu, folders next to it; three layouts (ADR-0049). Open: recent files, search in files |
+| Start and search | **Implemented**: search over applications, settings pages and commands; one scrolling page as in the 2025 Windows 11 Start, with the pinned applications, recommendations (recently added and most used) and all applications by category, as a grid or as a list with a letter index, sized to the screen (ADR-0053); the user menu and the power menu, folders next to it; three layouts (ADR-0049); Uninstall goes straight to the application in Settings (ADR-0102). Open: recent files, search in files |
 | Quick settings | **Implemented** (ADR-0035): Wi-Fi with the list of networks, Bluetooth with the list of devices, airplane mode, night light, power mode, do not disturb, media controls, brightness and volume with the choice of output. **Not run against the real services.** Open: enterprise Wi-Fi, Bluetooth devices that need a PIN |
-| Notification centre and calendar | **Implemented** (ADR-0035): the shell is the notification service; toasts with actions and progress, a centre grouped by application, a month calendar, do not disturb, with a daily schedule, banners off per application and the time a toast stays (ADR-0049). Notifications are kept in memory only. Open: notifications on the lock screen (left out by design) |
+| Notification centre and calendar | **Implemented** (ADR-0035): the shell is the notification service; toasts with actions and progress, a centre grouped by application, a month calendar, do not disturb, with a daily schedule, banners off per application and the time a toast stays (ADR-0049). Notifications are kept in memory only; the centre and the ids applications hold survive a restart of the shell (ADR-0102). Open: notifications on the lock screen (left out by design) |
 | On-screen displays | **Implemented** for the volume and brightness keys. Open: keyboard layout (the taskbar shows it) |
 | Desktop and wallpaper | **Implemented**: wallpaper (built-in background or a preset's picture) and desktop icons on the primary output, with their menus, the Trash, the clipboard and drops from other programs (ADR-0060). Open: icons on other outputs, dragging icons into other programs |
 | Widgets, clipboard history, emoji | **Implemented** (ADR-0058, ADR-0059): the widgets board (Super+W) from the applications' own files, without online feeds; the clipboard history (Super+V) with pinned items; the emoji and symbols panel (Super+.). Run on the headless compositor only |
@@ -113,7 +113,7 @@ screenshot tool; the portal path is not tested).
 | Icons | **Implemented**: Boswas Prism and Boswas Prism Light, 300 designs in 535 files (ADR-0031), including every icon name the system applications, Settings and the Compatibility Manager ask for |
 | Pointer | **Implemented**: Boswas-Cursors, Boswas's own XCursor theme, the default of the compositor, the login screen and every program (ADR-0043). Not yet seen on hardware |
 | Boot screen | **Implemented**: `boswas-bootsplash` (ADR-0029), in the Boswas UI look since ADR-0038, drawn from vectors with motion since ADR-0050. Booted in a virtual machine from the packages (ADR-0044), with the picture before ADR-0050; **not on the image, an encrypted disk or hardware** |
-| System applications | **Implemented, not run on the desktop** (`boswas-apps`, ADR-0040): Files, Terminal, Text Editor, Calculator, Photos, Document Viewer, Archive Manager, Media Player, Camera, Clock, Calendar, Task Manager and a reminders service replace KDE's applications in the image. Open: what each leaves out (ADR-0040). LibreOffice, Thunderbird, CUPS and a Scanner application are on the image since ADR-0067 |
+| System applications | **Implemented, not run on the desktop** (`boswas-apps`, ADR-0040): Files, Terminal, Text Editor, Calculator, Photos, Document Viewer, Archive Manager, Media Player, Camera, Clock, Calendar, Task Manager and a reminders service replace KDE's applications in the image. Open: what each leaves out (ADR-0040; Terminal has panes and Text Editor syntax highlighting since ADR-0102). LibreOffice, Thunderbird, CUPS and a Scanner application are on the image since ADR-0067. Boswas Docs, the guide to the system, is one of them since ADR-0102, opened with F1 from every Boswas application |
 | Settings | **Implemented against stand-ins** (ADR-0041, ADR-0049): Control Center laid out like Windows 11's Settings, in eleven categories with search and the deep links of earlier versions; native sections for network (VPN and adapters included), Bluetooth, printers, cameras, sound, power, display, night light, mouse, touchpad, keyboard, notifications, multitasking, personalization (accent colour, taskbar, Start, fonts), storage cleanup, troubleshooters, advanced start-up, installed apps, optional features, app permissions, update history, lock and screen timeouts, date and time, region, default and start-up applications, user accounts, accessibility; the clipboard history, desktop icons, wired IP and DNS settings, ejecting USB drives (ADR-0058 to ADR-0061). Round 8 added work and school accounts, 802.1X and VPNs typed in, printers and scanners, security keys, web apps, contrast themes and Narrator (ADR-0065 to ADR-0068). Open: proxy editing, drawing tablets, an automatic suspend time, pausing updates |
 
 ### Done since the first version of the native desktop
@@ -152,6 +152,7 @@ booted system.
 | The fixes of the internal security review of ADR-0065 to ADR-0069 (AT-SPI and secrets, 802.1X, the keyboard monitor's caller, renewal, the discovery firewall, direct Wine, and fifteen low findings) | ADR-0065 to ADR-0069 |
 | Device encryption like BitLocker: TPM unlock, recovery keys with escrow, Secure Boot required by policy | ADR-0070 |
 | Sharp X11 applications on scaled monitors, monitors on a second graphics device, NVIDIA's kernel mode setting, Switch user, a shortcut editor | ADR-0071 |
+| The guide on the device (Boswas Docs, F1), panes in Terminal, syntax highlighting in Text Editor, the notification centre across a restart of the shell, Uninstall from Start to the application, `boswas diagnostics`, a check of layouts under large text and on the smallest screen, pictures of the headless desktop | ADR-0102 |
 
 ### Planned work on the native desktop
 
@@ -198,8 +199,9 @@ In rough order of what a user misses first:
 9. **Materials**: live blur in the Qt applications through the protocol
    the compositor offers since ADR-0063, and live blur measured on a real
    GPU.
-10. **Session integration**: fingerprint unlock where policy allows,
-    notifications that survive a restart of the shell; user switching
+10. **Session integration**: fingerprint unlock where policy allows
+    (notifications survive a restart of the shell since ADR-0102); user
+    switching
     exists since ADR-0071 and has not run on real virtual terminals.
     Device encryption (ADR-0070): a PIN with the TPM, FIDO2 and network
     unlock, resealing after firmware and kernel updates by itself (then

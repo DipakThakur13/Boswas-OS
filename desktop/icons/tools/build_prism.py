@@ -1376,6 +1376,20 @@ def g_book():
              FS("M172 44V104L183 94L194 104V44Z", paint_of("sun", "body", (172, 44, 194, 104)), 4)])
 
 
+def g_docs():
+    """Open book on an azure cover: lines of text on the left page, an azure question mark on the right."""
+    cover = ("M22 70Q22 60 32 60H224Q234 60 234 70V206Q234 216 224 216H152Q138 216 128 226Q118 216 104 216H32"
+             "Q22 216 22 206Z")
+    left = "M128 76Q98 52 36 54V196Q98 194 128 214Z"
+    right = "M128 76Q158 52 220 54V196Q158 194 128 214Z"
+    text = "".join(line((52, y), (110, y + 6)) for y in (88, 116, 144, 172))
+    hook = transform("M98 100Q98 66 128 66Q158 66 158 98Q158 116 142 126Q128 134 128 154", 0.62, 96.6, 46)
+    ink = paint_of("azure", "body", (146, 84, 206, 176))
+    return ([shadow(128, 222, 106, 9)] + obj(cover, "azure", "body", 10) + obj(left, "paper", "body", 8) +
+            [part(right, "paper", "deep", (128, 52, 220, 214)), S(text, family("slate")["light"], 7, 0.8),
+             S(hook, ink, 15), F(circle(176, 164, 9.5), ink)])
+
+
 def g_archive():
     """Cardboard box with a lighter lid and a metal zip running down its front."""
     body = rr(34, 92, 188, 132, 16)
@@ -1842,6 +1856,7 @@ APP_ICONS = [
     ("boswas-launcher", "Boswas Launcher", g_launcher, ("boswas-shell",), "azure"),
     ("boswas-lock", "Lock Screen", g_lock, (), "iris"),
     ("boswas-scanner", "Scanner", g_scanner, (), "metal"),
+    ("boswas-docs", "Boswas Docs", g_docs, (), "azure"),
     ("boswas-web-app", "Web App", g_web_app, (), "azure"),
 ]
 

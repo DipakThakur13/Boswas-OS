@@ -39,7 +39,9 @@ class Page(QWidget):
         self.scroll = QScrollArea(self)
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # Sideways only when it must: a row that the window has no room for (a small screen, large text)
+        # can be scrolled to; with the scroll bar off its end was cut and its buttons out of reach.
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         holder = QWidget(self.scroll)
         self.content = QWidget(holder)
         self.content.setMaximumWidth(CONTENT_MAX_WIDTH)

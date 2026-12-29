@@ -3,7 +3,8 @@
 When the editor closes it writes ``session.json`` into its state directory
 and the next start opens the same tabs again, unsaved text included, as
 Notepad does. A tab of a saved, unchanged file is remembered by its path
-alone and read from disk again. Unsaved text is kept in the session file
+alone and read from disk again. The language chosen for a tab is kept
+with it. Unsaved text is kept in the session file
 itself, up to 4 MiB per tab and 16 MiB in all; the editor asks about a tab
 that is larger than that instead of keeping it silently incomplete.
 
@@ -18,7 +19,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import codec
+from . import codec, syntax
 from .settings import valid_path, write_atomically
 
 FILE_NAME = "session.json"
@@ -37,6 +38,7 @@ class TabState:
     line_ending: str = codec.LF
     cursor: int = 0
     title: str = ""                       # of an untitled tab
+    language: str = ""                    # the language chosen for the tab ("": as the file tells)
 
     def has_text(self) -> bool:
         return self.text is not None
@@ -61,7 +63,8 @@ def dump(tabs: list[TabState], current: int = 0) -> bytes:
         if not keep:
             continue
         records.append({"path": tab.path, "text": tab.text, "encoding": tab.encoding,
-                        "line_ending": tab.line_ending, "cursor": tab.cursor, "title": tab.title})
+                        "line_ending": tab.line_ending, "cursor": tab.cursor, "title": tab.title,
+                        "language": tab.language})
     return json.dumps({"version": VERSION, "current": current, "tabs": records}, ensure_ascii=False).encode("utf-8")
 
 
@@ -95,12 +98,14 @@ def parse(data: bytes) -> tuple[list[TabState], int]:
         cursor = record.get("cursor")
         title = record.get("title")
         encoding = record.get("encoding")
+        language = record.get("language")
         tabs.append(TabState(
             path=path, text=text,
             encoding=codec.by_key(encoding).key if isinstance(encoding, str) else codec.UTF8.key,
             line_ending=line_ending if line_ending in codec.LINE_ENDINGS else codec.LF,
             cursor=cursor if isinstance(cursor, int) and not isinstance(cursor, bool) and cursor >= 0 else 0,
-            title=title if isinstance(title, str) and len(title) <= 200 and title.isprintable() else ""))
+            title=title if isinstance(title, str) and len(title) <= 200 and title.isprintable() else "",
+            language=language if isinstance(language, str) and syntax.is_choice(language) else ""))
     current = raw.get("current")
     if isinstance(current, bool) or not isinstance(current, int) or not 0 <= current < len(tabs):
         current = 0

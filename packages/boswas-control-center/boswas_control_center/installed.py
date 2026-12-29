@@ -16,6 +16,11 @@ an AppImage by deleting its file and menu entry (userfiles), a Windows
 application in the Compatibility Manager. Flatpak applications installed for
 every user, packages of Boswas OS and entries of unknown origin are listed
 without Uninstall, with the reason.
+
+Each row knows the desktop entries that start its application (App.entries),
+so that the row of one application can be found by its desktop file id
+(find): Start's "Uninstall" names the application that way
+(boswas-control-center --page installed-apps --app ID).
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ from dataclasses import dataclass
 
 from . import commands
 from . import viewmodel as vm
+from .webapps import ENTRY_PREFIX as WEBAPP_PREFIX
 
 DEBIAN, FLATPAK, APPIMAGE, WINDOWS, OTHER = "debian", "flatpak", "appimage", "windows", "other"
 SOURCE_LABELS = {DEBIAN: "Debian package", FLATPAK: "Flatpak", APPIMAGE: "AppImage", WINDOWS: "Windows application",
@@ -51,6 +57,7 @@ class App:
     windows_id: str = ""
     removable: bool = False
     why_not: str = ""        # why there is no Uninstall
+    entries: tuple[str, ...] = ()   # the desktop file ids (without ".desktop") that start it
 
     @property
     def detail(self) -> str:
@@ -91,33 +98,40 @@ def assemble(entries, owners: dict[str, str], status: dict, flatpak_apps, appima
     found: dict[str, App] = {}
     user_flatpaks = {a.app_id for a in flatpak_apps if a.installation == "user"}
     images = {a.ident: a for a in appimages}
+    launchers: dict[str, list[str]] = {}      # Windows application id: the menu entries that start it
     for entry in entries:
         if entry.winapp_id:
+            launchers.setdefault(entry.winapp_id, []).append(entry.desktop_id)
             continue                          # listed from the session service below
         path = entry.path
+        named = (entry.desktop_id,)
         if FLATPAK_EXPORTS in path:
             installation = "user" if home and path.startswith(home + os.sep) else "system"
             if entry.desktop_id in user_flatpaks:
                 installation = "user"
             app = App(f"flatpak:{entry.desktop_id}", entry.name, FLATPAK, entry.icon, flatpak_id=entry.desktop_id,
                       installation=installation, removable=installation == "user",
-                      why_not="" if installation == "user" else "Installed for all users by your administrator.")
+                      why_not="" if installation == "user" else "Installed for all users by your administrator.",
+                      entries=named)
         elif entry.desktop_id.startswith(APPIMAGE_PREFIX) and entry.desktop_id[len(APPIMAGE_PREFIX):] in images:
             ident = entry.desktop_id[len(APPIMAGE_PREFIX):]
             image = images[ident]
             app = App(f"appimage:{ident}", entry.name, APPIMAGE, entry.icon, size=image.size or None,
-                      appimage_id=ident, removable=True)
+                      appimage_id=ident, removable=True, entries=named)
         elif path in owners:
             package = owners[path]
             state = status.get(package, ("", "", None))
             ours = package.startswith("boswas-")
             app = App(f"debian:{entry.desktop_id}", entry.name, DEBIAN, entry.icon, package=package,
                       version=state[1], size=state[2], removable=not ours,
-                      why_not="A part of Boswas OS." if ours else "")
+                      why_not="A part of Boswas OS." if ours else "", entries=named)
         else:
-            where = "Added in your home folder." if home and path.startswith(home + os.sep) else \
-                "Installed outside the package manager."
-            app = App(f"other:{entry.desktop_id}", entry.name, OTHER, entry.icon, why_not=where)
+            in_home = bool(home and path.startswith(home + os.sep))
+            if in_home and entry.desktop_id.startswith(WEBAPP_PREFIX):
+                where = "A web app, uninstalled in Apps > Web apps."
+            else:
+                where = "Added in your home folder." if in_home else "Installed outside the package manager."
+            app = App(f"other:{entry.desktop_id}", entry.name, OTHER, entry.icon, why_not=where, entries=named)
         found.setdefault(app.key, app)
     for item in windows_apps or []:
         if not isinstance(item, dict):
@@ -128,8 +142,26 @@ def assemble(entries, owners: dict[str, str], status: dict, flatpak_apps, appima
         found[f"windows:{app_id}"] = App(f"windows:{app_id}", vm.one_line(item.get("name"), 120) or app_id, WINDOWS,
                                          "application-x-ms-dos-executable", version=vm.one_line(item.get("version"),
                                                                                                 40),
-                                         windows_id=app_id, removable=True)
+                                         windows_id=app_id, removable=True,
+                                         entries=tuple(launchers.get(app_id, ())))
     return list(found.values())
+
+
+def find(apps: list[App], desktop_id: object) -> App | None:
+    """The row of the application that the desktop entry ``desktop_id`` (without ".desktop") starts, else None.
+
+    ``desktop_id`` is what another program named (Start's "Uninstall"): it is only compared, and anything that
+    is not a desktop file id finds nothing.
+    """
+    if not vm.valid_desktop_id(desktop_id):
+        return None
+    return next((app for app in apps if desktop_id in app.entries), None)
+
+
+def not_removable_text(app: App) -> str:
+    """What the page says when an application was asked for that has no Uninstall: its name and the row's reason."""
+    reason = app.why_not or "It is not known how it was installed."
+    return f"{app.name} cannot be uninstalled here: {reason[:1].lower()}{reason[1:]}"
 
 
 def view(apps: list[App], query: str = "", source: str = "all", order: str = "name") -> list[App]:

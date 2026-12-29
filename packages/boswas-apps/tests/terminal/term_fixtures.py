@@ -99,8 +99,8 @@ class WindowCase(testing.FluentTestCase):
         self.assertNotIn(window, self.application.windows)
 
     def play(self, window, text, index=None):
-        """Output for a tab (the current one), drawn."""
-        pane = window.current_pane() if index is None else window.tabs[index]
+        """Output for the current pane of a tab (of the current one), drawn."""
+        pane = window.current_pane() if index is None else window.tabs[index].current_pane()
         pane.session.play(text)
         testing.process()
         pane.view.flush()

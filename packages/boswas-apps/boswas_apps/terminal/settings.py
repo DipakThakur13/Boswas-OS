@@ -59,9 +59,10 @@ class Settings:
     default_profile: str = ""
     copy_on_select: bool = False
     paste_warning: bool = True        # ask before pasting text of several lines
+    large_paste_warning: bool = True  # ask before pasting a lot of text (more than keys.LARGE_PASTE characters)
     clipboard_write: bool = False     # programs may put text on the clipboard (OSC 52)
     ctrl_c_copies: bool = True        # Ctrl+C copies when text is selected
-    confirm_close: bool = True        # ask before closing a tab in which a program is running
+    confirm_close: bool = True        # ask before closing a tab or a pane in which a program is running
 
     def profile(self, key: str | None) -> Profile:
         """The profile with this ID, else the default profile."""
@@ -173,6 +174,7 @@ def from_data(data: object) -> Settings:
         profiles=profiles, default_profile=default_profile,
         copy_on_select=_flag(data.get("copy_on_select"), base.copy_on_select),
         paste_warning=_flag(data.get("paste_warning"), base.paste_warning),
+        large_paste_warning=_flag(data.get("large_paste_warning"), base.large_paste_warning),
         clipboard_write=_flag(data.get("clipboard_write"), base.clipboard_write),
         ctrl_c_copies=_flag(data.get("ctrl_c_copies"), base.ctrl_c_copies),
         confirm_close=_flag(data.get("confirm_close"), base.confirm_close),

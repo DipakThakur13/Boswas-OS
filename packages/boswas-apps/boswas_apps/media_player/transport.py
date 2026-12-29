@@ -152,7 +152,7 @@ class NowPlayingBar(QWidget):
         self.rate = fluent.Button("1×", self, subtle=True)
         self.rate.setToolTip("Playback speed")
         self.rate.setAccessibleName("Playback speed")
-        self.rate.setFixedWidth(56)
+        self.rate.setFixedWidth(fluent.scaled(56))            # "1.25×" at any text size
         self.mute = fluent.IconButton("audio-volume-high-symbolic", "Mute (M)", self, size=36)
         self.volume = QSlider(Qt.Orientation.Horizontal, self)
         self.volume.setRange(0, 100)

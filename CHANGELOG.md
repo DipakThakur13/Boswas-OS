@@ -506,6 +506,46 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **Boswas Docs, and what the GUI maturity review of 2026-12-29 found that
+  code can close**
+  ([ADR-0102](docs/architecture/decisions.md#adr-0102-after-the-gui-maturity-review-of-2026-12-29-a-guide-on-the-device-the-gaps-that-code-can-close-and-two-kinds-of-evidence-the-review-missed);
+  where each of the review's 33 subsystems stands:
+  [docs/reports/2026-12-29-gui-maturity.md](docs/reports/2026-12-29-gui-maturity.md)).
+  Nothing of this has run on a device or in an image.
+  - **Boswas Docs** (`boswas-docs`): the guide to the system as an
+    application. 34 chapters on the desktop, each application, Settings,
+    software, security and privacy, troubleshooting and what Boswas OS
+    does not do yet; search over the whole guide; links that open the
+    page of Settings or the application they name, and nothing else. No
+    network, nothing kept. **F1** in every Boswas application opens the
+    chapter about it. `boswas-docs --print TOPIC` prints a chapter on a
+    console. Pinned in Start for a new account.
+  - **Terminal: panes.** Alt+Shift+Plus and Alt+Shift+Minus split a tab to
+    the right and downwards, each pane with its own shell; Alt with an
+    arrow key goes from pane to pane, Alt+Shift with one resizes,
+    Ctrl+Shift+W closes the pane. A paste of more than about 5,000
+    characters asks first.
+  - **Text Editor: syntax highlighting** for twenty languages, chosen from
+    the file's name or by hand in the status bar, in the theme's colours;
+    it never changes the text.
+  - **Notifications survive a restart of the shell**: the centre shows
+    what it held, nothing pops up again, and the ids applications hold
+    stay theirs. Kept in memory only, gone at sign-out.
+  - **Uninstall in Start goes straight to the application** in Settings >
+    Apps > Installed apps (`boswas-control-center --page installed-apps
+    --app ID`); nothing is removed until its Uninstall is pressed there.
+  - **`boswas diagnostics`**: a report for whoever helps with a problem,
+    shown before it is saved, with credentials, your name and the device's
+    name taken out. Nothing is sent.
+  - **Large text no longer cuts controls.** A check for layouts
+    (`boswas_fluent.layoutcheck`) now runs on the toolkit, every page of
+    Settings, the Compatibility Manager and the applications at 100, 150
+    and 200 % text on the smallest screen; controls, rows, the navigation
+    pane, tables and titles grow with the text, and a small icon button
+    is the size it was given (Files' status bar was cut at the normal
+    size). What is left is listed in the report.
+  - **Pictures of the real desktop without a display**:
+    `tests/desktop/screens.py`.
 - **Boswas AI, an assistant in the terminal** ([ADR-0099](docs/architecture/decisions.md#adr-0099-boswas-ai-an-assistant-in-the-terminal-boswas-ai-chat)):
   `boswas ai chat` talks to a language model that runs on this computer
   (the one `boswas ai serve` serves, ADR-0094), and `boswas ai ask
@@ -1855,10 +1895,10 @@ Verification status of the native desktop
 - **Input methods** *(native desktop)*: the compositor supports one, none
   is in the image.
 - **The system applications** *(native desktop)* do less than what they
-  replace: among other things there is no syntax highlighting in the Text
-  Editor, the Document Viewer reads PDF only (office documents go to
-  LibreOffice) and cannot annotate, Photos
-  loses XMP and IPTC data on save, the Terminal has no split panes. None
+  replace: among other things the Document Viewer reads PDF only (office
+  documents go to LibreOffice) and cannot annotate, and Photos
+  loses XMP and IPTC data on save (syntax highlighting in the Text Editor
+  and split panes in the Terminal exist since ADR-0102). None
   has run on the desktop yet, and the Camera has run against a stand-in
   only. The list is in ADR-0040 and in the verification document.
 - **Displays** *(native desktop)*: no HDR (reported only); monitors on a

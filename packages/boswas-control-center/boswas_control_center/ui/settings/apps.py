@@ -9,7 +9,12 @@ Page "installed-apps":
                      administrator password, progress), the user's Flatpak
                      application -> `flatpak uninstall --user`, AppImage ->
                      its file and menu entry (userfiles), Windows
-                     application -> the Compatibility Manager
+                     application -> the Compatibility Manager.
+                     show_app(desktop file id) brings one application's row
+                     into view, marked, with the keyboard on its Uninstall
+                     (Start's "Uninstall": --page installed-apps --app ID);
+                     it uninstalls nothing, and says so on the page when the
+                     application is not listed or cannot be uninstalled
 Page "optional-features":
   Optional features  the features of boswas_control_center.features and
                      Firefox in the languages generated on this device, as
@@ -23,11 +28,14 @@ page shows their progress.
 from __future__ import annotations
 
 import boswas_fluent as fluent
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from ... import commands, features, installed, jobs, probes, software, timedate, userfiles
 from ...catalog import COMPAT_MANAGER
 from ...errors import Failed
+from ...viewmodel import valid_desktop_id
 from ..jobs import JobPanel
 from . import context
 from .system import READ_TIMEOUT, FilesSection, tool_failure
@@ -89,6 +97,43 @@ class _JobSection(FilesSection):
         self.reload()
 
 
+class AppRow(fluent.SettingsCard):
+    """A row of Installed apps.
+
+    The application that was asked for by its id (Start's "Uninstall") is marked the way a list marks its
+    selected item: the grey layer of a row under the pointer, and the accent pill at the leading edge. A marked
+    row can hold the keyboard focus, so that a row without a usable Uninstall is still where the keyboard is;
+    where its Uninstall would be, such a row says that it cannot be uninstalled (``state_label``).
+    """
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__("", "", None, None, parent)
+        self._marked = False
+        self.state_label = fluent.Label("Cannot be uninstalled", "caption", self, tone="secondary")
+        self.add_control(self.state_label)
+        self.state_label.hide()
+
+    def marked(self) -> bool:
+        return self._marked
+
+    def set_marked(self, on: bool) -> None:
+        if self._marked == bool(on):
+            return
+        self._marked = bool(on)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus if self._marked else Qt.FocusPolicy.NoFocus)
+        self.update()
+
+    def row_state(self) -> str:
+        state = super().row_state()
+        return "hover" if self._marked and state == "rest" else state
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self._marked:
+            pill = QRectF(3, self.height() / 2 - 12, 3, 24)
+            fluent.paint.rounded_rect(QPainter(self), pill, 1.5, "accent")
+
+
 class InstalledAppsSection(_JobSection):
     page = "installed-apps"
     title = "Installed apps"
@@ -126,6 +171,9 @@ class InstalledAppsSection(_JobSection):
         self.order.activated.connect(lambda _i: self.populate())
         self.apps: list[installed.App] = []
         self.windows_apps: list | None = None
+        self.wanted: str | None = None      # the desktop file id that was asked for (show_app), while it counts
+        self.marked: str | None = None      # the key of its row
+        self._reveal = False                # it has yet to be brought into view and given the keyboard
 
     def activate(self) -> None:
         super().activate()
@@ -137,6 +185,8 @@ class InstalledAppsSection(_JobSection):
 
     def deactivate(self) -> None:
         super().deactivate()
+        self.wanted = self.marked = None
+        self._reveal = False
         window = window_of(self)
         if window is not None:
             try:
@@ -184,6 +234,7 @@ class InstalledAppsSection(_JobSection):
         self.apps = apps
         self.show_notice("")
         self.populate()
+        self._show_wanted()
 
     def populate(self) -> None:
         shown = installed.view(self.apps, self.search.text(), self.source.currentData(), self.order.currentData())
@@ -191,14 +242,99 @@ class InstalledAppsSection(_JobSection):
         self.list.sync(list(by_key), self._row, lambda key, row: self._update(row, by_key[key]))
         self.count.setText(f"{len(shown)} app{'s' if len(shown) != 1 else ''} found")
 
-    def _row(self, key: str) -> fluent.SettingsCard:
-        card = fluent.SettingsCard("", "", None, None, self.list)
+    # --- one application, asked for by its desktop file id ---
+    def show_app(self, desktop_id: str) -> None:
+        """Bring the row of the application that this desktop entry starts into view, marked, with the keyboard
+        on its Uninstall.
+
+        Nothing is uninstalled: that still takes the button and its question. The list is read again first (the
+        application may have been installed after it was last read); an application that is not listed, or has
+        no Uninstall, is named in the section's notice. It counts until the page is left, another application is
+        asked for, or the person presses a row's button.
+        """
+        if not valid_desktop_id(desktop_id):
+            return                            # not an id: nothing to look for, and nothing to show of it
+        self.wanted, self.marked, self._reveal = desktop_id, None, True
+        if self.active and not self.loading:
+            self.reload()                     # while a change runs, the reload after it shows the application
+
+    def _show_wanted(self) -> None:
+        """After every reading: mark the application that was asked for, or say why that cannot be done."""
+        if self.wanted is None:
+            return
+        app = installed.find(self.apps, self.wanted)
+        if app is None:
+            window = window_of(self)
+            if self._again or (window is not None and window.store.get("windows_apps") is None):
+                return                        # a newer reading is on its way (the Windows applications): it decides
+            if self.marked is not None:
+                self.marked = None
+                self.populate()
+            self.show_notice(f"No installed app has the id “{self.wanted}”. It may have been uninstalled already, "
+                             "or it is not an application this page lists. Nothing was changed.", "warning")
+            if self._reveal:
+                self._reveal = False
+                self._settled(lambda: self._into_view(self.notice))
+            return
+        reveal = self._reveal or self.marked != app.key
+        self.marked, self._reveal = app.key, False
+        if reveal and app.key not in self.list.keys():   # hidden by the search or the filter: show every app
+            blocked = self.search.blockSignals(True)
+            self.search.clear()
+            self.search.blockSignals(blocked)
+            self.source.setCurrentIndex(0)
+        self.populate()
+        if not app.removable:
+            self.show_notice(installed.not_removable_text(app), "info")
+        row = self.list.row(app.key)
+        if not reveal or row is None:
+            return
+        key = app.key
+
+        def into_view() -> None:
+            row = self.list.row(key)
+            if row is not None and self.marked == key:
+                if not self.notice.isHidden():
+                    self._into_view(self.notice)      # with the row, where both fit; the row comes first
+                self._into_view(row)
+
+        # The keyboard goes to the row's Uninstall, or to the row when it has none that can be pressed. A row
+        # that was just made is shown by its layout only later, and a widget not shown yet cannot be given
+        # the focus of a window that is not active yet (a window that has just come forward).
+        row.show()
+        usable = not row.action.isHidden() and row.action.isEnabled()
+        (row.action if usable else row).setFocus(Qt.FocusReason.OtherFocusReason)
+        self._settled(into_view)
+
+    def _into_view(self, widget: QWidget) -> None:
+        area = self.parentWidget()
+        while area is not None and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        if area is not None:
+            area.ensureWidgetVisible(widget, 0, 24)
+
+    def _settled(self, show) -> None:
+        """Run ``show`` now and again once the layout has settled (rows have just been made or removed)."""
+        def run() -> None:
+            try:
+                if self.active:
+                    show()
+            except RuntimeError:              # the page was closed in between
+                pass
+
+        run()
+        QTimer.singleShot(0, self, run)
+        QTimer.singleShot(250, self, run)
+
+    def _row(self, key: str) -> AppRow:
+        card = AppRow(self.list)
         card.action = fluent.Button("Uninstall", card)
         card.action.clicked.connect(lambda _c=False, k=key: self.uninstall(k))
         card.set_control(card.action)
         return card
 
-    def _update(self, card: fluent.SettingsCard, app: installed.App) -> None:
+    def _update(self, card: AppRow, app: installed.App) -> None:
+        card.set_marked(app.key == self.marked)
         card.set_title(app.name)
         card.set_description(app.detail + (f" · {app.why_not}" if app.why_not else ""))
         card.set_icon(fluent.icon(app.icon, SOURCE_ICONS[app.source]) if app.icon and "/" not in app.icon
@@ -207,6 +343,7 @@ class InstalledAppsSection(_JobSection):
         card.action.setText("Manage" if windows else "Uninstall")
         card.action.setAccessibleName(f"{'Manage' if windows else 'Uninstall'} {app.name}")
         card.action.setVisible(app.removable)
+        card.state_label.setVisible(card.marked() and not app.removable)
         reason = self.job_reason() if app.source == installed.DEBIAN else ""
         card.action.setEnabled(not self.busy and not reason)
         card.action.setToolTip(reason or ("Opens the Compatibility Manager" if windows else ""))
@@ -224,6 +361,7 @@ class InstalledAppsSection(_JobSection):
         window = window_of(self)
         if app is None or not app.removable:
             return
+        self.wanted = None                    # the person has taken over: what was asked for is no question any more
         if app.source == installed.WINDOWS:
             if window is not None:
                 window.open_program(COMPAT_MANAGER)

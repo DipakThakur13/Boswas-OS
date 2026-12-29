@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Boswas Docs
+GenericName=Help
+Comment=How to use Boswas OS: the desktop, the applications and Settings
+Exec=boswas-docs %u
+Icon=boswas-docs
+Terminal=false
+StartupNotify=true
+StartupWMClass=com.boswas.Docs
+Categories=Utility;Documentation;Qt;
+Keywords=help;guide;manual;documentation;docs;how to;tutorial;support;shortcuts;

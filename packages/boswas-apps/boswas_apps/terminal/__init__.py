@@ -16,9 +16,10 @@ Qt modules:
   boxdraw    box drawing and block characters drawn as shapes
   tabstrip   the row of tabs
   findbar    search in the scrollback
-  pane       one tab: view, search bar, messages
+  pane       one terminal: view, search bar, messages, its child process
+  tab        one tab: a terminal, or several in panes (a tree of splitters)
   settings_page  the settings tab
-  window     the window: tabs, shortcuts, menus
+  window     the window: tabs, panes, shortcuts, menus
   app        windows of one process, single instance
 """
 

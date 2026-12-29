@@ -36,6 +36,7 @@ class SettingsFile(unittest.TestCase):
         self.assertEqual((profile.font_size, profile.scrollback, profile.scheme, profile.command), (11.0, 10000, "prism", ""))
         self.assertFalse(settings.clipboard_write)
         self.assertTrue(settings.paste_warning)
+        self.assertTrue(settings.large_paste_warning)
 
     def test_round_trip(self):
         settings = settings_module.defaults()
@@ -45,6 +46,7 @@ class SettingsFile(unittest.TestCase):
         settings.default_profile = "p2"
         settings.copy_on_select = True
         settings.clipboard_write = True
+        settings.large_paste_warning = False
         settings_module.save(self.path, settings)
         loaded, error = settings_module.load(self.path)
         self.assertIsNone(error)
@@ -64,7 +66,7 @@ class SettingsFile(unittest.TestCase):
 
     def test_hostile_values_fall_back(self):
         data = {"default_profile": "missing", "copy_on_select": "yes", "clipboard_write": 1, "paste_warning": None,
-                "unknown": {"x": 1},
+                "large_paste_warning": 0, "unknown": {"x": 1},
                 "profiles": [
                     {"id": "../../etc", "name": "a\x1b[31mb\n" + "x" * 500, "command": 7, "directory": ["/"],
                      "font_family": "F" * 1000, "font_size": 1e9, "scheme": "nope", "cursor_shape": "star",
@@ -84,6 +86,7 @@ class SettingsFile(unittest.TestCase):
         self.assertNotEqual(third.id, "ok")
         self.assertEqual(settings.default_profile, first.id)
         self.assertEqual((settings.copy_on_select, settings.clipboard_write, settings.paste_warning), (False, False, True))
+        self.assertTrue(settings.large_paste_warning)
 
     def test_profile_count_is_capped(self):
         data = {"profiles": [{"id": f"p{i}", "name": f"P{i}"} for i in range(500)]}

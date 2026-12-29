@@ -8,13 +8,15 @@ from PySide6.QtWidgets import QComboBox, QFontComboBox, QHBoxLayout, QScrollArea
 import boswas_fluent as fluent
 
 from .. import codec, fileio
+from . import highlighter
 
 FONT_SIZES = (8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72)
 THEME_LABELS = (("system", "Use system setting"), ("light", "Light"), ("dark", "Dark"))
 TOGGLES = (
     ("word_wrap", "Word wrap", "Fit the text to the width of the window"),
     ("line_numbers", "Line numbers", "Show the number of each line beside the text"),
-    ("status_bar", "Status bar", "Show position, size, zoom, line ending and encoding below the text"),
+    ("syntax_highlighting", "Syntax highlighting", "Colour programs and configuration files by their language"),
+    ("status_bar", "Status bar", "Show position, size, zoom, line ending, encoding and language below the text"),
 )
 EDITING_TOGGLES = (
     ("auto_indent", "Automatic indentation", "A new line starts as far in as the line before it"),
@@ -64,7 +66,7 @@ class SettingsPage(QWidget):
                                                  expanded=True)
         family = QFontComboBox(content)
         family.setEditable(False)
-        family.setMaximumWidth(260)
+        family.setMaximumWidth(fluent.scaled(260))        # room for a name such as DejaVu Sans Mono at any text size
         family.currentFontChanged.connect(lambda font: self._set("font_family", font.family()))
         self.controls["font_family"] = family
         self.font_card.add_row("Family", "", family)
@@ -106,7 +108,8 @@ class SettingsPage(QWidget):
         layout.addSpacing(12)
         note = fluent.Label(
             f"Files larger than {fileio.describe_size(fileio.LARGE_FILE)} are opened after a question; files "
-            f"larger than {fileio.describe_size(fileio.MAX_FILE)} are not opened.", "caption", content,
+            f"larger than {fileio.describe_size(fileio.MAX_FILE)} are not opened. Texts of more than "
+            f"{highlighter.MAX_CHARACTERS:,} characters are not highlighted.", "caption", content,
             tone="secondary", wrap=True)
         layout.addWidget(note)
         layout.addStretch(1)

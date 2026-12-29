@@ -34,6 +34,7 @@ class _Tab:
     background: QColor | None = None
     foreground: QColor | None = None
     icon: str = ""
+    panes: int = 1                   # terminals in the tab: with several, Ctrl+Shift+W closes one, not the tab
 
 
 class TabStrip(QWidget):
@@ -122,6 +123,11 @@ class TabStrip(QWidget):
             self._tabs[index].background = background
             self._tabs[index].foreground = foreground
             self.update()
+
+    def set_panes(self, index: int, count: int) -> None:
+        """How many panes the tab has (its close button names the key that closes the tab only for one)."""
+        if 0 <= index < len(self._tabs):
+            self._tabs[index].panes = count
 
     def move_tab(self, source: int, target: int) -> None:
         if source == target or not (0 <= source < len(self._tabs) and 0 <= target < len(self._tabs)):
@@ -361,7 +367,8 @@ class TabStrip(QWidget):
             index = self.tab_at(event.pos())
             if index >= 0:
                 on_close = self._shows_close(index) and self.close_rect(index).contains(event.pos())
-                text = "Close tab (Ctrl+Shift+W)" if on_close else self._tabs[index].title
+                close = "Close tab (Ctrl+Shift+W)" if self._tabs[index].panes < 2 else "Close tab"
+                text = close if on_close else self._tabs[index].title
                 QToolTip.showText(event.globalPos(), text, self)
             else:
                 QToolTip.hideText()

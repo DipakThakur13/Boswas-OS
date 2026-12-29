@@ -193,6 +193,63 @@ click away.
   </tr>
 </table>
 
+## 📖 Boswas Docs: the guide on the device
+
+How to use every part of the system, as an app of its own: 34 chapters on the desktop, each
+application, Settings, software, security and privacy, and troubleshooting, with one chapter that
+says plainly what Boswas OS does not do yet. Search covers the whole guide. A link opens the page
+of Settings or the app it names. **F1 in any Boswas app opens the chapter about that app.** It
+needs no network and keeps nothing of what you read; `boswas-docs --print files` prints a chapter
+on a console.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/docs-home.png" alt="Boswas Docs: every chapter by group"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/docs-search.png" alt="Boswas Docs: a search over the whole guide"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · Boswas Docs: the chapters, by group</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Search finds the section and shows a line of it</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/docs-article-light.png" alt="Boswas Docs: a chapter in the light theme"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/start-docs-pinned.png" alt="Start with Boswas Docs pinned"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · A chapter, its sections beside it, in the light theme</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Pinned in Start for a new account</sub></td>
+  </tr>
+</table>
+
+## 🧰 Tools that got better
+
+Terminal splits a tab into panes, each with its own shell (Alt+Shift+Plus and Alt+Shift+Minus).
+Text Editor colours code in twenty languages. Uninstall in Start goes straight to the app in
+Settings. The notification centre keeps what it held when the desktop shell restarts.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/terminal-panes.png" alt="Terminal with three panes"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/text-editor-highlighting.png" alt="Text Editor colouring a Python file"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · Terminal: three panes in one tab</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Text Editor: a Python file</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/settings-installed-app.png" alt="Settings at one application, as Start's Uninstall opens it"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/notification-centre-and-calendar.png" alt="The notification centre and the calendar"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · Start's Uninstall opens Settings at that app; nothing is removed until you confirm</sub></td>
+    <td><sub><b>3.0~alpha1</b> · The notification centre and the calendar</sub></td>
+  </tr>
+</table>
+
+<sub>These eight pictures were taken with <code>tests/desktop/screens.py</code>: the real compositor,
+shell and apps of this tree on the compositor's headless back end, without a graphics chip and
+without system services. They show the layout and the drawing, not a device.</sub>
+
 ## 🧩 Windows and Android apps
 
 **Windows programs** (64-bit and 32-bit) run under Wine 10, each in its own sandbox with its own
@@ -305,8 +362,11 @@ Every decision, from the base to the last fix, is recorded in
 **Works today:** the image builds from Debian 13's own mirrors. It has started in QEMU with
 Secure Boot and a TPM, and installed there encrypted. Its Live USB has run on a Dell G15 5520
 with Secure Boot on. The desktop, the apps and Settings pass thousands of automated tests: the
-compositor 248, the shell 305, the boot screen 202, Control Center 870, the Qt toolkit 194, the
-apps 2,298 (the Document Viewer's need Qt PDF, missing where these ran), and others.
+compositor 249, the shell 331, the boot screen 202, Control Center 891, the Qt toolkit 236, the
+apps 2,497 (the Document Viewer's need Qt PDF, missing where these ran), and others. Since the
+GUI maturity review of 29 December 2026 the apps and Settings are also checked for layouts that
+hold on the smallest screen and at 200 % text
+([where each of its 33 subsystems stands](docs/reports/2026-12-29-gui-maturity.md)).
 
 **Still open:**
 

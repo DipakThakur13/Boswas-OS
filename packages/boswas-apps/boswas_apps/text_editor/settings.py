@@ -29,6 +29,7 @@ DEFAULTS: dict[str, object] = {
     "word_wrap": True,
     "status_bar": True,
     "line_numbers": False,
+    "syntax_highlighting": True,
     "auto_indent": True,
     "tab_width": 8,
     "spaces_for_tabs": False,

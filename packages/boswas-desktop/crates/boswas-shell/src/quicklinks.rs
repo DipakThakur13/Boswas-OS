@@ -6,7 +6,10 @@
 //!
 //! An entry is offered only when what it opens is installed. Settings
 //! pages open with `boswas-control-center --page KEY`; every key used here
-//! is one of Control Center's (a test reads its catalogue).
+//! is one of Control Center's (a test reads its catalogue). An
+//! application's Uninstall opens Installed apps at that application:
+//! `--page installed-apps --app ID`, its desktop file id. Control Center
+//! shows its row and uninstalls nothing by itself.
 
 use std::path::{Path, PathBuf};
 
@@ -59,6 +62,32 @@ pub enum ShellCmd {
 /// An entry that opens a page of Settings.
 fn page(label: &str, icon: &str, key: &str) -> Item {
     Item::new(label, icon, Cmd::Spawn(settings_command(key)))
+}
+
+/// The longest desktop file id Control Center takes as `--app`.
+const APP_ID_MAX: usize = 201;
+
+/// Whether Control Center takes `id` as its `--app` argument: a desktop
+/// file id of letters, digits, `.`, `_`, `+` and `-` that begins with a
+/// letter, a digit or `_` (so never something that reads as an option),
+/// within [`APP_ID_MAX`] characters. The same rule as Control Center's
+/// `valid_desktop_id` (a test compares the two).
+pub fn app_argument(id: &str) -> bool {
+    let mut chars = id.chars();
+    chars.next().is_some_and(|first| first.is_ascii_alphanumeric() || first == '_')
+        && id.len() <= APP_ID_MAX
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
+}
+
+/// What "Uninstall" in an application's menu runs: Settings > Apps >
+/// Installed apps, at the application with the desktop file id `id`. An id
+/// Control Center would not take is not passed on: the page opens as it is.
+pub fn uninstall_command(id: &str) -> Vec<String> {
+    let mut argv = settings_command(pages::INSTALLED_APPS);
+    if app_argument(id) {
+        argv.extend(["--app".to_owned(), id.to_owned()]);
+    }
+    argv
 }
 
 /// Start's quick-link menu (Super+X), in Windows' order. `exists` says
@@ -156,9 +185,10 @@ pub fn layout_menu(exists: &dyn Fn(&str) -> bool) -> Vec<Item> {
     vec![page("Language and region", "", pages::REGION), page("Keyboard settings", "", pages::KEYBOARD)]
 }
 
-/// What an application's menu in Start adds after pinning: the folder of
-/// its desktop entry in Files, and where it is uninstalled.
-pub fn app_extras(exists: &dyn Fn(&str) -> bool, entry: Option<&Path>) -> Vec<Item> {
+/// What the menu of the application with the desktop file id `id` adds in
+/// Start after pinning: the folder of its desktop entry in Files, and
+/// Uninstall, which opens Installed apps at that application.
+pub fn app_extras(exists: &dyn Fn(&str) -> bool, id: &str, entry: Option<&Path>) -> Vec<Item> {
     let mut items = Vec::new();
     if let Some(entry) = entry {
         let cmd = if exists(FILES) {
@@ -174,7 +204,7 @@ pub fn app_extras(exists: &dyn Fn(&str) -> bool, entry: Option<&Path>) -> Vec<It
         }
     }
     if exists(SETTINGS) {
-        items.push(page("Uninstall", "edit-delete-symbolic", pages::INSTALLED_APPS));
+        items.push(Item::new("Uninstall", "edit-delete-symbolic", Cmd::Spawn(uninstall_command(id))));
     }
     items
 }
@@ -330,13 +360,45 @@ mod tests {
     #[test]
     fn an_application_in_start_can_be_found_in_files_and_uninstalled() {
         let entry = Path::new("/usr/share/applications/firefox-esr.desktop");
-        let items = app_extras(&|_: &str| true, Some(entry));
+        let items = app_extras(&|_: &str| true, "firefox-esr", Some(entry));
         assert_eq!(labels(&items), ["Open file location", "Uninstall"]);
         assert_eq!(items[0].cmd, Cmd::Spawn(vec!["boswas-files".into(), "--select".into(), entry.to_string_lossy().into_owned()]));
-        assert_eq!(items[1].cmd, Cmd::Spawn(settings_command("installed-apps")));
-        let without_files = app_extras(&|p: &str| p != FILES, Some(entry));
+        // Uninstall goes straight to the application in Installed apps.
+        let argv: Vec<String> = ["boswas-control-center", "--page", "installed-apps", "--app", "firefox-esr"].map(String::from).into();
+        assert_eq!(items[1].cmd, Cmd::Spawn(argv));
+        let without_files = app_extras(&|p: &str| p != FILES, "firefox-esr", Some(entry));
         assert_eq!(without_files[0].cmd, Cmd::Shell(ShellCmd::OpenFolder("/usr/share/applications".into())));
-        assert!(app_extras(&|_: &str| false, None).is_empty());
+        assert!(app_extras(&|_: &str| false, "firefox-esr", None).is_empty());
+    }
+
+    #[test]
+    fn uninstall_names_the_application_only_by_an_id_control_center_takes() {
+        for id in ["firefox-esr", "org.kde.kate", "com.boswas.WebApp.outlook", "boswas-winapp-com.example.notepad", "kde4-oldapp", "_x", "gtk+demo", "9menu", &"a".repeat(201)] {
+            assert!(app_argument(id), "{id}");
+            assert_eq!(uninstall_command(id), ["boswas-control-center", "--page", "installed-apps", "--app", id], "{id}");
+        }
+        // Anything else is not handed on: the page opens without it, as it
+        // did before. Above all nothing that reads as an option, a path or
+        // more than one word.
+        for id in ["", "-x", "--page", "--app=x", ".hidden", "+x", "a b", "a/b", "../etc/passwd", "a;b", "a\nb", "a\0b", "caf\u{e9}", "a$(id)", "a=b", &"a".repeat(202)] {
+            assert!(!app_argument(id), "{id:?}");
+            assert_eq!(uninstall_command(id), settings_command("installed-apps"), "{id:?}");
+        }
+    }
+
+    /// Control Center's side of `--app`: its option, and the rule for a
+    /// desktop file id that [`app_argument`] repeats.
+    #[test]
+    fn control_center_takes_the_application_the_shell_names() {
+        let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../boswas-control-center/boswas_control_center");
+        let app = std::fs::read_to_string(package.join("app.py")).expect("Control Center's entry point is in the repository");
+        assert!(app.contains("parser.add_argument(\"--app\", type=application_id"), "Control Center has no --app option");
+        assert!(app.contains("APP_PAGE = \"installed-apps\""), "--app belongs to the page the shell opens");
+        let rules = std::fs::read_to_string(package.join("viewmodel.py")).unwrap();
+        assert!(
+            rules.contains(r#"_DESKTOP_ID_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._+-]{0,200}$")"#),
+            "Control Center's rule for a desktop file id changed: app_argument has to follow it"
+        );
     }
 
     /// The page keys of Control Center, read from its catalogue

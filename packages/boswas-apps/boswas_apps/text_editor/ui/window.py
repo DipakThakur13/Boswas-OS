@@ -109,6 +109,7 @@ class EditorWindow(fluent.FluentWindow):
         self.status.line_ending_chosen.connect(self.set_line_ending)
         self.status.encoding_chosen.connect(self.set_encoding)
         self.status.reopen_chosen.connect(self.reopen_with_encoding)
+        self.status.language_chosen.connect(self.set_language)
         self.load_progress.connect(self._load_progress)
         self.apply_settings()
 
@@ -168,6 +169,8 @@ class EditorWindow(fluent.FluentWindow):
         a["zoom_reset"] = self._action("Restore default zoom", lambda: self.step_zoom(0), "Ctrl+0")
         a["status_bar"] = self._action("Status bar", lambda: self._toggle_setting("status_bar"), checkable=True)
         a["word_wrap"] = self._action("Word wrap", lambda: self._toggle_setting("word_wrap"), checkable=True)
+        a["syntax_highlighting"] = self._action("Syntax highlighting",
+                                                lambda: self._toggle_setting("syntax_highlighting"), checkable=True)
         a["next_tab"] = self._action("Next tab", lambda: self.step_tab(1), "Ctrl+Tab")
         a["previous_tab"] = self._action("Previous tab", lambda: self.step_tab(-1), "Ctrl+Shift+Tab")
         for extra, slot in (("Ctrl+=", lambda: self.step_zoom(1)), ("Ctrl+PgDown", lambda: self.step_tab(1)),
@@ -201,7 +204,7 @@ class EditorWindow(fluent.FluentWindow):
         view_menu = self.menu_bar.addMenu("&View")
         zoom_menu = view_menu.addMenu("Zoom")
         zoom_menu.addActions([a["zoom_in"], a["zoom_out"], a["zoom_reset"]])
-        view_menu.addActions([a["status_bar"], a["word_wrap"]])
+        view_menu.addActions([a["status_bar"], a["word_wrap"], a["syntax_highlighting"]])
         self.file_menu, self.edit_menu, self.view_menu = file_menu, edit_menu, view_menu
 
     def _sync_edit_actions(self) -> None:
@@ -275,7 +278,9 @@ class EditorWindow(fluent.FluentWindow):
         tab.line_ending = str(self.settings["default_line_ending"])
         tab.area.apply_settings(self.settings)
         tab.area.set_zoom(self.zoom)
+        tab.set_highlighting(bool(self.settings["syntax_highlighting"]))
         tab.title_changed.connect(lambda t=tab: self._tab_changed(t))
+        tab.language_changed.connect(lambda t=tab: t is self.current_tab() and self._sync_status())
         tab.area.cursorPositionChanged.connect(lambda t=tab: t is self.current_tab() and self._sync_status())
         tab.area.selectionChanged.connect(lambda t=tab: t is self.current_tab() and self._sync_status())
         tab.area.textChanged.connect(lambda t=tab: self._text_changed(t))
@@ -344,6 +349,8 @@ class EditorWindow(fluent.FluentWindow):
         self.status.set_zoom(self.zoom)
         self.status.set_file_state(tab.line_ending, tab.encoding, enabled=not tab.loading,
                                    can_reopen=bool(tab.path) and not tab.is_modified() and not tab.loading)
+        self.status.set_language(tab.language, tab.language_choice, too_large=tab.too_large(),
+                                 enabled=not tab.loading)
 
     def _text_changed(self, tab: EditorTab) -> None:
         if tab is self.current_tab():
@@ -360,9 +367,10 @@ class EditorWindow(fluent.FluentWindow):
         for tab in self.all_tabs():
             tab.area.apply_settings(settings)
             tab.area.set_zoom(self.zoom)
+            tab.set_highlighting(bool(settings["syntax_highlighting"]))
         self.status.setVisible(bool(settings["status_bar"]))
-        self.actions_by_name["status_bar"].setChecked(bool(settings["status_bar"]))
-        self.actions_by_name["word_wrap"].setChecked(bool(settings["word_wrap"]))
+        for key in ("status_bar", "word_wrap", "syntax_highlighting"):
+            self.actions_by_name[key].setChecked(bool(settings[key]))
         theme = settings["theme"]
         manager = fluent.manager()
         wanted = None if theme == "system" else theme
@@ -512,6 +520,7 @@ class EditorWindow(fluent.FluentWindow):
         if tab is None:
             current = self.current_tab()
             tab = current if current is not None and current.is_pristine() else self.new_tab()
+            tab.language_choice = ""           # a language chosen for the empty tab is not meant for this file
         tab.path = path
         tab.missing_on_disk = False
         tab.info.hide()
@@ -576,6 +585,7 @@ class EditorWindow(fluent.FluentWindow):
     def _new_file_tab(self, path: str) -> EditorTab:
         current = self.current_tab()
         tab = current if current is not None and current.is_pristine() else self.new_tab()
+        tab.language_choice = ""
         tab.path = path
         tab.missing_on_disk = True
         tab.show_message("info", f"{os.path.basename(path)} does not exist yet. It is created when you save.")
@@ -695,6 +705,15 @@ class EditorWindow(fluent.FluentWindow):
             tab.area.document().setModified(True)
             self._tab_changed(tab)
 
+    def set_language(self, choice: str) -> None:
+        """Colour the current tab as the language with the key ``choice``; ``syntax.PLAIN``: as plain text; "":
+        as its file tells. The file is not changed by this, so the tab is not marked; the session keeps it."""
+        tab = self.current_tab()
+        if tab is not None and choice != tab.language_choice:
+            tab.choose_language(choice)
+            self._sync_status()
+            self._session_timer.start()
+
     # --- closing ---
     def _remove_tab(self, tab: EditorTab) -> None:
         index = self.index_of(tab)
@@ -765,7 +784,8 @@ class EditorWindow(fluent.FluentWindow):
             if tab.loading:
                 if tab.path:
                     pairs.append((tab, session.TabState(path=tab.path, encoding=tab.encoding.key,
-                                                        line_ending=tab.line_ending), True))
+                                                        line_ending=tab.line_ending,
+                                                        language=tab.language_choice), True))
                 continue
             if not tab.path and not tab.is_modified():
                 continue                       # an empty untitled tab is not worth remembering
@@ -777,7 +797,8 @@ class EditorWindow(fluent.FluentWindow):
                 total += size
             state = session.TabState(path=tab.path, text=tab.text() if unsaved and keep else None,
                                      encoding=tab.encoding.key, line_ending=tab.line_ending,
-                                     cursor=tab.area.textCursor().position(), title=tab.untitled)
+                                     cursor=tab.area.textCursor().position(), title=tab.untitled,
+                                     language=tab.language_choice)
             pairs.append((tab, state, keep or not unsaved))
         return pairs
 
@@ -846,11 +867,14 @@ class EditorWindow(fluent.FluentWindow):
                 tab = self.open_file(state.path, cursor=state.cursor, quiet=True)
                 if tab is None:
                     missing.append(os.path.basename(state.path))
+                else:
+                    tab.choose_language(state.language)
                 opened.append(tab)
                 continue
             current_tab = self.current_tab()
             tab = current_tab if current_tab is not None and current_tab.is_pristine() else self.new_tab()
             tab.path = state.path
+            tab.language_choice = state.language
             if state.title and not state.path:
                 tab.untitled = state.title
             tab.encoding = codec.by_key(state.encoding)
@@ -906,6 +930,8 @@ class EditorWindow(fluent.FluentWindow):
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and hasattr(self, "watcher"):
             self._changes_timer.start()
             self.context.window_activated(self)
+            for tab in self.all_tabs():
+                tab.highlighter.follow_theme()
 
     # --- editing ---
     def _edit(self, method: str) -> None:

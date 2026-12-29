@@ -262,7 +262,7 @@ class CalendarWindow(fluent.FluentWindow):
         self.next_button = fluent.IconButton("go-next-symbolic", "Next (Alt+Right)", main)
         self.previous_button.clicked.connect(lambda: self.step(-1))
         self.next_button.clicked.connect(lambda: self.step(1))
-        self.title_label = fluent.Label("", "subtitle", main)
+        self.title_label = fluent.Label("", "subtitle", main, elide=True)     # "Tuesday, 17 November 2026"
         self.search = fluent.SearchBox(main, placeholder="Search events")
         self.search.setMinimumWidth(110)
         self.search.setMaximumWidth(210)

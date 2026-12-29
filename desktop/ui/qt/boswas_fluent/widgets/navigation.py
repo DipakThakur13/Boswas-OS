@@ -23,9 +23,15 @@ BADGE_ROLE = Qt.ItemDataRole.UserRole + 2
 ITEM, ACTION, SECTION, SEPARATOR = "item", "action", "section", "separator"
 
 ROW_HEIGHT = 40          # 36 px item and 2 px above and below
+_WIDEST_PANE = 1.5       # the pane grows for its longest label at larger text, up to this many times its width
 _INSET = 4               # between the pane edge and an item
 _ICON_X = 16             # so the icon is centred in the 48 px compact pane
 _TEXT_X = 48
+
+
+def row_height() -> int:
+    """The height of an item of the pane: ``ROW_HEIGHT``, more when Accessibility > Text size needs it."""
+    return max(ROW_HEIGHT, QFontMetrics(font("body")).height() + 12)
 
 
 class NavigationDelegate(QStyledItemDelegate):
@@ -41,13 +47,37 @@ class NavigationDelegate(QStyledItemDelegate):
             return QSize(option.rect.width(), 9)
         if kind == SECTION and self._view.compact:
             return QSize(option.rect.width(), 9)
-        return QSize(option.rect.width(), ROW_HEIGHT)
+        return QSize(option.rect.width(), row_height())
+
+    @staticmethod
+    def _badge_size(badge) -> QSize:
+        """The pill of a badge: as high as its text needs (16 px at the normal text size)."""
+        metrics = QFontMetrics(font("caption"))
+        return QSize(max(16, metrics.horizontalAdvance(str(badge)) + 8), max(16, metrics.height()))
+
+    def label_rect(self, rect: QRectF, index: QModelIndex) -> QRectF:
+        """Where the label of an item is painted in the open pane: beside the icon, before the badge."""
+        right = _INSET + 8
+        badge = index.data(BADGE_ROLE)
+        if badge:
+            right += self._badge_size(badge).width() + 8
+        return QRectF(rect.left() + _TEXT_X, rect.top(), rect.width() - _TEXT_X - right, rect.height())
+
+    def tool_tip(self, rect: QRectF, index: QModelIndex, text_font=None) -> str:
+        """What the tool tip of an item says: its tool tip; its label in the compact pane, where no label is
+        shown; and its label before its tool tip where the label is cut for want of room."""
+        label = index.data(Qt.ItemDataRole.DisplayRole) or ""
+        tip = index.data(Qt.ItemDataRole.ToolTipRole) or ""
+        if self._view.compact:
+            return label or tip
+        metrics = QFontMetrics(text_font if text_font is not None else font("body"))
+        if label and metrics.horizontalAdvance(label) > self.label_rect(rect, index).width():
+            return f"{label}\n{tip}" if tip else label
+        return tip
 
     def helpEvent(self, event, view, option, index: QModelIndex) -> bool:
         if event.type() == QEvent.Type.ToolTip and index.isValid() and index.data(KIND_ROLE) in (ITEM, ACTION):
-            text = index.data(Qt.ItemDataRole.ToolTipRole) or ""
-            if self._view.compact:
-                text = index.data(Qt.ItemDataRole.DisplayRole) or text
+            text = self.tool_tip(QRectF(option.rect), index, option.font)
             if text:
                 QToolTip.showText(event.globalPos(), text, view)
                 return True
@@ -87,18 +117,16 @@ class NavigationDelegate(QStyledItemDelegate):
                            size, size)
             qicon.paint(painter, target, Qt.AlignmentFlag.AlignCenter, mode)
         if not self._view.compact:
-            right = _INSET + 8
             badge = index.data(BADGE_ROLE)
             if badge:
-                label = font("caption")
-                width = max(16, QFontMetrics(label).horizontalAdvance(str(badge)) + 8)
-                pill = QRectF(rect.right() - right - width, rect.center().y() - 8, width, 16)
-                paint.rounded_rect(painter, pill, 8, "accent" if enabled else "accent-disabled")
-                paint.elided(painter, pill, str(badge), label, "on-accent" if enabled else "text-disabled",
-                             Qt.AlignmentFlag.AlignCenter)
-                right += width + 8
-            paint.elided(painter, QRectF(rect.left() + _TEXT_X, rect.top(), rect.width() - _TEXT_X - right,
-                                         rect.height()), text, option.font, "text" if enabled else "text-disabled")
+                size = self._badge_size(badge)
+                pill = QRectF(rect.right() - _INSET - 8 - size.width(), rect.center().y() - size.height() / 2,
+                              size.width(), size.height())
+                paint.rounded_rect(painter, pill, size.height() / 2, "accent" if enabled else "accent-disabled")
+                paint.elided(painter, pill, str(badge), font("caption"),
+                             "on-accent" if enabled else "text-disabled", Qt.AlignmentFlag.AlignCenter)
+            paint.elided(painter, self.label_rect(rect, index), text, option.font,
+                         "text" if enabled else "text-disabled")
         painter.restore()
 
 
@@ -124,6 +152,9 @@ class NavigationList(QListWidget):
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setUniformItemSizes(False)
         self.setSpacing(0)
+        # A label that the pane has no room for is cut with an ellipsis, and the tool tip of its item
+        # says it whole (NavigationDelegate.tool_tip): what boswas_fluent.layoutcheck accepts as deliberate.
+        self.setProperty("fluentElides", True)
         self.currentRowChanged.connect(self._current_changed)
 
     def selectable(self, row: int) -> bool:
@@ -154,7 +185,7 @@ class NavigationList(QListWidget):
         total = 0
         for row in range(self.count()):
             if not self.item(row).isHidden():
-                total += self.sizeHintForRow(row) if self.sizeHintForRow(row) > 0 else ROW_HEIGHT
+                total += self.sizeHintForRow(row) if self.sizeHintForRow(row) > 0 else row_height()
         return total
 
     def focusInEvent(self, event) -> None:
@@ -413,7 +444,9 @@ class NavigationView(QWidget):
         self.header_layout = QHBoxLayout(self.header)
         self.header_layout.setContentsMargins(32, 20, 32, 12)
         self.header_layout.setSpacing(8)
-        self.title_label = Label("", "title", self.header)
+        # A title longer than the header (large text, a narrow window) is cut with an ellipsis and whole
+        # in its tool tip: a QLabel cannot be narrower than its text, and made the window that wide.
+        self.title_label = Label("", "title", self.header, elide=True)
         self.title_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.header_layout.addWidget(self.title_label, 1)
         self.header.setVisible(header)
@@ -495,12 +528,14 @@ class NavigationView(QWidget):
         target.addItem(item)
         target.blockSignals(blocked)
         self._sync_footer()
+        if not self._compact and self._width_animation is None and current_theme().text_scale > 100:
+            self.pane.setFixedWidth(self._open_width())
 
     def _sync_footer(self) -> None:
         rows = self.footer_list.count()
         self.footer_list.setVisible(rows > 0)
         if rows:
-            height = sum(9 if self.footer_list.item(row).data(KIND_ROLE) == SEPARATOR else ROW_HEIGHT
+            height = sum(9 if self.footer_list.item(row).data(KIND_ROLE) == SEPARATOR else row_height()
                          for row in range(rows) if not self.footer_list.item(row).isHidden())
             self.footer_list.setFixedHeight(height)
 
@@ -764,13 +799,30 @@ class NavigationView(QWidget):
     def set_pane_width(self, width: int) -> None:
         self._pane_width = width
         if not self._compact:
-            self.pane.setFixedWidth(width)
+            self.pane.setFixedWidth(self._open_width())
+
+    def _open_width(self) -> int:
+        """The width of the open pane: ``pane_width``; with Accessibility > Text size above 100 %, as much
+        as its longest label needs, up to ``_WIDEST_PANE`` times that (a label that is longer still is cut,
+        and its tool tip says it whole)."""
+        if current_theme().text_scale <= 100:
+            return self._pane_width
+        body, strong = QFontMetrics(font("body")), QFontMetrics(font("body-strong"))
+        widest = 0
+        for entry in self._entries.values():
+            if entry.kind in (ITEM, ACTION) and entry.visible:
+                widest = max(widest, _TEXT_X + body.horizontalAdvance(entry.title) + _INSET + 8)
+            elif entry.kind == SECTION:
+                widest = max(widest, _ICON_X + strong.horizontalAdvance(entry.title) + _INSET * 2)
+        return max(self._pane_width, min(widest + 2, round(self._pane_width * _WIDEST_PANE)))
 
     def _sync_compact(self) -> None:
         if self._forced_compact is not None:
             compact = self._forced_compact
         else:
-            compact = self.width() < self._compact_below
+            # Larger text needs more room: the width under which the pane shows icons only grows with
+            # Accessibility > Text size, so that the page keeps as many letters per line as it had.
+            compact = self.width() < self._compact_below * current_theme().text_scale / 100
         if compact == self._compact:
             return
         self._compact = compact
@@ -783,7 +835,7 @@ class NavigationView(QWidget):
             self._pane_header_widget.setVisible(not compact)
         # Two 40 px buttons do not fit side by side in the 48 px pane.
         self._buttons.setDirection(QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight)
-        target = self.COMPACT_WIDTH if compact else self._pane_width
+        target = self.COMPACT_WIDTH if compact else self._open_width()
         if self._width_animation is not None:
             self._width_animation.stop()
             self._width_animation = None

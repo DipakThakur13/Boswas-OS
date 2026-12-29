@@ -26,7 +26,10 @@ current page, Ctrl+F searches the applications, Ctrl+Q quits.
 still lead to the place their settings moved to, and ``--section`` is
 looked for there too (catalog.section_homes). A second start of the program
 does not open a second window: the toolkit hands its arguments to
-handle_arguments(), which shows the place they name.
+handle_arguments(), which shows the place they name. ``--app ID`` (with
+``--page installed-apps``) names one application by its desktop file id:
+show_installed_app() opens Apps > Installed apps with its row in view and
+marked, and uninstalls nothing.
 """
 
 from __future__ import annotations
@@ -36,7 +39,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 
 from .. import catalog
-from ..app import requested_page
+from ..app import APP_PAGE, requested_app, requested_page
 from ..errors import user_message
 from . import bridgeclient, settings
 from .android_page import AndroidPage
@@ -96,7 +99,8 @@ class Header(QWidget):
 
 class MainWindow(fluent.FluentWindow):
     def __init__(self, backend, *, runner: Runner | None = None, initial_page: str | None = None,
-                 initial_section: str | None = None, parent: QWidget | None = None):
+                 initial_section: str | None = None, initial_app: str | None = None,
+                 parent: QWidget | None = None):
         super().__init__(APP_ID, APP_NAME, parent, navigation={"search": True, "compact_below": COMPACT_BELOW},
                          icon=app_icon(), size=(1100, 720), minimum_size=(560, 440))
         self.backend = backend
@@ -104,6 +108,10 @@ class MainWindow(fluent.FluentWindow):
         self.store = Store(backend, self.runner, self)
         self.pages: dict[str, QWidget] = {}
         self.live: bool | None = None
+        if initial_app is not None and initial_page in (None, APP_PAGE):
+            initial_page = APP_PAGE            # one application, in Installed apps
+        else:
+            initial_app = None
         self.pending_page = initial_page if initial_page in catalog.PAGE_KEYS else None
         self.pending_section = initial_section if self.pending_page else None
         self.closed = False
@@ -129,6 +137,8 @@ class MainWindow(fluent.FluentWindow):
         self.history.clear()
         self._update_header()
         self.sidebar.setFocus(Qt.FocusReason.OtherFocusReason)
+        if initial_app is not None:
+            self.show_installed_app(initial_app)
 
     # --- layout ---
     def _build(self) -> None:
@@ -382,10 +392,27 @@ class MainWindow(fluent.FluentWindow):
         self.show_page(entry.page, entry.section or None)
 
     def handle_arguments(self, arguments: list[str]) -> None:
-        """A second start of the program: show the page (and section) its command line names."""
+        """A second start of the program: show the page (and section, or application) its command line names."""
+        app = requested_app(arguments)
+        if app is not None:
+            self.show_installed_app(app)
+            return
         page, section = requested_page(arguments)
         if page is not None:
             self.show_page(page, section)
+
+    def show_installed_app(self, desktop_id: str) -> None:
+        """Apps > Installed apps with the application of this desktop file id in view, marked and focused.
+
+        Nothing is uninstalled: the row's Uninstall and its question are still the only way. The section says
+        when no application has the id or the application cannot be uninstalled (InstalledAppsSection.show_app).
+        """
+        self.show_page(APP_PAGE)
+        if self.current_page() != APP_PAGE:
+            return                             # the page cannot be shown here; show_page said why
+        section = self.page(APP_PAGE).section(APP_PAGE)
+        if section is not None:
+            section.show_app(desktop_id)
 
     def refresh_current(self) -> None:
         self.page(self.current_page()).refresh()

@@ -152,6 +152,24 @@ class GlassSwitchTest(Base):
         manager.reload()
         self.assertTrue(manager.high_contrast)
         self.assertFalse(manager.glass, "no glass with the high-contrast preset")
+        # With transparency off already, the preset changes nothing about glass: applications are told all the
+        # same, because what they draw themselves follows it (it used to pass unnoticed).
+        record.unlink()
+        target.write_text("[appearance]\ntransparency = false\n")
+        manager.reload()
+        self.assertFalse(manager.high_contrast)
+        told = []
+        manager.changed.connect(told.append)
+        self.addCleanup(manager.changed.disconnect, told.append)
+        record.write_text("[Preset]\nCurrent=carbon\n")
+        manager.reload()
+        self.assertTrue(manager.high_contrast)
+        self.assertEqual(len(told), 1, "told of the preset")
+        manager.reload()
+        self.assertEqual(len(told), 1, "and of nothing when nothing changed")
+        record.unlink()
+        manager.reload()
+        self.assertEqual(len(told), 2, "and when it goes")
 
     def test_the_sheet_without_glass_is_the_opaque_one(self):
         theme = fluent.theme()

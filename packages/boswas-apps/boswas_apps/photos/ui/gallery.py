@@ -487,7 +487,9 @@ class SettingsPage(QWidget):
         self._heading("Appearance")
         self.theme_card = fluent.SettingsCard("Theme", "", "preferences-desktop-theme-global")
         self._layout.addWidget(self.theme_card)
-        fluent.manager().changed.connect(lambda _theme: self._describe_theme())
+        # A method, not a lambda: Qt drops the connection with the page. A lambda stayed connected to the
+        # theme of the process and was called for a page that no longer existed.
+        fluent.manager().changed.connect(self._theme_changed)
         self._describe_theme()
 
         self._heading("Viewing")
@@ -554,6 +556,9 @@ class SettingsPage(QWidget):
         self._layout.addSpacing(16)
         self._layout.addWidget(fluent.Label(text, "body-strong"))
         self._layout.addSpacing(4)
+
+    def _theme_changed(self, _theme) -> None:
+        self._describe_theme()
 
     def _describe_theme(self) -> None:
         scheme = "dark" if fluent.theme().is_dark else "light"

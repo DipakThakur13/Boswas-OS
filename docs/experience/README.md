@@ -22,7 +22,8 @@ layer**.
 - The system applications are Boswas's own too (`boswas-apps`,
   ADR-0040): Files, Terminal, Text Editor, Calculator, Photos, Document
   Viewer, Archive Manager, Media Player, Camera, Clock, Calendar, Snipping
-  Tool and Weather (ADR-0046). They,
+  Tool and Weather (ADR-0046), and Boswas Docs, the guide to the system
+  (ADR-0102). They,
   Control Center and the Compatibility Manager take their look from the
   Boswas Qt toolkit (ADR-0039). KDE's applications are no longer in the
   image.
@@ -236,8 +237,12 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
     the search or closes Start. Every application on the page, and every
     application found by the search, has a right-click menu: open, pin to
     or unpin from Start and the taskbar, Open file location (Files, at its
-    desktop entry), Uninstall (Settings > Apps > Installed apps; the
-    application itself still has to be found there), and the
+    desktop entry), Uninstall, which goes straight to the application
+    (ADR-0102): Settings opens at Apps > Installed apps with the
+    application's row brought into view and marked and the keyboard on
+    its Uninstall button; nothing is removed until that is pressed and
+    confirmed, and an application that cannot be uninstalled there says
+    why. Then the
     application's own actions (ADR-0062); a settings page found by the
     search has Open, a command Run.
   - The user menu, whose button shows your account picture (the one
@@ -274,8 +279,22 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
   and the notification centre with a calendar (Delete clears the
   notification that has the keyboard focus). While do not disturb is on
   only critical notifications pop up; nothing pops up while the session
-  is locked. Notifications are kept in memory until they are dismissed
-  or the shell restarts; they are not written to disk. Settings >
+  is locked. Notifications are kept in memory until they are dismissed;
+  they are not written to disk. The centre survives a restart of the shell
+  (ADR-0102): when the compositor starts the shell again, the centre shows
+  what it held, with the times, nothing pops up again, and the count on
+  the bell and the taskbar's badges are as they were. The ids applications
+  were given stay theirs, so a button still reaches its application, an
+  application can still update or close what it sent, and no id is given
+  out twice; a notification whose application was told that it expired
+  stays without its buttons, and a click on it brings the application
+  forward. Do not disturb stays on if it was on. The shell keeps this in
+  `$XDG_RUNTIME_DIR/boswas/notifications.json`, which is memory (nothing
+  is kept where that directory is not a tmpfs), readable by you only, at
+  most 100 notifications and 1 MB, never a picture; it is gone when you
+  sign out and at every restart of the computer, a notification is
+  carried across at most three restarts, and the lock screen and the login
+  screen never read it. Settings >
   System > Notifications (the centre's settings button opens it) holds the do
   not disturb a session starts with, a daily schedule for it, and the
   applications whose banners are off (their notifications still reach
@@ -741,8 +760,8 @@ The native desktop does not have, or has not shown yet:
   Domain Services (no MFA or Conditional Access at sign-in), and
   zero-touch enrolment (ADR-0065).
 - **What the system applications leave out** next to the KDE applications
-  they replace, for example syntax highlighting, PDF annotations and
-  split terminal panes (ADR-0040 has the list).
+  they replace, for example PDF annotations (ADR-0040 has the list; split
+  terminal panes and syntax highlighting exist since ADR-0102).
 - **An input method in the image** (for example for Indic, Chinese,
   Japanese or Korean text entry) and an on-screen keyboard. The
   compositor supports an input method that the administrator configures;
@@ -762,8 +781,7 @@ The native desktop does not have, or has not shown yet:
 - **A taskbar at another edge,** desktop icons on other monitors and
   dragged into other programs, and online feeds on the widgets board.
 - **Super+K** (Cast to a wireless display; ADR-0071 says what it would
-  take), and an Uninstall in Start that goes straight to the application
-  (ADR-0062).
+  take).
 - **Switch user on real hardware:** it ran on the headless compositor up
   to the lock screen only; the second login screen on a real virtual
   terminal has not been tried.
@@ -777,8 +795,8 @@ light, and each has a manual page (`man boswas-files`, and so on).
 | Application | What it is |
 |-------------|------------|
 | **Files** | The file manager: tabs, an address bar that turns into a path box (Ctrl+L), a navigation pane with Home, your folders, pinned folders, the volumes of the computer and the Trash; Details, List, Tiles and Icons layouts with picture thumbnails. Copying, moving and deleting run in the background with progress and a cancel button, ask when a name is taken, and can be undone. Delete moves to the Trash. A selection can be compressed to a ZIP archive, and ZIP and TAR archives extracted. A program or script is never started by opening it without a question |
-| **Terminal** | The command line with tabs and profiles (Ctrl+Shift+T, Ctrl+Tab), scrollback with search (Ctrl+Shift+F), copy and paste (Ctrl+Shift+C and V), links that open with Ctrl+click, and colour schemes that follow the desktop. Editors, pagers and terminal multiplexers work as in an xterm |
-| **Text Editor** | Plain text with tabs: the encoding and the line endings of a file are kept, find and replace with regular expressions, go to line, word wrap, zoom, printing. It restores the last session, unsaved text included |
+| **Terminal** | The command line with tabs and profiles (Ctrl+Shift+T, Ctrl+Tab), panes (ADR-0102: Alt+Shift+Plus puts a terminal of its own to the right of the one you are in, Alt+Shift+Minus below it, with its profile, folder and text size; Alt with an arrow key goes from pane to pane, Alt+Shift with an arrow key or a drag of the line resizes, Ctrl+Shift+W closes the pane; in a tab with one pane these keys reach the program as before), scrollback with search (Ctrl+Shift+F), copy and paste (Ctrl+Shift+C and V; a paste of several lines, or of more than about 5,000 characters, asks first), links that open with Ctrl+click, and colour schemes that follow the desktop. Editors, pagers and terminal multiplexers work as in an xterm |
+| **Text Editor** | Plain text with tabs: the encoding and the line endings of a file are kept, find and replace with regular expressions, go to line, word wrap, zoom, printing. It restores the last session, unsaved text included. Programs and configuration files are coloured by their language (ADR-0102): twenty languages, known from the file's name or a first line that starts with `#!` and shown in the status bar, whose menu chooses another or plain text; the colours are the theme's (4.5:1 against the page, 7:1 in the contrast themes), nothing of them is saved, copied or printed, a text of more than two million characters is shown without them, and View > Syntax highlighting turns them off |
 | **Calculator** | Standard, scientific and programmer modes, date calculation and twelve unit converters, with memory and history. Arithmetic is exact: 0.1 + 0.2 is 0.3 |
 | **Photos** | A viewer (zoom, filmstrip, rotate, delete with undo, print, set as background), a gallery by month, a slideshow, and an editor: crop, straighten, ten adjustments, looks, pen and highlighter. "Save as copy" is the default |
 | **Document Viewer** | A PDF reader: tabs, thumbnails and outline, search, text selection and copy, continuous or page-wise view, presentation mode, printing. Word, Excel, PowerPoint and OpenDocument files it is asked to open go to LibreOffice, read-only until Edit Document (ADR-0067) |
@@ -790,6 +808,7 @@ light, and each has a manual page (`man boswas-files`, and so on).
 | **Calendar** | A calendar kept on this computer: month, week and day views, repeating events, reminders, several calendars, import and export of `.ics` files. It has no accounts and does not synchronise |
 | **Snipping Tool** | Screenshots of an area or the whole screen, now or after a delay, through the desktop's capture screen (the same one Print opens). The picture opens in an editor with a pen, a highlighter, arrows, rectangles, text, an eraser and crop, with undo; copy it, save it as PNG or JPEG or open it in Photos. It also marks up pictures you open or paste |
 | **Weather** | The places you add (it never uses your location): current conditions, the next 24 hours, details (wind, humidity, pressure, UV index, visibility, precipitation, sunrise and sunset) and 10 days, in the units you choose. It refreshes while open and shows the last forecast when there is no network. The home place's weather is also on the lock screen, fetched every half hour, also while Weather is closed (Settings > Privacy & security > Lock screen turns it off). Data from Open-Meteo |
+| **Boswas Docs** | The guide to Boswas OS, on the device (ADR-0102): how to use the desktop, the taskbar and Start, windows and desktops, each application, Settings, software and updates, security and privacy, AI agents, troubleshooting, and a chapter that lists what Boswas OS does not do yet. The chapters are in the pane, by group; the search box searches the whole guide as you type; a link in an article shows another place of the guide, opens the page of Settings it names or starts the application it names, and nothing else. It needs no network and keeps nothing of what was read or searched. **F1 in a Boswas application opens the chapter about that application** (in Terminal F1 belongs to the program inside). `boswas-docs --print TOPIC` prints a chapter as text, on a console too |
 | **Task Manager** | Ctrl+Shift+Esc. What is running, by application, with CPU, memory and disk use, and "End task"; performance graphs for the processor, memory, disks, network, graphics and battery; start-up applications (switch them off or on); the signed-in users; every process in detail; services |
 | **Boswas Control Center** | Settings, laid out like the Settings of Windows 11: eleven categories from Home to Boswas Update, each page with its settings, the device's state and its actions (see [Settings](#settings)), and the three centres below. It is the application Super+I opens ([control-center.md](control-center.md)) |
 | **Boswas Security Center** | Control Center's Privacy & security > Boswas Security Center: AppArmor, Windows-app sandbox, firewall, Secure Boot, disk encryption, screen lock, automatic security updates, device agent, device policy. Each item is Secure, Warning, Attention, Error or Not available, shown with an icon and text, never colour alone |
@@ -874,7 +893,10 @@ Boswas Terminal starts bash with `/usr/share/boswas/terminal/bashrc`.
     the Windows calculator does (gradians in the scientific mode,
     hexadecimal in the programmer mode), and Terminal passes it to the
     program inside. Clock and Snipping Tool have neither key, and
-    Calculator has no search.
+    Calculator has no search. F1 opens Boswas Docs at the chapter about
+    the application, in every Boswas application, Control Center, the
+    Boswas Store and the Compatibility Manager; a widget that uses F1
+    itself (Terminal's, for the program inside) keeps it (ADR-0102).
   - They show status as icon plus text.
 - **The shell:** every flyout and dialog, the lock screen and the login
   screen can be used from the keyboard, and so can the window picker,

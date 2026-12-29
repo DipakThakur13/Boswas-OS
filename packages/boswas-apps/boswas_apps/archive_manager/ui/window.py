@@ -276,8 +276,8 @@ class ArchiveWindow(fluent.FluentWindow):
         header.setSectionsMovable(False)
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         for column, width in _COLUMN_WIDTHS.items():
-            header.resizeSection(column, width)
-        header.setMinimumSectionSize(72)
+            header.resizeSection(column, fluent.scaled(width))      # wider with Accessibility > Text size
+        header.setMinimumSectionSize(fluent.scaled(72))
         header.setSectionResizeMode(listmodel.NAME, QHeaderView.ResizeMode.Stretch)   # the name takes what is left
         self.view.selectionModel().selectionChanged.connect(lambda *_args: self._selection_changed())
         self.empty_folder = fluent.EmptyState("This folder is empty", "", "folder")

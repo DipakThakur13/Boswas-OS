@@ -2298,14 +2298,16 @@ single set of rules.
   each run.)*
 - **They do less than what they replace.** Left out on purpose, by
   application:
-  - Terminal: split panes, sixel graphics, the kitty keyboard protocol,
+  - Terminal: sixel graphics, the kitty keyboard protocol,
     an audible bell, screen-reader access to the text, shaping across
-    cells (Indic clusters are drawn cell by cell).
+    cells (Indic clusters are drawn cell by cell). *(Split panes were on
+    this list until ADR-0102.)*
   - Files: thumbnails for videos and PDFs, password-protected ZIP
     archives, view settings per folder (layout and sort order are the
     same everywhere).
-  - Text Editor: syntax highlighting, spell checking. Saving by rename
-    leaves other hard links to a file with the old content.
+  - Text Editor: spell checking. Saving by rename
+    leaves other hard links to a file with the old content. *(Syntax
+    highlighting was on this list until ADR-0102.)*
   - Calculator: graphing, currency conversion; memory and history do not
     outlive the window.
   - Photos: XMP and IPTC data are lost when a picture is saved (the
@@ -10867,3 +10869,212 @@ device. On a device: `boswas agents interact`, then `open_settings` works
 and `read_log` is refused until `boswas agents logs on`; a plan with
 `install-file`, the file changed after the approval, is refused; `boswas
 agents off` during a long `admin_operation` or root command stops it.
+
+## ADR-0102 After the GUI maturity review of 2026-12-29: a guide on the device, the gaps that code can close, and two kinds of evidence the review missed
+
+**Status:** accepted (round 9, after ADR-0101).
+
+**Problem.** A review of the desktop ("Boswas OS GUI: from alpha desktop to
+a mature operating system experience", 29 December 2026, baseline
+`7bc7978`) went through 33 subsystems and set a gate for calling the
+system mature. Its first sentence is the measure: maturity is evidence,
+not feature count. Most of what it asks for is evidence from devices
+(graphics chips, the real system services, suspend, a soak), which a
+development sandbox cannot give. Three things it names can be done here:
+
+- People have no way to learn the system on the system. The documentation
+  is in the source tree, written for those who build it.
+- Some gaps are code: what the system applications left out (ADR-0040:
+  split panes in Terminal, syntax highlighting in Text Editor),
+  notifications that are gone when the shell is started again (ADR-0035),
+  an Uninstall in Start that does not find the application (ADR-0062), no
+  report to hand to whoever helps with a problem.
+- Two kinds of evidence need no device and did not exist: whether a
+  layout holds on the smallest screen and at the largest text ("not
+  established by the reviewed evidence"), and pictures of the desktop that
+  anyone can take again.
+
+`docs/reports/2026-12-29-gui-maturity.md` goes through all 33 subsystems:
+what was there, what this decision adds, and what stays open and why.
+
+**Decision.**
+
+- **Boswas Docs** (`boswas-docs`, in `boswas-apps`): the guide to the
+  system as an application. 34 chapters in six groups: getting started
+  (the desktop, Start, windows, quick settings and notifications, the
+  clipboard and screenshots, every shortcut, signing in and power), the
+  applications, Settings and devices, software, security and privacy (AI
+  agents among them), and help (troubleshooting, the live session and
+  installing, **what is not there yet**, the guide itself).
+  - A chapter is one file in a small, strict subset of Markdown that the
+    package reads itself (`guide.py`): headings, paragraphs, lists, steps,
+    tables, notes; strong text, keys, links. What is not in the format is
+    an error with its file and line, so a typing mistake cannot ship as
+    odd text. No Markdown library, no HTML from outside: the page is built
+    from escaped text (`render.py`) in the theme's colours.
+  - A link is one of three things (`links.py`): a place in the guide, a
+    page of Settings (`boswas-control-center --page`), or one of eighteen
+    Boswas programs in a table, started by its absolute path as an
+    argument list. No web address, no file, no command. The window parses
+    a target again when it is clicked.
+  - The tests tie the guide to the tree: every link has to resolve; every
+    `settings:` link has to name a page of Control Center's catalogue;
+    every program in the table has to be a launcher the tree ships; every
+    application of the package has to have a chapter (a new application
+    without one fails the suite); every chapter's icon has to be in the
+    icon pack.
+  - Search is local and in memory: every word has to occur, a word matches
+    the start of a word, "wifi" finds Wi-Fi; chapters by title and
+    keywords first, then sections by heading, then by text.
+  - `boswas-docs --list`, `--print TOPIC` and `--search WORDS` need no
+    desktop: the guide can be read on a console.
+  - **F1** in every window built on the toolkit opens the guide at the
+    chapter about that application (`FluentWindow.keyPressEvent`,
+    `fluent.open_help`). It is the key no widget took: a terminal keeps F1
+    for the program inside it, without any exception in the code.
+  - It is pinned in Start for a new account and has its own icon
+    (`boswas-docs`: an open book with a question mark; 321 designs).
+- **Terminal: panes.** A tab is a tree of splits, as in Windows Terminal:
+  Alt+Shift+Plus to the right, Alt+Shift+Minus below, each pane a terminal
+  of its own with the profile, folder and text size of the pane it came
+  from; Alt with an arrow key goes to the pane in that direction,
+  Alt+Shift with one moves the dividing line, Ctrl+Shift+W closes the
+  pane. In a tab with one pane all of these reach the program as before.
+  The current pane has the toolkit's focus ring, in the contrast themes
+  too. Closing a pane hangs up on its program exactly as closing a tab
+  does. A paste of more than 5,120 characters asks first, as a paste of
+  several lines already did.
+- **Text Editor: syntax highlighting** for twenty languages (Python,
+  shell, JSON, TOML, INI and desktop files, YAML, Markdown, HTML, XML,
+  CSS, JavaScript, TypeScript, C, C++, Rust, Go, Java, SQL, diff,
+  Makefile), chosen from the file's name or a `#!` line, or by hand in the
+  status bar. A lexer of the standard library with tables of states; its
+  expressions never backtrack (possessive repetitions, checked by tests
+  that time lines of 200,000 characters of the worst kind), a text over
+  two million characters is not highlighted, and the colours are the
+  theme's, held to 4.5:1 on the editor's background (7:1 in the contrast
+  themes). Highlighting never touches the text: nothing is marked changed,
+  nothing enters undo, and what is saved, copied and printed is the text.
+- **The notification centre across a restart of the shell.** The shell
+  keeps what the centre holds in `$XDG_RUNTIME_DIR/boswas/notifications.json`:
+  memory, so "never written to disk" (ADR-0035) stays true, and where that
+  directory is not a tmpfs nothing is kept at all. A shell that starts
+  reads it back: the centre shows what it held, nothing pops up again, the
+  bell and the badges agree. The notification service is told the ids
+  that were open and where to go on counting (`Services::start_restoring`
+  in `boswas-services`), so a button still reaches its application and no
+  id is given out twice; before, ids began at 1 again after a restart and
+  could mean another application's notification. The file is read as
+  untrusted input (the person's own regular file with mode 0600, opened
+  without following a link, of this version and of this sign-in, within
+  the service's own limits; anything else is removed), is bounded (100
+  notifications, 1 MiB, no pictures), and a notification is carried across
+  at most three restarts, so nothing in it can keep the shell from
+  starting for good. A notification whose sender can no longer be told
+  has no buttons; a click brings the sender forward.
+- **Start's Uninstall names the application**: `boswas-control-center
+  --page installed-apps --app ID`. The id is checked on both sides by the
+  same rule and only ever compared with the ids of the listed
+  applications. The page marks the row and puts the keyboard on its
+  Uninstall; it uninstalls nothing, and says so when the application
+  cannot be removed there or is not listed.
+- **`boswas diagnostics`**: the version and kind of the system, the
+  security checks, the Boswas packages, the kind of hardware and the
+  warnings of this start from the log, with what looks like a credential
+  or an e-mail address, the person's name, their home folder, the device's
+  name and hardware addresses taken out and counted. Printed, it is the
+  preview; `--save` writes that text to a new file of the person's (0600,
+  never over a file or through a link). Nothing is sent.
+- **A check for layouts** (`boswas_fluent.layoutcheck`): text that does
+  not fit its widget, including text widgets paint themselves; siblings
+  that overlap; controls out of reach; a window larger than 1024 by 720.
+  Three tests per window (100, 150, 200 % text) in the smallest and the
+  starting size, dark and light: the toolkit's gallery, the 72 places of
+  Control Center, the Compatibility Manager and every application of
+  `boswas-apps` but Document Viewer (below). What it found was fixed where
+  one change served many: the style sheet's least heights now grow with
+  the text (they had been all the room a layout gave a control, so larger
+  text was cut top and bottom), a small icon button is the size it was
+  given (a 26 px button in Files' 30 px status bar had been 32 px and cut,
+  at the normal text size), the navigation pane, tables, titles and
+  breadcrumbs follow the text, and pages of Settings scroll sideways
+  before they cut a row. What is left is written into the tests as known
+  findings with a reason each; a known finding that is gone fails the
+  test too.
+- **Pictures of the real desktop** (`tests/desktop/screens.py`): the
+  compositor and the shell of the tree on the headless back end, the
+  applications of the tree in it, keys injected through the control
+  socket. `tests/desktop/README.md` says what such a picture shows and
+  what it does not.
+
+**Alternatives.**
+
+- *The guide as a website or as files opened in the browser.* It has to
+  work offline, in a live session and for a person who has no network yet;
+  links into Settings need a program that may start one; and a browser
+  would make every link of the guide a web link.
+- *Rendering Markdown with a library.* Debian has several; each brings
+  HTML pass-through or extensions to switch off. The guide needs seven
+  constructs, and a parser that refuses everything else is shorter than
+  the configuration of one that accepts it.
+- *Notification history on disk, with a setting.* The review asks for
+  optional history. A file in the home folder would be the first place
+  the desktop writes what applications say to a disk, and would need a
+  retention rule, a switch per application and a place in Activity
+  history. What was missing was the centre surviving the shell; memory
+  gives that without any of it.
+- *Fake ids after a restart* (restored notifications without their
+  applications). Simpler, and wrong twice: buttons that do nothing, and
+  ids that collide with what applications still hold.
+- *Pictures compared with reference pictures.* Fonts and the wallpaper's
+  grain differ between machines; such a test fails for reasons nobody can
+  act on. The layout check measures instead.
+
+**Reviewed.** Each of the four parts written by a second worker was read
+before this commit and its suites were run again: Terminal's pane tree,
+the notification store (its file handling in particular), Control
+Center's new argument, the style sheet's changes. One clash between two
+parts was found by a test and fixed (a new attribute of the toolkit's
+label had the name of a method of Control Center's eliding label).
+
+**Tests.** boswas-apps: Boswas Docs 55 (new), Terminal 345 (305), Text
+Editor 213 (132), and a layout test in every application's suite but
+Document Viewer's; the toolkit 236 (200); Control Center 891 (879); Compatibility Manager 115;
+boswas-cli 244 (234); the shell 326 unit tests (307) and five end-to-end
+tests on the headless compositor, one of which kills the shell and looks
+at what the new one holds; boswas-services 80 and 100; the icon pack 52.
+The changed Rust crates were type-checked with Rust 1.85.1.
+
+**Not tested, and what is still wrong.**
+
+- Nothing ran on a device, in an image or against a real system service.
+  Real senders of notifications (libnotify, Qt, Chromium) following the
+  service to its new owner were not tried; only a client on a private bus.
+- Document Viewer's suite cannot run in the development container (no Qt
+  PDF module there), so it has no layout test and was not run.
+- F1 and the guide's links start programs by their installed paths: they
+  were tested with stand-ins, and the pictures were taken from the source
+  tree, where those paths do not exist.
+- The layout check sees what Qt's offscreen platform lays out with the
+  container's fonts, in English, in the states a test shows. It does not
+  see dialogs, menus, the Rust shell or GTK programs.
+- Known findings left in the tests: Task Manager's performance page
+  shortens long names at the smallest size even at 100 %, Calendar and
+  Task Manager paint into rows of fixed height, and Calendar and Photos
+  are 33 and 68 px wider than the smallest screen at 200 % text.
+- The layout check found the Text Editor's status bar cut by 4 px at the
+  normal text size (a fixed height under the style sheet's least height,
+  as in Files); fixed with the rest. And the toolkit did not tell
+  applications of the high-contrast preset where transparency was off
+  already; it does now.
+- A live change of the text size reaches open windows only in part, and
+  restyling Clock or Weather from 150 % back to 100 % ended two test runs
+  with a crash at exit whose cause was not found (the tests now collect
+  garbage before they end; the product does not).
+- The report lists the rest of what the work came across and left.
+
+**Revisit when** the image is built and booted with these packages: F1,
+the guide's links and Start's Uninstall on the installed paths; a
+notification with a button across a real restart of the shell; the
+pictures taken again on a graphics chip. And when a Boswas application is
+added or a page of Settings renamed: the guide's tests say what to write.

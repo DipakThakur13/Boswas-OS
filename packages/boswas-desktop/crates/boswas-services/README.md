@@ -74,6 +74,14 @@ Behaviour worth knowing when writing the shell:
 - Do not disturb does not filter events: everything still reaches the
   shell, which decides what to show. The service reports the flag to
   applications as the `Inhibited` property.
+- After a restart of its program the notification server can go on where
+  it was: `Services::start_restoring` takes `RestoredNotifications`, the
+  next id and the notifications that were open. No id is handed out twice,
+  and a notification that was open is open again (as not resident), so its
+  sender's `CloseNotification`, a replacement and `ActionInvoked` still
+  mean it; time that was left runs on, and time that is over closes it at
+  once (`NotificationClosed { withdrawn: false }`). The caller keeps what
+  to restore (the shell: `notestore.rs`); this crate writes nothing.
 - A click on a tray item that has no `Activate` method, or that says it is
   a menu (`ItemIsMenu`), is answered with `Event::TrayMenu`.
 - `TrayScroll` sends 120 per wheel step, which is what items expect.

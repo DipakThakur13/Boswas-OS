@@ -168,7 +168,7 @@ fn shell_round_pictures() {
             // Uninstall.
             let app = st.apps.iter().position(|a| a.id == "firefox-esr").unwrap_or(0);
             let mut items = vec![Item::new("Open", &st.apps[app].icon, crate::menu::Cmd::Nothing), Item::new("Pin to Start", "", crate::menu::Cmd::Nothing), Item::new("Unpin from taskbar", "", crate::menu::Cmd::Nothing), Item::separator()];
-            items.extend(quicklinks::app_extras(&everything, Some(std::path::Path::new("/usr/share/applications/firefox-esr.desktop"))));
+            items.extend(quicklinks::app_extras(&everything, "firefox-esr", Some(std::path::Path::new("/usr/share/applications/firefox-esr.desktop"))));
             shot.menu(&st, "start-app-menu", items, 560.0, 300.0, false);
             // The taskbar's menu of a running application: "New window of"
             // once.

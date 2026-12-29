@@ -245,7 +245,7 @@ class MainWindow(fluent.FluentWindow):
         self.details_button.setDefaultAction(self.actions_["details_pane"])
         self.details_button.setText("Details")
         self.details_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.details_button.setFixedHeight(32)
+        self.details_button.setFixedHeight(fluent.grown(32))        # as high as the commands beside it
         self.commands.add_widget(self.details_button)
         command_row = QHBoxLayout()
         command_row.setContentsMargins(8, 4, 12, 8)

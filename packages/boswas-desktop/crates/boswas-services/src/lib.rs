@@ -288,12 +288,25 @@ impl Services {
 
     /// [`Services::start`] in another [`Environment`].
     pub fn start_with(config: Config, environment: Environment, sink: impl Fn(Event) + Send + Sync + 'static) -> Self {
+        Self::start_restoring(config, environment, RestoredNotifications::default(), sink)
+    }
+
+    /// [`Services::start_with`] after a restart of the program: the
+    /// notification server goes on from `restored`, the ids its earlier run
+    /// handed out and the notifications it left open.
+    pub fn start_restoring(
+        config: Config,
+        environment: Environment,
+        restored: RestoredNotifications,
+        sink: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Self {
         let ctx = runtime::Ctx {
             sink: Arc::new(sink),
             env: Arc::new(environment),
             restricted: config.restricted,
             power_actions: config.power_actions,
             pairing_agent: config.pairing_agent && !config.restricted,
+            restored: Arc::new(restored),
         };
         let (stop, stopped) = async_channel::bounded::<()>(1);
         let mut threads = Vec::new();

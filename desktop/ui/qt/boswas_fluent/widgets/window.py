@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import QByteArray, QSettings
+from PySide6.QtCore import QByteArray, QSettings, Qt
 from PySide6.QtGui import QGuiApplication, QIcon, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import QMainWindow, QWidget
 
@@ -32,6 +32,10 @@ class FluentWindow(QMainWindow):
       ``$XDG_STATE_HOME/<app_id>/window.ini`` (only for a window that has an
       ``app_id`` and was shown).
     * ``ask`` and ``tell`` show a ContentDialog inside the window.
+    * F1 opens Boswas Docs, the guide to the system, at ``help_topic()``: the
+      chapter about this application. Only an F1 that no widget of the window
+      took for itself gets here (a terminal keeps it for the program in it),
+      and a window with its own ``"help"`` shortcut keeps that.
     """
 
     def __init__(self, app_id: str = "", title: str = "", parent: QWidget | None = None, *,
@@ -72,6 +76,29 @@ class FluentWindow(QMainWindow):
                      slot: Callable[[], None]) -> list[QShortcut]:
         """A window shortcut: a standard name (``"find"``, ``"refresh"``, ``"quit"``) or a key sequence."""
         return add_shortcut(self, keys, slot)
+
+    def help_topic(self) -> str:
+        """What F1 shows in Boswas Docs: this application's ID (the guide knows its chapter); "" for no help."""
+        return self.app_id
+
+    def show_help(self) -> bool:
+        """Open the guide at ``help_topic()``; where it cannot be opened, say so. True when it was opened."""
+        topic = self.help_topic()
+        if not topic:
+            return False
+        if desktop.open_help(topic):
+            return True
+        self.tell("Help", "Boswas Docs, the guide to Boswas OS, could not be opened. It may not be installed on "
+                          "this device.")
+        return False
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_F1 and event.modifiers() == Qt.KeyboardModifier.NoModifier \
+                and self.help_topic():
+            self.show_help()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def ask(self, title: str, text: str, confirm: str = "OK", cancel: str = "Cancel", *,
             default: str = "cancel") -> bool:

@@ -318,6 +318,7 @@ class DayButton(QAbstractButton):
         super().__init__(parent)
         self.day = day
         self.setCheckable(True)
+        size = fluent.grown(size, "caption")          # the two letters are not cut at a larger text size
         self.setFixedSize(size, size)
         self.setText(textfmt.WEEKDAYS_SHORT[day][:2])
         self.setAccessibleName(textfmt.WEEKDAYS[day])

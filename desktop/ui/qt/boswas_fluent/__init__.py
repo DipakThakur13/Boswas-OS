@@ -20,10 +20,11 @@ Modules
   widgets.*   the widgets
   app         run(), SingleInstance
   worker      Worker, run_in_thread
-  desktop     directories, open_url, open_path, notify
+  desktop     directories, open_url, open_path, open_help, notify
   notifications  Notify and CloseNotification with the exact D-Bus types (QtDBus)
   shortcuts   standard shortcuts
   testing     helpers for unittest
+  layoutcheck text that does not fit, widgets that overlap, controls out of reach: for unittest
   gallery     python3 -m boswas_fluent.gallery
 """
 
@@ -42,7 +43,7 @@ _EXPORTS = {
     # theme
     "apply": "theming", "manager": "theming", "ThemeManager": "theming", "font": "theming", "duration": "theming",
     "easing": "theming", "qcolor": "theming", "repolish": "theming", "ensure_applied": "theming",
-    "theme": "theming",
+    "theme": "theming", "grown": "theming", "scaled": "theming",
     # motion
     "Animation": "animation", "refresh_rate": "animation",
     "Magnifier": "magnify", "IconMagnifier": "magnify", "ViewMagnifier": "magnify",
@@ -69,12 +70,14 @@ _EXPORTS = {
     "run": "app", "SingleInstance": "app", "activate_window": "app", "install_signal_handlers": "app",
     "NEW_WINDOW": "app", "split_new_window": "app",
     "Worker": "worker", "run_in_thread": "worker",
-    "notify": "desktop", "open_path": "desktop", "open_url": "desktop", "config_dir": "desktop",
+    "notify": "desktop", "open_path": "desktop", "open_url": "desktop", "open_help": "desktop",
+    "config_dir": "desktop",
     "state_dir": "desktop", "cache_dir": "desktop", "data_dir": "desktop", "runtime_dir": "desktop",
     "add_shortcut": "shortcuts", "add_shortcuts": "shortcuts",
 }
 _MODULES = ("tokens", "appearance", "qss", "assets", "theming", "animation", "polish", "icons", "paint", "app",
-            "worker", "desktop", "notifications", "shortcuts", "testing", "gallery", "widgets", "glass", "magnify")
+            "worker", "desktop", "notifications", "shortcuts", "testing", "gallery", "widgets", "glass", "magnify",
+            "layoutcheck")
 
 __all__ = sorted([*_EXPORTS, "__version__"])
 
@@ -98,11 +101,13 @@ if TYPE_CHECKING:                 # for editors and type checkers; nothing is im
     from .animation import Animation, refresh_rate
     from .app import NEW_WINDOW, SingleInstance, activate_window, install_signal_handlers, run, split_new_window
     from .appearance import Appearance, appearance_path, read_appearance
-    from .desktop import cache_dir, config_dir, data_dir, notify, open_path, open_url, runtime_dir, state_dir
+    from .desktop import (cache_dir, config_dir, data_dir, notify, open_help, open_path, open_url, runtime_dir,
+                          state_dir)
     from .icons import glyph_icon, has_icon, icon, icon_path, missing_icons, pixmap
     from .magnify import IconMagnifier, Magnifier, ViewMagnifier
     from .shortcuts import add_shortcut, add_shortcuts
-    from .theming import ThemeManager, apply, duration, easing, ensure_applied, font, manager, qcolor, repolish
+    from .theming import (ThemeManager, apply, duration, easing, ensure_applied, font, grown, manager, qcolor,
+                          repolish, scaled)
     from .tokens import Theme, TokenError, TypeStyle, blend, contrast, load_tokens, tokens_path
     from .widgets.bars import CommandBar
     from .widgets.basic import (Avatar, Badge, Button, HyperlinkButton, IconButton, IconWidget, InfoBadge, Label,

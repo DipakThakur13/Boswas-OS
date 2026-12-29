@@ -65,6 +65,9 @@ Description: Boswas OS system applications
     places the user chooses (from Open-Meteo)
   * Scanner: documents and pictures from network and USB scanners to PDF
     (several pages), PNG or JPEG, through SANE
+  * Boswas Docs: the guide to the system, how to use the desktop, each
+    application and Settings; it needs no network, and F1 in an
+    application opens its chapter
  .
  Each application is one program and runs as the desktop user. None of
  them starts a shell or keeps running in the background, except the small

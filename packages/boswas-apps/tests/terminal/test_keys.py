@@ -155,6 +155,13 @@ class Paste(unittest.TestCase):
         self.assertTrue(keys.has_several_lines("two\nlines"))
         self.assertTrue(keys.has_several_lines("two\rlines\n"))
 
+    def test_a_lot_of_text(self):
+        self.assertEqual(keys.LARGE_PASTE, 5120)                # 5 KiB of characters, as in Windows Terminal
+        self.assertFalse(keys.is_large(""))
+        self.assertFalse(keys.is_large("x" * keys.LARGE_PASTE))
+        self.assertTrue(keys.is_large("x" * (keys.LARGE_PASTE + 1)))
+        self.assertTrue(keys.is_large("é" * (keys.LARGE_PASTE + 1)))
+
     def test_unicode(self):
         self.assertEqual(encode_paste("naïve 日本", False), "naïve 日本".encode())
 

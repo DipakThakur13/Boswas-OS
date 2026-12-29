@@ -796,3 +796,82 @@ class DialogTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(support.PYSIDE, support.SKIP_QT)
+class WindowHelpTest(Base):
+    """F1 in an application's window opens the guide at the chapter about that application."""
+
+    def setUp(self):
+        super().setUp()
+        from boswas_fluent import desktop
+        self.asked: list[str] = []
+        self.can_open = True
+        self.addCleanup(setattr, desktop, "open_help", desktop.open_help)
+        desktop.open_help = lambda topic="": self.asked.append(topic) or self.can_open
+
+    def window(self, cls=None):
+        window = (cls or fluent.FluentWindow)("com.boswas.Example", "Example", remember_geometry=False)
+        holder = QWidget()
+        layout = QVBoxLayout(holder)
+        window.edit = QLineEdit(holder)
+        layout.addWidget(window.edit)
+        window.set_content(holder)
+        self.show(window, 480, 360)
+        window.told = []
+        window.tell = lambda title, text, close="OK": window.told.append((title, text))
+        return window
+
+    def test_f1_opens_the_guide_at_the_application(self):
+        window = self.window()
+        testing.key(window, Qt.Key.Key_F1)
+        self.assertEqual(self.asked, ["com.boswas.Example"])
+        testing.key(window.edit, Qt.Key.Key_F1)                 # from a widget that has no use for the key
+        self.assertEqual(self.asked, ["com.boswas.Example"] * 2)
+        self.assertEqual(window.told, [])
+        for modifier in (Qt.KeyboardModifier.ShiftModifier, Qt.KeyboardModifier.ControlModifier,
+                         Qt.KeyboardModifier.AltModifier):
+            testing.key(window, Qt.Key.Key_F1, modifier)
+        testing.key(window, Qt.Key.Key_F2)
+        self.assertEqual(len(self.asked), 2, "F1 alone, and no other key")
+
+    def test_a_widget_that_takes_f1_keeps_it(self):
+        class Terminal(QWidget):                                # as a terminal does for the program inside it
+            def keyPressEvent(self, event) -> None:
+                self.keys = getattr(self, "keys", []) + [event.key()]
+                event.accept()
+
+        window = self.window()
+        terminal = Terminal(window.centralWidget())
+        window.centralWidget().layout().addWidget(terminal)
+        testing.key(terminal, Qt.Key.Key_F1)
+        self.assertEqual(terminal.keys, [Qt.Key.Key_F1])
+        self.assertEqual(self.asked, [])
+
+    def test_a_window_names_its_topic_or_none(self):
+        class Section(fluent.FluentWindow):
+            def help_topic(self) -> str:
+                return "files#keys"
+
+        class Silent(fluent.FluentWindow):
+            def help_topic(self) -> str:
+                return ""
+
+        testing.key(self.window(Section), Qt.Key.Key_F1)
+        self.assertEqual(self.asked, ["files#keys"])
+        silent = self.window(Silent)
+        testing.key(silent, Qt.Key.Key_F1)
+        self.assertEqual(self.asked, ["files#keys"])
+        self.assertFalse(silent.show_help())
+        nameless = fluent.FluentWindow(remember_geometry=False)        # no application ID: nothing to show
+        self.keep(nameless)
+        testing.key(nameless, Qt.Key.Key_F1)
+        self.assertEqual(self.asked, ["files#keys"])
+
+    def test_a_guide_that_is_not_installed_is_said(self):
+        window = self.window()
+        self.can_open = False
+        testing.key(window, Qt.Key.Key_F1)
+        self.assertEqual(len(window.told), 1)
+        self.assertEqual(window.told[0][0], "Help")
+        self.assertIn("Boswas Docs", window.told[0][1])

@@ -681,7 +681,8 @@ class FileView(QWidget):
             width = widths.get(name) if isinstance(widths, dict) else None
             if name == "name" and wide:
                 width = min(int(width or 260), 260)         # five columns: leave room for the others
-            header.resizeSection(section, int(width or DEFAULT_WIDTHS.get(name, 150)))
+            # A width the person chose stays; the default ones grow with Accessibility > Text size.
+            header.resizeSection(section, int(width or fluent.scaled(DEFAULT_WIDTHS.get(name, 150))))
         header.blockSignals(blocked)
         self._sync_sort_indicator()
 

@@ -72,6 +72,8 @@ class UpdatesPage(Page):
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.tree.setAccessibleName("Pending updates")
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        # No column narrower than its heading: "New version" did not fit Qt's 100 px.
+        self.tree.header().setMinimumSectionSize(max(self.tree.header().sectionSizeHint(index) for index in range(4)))
         self.tree.setMinimumHeight(160)
         self.pending.addWidget(self.pending_text)
         self.pending.addWidget(self.tree)

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLayout, QP
 
 from .. import glass, icons, paint
 from ..animation import Animation
-from ..theming import current_theme, duration, easing, qcolor
+from ..theming import current_theme, duration, easing, grown, qcolor
 from ..tokens import DERIVED
 from .basic import Button, IconButton, IconWidget, Label, StatusIcon, to_icon
 
@@ -719,7 +719,8 @@ class ListItem(QFrame):
     def set_subtitle(self, subtitle: str) -> None:
         self.subtitle_label.setText(subtitle)
         self.subtitle_label.setVisible(bool(subtitle))
-        self.setFixedHeight(56 if subtitle else 40)
+        # 40 px, 56 with a subtitle; higher by what the two lines grow with Accessibility > Text size.
+        self.setFixedHeight(grown(56) + grown(0, "caption") if subtitle else grown(40))
         if self.button is not None:
             self.button.setAccessibleDescription(subtitle)
 

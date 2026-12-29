@@ -807,7 +807,7 @@ class EditingTest(EditorTestCase):
         self.assertEqual(labels(self.window.edit_menu),
                          ["Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "Find", "Find next", "Find previous",
                           "Replace", "Go to…", "Select all", "Time/Date", "Font"])
-        self.assertEqual(labels(self.window.view_menu), ["Zoom", "Status bar", "Word wrap"])
+        self.assertEqual(labels(self.window.view_menu), ["Zoom", "Status bar", "Word wrap", "Syntax highlighting"])
         self.window._sync_edit_actions()
         self.assertFalse(self.window.actions_by_name["undo"].isEnabled())
         self.assertFalse(self.window.actions_by_name["cut"].isEnabled())
@@ -1193,7 +1193,8 @@ class LookTest(EditorTestCase):
         for button in (window.new_tab_button, window.settings_button, window.find_bar.next_button,
                        window.find_bar.previous_button, window.find_bar.options_button, window.find_bar.close_button,
                        window.find_bar.expand_button, window.settings_page.back_button, window.status.zoom_button,
-                       window.status.encoding_button, window.status.line_ending_button):
+                       window.status.encoding_button, window.status.line_ending_button,
+                       window.status.language_button):
             self.assertTrue(button.toolTip(), button)
             self.assertFalse(button.icon().isNull() and not button.text(), button)
         self.assertTrue(window.find_bar.find_edit.accessibleName())

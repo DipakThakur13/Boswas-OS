@@ -76,7 +76,9 @@ class AppDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option, index) -> QSize:
         kind = index.data(KIND)
-        height = {HEADER: self.HEADER_H, NOTE: self.NOTE_H}.get(kind, self.APP_H)
+        # Higher by what the lines of a row grow with Accessibility > Text size: an application has two.
+        height = {HEADER: fluent.grown(self.HEADER_H), NOTE: fluent.grown(self.NOTE_H)}.get(
+            kind, fluent.grown(self.APP_H) + fluent.grown(0, "caption"))
         return QSize(option.rect.width(), height)
 
     def eventFilter(self, obj, event) -> bool:
@@ -259,6 +261,9 @@ class ApplicationsPage(Page):
         list_layout = QVBoxLayout(list_card)
         list_layout.setContentsMargins(0, 0, 0, 0)
         self.list = AppList(list_card)
+        # A name or a status line longer than the list is wide is cut with an ellipsis: the panel beside the
+        # list says both whole for the selected application (what boswas_fluent.layoutcheck asks of elision).
+        self.list.setProperty("fluentElides", True)
         self.delegate = AppDelegate(self.list)
         self.list.setItemDelegate(self.delegate)
         self.list.setFrameShape(QListWidget.Shape.NoFrame)

@@ -18,7 +18,12 @@ Placeholders
   the height of a standard control (push buttons are pills, NEW ERA), and ``@radius-indicator``, the
   smaller rounding of a check box's square;
 * ``@sp-1`` ... ``@sp-12``: multiples of the spacing unit; ``@control-h`` the inner
-  height of a control (8 units minus its two border pixels);
+  height of a control (8 units minus its two border pixels), ``@edit-h`` and ``@spin-h`` the same of a
+  text box and of a spin box, ``@text-h`` the least height of a check box or radio button. These four
+  grow by what a line of body text grows with Accessibility > Text size: a style sheet's ``min-height``
+  is all the room a layout gives a control when space is short, and it wins over a height the program
+  fixed, so a fixed one cut the larger text at the top and bottom (tool buttons keep theirs: most show
+  an icon only and have a fixed size);
 * ``@font-caption``, ``@font-body``, ``@font-subtitle``; ``@weight-strong``;
 * ``@img-<name>``: ``url(...)`` of a generated image (``assets.sources``);
 * ``@scrollbar-margin-v``, ``@scrollbar-margin-h``, ``@scrollbar-radius``: a scroll bar's handle at
@@ -178,7 +183,7 @@ QLineEdit, QTextEdit, QPlainTextEdit, QTextBrowser, QAbstractSpinBox, QComboBox:
     selection-background-color: @accent;
     selection-color: @on-accent;
 }
-QLineEdit, QAbstractSpinBox { padding: 0 10px 1px 10px; min-height: 29px; }
+QLineEdit, QAbstractSpinBox { padding: 0 10px 1px 10px; min-height: @edit-h; }
 QTextEdit, QPlainTextEdit, QTextBrowser { padding: @sp-1 6px 5px 6px; }
 QLineEdit:hover, QTextEdit:hover, QPlainTextEdit:hover, QTextBrowser:hover, QAbstractSpinBox:hover,
 QComboBox:editable:hover {
@@ -199,6 +204,13 @@ QLineEdit:read-only:focus, QTextEdit:read-only:focus, QPlainTextEdit:read-only:f
 }
 QLineEdit:read-only:focus { padding-bottom: 1px; }
 QTextEdit:read-only:focus, QPlainTextEdit:read-only:focus { padding-bottom: 5px; }
+/* An article: read-only rich text that lies on a card and has no box of its own (property fluentArticle). */
+QTextBrowser[fluentArticle="true"], QTextBrowser[fluentArticle="true"]:hover,
+QTextBrowser[fluentArticle="true"]:focus {
+    background: transparent;
+    border: none;
+    padding: 0;
+}
 QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QTextBrowser:disabled, QAbstractSpinBox:disabled,
 QComboBox:editable:disabled {
     background: @fill-disabled;
@@ -216,7 +228,7 @@ QLineEdit QToolButton { padding: 2px; min-width: 20px; min-height: 20px; }
 /* Qt adds the box of a spin box twice when it measures it (once for the embedded editor), and puts the
    editor at the left edge whatever the padding: hence the smaller min-height here, and the text margin
    that polish.py gives the editor. */
-QAbstractSpinBox { padding: 0 60px 1px 0; min-height: 26px; }
+QAbstractSpinBox { padding: 0 60px 1px 0; min-height: @spin-h; }
 QAbstractSpinBox:focus { padding-bottom: 0; }
 QAbstractSpinBox[buttonSymbols="2"] { padding-right: 10px; }
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
@@ -263,7 +275,7 @@ QComboBox {
 QComboBox:hover { background: @fill-control-hover; }
 QComboBox:on, QComboBox:pressed { background: @fill-control-pressed; color: @text-secondary; }
 QComboBox:disabled { background: @fill-disabled; color: @text-disabled; }
-QComboBox:editable { padding: 0 @sp-2 1px 10px; min-height: 29px; }
+QComboBox:editable { padding: 0 @sp-2 1px 10px; min-height: @edit-h; }
 QComboBox:editable:focus { padding-bottom: 0; }
 QComboBox::drop-down {
     subcontrol-origin: padding;
@@ -306,7 +318,7 @@ QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selec
 QComboBox QAbstractItemView::item:disabled { color: @text-disabled; }
 
 /* ---- check box, radio button ----------------------------------------------------------------------- */
-QCheckBox, QRadioButton { color: @text; spacing: @sp-2; background: transparent; min-height: 22px; outline: none; }
+QCheckBox, QRadioButton { color: @text; spacing: @sp-2; background: transparent; min-height: @text-h; outline: none; }
 QCheckBox:disabled, QRadioButton:disabled { color: @text-disabled; }
 QCheckBox::indicator, QGroupBox::indicator, QAbstractItemView::indicator {
     width: 18px;
@@ -765,11 +777,14 @@ def values(theme: Theme, image_dir: str, always_show_scrollbars: bool = False, g
         table[f"radius-{name}"] = f"{theme.radius(name)}px"
     # Push buttons are pills: half the outer height of a control (its inner height and two border
     # pixels); a check box's square keeps a smaller rounding than the controls.
-    table["radius-button"] = f"{theme.spacing(8) // 2}px"
+    # What a line of body text is higher than at the normal text size (0 at 100 %): controls grow by it.
+    taller = max(0, theme.type("body").line_height - Theme(theme.scheme, theme.tokens).type("body").line_height)
+    table["radius-button"] = f"{(theme.spacing(8) + taller) // 2}px"
     table["radius-indicator"] = f"{min(theme.radius('control'), 5)}px"
     for steps in range(1, 13):
         table[f"sp-{steps}"] = f"{theme.spacing(steps)}px"
-    table["control-h"] = f"{theme.spacing(8) - 2}px"
+    table["control-h"] = f"{theme.spacing(8) - 2 + taller}px"
+    table["edit-h"], table["spin-h"], table["text-h"] = f"{29 + taller}px", f"{26 + taller}px", f"{22 + taller}px"
     for name in ("caption", "body", "subtitle"):
         table[f"font-{name}"] = f"{theme.type(name).size}px"
     table["weight-strong"] = str(theme.type("body-strong").weight)
@@ -811,10 +826,20 @@ def build(theme: Theme, image_dir: str, always_show_scrollbars: bool = False, gl
     """The application style sheet for ``theme``; images are named inside ``image_dir``. With
     ``always_show_scrollbars`` scroll bars are full width at rest (Accessibility > Visual effects); with
     ``glass`` lists, group boxes and popups are Boswas glass (``glass.py``)."""
-    return render(TEMPLATE, values(theme, image_dir, always_show_scrollbars, glass)) + ROUND_ICON_BUTTONS
+    return (render(TEMPLATE, values(theme, image_dir, always_show_scrollbars, glass)) + ROUND_ICON_BUTTONS
+            + SMALL_ICON_BUTTONS)
 
 
 # Icon-only tool buttons are round (NEW ERA): polish.round_icon_button() gives each the property fluentRadius, half
 # its height (clamped to these radii), and these rules round it; no widget gets a style sheet of its own.
 ROUND_RADII = range(8, 33)
 ROUND_ICON_BUTTONS = "".join(f'QToolButton[fluentRadius="{r}"] {{ border-radius: {r}px; }}\n' for r in ROUND_RADII)
+
+# An IconButton smaller than a tool button's 32 px (22 px of content, 4 px of padding and the border on each side)
+# says its size in the property fluentSize: the padding goes and the least size is that size. Without these
+# rules the style sheet's minimum won over the size the button was given: a 26 px button in a 30 px status bar
+# was 32 px high and cut at the bottom.
+SMALL_SIZES = range(8, 32)
+SMALL_ICON_BUTTONS = "".join(
+    f'QToolButton[fluentSize="{size}"] {{ padding: 0; min-width: {size - 2}px; min-height: {size - 2}px; }}\n'
+    for size in SMALL_SIZES)

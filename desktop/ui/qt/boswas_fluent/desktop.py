@@ -1,9 +1,10 @@
-"""The desktop around an application: its directories, opening files and addresses, notifications.
+"""The desktop around an application: its directories, opening files and addresses, help, notifications.
 
 Nothing here starts a shell. ``open_url`` and ``open_path`` ask the desktop
 portal over D-Bus and fall back to ``xdg-open`` with an argument list;
-``notify`` talks to ``org.freedesktop.Notifications`` over D-Bus and does
-nothing when no notification service is running.
+``open_help`` starts Boswas Docs, the guide of the system, by its fixed
+path; ``notify`` talks to ``org.freedesktop.Notifications`` over D-Bus and
+does nothing when no notification service is running.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ from pathlib import Path
 APP_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 URL_SCHEMES = ("http", "https", "mailto")
 XDG_OPEN = ("/usr/bin/xdg-open", "/bin/xdg-open")
+DOCS = "/usr/bin/boswas-docs"                # Boswas Docs (boswas-apps): what F1 opens
+HELP_TOPIC = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}(#[a-z0-9][a-z0-9-]{0,63})?$")
 _PORTAL = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.OpenURI")
 _MAX_URL = 8192
 _DBUS_TIMEOUT_MS = 1500
@@ -135,6 +138,22 @@ def open_url(url: str, *, schemes: tuple[str, ...] = URL_SCHEMES) -> bool:
         bus.asyncCall(call, _DBUS_TIMEOUT_MS)
         return True
     return _xdg_open(address)
+
+
+def open_help(topic: str = "") -> bool:
+    """Open Boswas Docs, the guide to the system, at ``topic``. True when it was started.
+
+    ``topic`` is a chapter of the guide (``files``), a section of one
+    (``files#keys``) or an application's ID (``com.boswas.Files``), which
+    the guide shows the chapter about; empty opens its first page. Anything
+    else is refused. False where Boswas Docs is not installed.
+    """
+    if not isinstance(topic, str) or (topic and not HELP_TOPIC.match(topic)):
+        return False
+    if not (os.path.isfile(DOCS) and os.access(DOCS, os.X_OK)):
+        return False
+    from PySide6.QtCore import QProcess
+    return bool(QProcess.startDetached(DOCS, ["--topic", topic] if topic else [])[0])
 
 
 def open_path(path: str | os.PathLike) -> bool:

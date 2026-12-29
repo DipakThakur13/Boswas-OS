@@ -15,15 +15,15 @@ from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLineEdit, QScroll
 
 import boswas_fluent as fluent
 
-from . import schemes
+from . import keys, schemes
 from . import settings as settings_module
 from .emulator import MAX_SCROLLBACK
 from .view import default_font_family
 
 _CURSORS = (("bar", "Bar"), ("block", "Block"), ("underline", "Underline"))
 _BELLS = (("visual", "Flash the terminal"), ("none", "Nothing"))
-_CLOSING = (("graceful", "Close the tab when it ended without an error"), ("always", "Always close the tab"),
-            ("never", "Keep the tab open"))
+_CLOSING = (("graceful", "Close the tab or pane when it ended without an error"),
+            ("always", "Always close the tab or pane"), ("never", "Keep the tab or pane open"))
 _AUTOMATIC = "Automatic"
 
 
@@ -128,10 +128,13 @@ class SettingsPage(QWidget):
                      "With nothing selected, Ctrl+C interrupts the program as usual", "input-keyboard-symbolic")
         self._toggle("paste_warning", "Ask before pasting several lines",
                      "In a shell every line break in pasted text runs a command", "edit-paste-symbolic")
+        self._toggle("large_paste_warning", "Ask before pasting a lot of text",
+                     f"More than {keys.LARGE_PASTE:,} characters at once: the program takes all of it as if you "
+                     "had typed it", "edit-paste-symbolic")
         self._toggle("clipboard_write", "Let programs write to the clipboard",
                      "Programs in the terminal, also on other machines, may then replace what you copied (OSC 52). "
                      "They can never read the clipboard.", "changes-allow-symbolic")
-        self._toggle("confirm_close", "Ask before closing a tab in which a program runs",
+        self._toggle("confirm_close", "Ask before closing a tab or pane in which a program runs",
                      "A shell that waits for a command is closed without asking", "window-close-symbolic")
 
     def _default_changed(self, index: int) -> None:

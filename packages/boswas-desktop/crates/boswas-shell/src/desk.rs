@@ -213,16 +213,18 @@ impl Shell {
     /// folder the file is in.
     pub fn notice(&mut self, summary: &str, body: &str, open: Option<PathBuf>) {
         let id = self.next_note_id;
-        self.next_note_id = self.next_note_id.wrapping_sub(1).max(u32::MAX / 2);
+        self.next_note_id = self.next_note_id.wrapping_sub(1).max(crate::notestore::SERVICE_IDS);
         let mut actions = Vec::new();
         if let Some(path) = open {
             actions.push(("default".to_owned(), "Open".to_owned()));
             actions.push(("folder".to_owned(), "Open folder".to_owned()));
             self.shell_notes.insert(id, path);
-            if self.shell_notes.len() > 32 {
+            if self.shell_notes.len() > crate::notestore::MAX_FILES {
                 let oldest = self.shell_notes.keys().copied().max();
                 if let Some(oldest) = oldest {
                     self.shell_notes.remove(&oldest);
+                    // Its buttons would open nothing now.
+                    self.st.notes.sender_closed(oldest);
                 }
             }
         }
@@ -736,6 +738,9 @@ impl Shell {
                 surface.touch();
             }
         }
+        // What the notification centre holds now is kept for a shell that
+        // is started again (notestore.rs).
+        self.keep_notes(now);
         if self.slider_pending.is_some() && now.saturating_duration_since(self.slider_sent) >= SLIDER_INTERVAL {
             if let Some(command) = self.slider_pending.take() {
                 self.slider_sent = now;
@@ -1144,7 +1149,7 @@ impl Shell {
         items.push(Item::new(if on_taskbar { "Unpin from taskbar" } else { "Pin to taskbar" }, "", Cmd::PinTaskbar(app.id.clone(), !on_taskbar)));
         // Open file location, Uninstall (quicklinks.rs).
         let entry = apps::entry_path(&apps::application_dirs(), &app.id);
-        let extras = crate::quicklinks::app_extras(&crate::quicklinks::installed, entry.as_deref());
+        let extras = crate::quicklinks::app_extras(&crate::quicklinks::installed, &app.id, entry.as_deref());
         if !extras.is_empty() {
             items.push(Item::separator());
             items.extend(extras);
@@ -1804,6 +1809,28 @@ impl Shell {
         match saved {
             Ok(()) => self.notice("Screenshot saved", &format!("{name}\nCopied to the clipboard."), Some(path)),
             Err(err) => self.notice("Screenshot copied to the clipboard", &format!("It could not be saved: {err}"), None),
+        }
+    }
+
+    /// What a click on a notification does when its sender can no longer
+    /// be told of it (it expired there, or the shell was started again
+    /// meanwhile): the application that sent it comes forward, a window of
+    /// it when it has one, else it is started. A sender that is no
+    /// application here is left alone.
+    pub fn show_sender(&mut self, id: u32) {
+        let Some(index) = self.st.notes.history.iter().find(|n| n.id == id).and_then(|note| notify::sender_app(&self.st.apps, note)) else {
+            return;
+        };
+        let app = &self.st.apps[index];
+        let (mut active, mut newest) = (false, None);
+        for window in self.st.windows.iter().filter(|w| app.owns_window(&w.app_id)) {
+            active |= window.active;
+            newest = newest.max(Some(window.id));
+        }
+        match newest {
+            Some(_) if active => {}
+            Some(window) => self.window_command("activate", window),
+            None => self.launch_app(index),
         }
     }
 

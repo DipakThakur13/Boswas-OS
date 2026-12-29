@@ -22,6 +22,12 @@ PREVIEW_HEIGHT = 150
 CARD_MIN_WIDTH = 250
 
 
+def card_min_width() -> int:
+    """The least width of a preset's card: CARD_MIN_WIDTH, wider in proportion with Accessibility > Text size
+    (its badges and its button need that much more room)."""
+    return CARD_MIN_WIDTH * fluent.theme().text_scale // 100
+
+
 def load_preview(path: str) -> QImage:
     """Decode and scale a preview image (runs on a worker thread; QImage is thread-safe)."""
     image = QImage(path)
@@ -102,7 +108,7 @@ class PresetCard(Card):
     def __init__(self, preset: vm.Preset, parent: QWidget | None = None):
         super().__init__(parent=parent, margins=12, spacing=8)
         self.preset = preset
-        self.setMinimumWidth(CARD_MIN_WIDTH)
+        self.setMinimumWidth(card_min_width())
         self.setAccessibleName(preset.name + (" (current preset)" if preset.current else ""))
         self.setAccessibleDescription(preset.description)
         self.preview = Preview(preset, self)
@@ -229,8 +235,10 @@ class PersonalizationPage(Page):
 
     # --- layout ---
     def _reflow(self) -> None:
-        width = max(self.gallery.width(), self.content.width() - 64, CARD_MIN_WIDTH)
-        columns = max(1, min(3, width // (CARD_MIN_WIDTH + 30)))
+        # The room the page has now, not the width the cards hold at the moment: two columns that no
+        # longer fit kept the gallery too wide to ever go back to one.
+        width = max(self.width() - 64 - self.scroll.verticalScrollBar().sizeHint().width(), card_min_width())
+        columns = max(1, min(3, width // (card_min_width() + 30)))
         if columns == self.columns:
             return
         self.columns = columns

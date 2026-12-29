@@ -469,6 +469,54 @@ class EntryPointTest(unittest.TestCase):
         self.assertEqual(app.requested_page(["--page", "display", "--section", "\0"]), ("display", None))
         self.assertEqual(app.requested_page(["--page", "sound", "--page", "power"]), ("power", None))
 
+    def test_app_option(self):
+        """--app names one application of Installed apps by its desktop file id; anything else is refused."""
+        parser = app._parser()
+        args = parser.parse_args(["--page", "installed-apps", "--app", "org.kde.kate"])
+        self.assertEqual((args.page, args.app), ("installed-apps", "org.kde.kate"))
+        self.assertEqual(parser.parse_args(["--app=firefox-esr.desktop"]).app, "firefox-esr")   # with the suffix
+        for good in ("firefox-esr", "com.boswas.WebApp.outlook", "boswas-winapp-com.example.notepad", "kde4-oldapp",
+                     "_x", "gtk+demo", "a" * 201):
+            self.assertEqual(app.application_id(good), good)
+            self.assertTrue(vm.valid_desktop_id(good), good)
+        # Not an id: empty, an option, a path, a second word, a command, other alphabets, too long. The value is
+        # never used as a path or passed to a program; it is refused before the window opens.
+        for bad in ("", ".desktop", "-x", "--page", ".hidden", "+x", "a b", "a/b", "../../etc/passwd", "/usr/share/x",
+                    "a;b", "a\nb", "a\0b", "caf\u00e9", "a$(id)", "a=b", "x" * 202):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit, msg=repr(bad)) as raised:
+                parser.parse_args(["--page", "installed-apps", f"--app={bad}"])
+            self.assertEqual(raised.exception.code, 2)
+        # --app belongs to Installed apps: with another page the start that named it says so and exits.
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as raised:
+            app.main(["boswas-control-center", "--page", "display", "--app", "org.kde.kate"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--app goes with --page installed-apps", err.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            app.main(["boswas-control-center", "--help"])
+        self.assertIn("--app ID", out.getvalue())
+
+    def test_requested_app_of_another_start(self):
+        """Arguments handed over by a second start: an application only by a well-formed id, for Installed apps."""
+        self.assertIsNone(app.requested_app([]))
+        self.assertEqual(app.requested_app(["--page", "installed-apps", "--app", "org.kde.kate"]), "org.kde.kate")
+        self.assertEqual(app.requested_app(["--app=firefox-esr", "--page=installed-apps"]), "firefox-esr")
+        self.assertEqual(app.requested_app(["--app", "firefox-esr"]), "firefox-esr")          # the page is implied
+        self.assertEqual(app.requested_app(["--app", "org.kde.kate.desktop"]), "org.kde.kate")
+        self.assertEqual(app.requested_app(["--app", "a", "--app", "b"]), "b")
+        self.assertEqual(app.requested_page(["--page", "installed-apps", "--app", "org.kde.kate"]),
+                         ("installed-apps", None))
+        for arguments in (["--app"], ["--app", ""], ["--app", "--page"], ["--app", "../etc/passwd"], ["--app", "a b"],
+                          ["--app", "a/b"], ["--app", "-x"], ["--app", "a\0b"], ["--app", None], [None, 7],
+                          ["--app=", "--page=installed-apps"], ["--app", "x" * 202], ["--apps", "firefox-esr"],
+                          ["firefox-esr"],
+                          # another page than Installed apps: the application is not for it
+                          ["--page", "display", "--app", "org.kde.kate"], ["--app", "org.kde.kate", "--page", "sound"],
+                          ["--page", "registry", "--app", "org.kde.kate"]):
+            self.assertIsNone(app.requested_app(arguments), arguments)
+        # The last --page counts, as for requested_page.
+        self.assertEqual(app.requested_app(["--page", "display", "--page", "installed-apps", "--app", "x"]), "x")
+
     def test_error_messages(self):
         self.assertEqual(user_message(CommandUnavailable("gio")), "gio is not installed on this system.")
         self.assertIn("RuntimeError", user_message(RuntimeError("x")))

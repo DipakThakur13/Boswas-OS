@@ -1,0 +1,125 @@
+.TH BOSWAS-DOCS 1 "December 2026" "boswas-apps 3.0~alpha1" "Boswas OS"
+.SH NAME
+boswas-docs \- the guide to Boswas OS
+.SH SYNOPSIS
+.B boswas-docs
+.RI [ topic ]
+.br
+.B boswas-docs \-\-list
+.br
+.B boswas-docs \-\-print
+.I topic
+.br
+.B boswas-docs \-\-search
+.IR word ...
+.br
+.B boswas-docs
+.BR \-\-version " | " \-\-help
+.SH DESCRIPTION
+.B boswas-docs
+is Boswas Docs, the guide that explains how to use Boswas OS: the desktop,
+the taskbar and Start, windows and desktops, each application, Settings,
+software and updates, security and privacy, AI agents, troubleshooting, and
+what Boswas OS does not do yet.
+.PP
+The guide is part of the package. It needs no network, and nothing that is
+read or searched for is kept or leaves the device.
+.PP
+The window has the chapters in the pane on the left, by group. A chapter is
+an article; where the window is wide enough its sections are listed beside
+it, to jump to. The search box above the chapters searches the whole guide
+as you type: every word has to occur (a word matches the start of a word,
+and
+.B wifi
+finds Wi\-Fi), chapters found by their title or keywords come first, then
+sections by their heading, then by their text. Enter opens the first place
+found; clearing the box goes back.
+.PP
+A link in an article shows another place of the guide, opens a page of
+Settings
+.RB ( boswas-control-center
+.BR \-\-page )
+or starts one of the Boswas applications. A link that opens something
+outside the guide says so in its tool tip. The guide can open nothing else:
+no web address, no file and no command.
+.PP
+The Boswas applications open the guide at their chapter with F1. Terminal
+does not: there F1 belongs to the program that runs in it.
+.PP
+Only one Boswas Docs runs per session; starting it again brings the window
+forward and shows the topic asked for.
+.SH OPTIONS
+.TP
+.I topic
+Open the guide at a chapter
+.RB ( files ),
+at a section of one
+.RB ( files#copying\-and\-moving )
+or at the chapter about an application, named by its desktop entry
+.RB ( com.boswas.Files ).
+A topic the guide does not have opens the first page with a message.
+.TP
+.BI \-\-topic " topic"
+The same.
+.TP
+.B \-\-list
+Print the chapters, one per line: the ID, a tab, the title. Needs no
+desktop.
+.TP
+.BI \-\-print " topic"
+Print a chapter as plain text and exit. Needs no desktop: the guide can be
+read on a text console and over SSH.
+.TP
+.BI \-\-search " word" ...
+Print the places that hold every word, best first: the topic, a tab, the
+chapter and section.
+.TP
+.B \-\-new\-window
+Accepted, and the same as a start without it: Boswas Docs has one window,
+which comes forward.
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.BR \-h ", " \-\-help
+Print a short help and exit.
+.SH KEYBOARD
+.TP
+.B Ctrl+F
+The search box. Enter there opens the first place found.
+.TP
+.B Alt+Left
+Back.
+.TP
+.BR Tab ", " Shift+Tab
+In an article: the next and the previous link. Enter opens the link that
+has the focus.
+.TP
+.BR Ctrl+Plus ", " Ctrl+Minus ", " Ctrl+0
+Larger, smaller and normal text.
+.TP
+.B F1
+About this guide.
+.TP
+.BR Ctrl+W ", " Ctrl+Q
+Close.
+.SH EXIT STATUS
+0; 1 when
+.B \-\-print
+names a topic the guide does not have, when
+.B \-\-search
+finds nothing, or when the guide cannot be read; 2 for a wrong command
+line; 4 when run as root.
+.SH FILES
+.TP
+.I /usr/lib/boswas/python/boswas_apps/docs/guide/
+The chapters: one file each, in a small, strict subset of Markdown that the
+package's tests check, with every link.
+.SH NOTES
+The text of the guide is in English. It describes Boswas OS as documented;
+where a device's policy or hardware changes what is offered, the screen is
+right.
+.SH SEE ALSO
+.BR boswas-control-center (1),
+.BR boswas-files (1),
+.BR boswas (1)

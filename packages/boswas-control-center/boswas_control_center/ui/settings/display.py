@@ -64,7 +64,8 @@ def rate_text(rate: int, default: bool = False) -> str:
 def combo(items=(), width: int = CONTROL_WIDTH) -> QComboBox:
     """A combo box of (label, value) pairs; its ``activated`` signal tells a choice by the user."""
     box = QComboBox()
-    box.setMinimumWidth(width)
+    # At least this wide; wider with Accessibility > Text size, where the same choice needs more room.
+    box.setMinimumWidth(width * fluent.theme().text_scale // 100)
     box.setMaxVisibleItems(12)
     for label, value in items:
         box.addItem(label, value)

@@ -9,6 +9,11 @@ boswas-control-center \- settings hub of Boswas OS
 .IR section ]]
 .br
 .B boswas-control-center
+.RB [ "\-\-page installed\-apps" ]
+.B \-\-app
+.I id
+.br
+.B boswas-control-center
 .B \-\-version
 .SH DESCRIPTION
 .B boswas-control-center
@@ -267,7 +272,14 @@ and followed by
 and removes fonts the user installed. Installed apps lists every application
 with its origin (the owning Debian package from
 .BR "dpkg\-query \-S" ,
-Flatpak, AppImage, Windows) and removes it the way it was installed.
+Flatpak, AppImage, Windows) and removes it the way it was installed. With
+.B \-\-app
+(Start's Uninstall) the page opens at one application: its row is scrolled
+into view and marked, and the keyboard is on its Uninstall. Nothing is
+uninstalled before that button is pressed and its question confirmed. An
+application that is not listed, or that cannot be uninstalled (a part of
+Boswas OS, installed for all users, a web app, an entry outside the package
+manager), is named in a message on the page.
 Optional features installs and removes optional Debian packages (codecs,
 printing, fonts, Firefox in the languages of this device) through the
 system helper. App permissions lists what sandboxed (Flatpak) applications
@@ -339,6 +351,27 @@ title in lower case with dashes, for example
 or
 .BR date\-time .
 A name the page does not have is ignored.
+.TP
+.BI \-\-app " id"
+With
+.B \-\-page installed\-apps
+(or without
+.BR \-\-page ):
+open Apps > Installed apps at the application whose desktop file id is
+.IR id ,
+for example
+.B firefox\-esr
+or
+.B org.kde.kate
+(a trailing ".desktop" is accepted). The id is made of letters, digits,
+".", "_", "+" and "\-", begins with a letter, a digit or "_" and has at
+most 201 characters; anything else, and
+.B \-\-app
+with another page, is an error (exit status 2). The id is only compared
+with the ids of the listed applications: it is never used as a path and
+never given to a program, and nothing is uninstalled by this option. When
+Control Center is already running, its window shows the application; an
+id that is not well formed is then ignored.
 .TP
 .B \-\-security\-notices
 Show the desktop's device encryption notices and end: Secure Boot that is

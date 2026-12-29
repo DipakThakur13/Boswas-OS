@@ -204,7 +204,7 @@ class PerformancePage(Page):
         column.setSpacing(8)
         head = QHBoxLayout()
         self.title = fluent.Label("", "subtitle")
-        self.heading = fluent.Label("", "body", tone="secondary")
+        self.heading = fluent.Label("", "body", tone="secondary", elide=True)      # the model of the device
         self.heading.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.heading.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         head.addWidget(self.title)

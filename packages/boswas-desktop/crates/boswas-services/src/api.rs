@@ -247,6 +247,43 @@ pub enum Urgency {
     Critical,
 }
 
+/// Ids taken over from an earlier run of the notification server
+/// ([`RestoredNotifications`]) are below this: half the range, which no
+/// session reaches. The shell numbers its own notices from the top of the
+/// range down to it, so the two never meet.
+pub const RESTORED_ID_LIMIT: u32 = u32::MAX / 2;
+
+/// A notification that was open when the program that ran the notification
+/// server ended: what the server needs to go on answering for it
+/// ([`RestoredNotifications`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenNotification {
+    pub id: u32,
+    /// The keys of its actions (`default` needs none).
+    pub action_keys: Vec<String>,
+    pub critical: bool,
+    /// What is left of the time its sender gave it (zero: it is over);
+    /// `None` stays open until it is dismissed or closed.
+    pub expires_in: Option<std::time::Duration>,
+}
+
+/// Where the notification server goes on after its program was started
+/// again ([`crate::Services::start_restoring`]; the shell after a restart,
+/// which keeps this itself). The senders still hold the ids they were
+/// given and listen to the server's name, whoever owns it: with the ids
+/// known again, `CloseNotification`, a replacement and `ActionInvoked`
+/// mean what they meant before, and no id is handed out twice.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RestoredNotifications {
+    /// The id the next new notification gets (0 and 1: none was used; one
+    /// at or beyond [`RESTORED_ID_LIMIT`] is not taken).
+    pub next_id: u32,
+    /// The notifications that were open, with ids below
+    /// [`RESTORED_ID_LIMIT`]. They are taken as not resident: one whose
+    /// action is invoked is closed.
+    pub open: Vec<OpenNotification>,
+}
+
 // --- tray -------------------------------------------------------------------
 
 /// A StatusNotifierItem.

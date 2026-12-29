@@ -1,17 +1,26 @@
-"""TerminalWindow: a window of tabs, each a terminal (or the settings).
+"""TerminalWindow: a window of tabs, each one terminal or several in panes (or the settings).
 
 Keyboard, as people know it from other terminals:
 
-    Ctrl+Shift+T / N / W     new tab / new window / close tab
+    Ctrl+Shift+T / N         new tab / new window
     Ctrl+Shift+D             duplicate the tab
     Ctrl+Shift+1..9          new tab with the first..ninth profile
     Ctrl+Tab, Ctrl+Shift+Tab next and previous tab; Alt+1..9 a tab by position
+    Alt+Shift+Plus / Minus   split the pane: a new one to its right / below it
+    Ctrl+Shift+W             close the pane; with the last pane of a tab, the tab
+    Alt+arrow                go to the pane in that direction
+    Alt+Shift+arrow          resize the pane: move the line between it and its neighbour
     Ctrl+Shift+C / V / A     copy, paste, select all
     Ctrl+Shift+F             find in the scrollback
     Ctrl+= / Ctrl+- / Ctrl+0 larger, smaller, normal text
     F11                      full screen
     Ctrl+,                   settings
     Ctrl+Shift+Space         the menu of profiles
+
+Copy, paste, select all, find and the text size act on the current pane of
+the current tab (``tab.py``). Alt with the arrow keys is taken only while
+the current tab has more than one pane: in a tab with one terminal these
+keys reach the program in it, as they always did.
 """
 
 from __future__ import annotations
@@ -27,6 +36,7 @@ import boswas_fluent as fluent
 from . import APP_ID, DISPLAY_NAME, VERSION, cli
 from .pane import SessionFactory, TerminalPane
 from .settings_page import SettingsPage
+from .tab import DIRECTIONS, DOWN, RIGHT, TerminalTab
 from .tabstrip import STRIP_HEIGHT, TabStrip
 
 DEFAULT_GRID = (120, 30)
@@ -47,6 +57,7 @@ class TerminalWindow(fluent.FluentWindow):
         self.session_factory = session_factory
         self.tabs: list[QWidget] = []
         self.shortcuts: dict[str, QShortcut] = {}
+        self._pane_keys: list[QShortcut] = []        # Alt with the arrow keys: on while there is a pane to go to
         self.settings_page: SettingsPage | None = None
         self.menu: fluent.MenuFlyout | None = None
         self._closing = False
@@ -85,14 +96,16 @@ class TerminalWindow(fluent.FluentWindow):
         self._add_shortcuts()
 
     # --- shortcuts ---
-    def _shortcut(self, keys: str, slot: Callable[[], None]) -> None:
-        for shortcut in self.add_shortcut(keys, slot):
+    def _shortcut(self, keys: str, slot: Callable[[], None]) -> list[QShortcut]:
+        made = self.add_shortcut(keys, slot)
+        for shortcut in made:
             self.shortcuts[shortcut.key().toString()] = shortcut
+        return made
 
     def _add_shortcuts(self) -> None:
         for keys, slot in (
                 ("Ctrl+Shift+T", self.new_tab_here), ("Ctrl+Shift+N", self.new_window),
-                ("Ctrl+Shift+W", self.close_current_tab), ("Ctrl+Shift+D", self.duplicate_current_tab),
+                ("Ctrl+Shift+W", self.close_current_pane), ("Ctrl+Shift+D", self.duplicate_current_tab),
                 ("Ctrl+Tab", self.next_tab), ("Ctrl+Shift+Tab", self.previous_tab),
                 ("Ctrl+PgDown", self.next_tab), ("Ctrl+PgUp", self.previous_tab),
                 ("Ctrl+Shift+C", self.copy), ("Ctrl+Shift+V", self.paste), ("Ctrl+Shift+A", self.select_all),
@@ -103,37 +116,75 @@ class TerminalWindow(fluent.FluentWindow):
         for number in range(1, 10):
             self._shortcut(f"Alt+{number}", lambda n=number: self.select_tab(n - 1))
             self._shortcut(f"Ctrl+Shift+{number}", lambda n=number: self.new_tab_with_profile_number(n - 1))
+        # Plus is a key of its own on some keyboards and Shift with "=" on others: Qt reports the second as
+        # Alt+Shift+"=". A key held down must not open one shell after the other.
+        for keys, slot in (("Alt+Shift++", self.split_right), ("Alt+Shift+=", self.split_right),
+                           ("Alt+Shift+-", self.split_down)):
+            for shortcut in self._shortcut(keys, slot):
+                shortcut.setAutoRepeat(False)
+        for direction in DIRECTIONS:
+            key = direction.capitalize()
+            self._pane_keys += self._shortcut(f"Alt+{key}", lambda d=direction: self.focus_pane(d))
+            self._pane_keys += self._shortcut(f"Alt+Shift+{key}", lambda d=direction: self.resize_pane(d))
+        self._sync_pane_keys()
+
+    def _sync_pane_keys(self) -> None:
+        """Alt with the arrow keys belongs to the program in the terminal unless there is another pane."""
+        tab = self.current_tab()
+        several = tab is not None and len(tab.panes()) > 1
+        for shortcut in self._pane_keys:
+            if shortcut.isEnabled() != several:
+                shortcut.setEnabled(several)
 
     def trigger(self, keys: str) -> bool:
-        """Do what a shortcut of this window does (tests). False when there is no such shortcut."""
+        """Do what a shortcut of this window does (tests). False when there is no such shortcut now."""
         from PySide6.QtGui import QKeySequence
         shortcut = self.shortcuts.get(QKeySequence(keys).toString())
-        if shortcut is None:
+        if shortcut is None or not shortcut.isEnabled():
             return False
         shortcut.activated.emit()
         return True
 
     # --- tabs ---
-    def current_pane(self) -> TerminalPane | None:
-        widget = self.current_widget()
-        return widget if isinstance(widget, TerminalPane) else None
-
     def current_widget(self) -> QWidget | None:
         index = self.strip.current()
         return self.tabs[index] if 0 <= index < len(self.tabs) else None
 
+    def current_tab(self) -> TerminalTab | None:
+        """The tab on screen when it is one of terminals (not the settings)."""
+        widget = self.current_widget()
+        return widget if isinstance(widget, TerminalTab) else None
+
+    def current_pane(self) -> TerminalPane | None:
+        """The terminal the commands of the window act on: the current pane of the current tab."""
+        tab = self.current_tab()
+        return tab.current_pane() if tab is not None else None
+
+    def terminal_tabs(self) -> list[TerminalTab]:
+        return [tab for tab in self.tabs if isinstance(tab, TerminalTab)]
+
     def panes(self) -> list[TerminalPane]:
-        return [tab for tab in self.tabs if isinstance(tab, TerminalPane)]
+        """Every terminal of the window, tab by tab."""
+        return [pane for tab in self.terminal_tabs() for pane in tab.panes()]
+
+    def tab_of(self, pane: TerminalPane) -> TerminalTab | None:
+        for tab in self.terminal_tabs():
+            if pane in tab.panes():
+                return tab
+        return None
 
     def new_tab(self, profile_id: str | None = None, *, directory: str = "", fallback_directory: str = "",
                 command: list[str] | None = None, title: str = "", index: int | None = None) -> TerminalPane:
-        pane = TerminalPane(self.store, profile_id or self.store.settings.default_profile, directory=directory,
-                            fallback_directory=fallback_directory, command=command, title=title,
-                            session_factory=self.session_factory, parent=self.stack)
-        pane.changed.connect(lambda p=pane: self._refresh_tab(p))
-        pane.close_requested.connect(lambda p=pane: self._pane_wants_to_close(p))
-        pane.settings_requested.connect(self.open_settings)
-        self._insert(pane, pane.title(), index)
+        """A new tab with one terminal; returns that pane."""
+        tab = TerminalTab(self.store, profile_id or self.store.settings.default_profile, directory=directory,
+                          fallback_directory=fallback_directory, command=command, title=title,
+                          session_factory=self.session_factory, parent=self.stack)
+        tab.changed.connect(lambda t=tab: self._refresh_tab(t))
+        tab.close_requested.connect(lambda t=tab: self._tab_wants_to_close(t))
+        tab.pane_close_asked.connect(self.close_pane)
+        tab.settings_requested.connect(self.open_settings)
+        pane = tab.current_pane()
+        self._insert(tab, tab.title(), index)
         if not self._sized:
             self._sized = True
             hint = pane.view.size_for(*DEFAULT_GRID)
@@ -178,14 +229,14 @@ class TerminalWindow(fluent.FluentWindow):
         return self.new_tab(profile_id, directory=directory)
 
     def duplicate_current_tab(self) -> None:
-        pane = self.current_pane()
-        if pane is not None:
-            self.duplicate_tab(self.tabs.index(pane))
+        if self.current_tab() is not None:
+            self.duplicate_tab(self.strip.current())
 
     def duplicate_tab(self, index: int) -> None:
-        if not 0 <= index < len(self.tabs) or not isinstance(self.tabs[index], TerminalPane):
+        """A new tab like the current pane of a tab: its profile, directory, command, title and text size."""
+        if not 0 <= index < len(self.tabs) or not isinstance(self.tabs[index], TerminalTab):
             return
-        pane = self.tabs[index]
+        pane = self.tabs[index].current_pane()
         copy = self.new_tab(pane.profile_id, directory=pane.current_directory() or pane.directory,
                             fallback_directory=pane.fallback_directory, command=pane.command,
                             title=pane.fixed_title, index=index + 1)
@@ -214,13 +265,12 @@ class TerminalWindow(fluent.FluentWindow):
         if not 0 <= index < len(self.tabs):
             return
         widget = self.tabs[index]
-        for tab in self.tabs:
-            if isinstance(tab, TerminalPane):
-                tab.set_active(tab is widget)
+        for tab in self.terminal_tabs():
+            tab.set_active(tab is widget)
         self.stack.setCurrentWidget(widget)
         self._refresh_tab(widget)
-        if isinstance(widget, TerminalPane):
-            widget.view.setFocus(Qt.FocusReason.OtherFocusReason)
+        if isinstance(widget, TerminalTab):
+            widget.focus_current()
         else:
             widget.setFocus(Qt.FocusReason.OtherFocusReason)
 
@@ -228,7 +278,7 @@ class TerminalWindow(fluent.FluentWindow):
         self.tabs.insert(target, self.tabs.pop(source))
 
     def _renamed(self, index: int, title: str) -> None:
-        if 0 <= index < len(self.tabs) and isinstance(self.tabs[index], TerminalPane):
+        if 0 <= index < len(self.tabs) and isinstance(self.tabs[index], TerminalTab):
             self.tabs[index].set_fixed_title(title)
         self._focus_current()
 
@@ -237,40 +287,102 @@ class TerminalWindow(fluent.FluentWindow):
             self.strip.start_rename(self.strip.current())
 
     def _focus_current(self) -> None:
-        pane = self.current_pane()
-        if pane is not None:
-            pane.view.setFocus(Qt.FocusReason.OtherFocusReason)
+        tab = self.current_tab()
+        if tab is not None:
+            tab.focus_current()
 
     def _refresh_tab(self, widget: QWidget) -> None:
         if widget not in self.tabs:
             return
         index = self.tabs.index(widget)
-        if isinstance(widget, TerminalPane):
+        if isinstance(widget, TerminalTab):
+            view = widget.current_pane().view
             self.strip.set_title(index, widget.title())
             self.strip.set_indicator(index, widget.indicator)
-            self.strip.set_colours(index, widget.view.background(), widget.view.foreground())
+            self.strip.set_colours(index, view.background(), view.foreground())
+            self.strip.set_panes(index, len(widget.panes()))
         if index == self.strip.current():
             title = self.strip.title(index)
             self.setWindowTitle(f"{title} – {DISPLAY_NAME}" if title and title != DISPLAY_NAME else DISPLAY_NAME)
+            self._sync_pane_keys()
+
+    # --- panes ---
+    def split_right(self) -> None:
+        self.split(RIGHT)
+
+    def split_down(self) -> None:
+        self.split(DOWN)
+
+    def split(self, orientation: Qt.Orientation) -> TerminalPane | None:
+        """Split the current pane: a new terminal to its right (``RIGHT``) or below it (``DOWN``)."""
+        tab = self.current_tab()
+        return tab.split(orientation) if tab is not None else None
+
+    def focus_pane(self, direction: str) -> None:
+        tab = self.current_tab()
+        if tab is not None:
+            tab.focus_neighbour(direction)
+
+    def resize_pane(self, direction: str) -> None:
+        tab = self.current_tab()
+        if tab is not None:
+            tab.move_border(direction)
 
     # --- closing ---
+    def close_current_pane(self) -> None:
+        """Close the current pane, and the tab when that was its last one; the settings tab as a tab."""
+        pane = self.current_pane()
+        if pane is not None:
+            self.close_pane(pane)
+        else:
+            self.close_current_tab()
+
+    def close_pane(self, pane: TerminalPane) -> bool:
+        """Close one pane, asking first when a program is running in it; the last pane of a tab closes the
+        tab. True when it was closed."""
+        tab = self.tab_of(pane)
+        if tab is None:
+            return False
+        if len(tab.panes()) < 2:
+            return self.close_tab(self.tabs.index(tab))
+        if self.store.settings.confirm_close:
+            program = pane.is_busy()
+            if program and not self.ask("Close this pane?", f"“{program}” is still running in it and "
+                                        "will be ended.", "Close pane", "Cancel"):
+                tab.focus_current()
+                return False
+        return tab.close_pane(pane)
+
     def close_current_tab(self) -> None:
         if self.tabs:
             self.close_tab(self.strip.current())
 
     def close_tab(self, index: int) -> bool:
-        """Close a tab, asking first when a program is running in it. True when it was closed."""
+        """Close a tab with all its panes, asking once when programs are running in it. True when it was
+        closed."""
         if not 0 <= index < len(self.tabs):
             return False
         widget = self.tabs[index]
-        if isinstance(widget, TerminalPane) and self.store.settings.confirm_close:
-            program = widget.is_busy()
-            if program and not self.ask("Close this tab?", f"“{program}” is still running in it and "
-                                        "will be ended.", "Close tab", "Cancel"):
+        if isinstance(widget, TerminalTab) and self.store.settings.confirm_close:
+            busy = widget.busy()
+            if busy and not self.ask("Close this tab?", self._still_running(busy, len(widget.panes())),
+                                     "Close tab", "Cancel"):
                 self._focus_current()
                 return False
+            if widget not in self.tabs:              # its programs ended while the question was open
+                return True
+            index = self.tabs.index(widget)          # ...or those of a tab before it
         self._remove(index)
         return True
+
+    @staticmethod
+    def _still_running(busy: list[str], panes: int) -> str:
+        """What closing a tab would end: the programs in the foreground of its panes."""
+        if len(busy) > 1:
+            names = ", ".join(sorted(set(busy))[:6])
+            return f"Programs are still running in {len(busy)} of its panes and will be ended: {names}."
+        where = "it" if panes == 1 else "one of its panes"
+        return f"“{busy[0]}” is still running in {where} and will be ended."
 
     def close_other_tabs(self, index: int) -> None:
         if not 0 <= index < len(self.tabs):
@@ -280,14 +392,14 @@ class TerminalWindow(fluent.FluentWindow):
             if not self.close_tab(self.tabs.index(widget)):
                 break
 
-    def _pane_wants_to_close(self, pane: TerminalPane) -> None:
-        if pane in self.tabs:
-            # Not from inside the signal of the session that just ended.
-            QTimer.singleShot(0, lambda: pane in self.tabs and self._remove(self.tabs.index(pane)))
+    def _tab_wants_to_close(self, tab: TerminalTab) -> None:
+        if tab in self.tabs:
+            # Not from inside a signal of the tab that is about to be deleted.
+            QTimer.singleShot(0, lambda: tab in self.tabs and self._remove(self.tabs.index(tab)))
 
     def _remove(self, index: int) -> None:
         widget = self.tabs.pop(index)
-        if isinstance(widget, TerminalPane):
+        if isinstance(widget, TerminalTab):
             widget.shutdown()
         if widget is self.settings_page:
             self.settings_page = None
@@ -302,9 +414,10 @@ class TerminalWindow(fluent.FluentWindow):
 
     def closeEvent(self, event) -> None:
         if not self._closing and self.store.settings.confirm_close:
-            busy = [name for name in (pane.is_busy() for pane in self.panes()) if name]
+            # One question for the whole window, however many tabs and panes have something running.
+            busy = [names for names in (tab.busy() for tab in self.terminal_tabs()) if names]
             if busy:
-                names = ", ".join(sorted(set(busy))[:6])
+                names = ", ".join(sorted({name for each in busy for name in each})[:6])
                 if not self.ask("Close this window?", f"Programs are still running in {len(busy)} "
                                 f"{'tab' if len(busy) == 1 else 'tabs'} and will be ended: {names}.",
                                 "Close window", "Cancel"):
@@ -312,8 +425,8 @@ class TerminalWindow(fluent.FluentWindow):
                     self._focus_current()
                     return
         self._closing = True
-        for pane in self.panes():
-            pane.shutdown()
+        for tab in self.terminal_tabs():
+            tab.shutdown()
         super().closeEvent(event)
         if event.isAccepted():
             self.application.window_closed(self)
@@ -381,8 +494,13 @@ class TerminalWindow(fluent.FluentWindow):
                                    len(settings.profiles) > 1 else "")
             menu.add_item(text, lambda key=profile.id: self.new_tab_with_profile(key), icon="tab-new-symbolic",
                           shortcut=f"Ctrl+Shift+{number}" if number <= 9 else None)
+        tab = self.current_tab()
         menu.addSeparator()
         menu.add_item("New window", self.new_window, shortcut="Ctrl+Shift+N")
+        menu.add_item("Split right", self.split_right, shortcut="Alt+Shift++", enabled=tab is not None)
+        menu.add_item("Split down", self.split_down, shortcut="Alt+Shift+-", enabled=tab is not None)
+        self._add_pane_menu(menu, tab)
+        menu.addSeparator()
         menu.add_item("Find", self.find, icon="edit-find-symbolic", shortcut="Ctrl+Shift+F",
                       enabled=self.current_pane() is not None)
         menu.add_item("Full screen", self.toggle_fullscreen, icon="view-fullscreen-symbolic", shortcut="F11",
@@ -392,6 +510,24 @@ class TerminalWindow(fluent.FluentWindow):
         menu.add_item(f"About {DISPLAY_NAME}", self.about, icon="help-about-symbolic")
         return menu
 
+    def _add_pane_menu(self, menu: fluent.MenuFlyout, tab: TerminalTab | None) -> fluent.MenuFlyout:
+        """The commands for a tab of several panes, with their keys (out of reach while there is one pane)."""
+        panes = menu.add_submenu("Panes")
+        panes.menuAction().setEnabled(tab is not None and len(tab.panes()) > 1)
+        panes.add_item("Close pane", self.close_current_pane, icon="window-close-symbolic",
+                       shortcut="Ctrl+Shift+W")
+        panes.addSeparator()
+        for direction, text in zip(DIRECTIONS, ("Go to the pane on the left", "Go to the pane on the right",
+                                                "Go to the pane above", "Go to the pane below")):
+            panes.add_item(text, lambda d=direction: self.focus_pane(d), shortcut=f"Alt+{direction.capitalize()}",
+                           enabled=tab is not None and tab.neighbour(direction) is not None)
+        panes.addSeparator()
+        for direction in DIRECTIONS:
+            panes.add_item(f"Move the dividing line {direction}", lambda d=direction: self.resize_pane(d),
+                           shortcut=f"Alt+Shift+{direction.capitalize()}",
+                           enabled=tab is not None and tab.border(direction) is not None)
+        return panes
+
     def show_menu(self) -> None:
         self.menu = self.build_menu()
         self.menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -399,15 +535,17 @@ class TerminalWindow(fluent.FluentWindow):
 
     def build_tab_menu(self, index: int) -> fluent.MenuFlyout:
         menu = fluent.MenuFlyout(self)
-        is_pane = 0 <= index < len(self.tabs) and isinstance(self.tabs[index], TerminalPane)
-        if is_pane:
+        tab = self.tabs[index] if 0 <= index < len(self.tabs) else None
+        several = isinstance(tab, TerminalTab) and len(tab.panes()) > 1
+        if isinstance(tab, TerminalTab):
             menu.add_item("Rename tab", lambda: self.strip.start_rename(index), icon="document-edit-symbolic",
                           shortcut="F2")
             menu.add_item("Duplicate tab", lambda: self.duplicate_tab(index), icon="edit-copy-symbolic",
                           shortcut="Ctrl+Shift+D")
             menu.addSeparator()
+        # Ctrl+Shift+W closes a tab only with its last pane: the key is not shown for a tab of several.
         menu.add_item("Close tab", lambda: self.close_tab(index), icon="window-close-symbolic",
-                      shortcut="Ctrl+Shift+W")
+                      shortcut=None if several else "Ctrl+Shift+W")
         menu.add_item("Close other tabs", lambda: self.close_other_tabs(index), enabled=len(self.tabs) > 1)
         return menu
 

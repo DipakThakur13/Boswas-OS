@@ -189,7 +189,8 @@ class ScannerWindow(fluent.FluentWindow):
         row.addWidget(left, 1)
 
         panel = GlassCard(body)
-        panel.setFixedWidth(PANEL_WIDTH)
+        # Its choices are text: wider with Accessibility > Text size, up to half as wide again.
+        panel.setFixedWidth(min(fluent.scaled(PANEL_WIDTH), PANEL_WIDTH * 3 // 2))
         side = QVBoxLayout(panel)
         side.setContentsMargins(20, 16, 20, 20)
         side.setSpacing(6)

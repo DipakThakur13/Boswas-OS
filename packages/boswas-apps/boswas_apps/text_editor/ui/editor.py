@@ -10,7 +10,8 @@ from PySide6.QtWidgets import QHBoxLayout, QPlainTextEdit, QVBoxLayout, QWidget
 
 import boswas_fluent as fluent
 
-from .. import codec, fileio
+from .. import codec, fileio, syntax
+from . import highlighter
 
 PARAGRAPH = chr(0x2029)              # what a Qt document has between its lines
 INSERT_CHUNK = 512 * 1024              # characters put into the document per step while a file loads
@@ -295,10 +296,11 @@ class EditorTab(QWidget):
 
     title_changed = Signal()
     load_finished = Signal(bool)                 # True: the text is in; False: cancelled
+    language_changed = Signal()                  # the language of the text, or whether it can be coloured
 
     def __init__(self, title: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.path: str | None = None
+        self._path: str | None = None
         self.untitled = title
         self.encoding = codec.UTF8
         self.line_ending = codec.LF
@@ -311,6 +313,11 @@ class EditorTab(QWidget):
         self._inserted = 0
         self._total = 0
         self._cancel_load = False
+        self.language_choice = ""                 # "": as the file tells; syntax.PLAIN; or the key of a language
+        self._detected: syntax.Language | None = None
+        self._highlighting = True                 # the setting "Syntax highlighting"
+        self._filling = False                     # text is being put in: its size is not the final one yet
+        self._shown: tuple = (None, False)        # as last announced: the language, and whether the text is too long
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -341,8 +348,25 @@ class EditorTab(QWidget):
         self._insert_timer.setInterval(0)
         self._insert_timer.timeout.connect(self._insert_step)
         self.area.document().modificationChanged.connect(lambda _changed: self.title_changed.emit())
+        self.highlighter = highlighter.SyntaxHighlighter(self)
+        self.highlighter.attach(self.area.document())       # while it is empty: see SyntaxHighlighter.attach
+        self._attach_timer = QTimer(self)
+        self._attach_timer.setSingleShot(True)
+        self._attach_timer.setInterval(0)
+        self._attach_timer.timeout.connect(self._attach_highlighter)
+        self.area.document().contentsChanged.connect(self._sync_highlighting)
 
     # --- names ---
+    @property
+    def path(self) -> str | None:
+        return self._path
+
+    @path.setter
+    def path(self, value: str | None) -> None:
+        # The name of a file tells its language, so every name given (when opening, when saving) is looked at.
+        self._path = value
+        self._detect(self.area.document().firstBlock().text())
+
     def name(self) -> str:
         return os.path.basename(self.path) if self.path else self.untitled
 
@@ -358,6 +382,62 @@ class EditorTab(QWidget):
 
     def characters(self) -> int:
         return self.area.document().characterCount() - 1
+
+    # --- language ---
+    @property
+    def language(self) -> syntax.Language | None:
+        """What the text is coloured as: the language chosen, else the one its file tells; None: plain text."""
+        if self.language_choice:
+            return syntax.by_key(self.language_choice)
+        return self._detected
+
+    def too_large(self) -> bool:
+        """Whether the text is too long to be coloured."""
+        return self._shown[1]
+
+    def choose_language(self, choice: str) -> None:
+        """Take the language with the key ``choice``, ``syntax.PLAIN`` for none, or "" for what the file tells."""
+        self.language_choice = choice if syntax.is_choice(choice) else ""
+        self._sync_highlighting()
+
+    def set_highlighting(self, on: bool) -> None:
+        self._highlighting = on
+        self._sync_highlighting()
+
+    def _detect(self, text: str) -> None:
+        """Find the language the file tells: by its name, else by the first line of ``text``."""
+        first = text[:syntax.MAX_FIRST_LINE].split("\n", 1)[0]
+        self._detected = syntax.detect(self._path, first) if self._path else None
+        self._sync_highlighting()
+
+    def _wanted(self, characters: int) -> syntax.Language | None:
+        return self.language if self._highlighting and characters <= highlighter.MAX_CHARACTERS else None
+
+    def _sync_highlighting(self) -> None:
+        """Bring the highlighter in line with the language, the setting and the length of the text."""
+        if self._filling:
+            return
+        characters = self.characters()
+        wanted = self._wanted(characters)
+        if self.highlighter.document() is not None:
+            self.highlighter.set_language(wanted)
+        elif wanted is not None:
+            self._attach_timer.start()           # not from within a signal of the document
+        shown = (self.language, characters > highlighter.MAX_CHARACTERS)
+        if shown != self._shown:
+            self._shown = shown
+            self.language_changed.emit()
+
+    def _attach_highlighter(self) -> None:
+        """Colour a text that was put in without colours: it was too long then, or plain, or the setting was
+        off. Not while it is being saved: attaching counts as a change of the document, and a save that
+        ends after it would not know that its text is still the current one."""
+        if self._filling or self.loading or self.saving or self.highlighter.document() is not None:
+            return                               # the next change of the text or of the name asks again
+        wanted = self._wanted(self.characters())
+        if wanted is not None:
+            self.highlighter.set_language(wanted)
+            self.highlighter.attach(self.area.document())
 
     # --- loading ---
     def show_progress(self, text: str, fraction: float | None = None) -> None:
@@ -392,7 +472,17 @@ class EditorTab(QWidget):
         """
         document = self.area.document()
         document.setUndoRedoEnabled(False)
+        self._filling = True
         self.area.setPlainText("")
+        # The document is empty: now the highlighter can be attached to it, or taken off, at no cost. A text
+        # that will not be coloured (plain, too long, the setting off) goes in without the highlighter.
+        self._detect(text)
+        wanted = self._wanted(len(text))
+        if wanted is None:
+            self.highlighter.detach()
+        else:
+            self.highlighter.attach(document)
+        self.highlighter.set_language(wanted)
         self._final = (modified, cursor)
         if len(text) <= INSERT_CHUNK:
             self.area.setPlainText(text)
@@ -421,6 +511,8 @@ class EditorTab(QWidget):
             self._pending = []
             self.area.setPlainText("")
             self.area.document().setUndoRedoEnabled(True)
+            self._filling = False
+            self._sync_highlighting()
             self.finish_progress()
             self.load_finished.emit(False)
             return
@@ -443,6 +535,8 @@ class EditorTab(QWidget):
         cursor = self.area.textCursor()
         cursor.setPosition(min(position, max(document.characterCount() - 1, 0)))
         self.area.setTextCursor(cursor)
+        self._filling = False
+        self._sync_highlighting()
         self.finish_progress()
         self.title_changed.emit()
         self.load_finished.emit(True)

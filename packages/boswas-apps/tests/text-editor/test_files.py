@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from boswas_apps.text_editor import codec, fileio, session, settings
+from boswas_apps.text_editor import codec, fileio, session, settings, syntax
 
 
 class Temp(unittest.TestCase):
@@ -294,6 +294,9 @@ class SettingsTest(Temp):
         self.assertEqual(settings.load(self.tmp), settings.DEFAULTS)
         self.assertFalse(settings.DEFAULTS["line_numbers"])
         self.assertTrue(settings.DEFAULTS["restore_session"])
+        self.assertTrue(settings.DEFAULTS["syntax_highlighting"])
+        self.assertIs(settings.validated({"syntax_highlighting": False})["syntax_highlighting"], False)
+        self.assertIs(settings.validated({"syntax_highlighting": "no"})["syntax_highlighting"], True)
         changed = dict(settings.DEFAULTS, font_size=14, word_wrap=False, theme="dark", font_family="Inter",
                        tab_width=4, default_line_ending="crlf")
         self.assertTrue(settings.save(self.tmp, changed))
@@ -352,6 +355,21 @@ class SessionTest(Temp):
         session.clear(self.tmp)
         self.assertEqual(session.load(self.tmp), ([], 0))
         session.clear(self.tmp)                                          # nothing to clear: no error
+
+    def test_the_language_chosen_for_a_tab(self):
+        tabs = [session.TabState(path="/home/u/notes.txt", language="python"),
+                session.TabState(path="/home/u/tool.py", language=syntax.PLAIN),
+                session.TabState(text="{}", language="json"), session.TabState(path="/home/u/plain.txt")]
+        self.assertTrue(session.save(self.tmp, tabs, 0))
+        self.assertEqual(session.load(self.tmp), (tabs, 0))
+        self.assertEqual([tab.language for tab in session.load(self.tmp)[0]], ["python", syntax.PLAIN, "json", ""])
+        # A session written before there were languages, and one that names what this editor does not know.
+        old = {"version": 1, "current": 0, "tabs": [{"path": "/a.py", "text": None}]}
+        self.assertEqual(session.parse(json.dumps(old).encode()), ([session.TabState(path="/a.py")], 0))
+        for junk in ("cobol", "Python", 7, None, ["python"], {"key": "python"}, "python\n", "x" * 5000, True):
+            record = {"path": "/a.txt", "language": junk}
+            parsed, _current = session.parse(json.dumps({"version": 1, "tabs": [record]}).encode())
+            self.assertEqual(parsed, [session.TabState(path="/a.txt")], junk)
 
     def test_caps(self):
         big = session.TabState(text="x" * (session.MAX_TAB_TEXT + 1))

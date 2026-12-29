@@ -9,6 +9,15 @@
   boswas-control-center --page PAGE --section SECTION
                                            and scroll to that settings section
                                            of the page (wi-fi, night-light, ...)
+  boswas-control-center --page installed-apps --app ID
+                                           open Apps > Installed apps at the
+                                           application with the desktop file
+                                           id ID (firefox-esr, org.kde.kate):
+                                           its row is brought into view and
+                                           marked; nothing is uninstalled until
+                                           its Uninstall is pressed and
+                                           confirmed. Start's "Uninstall" runs
+                                           this.
   boswas-control-center --version
 
 Only one Control Center runs per session (boswas_fluent.run): a second start
@@ -26,11 +35,14 @@ import textwrap
 
 from . import __version__
 from .catalog import PAGE_KEYS
+from .viewmodel import valid_desktop_id
 
 DESKTOP_ID = "com.boswas.ControlCenter"
 DISPLAY_NAME = "Boswas Control Center"
 EXIT_ROOT = 4
 SECTION_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+# The page --app belongs to: Apps > Installed apps.
+APP_PAGE = "installed-apps"
 
 
 def section_name(value: str) -> str:
@@ -38,6 +50,19 @@ def section_name(value: str) -> str:
     name = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
     if not SECTION_RE.fullmatch(name):
         raise argparse.ArgumentTypeError("a section is named by its title, for example wi-fi or night-light")
+    return name
+
+
+def application_id(value: str) -> str:
+    """An --app value: an application's desktop file id, with or without ".desktop" (argparse type).
+
+    The value comes from another program (the shell, a command line): it is only ever compared with the ids of
+    the applications Installed apps lists, never used as a path and never passed to a program.
+    """
+    name = value[:-len(".desktop")] if value.endswith(".desktop") else value
+    if not valid_desktop_id(name):
+        raise argparse.ArgumentTypeError("an application is named by its desktop file id, for example firefox-esr "
+                                         "or org.kde.kate")
     return name
 
 
@@ -56,6 +81,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--section", type=section_name, metavar="SECTION",
                         help="with --page: scroll to this settings section of the page, named by its title in "
                              "lower case with dashes (wi-fi, night-light, date-time)")
+    parser.add_argument("--app", type=application_id, metavar="ID",
+                        help=f"with --page {APP_PAGE} (or without --page): show the application with this desktop "
+                             "file id (firefox-esr, org.kde.kate) in Installed apps, ready to be uninstalled; "
+                             "nothing is uninstalled before its Uninstall is pressed and confirmed")
     parser.add_argument("--security-notices", action="store_true",
                         help="show the desktop's device encryption and Secure Boot notices, then end (sign-in)")
     parser.add_argument("--version", action="version", version=f"boswas-control-center {__version__}")
@@ -88,6 +117,33 @@ def requested_page(arguments: list[str]) -> tuple[str | None, str | None]:
     return page, (section if page is not None else None)
 
 
+def requested_app(arguments: list[str]) -> str | None:
+    """The application --app names in command-line arguments, for Installed apps; never raises and never exits.
+
+    Like requested_page(), for the arguments another start handed over: None unless the value is a well-formed
+    desktop file id and the arguments name no other page than Installed apps (the last --page and --app count).
+    """
+    app = None
+    other_page = False
+    values = [a for a in arguments if isinstance(a, str)]
+    for index, argument in enumerate(values):
+        for option in ("--page", "--app"):
+            if argument == option:
+                value = values[index + 1] if index + 1 < len(values) else ""
+            elif argument.startswith(option + "="):
+                value = argument[len(option) + 1:]
+            else:
+                continue
+            if option == "--page":
+                other_page = value != APP_PAGE
+            else:
+                try:
+                    app = application_id(value)
+                except argparse.ArgumentTypeError:
+                    app = None
+    return None if other_page else app
+
+
 def running_as_root() -> bool:
     return hasattr(os, "geteuid") and os.geteuid() == 0
 
@@ -96,7 +152,10 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv if argv is None else argv)
     # --help and --version must work without a display, and a wrong page must be reported by the start
     # that named it, so parse before Qt starts; Qt's own options (-platform, -style, ...) are left to Qt.
-    options, _rest = _parser().parse_known_args(argv[1:])
+    parser = _parser()
+    options, _rest = parser.parse_known_args(argv[1:])
+    if options.app is not None and options.page not in (None, APP_PAGE):
+        parser.error(f"--app goes with --page {APP_PAGE}")
     if running_as_root():
         sys.stderr.write("boswas-control-center: runs as the desktop user, never as root\n")
         return EXIT_ROOT
@@ -113,7 +172,8 @@ def main(argv: list[str] | None = None) -> int:
 
     def open_window(arguments: list[str]):
         page, section = requested_page(arguments)
-        window = MainWindow(Backend(), initial_page=page, initial_section=section)
+        window = MainWindow(Backend(), initial_page=page, initial_section=section,
+                            initial_app=requested_app(arguments))
         windows.append(window)
         return window
 
