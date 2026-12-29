@@ -183,7 +183,7 @@ it when it starts.
   saves. Security keys and smart cards are listed without serial numbers.
 - **AI agents** (ADR-0078): nothing of the device reaches an AI agent
   unless the person turns the Boswas Agent Connector on
-  (`boswas agents read` or `admin`), installs an agent (Claude Code,
+  (`boswas agents read`, `interact` or `admin`), installs an agent (Claude Code,
   Gemini CLI, Codex...) and connects it. What the connector's tools return
   (the device's state, the hardware report without serial numbers, the
   applications, journal lines) then goes to that agent's vendor under the
@@ -193,8 +193,13 @@ it when it starts.
   recovery key) and e-mail addresses are left out before the agent gets
   them (ADR-0100). That filter knows the usual shapes only: other personal
   data in a log (names, host names, addresses of devices, file names) still
-  goes to the vendor, so read access is a decision about the journal as a
-  whole. The person's record of every call is
+  goes to the vendor. That is why the log is a consent of its own
+  (ADR-0101): no level gives it; the person turns it on with
+  `boswas agents logs on` after `boswas agents logs preview` showed what
+  would be given, and off again at any time. A choice made with `--for`
+  ends by itself. The person's record of every call, which also says who
+  asked (the name the agent's program gave, and the program that started the
+  connector), is
   `~/.local/state/boswas/agent-calls.jsonl` (credentials in the arguments
   are left out of it; it is kept to 4 MiB and one older file); admin
   operations and root commands are in `/var/log/boswas/sysops.log`. An

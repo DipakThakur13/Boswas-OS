@@ -10658,3 +10658,212 @@ package build, lintian and the image; a Boswas device. On a device:
 `boswas agents admin`, then an agent's `tools/list` shows no
 `run_root_command`; after `ROOT_COMMANDS="allow"` it does, and
 `pkexec /usr/libexec/boswas/agent-root -- /home/USER/x.sh` is refused.
+
+
+## ADR-0101 What an agent may do, in parts: interact apart from read, the log by consent, choices that end, calls that stop
+
+2026-12-29, after ADR-0100. The owner: "fix the remaining issues". These are
+the findings of the gap review that ADR-0100 left open, as far as they are
+code: MCP-03, MCP-09, MCP-10, and what was left of MCP-04, MCP-05 and
+MCP-07. What needs hardware, a signing key, or a design of the desktop is
+at the end.
+
+**Decision.**
+
+- **Looking is not acting (MCP-03).** The person's levels are four: `off`,
+  `read`, `interact`, `admin`. `read` looks (status, hardware,
+  applications; the log by its own consent, below) and starts nothing.
+  `interact` also acts on the desktop as the person could:
+  `open_application` and `open_settings` moved there. `admin` is as it
+  was. The policy has the same step: `AGENTS="interact"` in
+  `/etc/boswas/agents.conf` and in the Control Plane's `ai_agents.access`;
+  only `allow` lets an agent ask for anything as root. People who chose
+  `read` keep `read` and lose the opening of applications and Settings
+  until they choose `interact`: the strict reading of what they had
+  allowed. A device agent from before this ADR does not know `interact`
+  and refuses a policy that uses it (it keeps the one it has); the schema
+  and the dashboard say so.
+- **The log by consent (MCP-04).** What programs wrote in the journal goes
+  to the agent's vendor, and ADR-0100's filter knows the usual shapes of a
+  credential, not what is private. So no level gives the log. `logs` in
+  the person's file does, set by `boswas agents logs on` and `off`;
+  `boswas agents logs preview` prints exactly what `read_log` would
+  return, so the person looks before saying yes. `read_log` stays in the
+  list of tools and, refused, tells the agent what the person can do.
+  Boswas AI uses the connector inside its own program with a model on the
+  device (`Connector(local="Boswas AI")`): nothing leaves, so it needs no
+  such consent, and gets the filtered log all the same. The whole journal
+  through `admin_operation journal-read` asks for the password each time,
+  which is its consent.
+- **A choice can end by itself (MCP-10).** `boswas agents LEVEL --for
+  TIME` (30m, 2h, 1d; a minute to thirty days) writes `until`; after it
+  the level is off, and `boswas agents` says when the choice ended. An end
+  that cannot be read has come. A choice without `--for` stays, as before:
+  what a person sets in Settings is expected to hold, and every change at
+  admin level asks for the password anyway.
+- **The record says who asked (MCP-10).** Each line of
+  `agent-calls.jsonl`, and the file the taskbar's mark reads, carries
+  `client`: what the client called itself at `initialize` (cut, made
+  printable) and the name of the program that started the connector. It is
+  for the person to read. It is not a proof and nothing is decided by it:
+  see "Not done" for why there are no grants per client.
+- **A call that runs can be stopped (MCP-09, MCP-07).** The connector
+  reads on a thread of its own while the first thread answers, one request
+  at a time in the order they came; with 64 requests waiting the next line
+  is read only when one is answered. So `notifications/cancelled` is read
+  while a call runs: the call is stopped and, as MCP asks, not answered; a
+  request taken back before its turn is never begun; taking back what
+  neither runs nor waits is forgotten, so an id can be used again. And while a call runs, the person's access is read
+  again every second: when it no longer covers the tool (`boswas agents
+  off`, the taskbar's mark, a lower level, an ended choice), the call is
+  stopped and its result begins "Stopped:". Stopping a program of the
+  person's is direct, and so is stopping pkexec while the password is still
+  being asked for (it is the person's process until then): ended there,
+  nothing runs. Root's helper cannot be signalled by the person, so
+  the connector holds its standard input and writes `cancel` there:
+  - boswas-sysops already read that line (Settings' Cancel button) and
+    stops at the next point where its operation can stop safely; an
+    operation that cannot be stopped runs on, and the result says so after
+    thirty seconds;
+  - agent-root reads it now and stops its command and everything in its
+    session at once (`stopped: "asked"`, exit 130, `STOPPED_ASKED` in
+    root's log). The end of input is not a cancel: the agent's program
+    going away does not end what the administrator allowed. agent-root
+    also reads the device's policy again every two seconds while the
+    command runs and stops it once commands as root are no longer allowed
+    (`stopped: "policy"`). That check is root's own and needs nobody to
+    pass anything on. A `cancel` that already waits when agent-root begins
+    means the command is never started. A terminal is not listened to.
+  What is said of a stop is what happened: `stopped: ...` when the call
+  was ended or ended itself when asked; `ok (asked to stop: ...; it ran to
+  its end)` when the change was made all the same; `asked to stop (...);
+  it still runs` when root's helper could not stop at that point, with the
+  result saying that what it does is not undone.
+- **A plan's file is pinned (MCP-09).** The dialog for a plan shows
+  `install-file SOURCE DESTINATION` or `apt-install-local FILE.deb`, not
+  what the file holds, and the file is the person's: changed between the
+  approval and the step, it was installed as it then was (a package's
+  scripts run as root). `plan-approve` now keeps the SHA-256 of the file
+  with the step (read as root with the operation's own checks; a plan
+  whose file cannot be read is not approved). The pin goes with the run,
+  not with the plan: when polkit's check lets a pinned step through, it is
+  told which process asks (`subject.pid` in the rule) and writes a grant
+  naming that process by its number and the moment it started, with the
+  command line and the pin. pkexec becomes the operation without becoming
+  another process, so the operation finds the grant that names itself,
+  takes it away, and compares the pin with the bytes it has read and is
+  about to install. Different: `NOT_ALLOWED`, nothing installed, the step
+  used up. Cancelling or replacing the plan, or holding the operation up,
+  between the check and the operation changes nothing. A pinned step is
+  not let through without a password where the check is not told the
+  process or cannot write the grant. A run the person allowed with the
+  password has no grant and is not held to the plan. And a plan asked for
+  through the connector lasts no longer than a choice that ends by itself;
+  choosing a level below admin cancels it, as turning agents off does.
+
+**Not done, and why.**
+
+- **Grants per client, plans bound to one client or session (MCP-09,
+  MCP-10).** Every program that runs as the person, in the active local
+  session, can start the connector and can write the same `pkexec` command
+  line; polkit sees the person and the command, not which of the person's
+  programs asks. A setting that named one client would be honoured only by
+  clients that tell the truth about their name. Remote and inactive
+  sessions already get nothing, so a plan cannot be used from another
+  session. What holds between programs of one person is the sandbox
+  (`boswas sandbox`, ADR-0091), and the documentation says so.
+- **Budgets by cgroup for what an agent starts (MCP-05).** The right tool
+  is a systemd scope with `MemoryMax` and `TasksMax`, which would also
+  catch a process that leaves its session. It changes how a command as
+  root is started and stopped, and this container has no systemd to run it
+  against. Commands as root are off as shipped; written blind, this would
+  put untested code on the one path that runs as root. It waits for a
+  device.
+- **A preview in a window (MCP-04).** The preview is a command. A dialog
+  in Settings is part of the assistant's interface, below.
+- **Everything in the review that is not this code:** release signing and
+  the update server, installation and recovery on hardware, the
+  compositor and display items, the design system and the applications,
+  the assistant's window and model evaluation, Windows and Android
+  compatibility, the fleet. None of it can be done or verified from a
+  container without a display, a signing key or a device; each needs its
+  own round on the laptop. The review's last line still holds: no full
+  source audit has been done.
+
+**Tested.** In the development container (Ubuntu 24.04, Python 3.13):
+
+- boswas-cli: `tests/test_mcp_scopes.py`, new: the tools by level and the
+  refusals at read; the policy stopping at `interact`; the log refused at
+  every level until allowed, kept across a change of level, given to a
+  local assistant; `boswas agents logs` in all its forms and the preview;
+  a choice ending at its second, unreadable ends, the forms of `--for`;
+  who asked, with names that are too long or not printable; a program
+  stopped when asked; a stand-in for root's helper that ends by itself on
+  `cancel`, one whose input stays open and silent, one that does not obey
+  and may not be stopped; the access turned off while the real connector
+  runs a program (stopped, "Stopped: the person turned this access off"),
+  and lowered to a level that still covers the tool (not stopped); the
+  real `serve` on a pipe with a call taken back while it runs and one
+  taken back before its turn; forty requests answered in order.
+- boswas-sysops: the command and its child stopped by `stop`, by the line
+  on agent-root's input, and by the policy changed while it runs; the end
+  of input not stopping it; the pinned file installed as it was, refused
+  when changed, not held to the plan under the password or after two
+  minutes, and a plan not approved for a file that is not there.
+- boswas-control-center: the AI agents page offers the four levels and a
+  switch for the log (read with `boswas --json agents logs`, changed with
+  `boswas agents logs on|off`), shows who asked in each row, and now shows
+  under the level why it is not the one chosen (the policy's limit, a
+  policy file that is not followed, a choice that ended or will); Boswas
+  Store's level buttons have the fourth level.
+
+**Reviewed.** As for ADR-0100, the change was read before it was committed
+by a reviewer that had not written it, this time one that ran what it
+suspected. Thirteen defects, each with a script that showed it, all fixed
+and each with a test; its scripts were run again afterwards:
+
+- the pin was kept in the plan and looked for within two minutes:
+  cancelling the plan (no password), replacing it, or holding the
+  operation up took the pin away, and the changed file was installed
+  without a password. It goes with the run now (above);
+- `apt-install-local` in a plan was not pinned at all;
+- a stop while the password dialog was open was written to pkexec's input
+  and waited out, and the change was made once the password came;
+  agent-root started a command that had been taken back and ended it a
+  quarter of a second later;
+- the result and the record said "stopped" for a change that had been
+  made, and for a helper that ran on;
+- a cancellation in the moment between a request beginning and its call
+  being stoppable was lost;
+- a choice that ended left the plan approved under it usable;
+- `--for ""` made a choice without an end;
+- cancellations of requests that did not wait were kept: an id was then
+  never answered again, and after 256 of them none could be taken back;
+- the answering thread could end on a fault or a write error and leave the
+  connector reading for ever; with a client that stopped taking answers it
+  read on;
+- a run that failed left its grant for the next, password-approved one;
+- `boswas ai ask` lost the opening of applications at every level;
+- agent-root started by hand in the background of a terminal was stopped
+  by the terminal.
+
+One of its points is a limit that stays: with 64 requests waiting, a
+cancellation is read only when one of them has been answered (the
+alternative is to hold any number of requests in memory).
+
+**Counts.** boswas-cli 234 tests (228 before this review, 212 before this
+ADR), boswas-sysops 244 (239, 236), boswas-device-agent 128, the Control
+Plane 122, boswas-control-center 879 (871 before; with PySide6-Essentials
+6.8.3, without Qt WebEngine, which does not start as root in a container),
+the static checks 99; both manual pages render in groff with every warning
+on. The real `boswas mcp` process was run over its pipes again.
+
+**Not tested.** polkit itself: the rule passing `subject.pid`, pkexec
+being the process the grant names, the password dialog being closed when
+pkexec is ended, the helpers obeying `cancel` under pkexec. Until that is
+seen on a device, a pinned step that polkit's check cannot place asks for
+the password (the safe side). The package build, lintian, the image, a
+device. On a device: `boswas agents interact`, then `open_settings` works
+and `read_log` is refused until `boswas agents logs on`; a plan with
+`install-file`, the file changed after the approval, is refused; `boswas
+agents off` during a long `admin_operation` or root command stops it.

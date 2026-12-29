@@ -5,7 +5,7 @@ Control Center, which keeps the settings. It reuses Control Center's software pa
 
   Discover    the collections (developers, AI agents, students, security, everyday) and the AI agents' set-up:
               install an agent with its maker's installer in Boswas Terminal, connect it to Boswas OS, and choose
-              what agents may do on this device (`boswas agents off|read|admin`)
+              what agents may do on this device (`boswas agents off|read|interact|admin`)
   Apps        installed applications; Linux packages, Flatpak, AppImage, a file (Control Center's Software page)
   Android     Android apps through Waydroid (Control Center's Android page)
   Web         a browser (Qt WebEngine, private: nothing is kept after the Store closes) that starts at DuckDuckGo;
@@ -46,7 +46,8 @@ DESKTOP_ID = APP_ID
 PLACES = ("discover", "applications", "android", "web", "downloads")
 COLUMNS = 3                            # app tiles to a row on Discover
 LEVELS = (("off", "Off: agents get nothing from this device"),
-          ("read", "Read: state, hardware, apps and logs; open apps and Settings"),
+          ("read", "Read: state, hardware and apps; nothing is started or changed"),
+          ("interact", "Interact: also start apps and open Settings; nothing changes the system"),
           ("admin", "Admin: also changes, each with the administrator's password"))
 
 

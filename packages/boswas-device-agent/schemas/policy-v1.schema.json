@@ -253,10 +253,11 @@
         "access": {
           "enum": [
             "allow",
+            "interact",
             "read",
             "deny"
           ],
-          "description": "allow: up to admin (each change with the administrator's password); read: reading and opening applications only; deny: nothing."
+          "description": "allow: up to admin (each change with the administrator's password); interact: reading, and starting applications and opening Settings (ADR-0101); read: reading only; deny: nothing. A device agent from before ADR-0101 does not know interact and refuses a policy that uses it (it keeps the policy it has): use it once the fleet is updated."
         },
         "root_commands": {
           "enum": [

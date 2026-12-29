@@ -61,7 +61,7 @@ class ValidationTests(unittest.TestCase):
         # ADR-0089: what AI agents may do, the organisation's limit.
         self.assertNotIn("ai_agents", policydoc.default_policy())
         self.assertIsNone(policydoc.render_agents_conf(policydoc.default_policy()))
-        for value in ({"access": "allow"}, {"access": "read"}, {"access": "deny"},
+        for value in ({"access": "allow"}, {"access": "interact"}, {"access": "read"}, {"access": "deny"},
                       {"access": "allow", "root_commands": "deny"}):
             self.assertEqual(policydoc.validate_policy(policy(ai_agents=value)), [], value)
         for value, problem in (({"access": "admin"}, "policy.ai_agents.access"), ({}, "missing key 'access'"),
@@ -76,6 +76,9 @@ class ValidationTests(unittest.TestCase):
         self.assertIn('ROOT_COMMANDS="allow"', policydoc.render_agents_conf(policy(ai_agents={"access": "allow"})))
         self.assertIn('AGENTS="read"\nROOT_COMMANDS="deny"', policydoc.render_agents_conf(
             policy(ai_agents={"access": "read", "root_commands": "allow"})), "root commands only with allow")
+        # ADR-0101: reading, and starting applications and opening Settings; nothing as root.
+        self.assertIn('AGENTS="interact"\nROOT_COMMANDS="deny"', policydoc.render_agents_conf(
+            policy(ai_agents={"access": "interact", "root_commands": "allow"})))
 
     def test_rendering(self):
         doc = policy(compat__direct_wine="allow", updates__channel="stable", security={"required_edr": "mdatp"})

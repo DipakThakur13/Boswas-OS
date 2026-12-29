@@ -27,6 +27,7 @@ import re
 import stat
 import time
 
+from . import plans
 from .context import Context
 from .protocol import SysopsError
 from .runner import argv
@@ -260,9 +261,23 @@ def _replace(target: str, data: bytes, mode: int, uid: int = 0, gid: int = 0) ->
     os.replace(tmp, target)
 
 
+def source_digest(ctx: Context, args: list[str]) -> str:
+    """The SHA-256 of what `install-file ARGS` would install now (for a plan, which pins it: plans.py)."""
+    source, _destination, _mode = install_arguments(args)
+    return hashlib.sha256(_read_source(ctx, source)).hexdigest()
+
+
 def install_file(ctx: Context, args: list[str]) -> tuple[str, dict]:
     source, destination, mode = install_arguments(args)
+    # A step of an approved plan installs what the file held when the plan was approved, or nothing. The plan
+    # is asked before anything is read (a run that fails still used its grant up); what is compared is what was
+    # read, and that is what is written below.
+    pin = plans.pinned(ctx, "install-file", args)
     data = _read_source(ctx, source)
+    if pin is not None and pin != hashlib.sha256(data).hexdigest():
+        raise SysopsError("NOT_ALLOWED", f"{source} is not what it was when the plan was approved, so it was not "
+                                         "installed. Ask for the step on its own (the person is asked for the "
+                                         "password) or for a new plan.")
     _check_directories(ctx, destination)
     target = ctx.root(destination)
     existing = _read_existing(target)

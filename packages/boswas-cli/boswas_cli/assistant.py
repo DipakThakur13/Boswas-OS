@@ -60,7 +60,9 @@ What you may do on this computer now: {access}"""
 # `boswas ai ask` offers no tool that changes the system, so there admin reads as read.
 ACCESS = {
     "off": "nothing. AI agent access is off, so you have no tools and cannot look at this computer.",
-    "read": "read its state and open applications and Settings (read access). You cannot change anything.",
+    "read": "read its state (read access). You cannot start or change anything.",
+    "interact": "read its state, start applications and open Settings (interact access). You cannot change the "
+                "system.",
     "admin": "read its state, and change it with the admin tools (admin access). Every change is shown to the "
              "person, who confirms it.",
 }
@@ -171,10 +173,11 @@ def system_prompt(parser: argparse.ArgumentParser | None = None, access: str = "
 
 
 def tools_shown(connector: mcp.Connector, *, changes: bool = True) -> list[dict]:
-    """The connector's tools as the model's server takes them. Without `changes`: the reading tools only."""
+    """The connector's tools as the model's server takes them. Without `changes`: none that changes the system
+    (looking, and at interact access starting applications and opening Settings, as `boswas ai ask` always did)."""
     return [{"type": "function", "function": {"name": tool["name"], "description": tool["description"],
                                               "parameters": tool["inputSchema"]}}
-            for tool in connector.tools() if changes or mcp.TOOLS[tool["name"]][0] == "read"]
+            for tool in connector.tools() if changes or mcp.TOOLS[tool["name"]][0] != "admin"]
 
 
 # --- one reply of the model ----------------------------------------------------------------------------
@@ -551,7 +554,7 @@ def start_server(environ, name: str | None, port: int, *, popen=subprocess.Popen
 HELP = """\
 Type a question and press Enter. Boswas AI answers from this computer; nothing leaves it.
   /new      start a new conversation (forget this one)
-  /access   what Boswas AI may do on this computer (change it with: boswas agents off|read|admin)
+  /access   what Boswas AI may do on this computer (change it with: boswas agents off|read|interact|admin)
   /quit     leave (also Ctrl+D)"""
 
 
@@ -559,9 +562,13 @@ def access_line(environ, policy_path: str | None = None) -> str:
     access = agents.access(environ, policy_path)
     if access.level == "off":
         return ("It cannot look at this computer: AI agent access is off. `boswas agents read` lets it read "
-                "(status, hardware, your log); `boswas agents admin` also lets it ask for changes.")
+                "(status, hardware, your log), `boswas agents interact` also start applications and open Settings, "
+                "`boswas agents admin` also ask for changes.")
     if access.level == "read":
-        return "It may read this computer's state and open applications and Settings. It cannot change anything."
+        return ("It may read this computer's state. It cannot start or change anything (`boswas agents interact` "
+                "lets it start applications and open Settings).")
+    if access.level == "interact":
+        return "It may read this computer's state, start applications and open Settings. It cannot change the system."
     return ("It may read this computer's state and ask for changes: each one is asked here first, then with the "
             "administrator's password.")
 
@@ -586,7 +593,8 @@ def run(args, environ, *, stdin=None, stdout=None, stderr=None, opener=urllib.re
         if wanted and model != wanted:
             raise ai.AIError(f"A server on port {args.port} already serves {model}, not {wanted}: stop it, or "
                              "choose another --port.")
-    connector = connector or mcp.Connector(environ)
+    # In this program and with a model on this device: what it reads goes to no vendor.
+    connector = connector or mcp.Connector(environ, local="Boswas AI")
     try:
         if args.action == "ask":
             assistant = Assistant(base_url, model, connector, key=key, opener=opener,

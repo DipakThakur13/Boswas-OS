@@ -5,12 +5,14 @@ every MCP client offers for a local program: Claude Code (`claude mcp add boswas
 and Codex (their settings' `mcpServers`/`mcp_servers` with command `boswas`, argument `mcp`) and others. It runs
 as the person who started the agent, with their rights, and gives the agent typed tools:
 
-  read (the person chose read or admin, `boswas agents`):
+  read (the person chose read or more, `boswas agents`): looking, nothing is started or changed
     system_info        the OS, its build, the device and its compliance (as `boswas info`)
     system_status      the posture checks (as `boswas status`)
     hardware_report    the hardware report (as `boswas hwreport`, without serial numbers)
     list_applications  the applications Start shows: id, name, description
-    read_log           the last lines of the journal, of one unit or a priority if asked
+    read_log           the last lines of the journal, of one unit or a priority if asked; only where the
+                       person allowed the log to be given to agents (`boswas agents logs on`, ADR-0101)
+  interact (interact or admin, ADR-0101): acting on the desktop as the person could
     open_application   start an application by its id
     open_settings      open a page of Boswas Control Center
   admin (the person chose admin and the device policy allows it):
@@ -20,8 +22,13 @@ as the person who started the agent, with their rights, and gives the agent type
     run_root_command   a command as root through agent-root and pkexec: the password is asked every time
                        and the prompt shows the whole command; refused where the policy says ROOT_COMMANDS=deny
 
-Access is read again at every call (agents.py), so turning it off takes effect at once for the next call (a
-call that already runs as root is not stopped by it). What the agent asked for and what came of it is kept for
+Access is read again at every call (agents.py), and once a second while a call runs: turning it off stops
+what runs (ADR-0101). The connector cannot stop root's process itself; it writes "cancel" on the standard input
+of the helper it started, which agent-root obeys at once and boswas-sysops where its operation can be stopped
+safely. An agent taking its request back (`notifications/cancelled`) does the same. Requests are answered one
+at a time, in the order they came, on a thread of their own, so that a cancellation is read while a call runs.
+Each record says who asked: the name the client gave for itself and the program that started the connector
+(what the client says, not a proof: every program of the person can use the connector as the person). What the agent asked for and what came of it is kept for
 the person in ~/.local/state/boswas/agent-calls.jsonl (tool, arguments, outcome; never the output). Nothing
 here gives an agent a secret: boswas-sysops' `recovery-key-show` (the disk's recovery key) and `realm-join` (an
 account's password) are refused, and so is `--key-on-stdin`.
@@ -45,6 +52,7 @@ import fcntl
 import json
 import math
 import os
+import queue
 import re
 import subprocess
 import sys
@@ -80,6 +88,12 @@ RECORD_TEXT, RECORD_ITEMS, RECORD_DEPTH, RECORD_LINE = 300, 24, 4, 16 * 1024
 RECORD_MAX = 4 * 1024 * 1024
 # How long a started desktop program is watched for an early end (a wrong page, a missing program).
 START_WAIT = 2.0
+# While a program runs: how often it is looked at, how often the person's access is read again, how long a
+# helper that was asked to stop is waited for, and the code of a program that was stopped.
+LOOK, ACCESS_EVERY, STOP_WAIT, EXIT_STOPPED = 0.25, 1.0, 30.0, 130
+# Requests read and not yet answered: with these waiting, the next line is read only when one is answered (so
+# a request that is taken back is seen at once as long as fewer wait).
+MAX_WAITING = 64
 OPERATION_RE = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
 APP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
 PAGE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
@@ -104,8 +118,11 @@ may do here: {level}. {root}
 - Resources: boswas://info, boswas://status (posture checks), boswas://dev/doctor (what is ready for
   development), boswas://agents/access, boswas://agents/calls (what you and other agents asked for lately).
 - Every `boswas` command takes `--json`: `boswas info`, `boswas status`, `boswas dev doctor`, `boswas agents`.
-- The person's own log: the read_log tool. The whole system journal needs the password:
+- The person's own log: the read_log tool, where the person allowed it (they can look first:
+  `boswas agents logs preview`). The whole system journal needs the password:
   admin_operation journal-read [--unit=NAME] [--since=-2h] [--priority=err] [--lines=N] [--boot].
+- If the person turns your access off, or you take a request back (notifications/cancelled), what runs for
+  it is stopped. A result that begins "Stopped:" says so; do not start it again without being asked.
 
 ## Developing
 - `boswas dev test [--project DIR] [--sandbox] --json` finds how a project is tested and runs it.
@@ -163,6 +180,30 @@ class InvalidParams(Exception):
     """A request whose parameters are not what the method takes (JSON-RPC -32602)."""
 
 
+class Stop:
+    """Whether the call that runs is to stop, and why: its request was taken back, or the person no longer
+    allows it. Asked by the program runner while it waits."""
+
+    def __init__(self, allowed=None):
+        self.cancelled = threading.Event()
+        self.allowed = allowed                        # () -> bool, read again every ACCESS_EVERY
+        self.why = ""
+        # What came of it, said by the runner: "stopped" (it was ended), "ended" (asked, it ended by itself:
+        # its own result says how), "runs" (asked, and it runs on: it could not be stopped at that point).
+        self.how = ""
+        self._looked = time.monotonic()
+
+    def __call__(self) -> bool:
+        if not self.why:
+            if self.cancelled.is_set():
+                self.why = "the request was cancelled"
+            elif self.allowed is not None and time.monotonic() - self._looked >= ACCESS_EVERY:
+                self._looked = time.monotonic()
+                if not self.allowed():
+                    self.why = "the person turned this access off"
+        return bool(self.why)
+
+
 def _schema(properties: dict, required: tuple[str, ...] = ()) -> dict:
     return {"type": "object", "properties": properties, "required": list(required), "additionalProperties": False}
 
@@ -181,13 +222,14 @@ TOOLS = {
     "list_applications": ("read", "The applications installed for this person (as Start lists them): "
                           "id, name and description.", _schema({})),
     "read_log": ("read", "The last lines of the system journal (what this person may read), optionally of "
-                 "one systemd unit or from a priority up.",
+                 "one systemd unit or from a priority up. Only where the person allowed the log to be given to "
+                 "AI agents (`boswas agents logs on`); credentials in it are left out.",
                  _schema({"lines": {"type": "integer", "minimum": 1, "maximum": 500},
                           "unit": {"type": "string", "maxLength": 120},
                           "priority": {"type": "string", "enum": list(PRIORITIES)}})),
-    "open_application": ("read", "Start an application by its id from list_applications.",
+    "open_application": ("interact", "Start an application by its id from list_applications.",
                          _schema({"id": {"type": "string", "maxLength": 200}}, ("id",))),
-    "open_settings": ("read", "Open a page of Boswas Control Center (Settings), for example network, bluetooth, "
+    "open_settings": ("interact", "Open a page of Boswas Control Center (Settings), for example network, bluetooth, "
                       "display, sound, power, storage, apps, updates, privacy, accounts.",
                       _schema({"page": {"type": "string", "maxLength": 40}}, ("page",))),
     "admin_operation": ("admin", "Run one of boswas-sysops' administrative operations, for example apt-refresh, "
@@ -399,9 +441,21 @@ class Connector:
     """One MCP session. `run(argv, timeout)` stands in for running a program in tests (returns code, out, err);
     `start(argv)` for starting a desktop program that stays (returns its early exit code or None, and stderr)."""
 
-    def __init__(self, environ=None, run=None, policy_path: str | None = None, start=None, stderr=None):
+    def __init__(self, environ=None, run=None, policy_path: str | None = None, start=None, stderr=None,
+                 local: str = ""):
         self.environ = dict(os.environ if environ is None else environ)
         self.run = run or _run
+        # Who asks, for the record: the name the client gives at `initialize`, and the program that started
+        # the connector. `local`: the name of an assistant on this device that uses the connector inside its
+        # own program (Boswas AI): what it reads goes to no vendor, so the log needs no consent of its own.
+        self.local = local
+        self.client = local
+        self.program = "" if local else _parent_program()
+        self._stop: Stop | None = None
+        self._lock = threading.Lock()
+        self._running = None                          # the request that runs, as _key has it
+        self._waiting: dict = {}                      # requests read and not begun (serve tells of them): how many
+        self._taken_back: set = set()                 # of those, the ones taken back
         # In tests a stand-in for `run` stands in for `start` too, so that nothing real is started.
         self.start = start or (_start_through(run) if run else _start)
         self.policy_path = policy_path                # None: the device's file, where agents.py has it when asked
@@ -422,13 +476,56 @@ class Connector:
             return _error(None, -32600, "Invalid Request: id is a text or a number")
         if ident is None:
             return None                                   # notifications/initialized and the like
+        key = self._key(ident)
+        with self._lock:
+            if key in self._waiting:
+                self._waiting[key] -= 1
+                if self._waiting[key] <= 0:
+                    del self._waiting[key]
+            if key in self._taken_back:                   # taken back before its turn: not done, not answered
+                if key not in self._waiting:
+                    self._taken_back.discard(key)
+                return None
+            # From here on a cancellation finds something to stop: there is no moment in between.
+            self._running, self._stop = key, Stop()
+            stop = self._stop
         try:
-            return self._handle(message["method"][:200], ident, message.get("params"))
+            reply = self._handle(message["method"][:200], ident, message.get("params"))
+            return None if stop.cancelled.is_set() else reply   # a request that was taken back gets no answer
         except InvalidParams as exc:
             return _error(ident, -32602, f"Invalid params: {exc}")
         except Exception as exc:                          # noqa: BLE001  one request's fault stays its own
             self._say(f"a request ({message['method'][:60]}) failed inside the connector: {type(exc).__name__}")
             return _error(ident, -32603, "Internal error")
+        finally:
+            with self._lock:
+                self._running, self._stop = None, None
+
+    @staticmethod
+    def _key(ident: object) -> tuple:
+        """A request's id with its kind: 1, 1.0 and "1" are three requests."""
+        return type(ident).__name__, ident
+
+    def expect(self, message: object) -> None:
+        """A request was read and waits its turn (said by the thread that reads): until it begins, taking it
+        back means never beginning it."""
+        if isinstance(message, dict) and _ident(message.get("id")) is not None:
+            key = self._key(message["id"])
+            with self._lock:
+                self._waiting[key] = self._waiting.get(key, 0) + 1
+
+    def cancel(self, ident: object) -> None:
+        """The client takes request `ident` back (`notifications/cancelled`). From another thread than the one
+        that answers: what runs for it is stopped, and one that waits is not begun. A request that is neither
+        (it was answered already, or never came) is not remembered: the id may be used again."""
+        if _ident(ident) is None:
+            return
+        key = self._key(ident)
+        with self._lock:
+            if self._running == key and self._stop is not None:
+                self._stop.cancelled.set()
+            elif key in self._waiting:
+                self._taken_back.add(key)
 
     def _handle(self, method: str, ident, params: object) -> dict:
         if params is None:
@@ -438,6 +535,7 @@ class Connector:
         if method == "initialize":
             asked = params.get("protocolVersion")
             self.protocol = asked if isinstance(asked, str) and asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
+            self.client = self.local or _client_name(params.get("clientInfo"))
             return _result(ident, {"protocolVersion": self.protocol,
                                    "capabilities": {"tools": {"listChanged": False},
                                                     "resources": {"listChanged": False}},
@@ -469,7 +567,7 @@ class Connector:
         """One line for whoever reads the connector's standard error (the agent program's log)."""
         try:
             (self.stderr or sys.stderr).write(f"boswas mcp: {text}\n")
-        except (OSError, ValueError):
+        except Exception:                                 # noqa: BLE001  no standard error: nobody to tell
             pass
 
     def resources(self) -> list[dict]:
@@ -497,9 +595,13 @@ class Connector:
         if uri == "boswas://guide":
             root = ("Commands as root are allowed, with the password every time." if access.root_commands
                     else "Commands as root are not allowed here.") if access.level == "admin" else ""
-            words = {"read": "read (look and open applications; no changes)",
+            words = {"read": "read (look; nothing is started or changed)",
+                     "interact": "interact (look, start applications and open Settings; no changes to the system)",
                      "admin": "admin (changes too, each with the administrator's password)"}
-            return GUIDE.format(level=words.get(access.level, access.level), root=root)
+            log = ("The person lets you read their log (read_log)." if access.logs else
+                   "The person has not allowed their log to be given to you: read_log is refused until they run "
+                   "`boswas agents logs on`.")
+            return GUIDE.format(level=words.get(access.level, access.level), root=" ".join(filter(None, (root, log))))
         if uri == "boswas://info":
             return self.tool_system_info({})
         if uri == "boswas://status":
@@ -536,14 +638,30 @@ class Connector:
         failed; the person's record says which ("refused: ...", "failed: ...", or "ok")."""
         started = time.monotonic()
         working = self._working(name)
+        level = TOOLS[name][0] if isinstance(name, str) and name in TOOLS else "admin"
+        with self._lock:
+            if self._running is None or self._stop is None:   # called directly (Boswas AI), not through handle
+                self._stop = Stop()
+            stop = self._stop
+        stop.allowed = lambda: agents.access(self.environ, self.policy_path).at_least(level)
         try:
             text = self._call(name, arguments)
             outcome = "ok"
             result = {"content": [{"type": "text", "text": text}], "isError": False}
+            if stop.why and stop.how == "runs":
+                outcome, result = self._runs_on(stop, text)
+            elif stop.why:                                # asked to stop, and it ran to its end: that is what holds
+                outcome = f"ok (asked to stop: {stop.why}; it ran to its end)"
+                result["content"][0]["text"] = f"It was asked to stop ({stop.why}) but ran to its end.\n{text}"
         except ToolError as exc:
             # The record keeps what happened, never what a program printed: the first line only.
             outcome = f"{'failed' if exc.ran else 'refused'}: " + str(exc).split("\n", 1)[0]
             result = {"content": [{"type": "text", "text": str(exc)}], "isError": True}
+            if stop.why and stop.how == "runs":
+                outcome, result = self._runs_on(stop, str(exc))
+            elif stop.why and stop.how:                   # it was ended, or ended itself when asked
+                outcome = f"stopped: {stop.why}"
+                result["content"][0]["text"] = f"Stopped: {stop.why}.\n{exc}"
         except Exception as exc:                          # noqa: BLE001  a fault in a tool is that call's failure
             self._say(f"{str(name)[:60]} failed inside the connector: {type(exc).__name__}")
             outcome = f"failed: a fault in the connector ({type(exc).__name__})"
@@ -558,6 +676,14 @@ class Connector:
         self._record(name, arguments, outcome, time.monotonic() - started)
         return result
 
+    @staticmethod
+    def _runs_on(stop: Stop, text: str) -> tuple[str, dict]:
+        """What is said of a call that was asked to stop and runs on: not that it was stopped."""
+        return (f"asked to stop ({stop.why}); it still runs",
+                {"content": [{"type": "text", "text": f"Asked to stop ({stop.why}), but it runs on: it cannot be "
+                                                       f"stopped at this point. What it does is not undone.\n{text}"}],
+                 "isError": True})
+
     def _working(self, name: object) -> str | None:
         """While a call runs, `$XDG_RUNTIME_DIR/boswas/agent-working` names it, for the taskbar's agent mark
         (ADR-0096): the record in agent-calls.jsonl is written only when the call ends."""
@@ -568,7 +694,7 @@ class Connector:
         try:
             os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
             with open(path + ".tmp", "w", encoding="utf-8") as handle:
-                json.dump({"tool": str(name)[:60], "pid": os.getpid()}, handle)
+                json.dump({"tool": str(name)[:60], "pid": os.getpid(), "client": self.who()}, handle)
             os.replace(path + ".tmp", path)
         except OSError:
             return None
@@ -584,9 +710,10 @@ class Connector:
             raise ToolError("AI agent access to this device is off. The person can turn it on with "
                             "`boswas agents read` or `boswas agents admin`.")
         if not access.at_least(level):
-            raise ToolError("This needs admin access, which the person has not allowed "
-                            + ("(the device policy does not allow it)." if access.allowed != "admin"
-                               else "(`boswas agents admin` allows it)."))
+            policy = agents.LEVELS.index(access.allowed) < agents.LEVELS.index(level)
+            raise ToolError(f"This needs {level} access, which the person has not allowed "
+                            + ("(the device policy does not allow it)." if policy
+                               else f"(`boswas agents {level}` allows it)."))
         problem = schema_problem(arguments, TOOLS[name][2])
         if problem:
             raise ToolError(f"Not called: {problem}.")
@@ -611,6 +738,15 @@ class Connector:
         return _json(applications(self.environ))
 
     def tool_read_log(self, args: dict) -> str:
+        # What programs wrote in the log goes to the agent's vendor: the person allows that apart from the
+        # level (ADR-0101). An assistant on this device sends it nowhere.
+        if not self.local and not agents.access(self.environ, self.policy_path).logs:
+            raise ToolError("The person has not allowed the log to be given to AI agents. They can see what would "
+                            "be given with `boswas agents logs preview`, and allow it with `boswas agents logs on`.")
+        return self.log(args)
+
+    def log(self, args: dict) -> str:
+        """The log as an agent gets it (also what `boswas agents logs preview` shows the person)."""
         lines = args.get("lines", 100)
         if not isinstance(lines, int) or isinstance(lines, bool) or not 1 <= lines <= 500:
             raise ToolError("lines is a number from 1 to 500")
@@ -624,7 +760,7 @@ class Connector:
             if args["priority"] not in PRIORITIES:
                 raise ToolError("priority is one of " + ", ".join(PRIORITIES))
             argv += ["-p", args["priority"]]
-        code, out, err = self.run(argv, 30)
+        code, out, err = self._program(argv, 30)
         if code != 0:
             raise ToolError(_failed("journalctl", code, err), ran=True)
         return _filtered(out[-OUTPUT_MAX:])
@@ -655,7 +791,7 @@ class Connector:
 
     def tool_admin_operation(self, args: dict) -> str:
         operation, arguments = _operation(args)
-        code, out, err = self.run([PKEXEC, SYSOPS, operation, *arguments], 3600)
+        code, out, err = self._program([PKEXEC, SYSOPS, operation, *arguments], 3600)
         return _pkexec_outcome("The operation", code, out, err)
 
     def tool_approve_plan(self, args: dict) -> str:
@@ -667,6 +803,16 @@ class Connector:
         minutes = args.get("minutes", 30)
         if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= 60:
             raise ToolError("minutes is from 1 to 60")
+        # A plan does not outlive the choice it was approved under (ADR-0101): one that ends by itself ends it.
+        until = agents.access(self.environ, self.policy_path).until
+        if until:
+            try:
+                left = int((datetime.fromisoformat(until).timestamp() - time.time()) // 60)
+            except (ValueError, OverflowError):
+                left = 0
+            if left < 1:
+                raise ToolError("The person's choice ends in less than a minute: no plan can be approved now.")
+            minutes = min(minutes, left)
         argv = [PKEXEC, SYSOPS, "plan-approve", f"--minutes={minutes}"]
         for index, step in enumerate(steps):
             if not isinstance(step, dict):
@@ -677,7 +823,7 @@ class Connector:
             if any(not a or any(c.isspace() or c == ";" for c in a) for a in arguments):
                 raise ToolError(f"step {index + 1}: no argument may be empty or contain a space or ';'")
             argv += ([";"] if index else []) + [operation, *arguments]
-        code, out, err = self.run(argv, 600)
+        code, out, err = self._program(argv, 600)
         return _pkexec_outcome("Approving the plan", code, out, err)
 
     def tool_run_root_command(self, args: dict) -> str:
@@ -691,8 +837,19 @@ class Connector:
         reason = _clean_text(args.get("reason", ""), 500)
         if not reason.strip():
             raise ToolError("say why in 'reason'")
-        code, out, err = self.run([PKEXEC, AGENT_ROOT, "--", *argv], 3600)
+        code, out, err = self._program([PKEXEC, AGENT_ROOT, "--", *argv], 3600)
         return _root_outcome(code, out, err)
+
+    def _program(self, argv: list[str], timeout: float) -> tuple[int, str, str]:
+        """Runs a program for the call that runs now, to be stopped with it. (A stand-in given for tests is
+        called as it is.)"""
+        if self.run is not _run:
+            return self.run(argv, timeout)
+        return _run(argv, timeout, stop=self._stop)
+
+    def who(self) -> str:
+        """Who asks, as the record has it: what the client calls itself, and the program that started this."""
+        return " via ".join(part for part in (self.client, self.program) if part)
 
     # --- the person's record ----------------------------------------------------------------------------
     def _record(self, name: object, arguments: object, outcome: str, seconds: float) -> None:
@@ -702,6 +859,8 @@ class Connector:
         record = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "tool": str(name)[:60],
                   "arguments": _bounded(arguments), "outcome": redact(str(outcome)[:812])[0][:300],
                   "seconds": round(seconds, 2)}
+        if self.who():
+            record["client"] = self.who()
         line = json.dumps(record, ensure_ascii=True, allow_nan=False)
         if len(line) > RECORD_LINE:
             record["arguments"] = {"left out": f"too long for the record ({len(line)} characters)"}
@@ -855,6 +1014,9 @@ def _pkexec_refusal(what: str, code: int) -> None:
 def _pkexec_outcome(what: str, code: int, out: str, err: str) -> str:
     _pkexec_refusal(what, code)
     text = _filtered((out[-OUTPUT_MAX:] + ("\n" + err[-4096:] if err.strip() else "")).strip())
+    if code == EXIT_STOPPED:                          # the connector's own word (no helper ends with it): not "ended"
+        said = _filtered(out[-OUTPUT_MAX:].strip())
+        raise ToolError(f"{what} was asked to stop: {err.strip()[:300]}." + (f"\n{said}" if said else ""), ran=True)
     if code == 124 and not out.strip():
         raise ToolError(f"{what} took too long. {err.strip()[:300]}".strip(), ran=True)
     if code != 0:
@@ -868,6 +1030,8 @@ def _root_outcome(code: int, out: str, err: str) -> str:
     Then the command's output is filtered, as the text it is. A result that cannot be read is a failure: the
     command may have run."""
     _pkexec_refusal("The command", code)
+    if code == EXIT_STOPPED:
+        raise ToolError(f"The command was asked to stop: {err.strip()[:300]}.", ran=True)
     if code == 124:
         raise ToolError(f"The command took too long. {err.strip()[:300]}".strip(), ran=True)
     if code != 0:                                     # agent-root's own refusal: nothing ran
@@ -887,6 +1051,9 @@ def _root_outcome(code: int, out: str, err: str) -> str:
     if count[0]:
         result["left_out"] = _values(count[0]) + " that looked like a credential or an address"
     text = json.dumps(result, ensure_ascii=False)
+    if result.get("stopped"):
+        why = {"asked": "it was asked to stop", "policy": "the device's policy no longer allows it"}
+        raise ToolError(f"The command was stopped: {why.get(result['stopped'], 'it was stopped')}.\n{text}", ran=True)
     if result.get("timed_out"):
         raise ToolError(f"The command was stopped: it ran longer than allowed.\n{text}", ran=True)
     if result["exit"] != 0:
@@ -912,6 +1079,23 @@ def _error(ident, code: int, message: str, data: dict | None = None) -> dict:
     if data is not None:
         error["data"] = data
     return {"jsonrpc": "2.0", "id": ident, "error": error}
+
+
+def _client_name(info: object) -> str:
+    """What an MCP client calls itself at `initialize` (clientInfo: name, version), short and printable."""
+    if not isinstance(info, dict):
+        return ""
+    parts = [str(info.get(key))[:40] for key in ("name", "version") if isinstance(info.get(key), str)]
+    return "".join(c for c in " ".join(parts) if c.isprintable())[:80].strip()
+
+
+def _parent_program(proc: str = "/proc") -> str:
+    """The name of the program that started the connector, as the kernel has it; "" where it cannot be read."""
+    try:
+        with open(os.path.join(proc, str(os.getppid()), "comm"), encoding="utf-8", errors="replace") as handle:
+            return "".join(c for c in handle.read(64).strip() if c.isprintable())[:32]
+    except OSError:
+        return ""
 
 
 def _ident(value: object):
@@ -951,28 +1135,79 @@ class _Tail:
         return bytes(self.data[-self.limit:]).decode("utf-8", errors="replace")
 
 
-def _run(argv: list[str], timeout: float, limit: int = CAPTURE_MAX) -> tuple[int, str, str]:
-    """A program without a shell, stdin from /dev/null; (code, stdout, stderr), each the last `limit` bytes.
-    Code 124: it took too long. It is stopped then, where this person may stop it: what pkexec started runs as
-    root and cannot be stopped from here (agent-root and boswas-sysops have their own limits)."""
+def _run(argv: list[str], timeout: float, limit: int = CAPTURE_MAX, stop=None,
+         stop_wait: float | None = None) -> tuple[int, str, str]:
+    """A program without a shell; (code, stdout, stderr), each the last `limit` bytes. Code 124: it took too
+    long; EXIT_STOPPED: `stop()` said so while it ran and it did not end by itself.
+
+    What pkexec starts runs as root, and this person cannot stop root's process. It is given a pipe for its
+    input, and "cancel" is written there: agent-root and boswas-sysops read it (the end of input is not a
+    cancel, so the pipe stays open while the helper runs). Then it is waited for, `stop_wait` at most; if it
+    ended by itself, its own result says how. Anything else has no input and is stopped directly."""
+    helper = argv[:1] == [PKEXEC]
+    stop_wait = STOP_WAIT if stop_wait is None else stop_wait
     try:
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                bufsize=0)
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE if helper else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
     except FileNotFoundError:
         return 127, "", f"{argv[0]} is not installed"
     except OSError as exc:
         return 126, "", f"{argv[0]} could not be started ({exc.strerror or exc})"
     out, err = _Tail(proc.stdout, limit), _Tail(proc.stderr, limit)
-    try:
-        code, note = proc.wait(timeout=timeout), ""
-    except subprocess.TimeoutExpired:
-        code, note = 124, "it took too long and was stopped"
+    started, code, note, asked, told = time.monotonic(), None, "", None, False
+
+    def said(how: str) -> None:
+        if stop is not None and not callable(getattr(stop, "how", None)):
+            try:
+                stop.how = how
+            except AttributeError:
+                pass
+
+    def end() -> bool:
+        """Ends the program; False where this person may not (it runs as root)."""
         try:
             proc.kill()
             proc.wait(timeout=10)
         except (PermissionError, subprocess.TimeoutExpired):
-            note = "it took too long; it runs as root and could not be stopped from here"
+            return False
         except ProcessLookupError:
+            pass
+        return True
+
+    while code is None:
+        try:
+            code = proc.wait(timeout=LOOK)
+            if asked is not None:
+                said("ended")                         # by itself, after it was asked: its own result says how
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        now = time.monotonic()
+        late = now - started >= timeout
+        if asked is None and (late or (stop is not None and stop())):
+            asked = now
+            # While the password is asked for, pkexec is still this person's process: ended now, nothing runs.
+            # Once it has become root's helper it cannot be ended from here, and is told instead.
+            if end():
+                code, note = (124, "it took too long and was stopped") if late else (EXIT_STOPPED, "it was stopped")
+                said("stopped")
+                break
+            if helper and not late:
+                try:
+                    os.write(proc.stdin.fileno(), b"cancel\n")
+                    told = True
+                except OSError:
+                    pass
+                continue
+        if asked is not None and (late or not told or now - asked >= stop_wait):
+            code = 124 if late else EXIT_STOPPED
+            note = ("it took too long; it runs as root and could not be stopped from here" if late else
+                    "it was asked to stop and still runs: it cannot be stopped at this point")
+            said("runs")
+    if proc.stdin is not None:
+        try:
+            proc.stdin.close()
+        except OSError:
             pass
     return code, out.text(2.0), (note or err.text(2.0))
 
@@ -1021,7 +1256,12 @@ def _read_message(stdin) -> tuple[str | None, bool]:
 def serve(stdin=None, stdout=None, connector: Connector | None = None) -> int:
     """Reads one JSON-RPC message per line until the end of input; answers each request on one line. A line
     that is too long, is not JSON, or is a batch that is empty or too long gets an error, and the next line is
-    read: nothing a client sends ends the connector."""
+    read: nothing a client sends ends the connector.
+
+    A thread of its own reads; this one answers, one request at a time in the order they came. So a
+    `notifications/cancelled` is read while a call runs, and stops it (Connector.cancel). At the end of input,
+    what was read is still answered. When the client no longer takes answers, the connector ends at once
+    (the reading thread ends with it); nothing that goes wrong in one request ends the answering."""
     if stdin is None:
         stdin = sys.stdin
         try:                                          # bytes that are not UTF-8 become a parse error, not a crash
@@ -1035,34 +1275,88 @@ def serve(stdin=None, stdout=None, connector: Connector | None = None) -> int:
         except (AttributeError, ValueError, OSError):
             pass
     connector = connector or Connector()
-    while True:
+    waiting: queue.Queue = queue.Queue(MAX_WAITING)
+    end = object()
+
+    def batch(messages: list):
+        replies = [r for r in (connector.handle(m) for m in messages) if r is not None]
+        return replies or None
+
+    def read() -> None:
         try:
-            line, too_long = _read_message(stdin)
-        except (OSError, ValueError):
-            return 0
-        if line is None:
-            return 0
-        if too_long:
-            reply = _error(None, -32600, f"Invalid Request: a message is at most {MAX_MESSAGE} characters")
-        elif not line.strip():
-            continue
-        else:
-            try:
-                message = json.loads(line)
-            except (ValueError, RecursionError):
-                reply = _error(None, -32700, "Parse error")
-            else:
-                if isinstance(message, list):          # a batch (older protocol versions)
-                    if not message or len(message) > MAX_BATCH:
-                        reply = _error(None, -32600, f"Invalid Request: a batch holds 1 to {MAX_BATCH} messages")
-                    else:
-                        replies = [r for r in (connector.handle(m) for m in message) if r is not None]
-                        reply = replies or None
+            while True:
+                try:
+                    line, too_long = _read_message(stdin)
+                except (OSError, ValueError):
+                    return
+                if line is None:
+                    return
+                if too_long:
+                    reply = _error(None, -32600, f"Invalid Request: a message is at most {MAX_MESSAGE} characters")
+                    work = lambda reply=reply: reply  # noqa: E731
+                elif not line.strip():
+                    continue
                 else:
-                    reply = connector.handle(message)
+                    try:
+                        message = json.loads(line)
+                    except (ValueError, RecursionError):
+                        reply = _error(None, -32700, "Parse error")
+                        work = lambda reply=reply: reply    # noqa: E731
+                    else:
+                        if isinstance(message, list):     # a batch (older protocol versions)
+                            if not message or len(message) > MAX_BATCH:
+                                reply = _error(None, -32600,
+                                               f"Invalid Request: a batch holds 1 to {MAX_BATCH} messages")
+                                work = lambda reply=reply: reply    # noqa: E731
+                            else:
+                                for one in message:
+                                    if not _take_back(connector, one):
+                                        connector.expect(one)
+                                work = lambda message=message: batch(message)   # noqa: E731
+                        else:
+                            if _take_back(connector, message):
+                                continue
+                            connector.expect(message)
+                            work = lambda message=message: connector.handle(message)   # noqa: E731
+                waiting.put(work)
+        finally:
+            waiting.put(end)
+
+    threading.Thread(target=read, name="boswas-mcp-reads", daemon=True).start()
+    while True:
+        work = waiting.get()
+        if work is end:
+            return 0
+        try:
+            reply = work()
+        except Exception as exc:                      # noqa: BLE001  whatever it is, the next request is answered
+            connector._say(f"a request failed inside the connector: {type(exc).__name__}")
+            continue
         if reply is not None:
             try:
                 stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
                 stdout.flush()
-            except (BrokenPipeError, ValueError):
-                return 0                              # the client went away
+            except (OSError, ValueError):
+                _let_go(stdout)
+                return 0                              # the client takes no more answers
+
+
+def _let_go(stdout) -> None:
+    """The client takes no more answers. What Python still holds for the real standard output is given
+    nowhere, so that ending does not fail on writing it out once more."""
+    if stdout is not sys.stdout:
+        return
+    try:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def _take_back(connector: Connector, message: object) -> bool:
+    """Whether `message` is a client taking a request back; if so, that request is stopped or never begun."""
+    if not isinstance(message, dict) or message.get("method") != "notifications/cancelled" or "id" in message:
+        return False
+    params = message.get("params")
+    if isinstance(params, dict):
+        connector.cancel(params.get("requestId"))
+    return True

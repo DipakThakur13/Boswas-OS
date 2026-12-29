@@ -17,6 +17,24 @@ plan without the dialog. pkexec joins the arguments with spaces, so no argument 
 
 `plan-status` and `plan-cancel` need no password (they show or end the caller's own plan); `boswas agents off`
 cancels the plan.
+
+What a step reads is pinned (ADR-0101). The dialog shows `install-file SOURCE DESTINATION` or
+`apt-install-local FILE.deb`, not what the file holds, and the file is the person's: an agent could change it
+between the approval and the step. So the plan keeps the SHA-256 of the file as it was when the plan was
+approved, and the step installs only that: a changed file is refused.
+
+The pin goes with the run, not with the plan. When the check lets a pinned step through, it writes a grant
+(PLAN_DIR/<uid>.<pid>.grant: the command line, the pin, and which process polkit asked about, by its number and
+the moment it started). pkexec becomes the operation without becoming another process, so the operation finds
+the grant that names itself, however long it was held up on the way, and whether or not the plan is still there
+(cancelling or replacing the plan between the check and the operation used to take the pin away). A grant that
+names another process still pins the same command line for GRANT_SECONDS: better one run refused that the
+password had allowed than one let through unpinned. A pinned step is not let through at all where the check is
+not told the process, or cannot write the grant.
+
+A plan is the person's, not one program's: whatever runs as the person in the active local session can use a
+step (it is the same pkexec command line, whoever writes it), and that cannot be told apart here. What a plan
+fixes is what may run, once, until when; not who asks.
 """
 
 from __future__ import annotations
@@ -42,6 +60,9 @@ ARGUMENT = re.compile(r"[^\s;\x00-\x1f\x7f]+")
 MINUTES = re.compile(r"--minutes=(\d{1,3})")
 # What a plan may not hold: the plan operations themselves.
 PLAN_OPERATIONS = frozenset({"plan-approve", "plan-status", "plan-cancel"})
+GRANT_SCHEMA = "boswas-agent-grant/1"
+# How long a grant that names another process still pins its command line (see above).
+GRANT_SECONDS = 120
 
 
 def command_line(operation: str, arguments: list[str]) -> str:
@@ -135,14 +156,23 @@ def describe(plan: dict | None, now: float) -> dict:
     if plan is None or plan.get("expires", 0) <= now:
         return {"plan": None}
     return {"plan": {"expires_in_minutes": max(0, round((plan["expires"] - now) / 60, 1)),
-                     "steps": [{"operation": s["operation"], "arguments": s["arguments"], "used": s["used"]}
+                     "steps": [{"operation": s["operation"], "arguments": s["arguments"], "used": s["used"],
+                                **({"input_sha256": s["input_sha256"]} if s.get("input_sha256") else {})}
                                for s in plan["steps"]]}}
 
 
 # --- the operations (as root, through agent-sysops) ----------------------------------------------------
 
-def approve(ctx: Context, args: list[str], allowed: set[str], now: float | None = None):
+def approve(ctx: Context, args: list[str], allowed: set[str], now: float | None = None, inputs=None):
+    """`inputs`: for an operation that reads a file of the person's, what gives the SHA-256 of that file for
+    its arguments (ctx, arguments); it is kept with the step, and the step runs only on that."""
     minutes, steps = parse(args, allowed)
+    pins = []
+    for number, (operation, arguments) in enumerate(steps, 1):
+        try:
+            pins.append(inputs[operation](ctx, arguments) if inputs and operation in inputs else None)
+        except SysopsError as exc:
+            raise SysopsError(exc.code, f"Step {number} ({operation}): {exc.message}") from None
     now = time.time() if now is None else now
     owner = _owner_for(ctx)
     if os.geteuid() == 0 and owner is None:
@@ -150,7 +180,8 @@ def approve(ctx: Context, args: list[str], allowed: set[str], now: float | None 
     directory = _directory(ctx, owner)
     plan = {"schema": PLAN_SCHEMA, "uid": ctx.uid, "approved": now, "expires": now + minutes * 60,
             "steps": [{"operation": op, "arguments": arguments, "command_line": command_line(op, arguments),
-                       "used": False} for op, arguments in steps]}
+                       "used": False, **({"input_sha256": pin} if pin else {})}
+                      for (op, arguments), pin in zip(steps, pins)]}
     _write(directory, ctx.uid, plan, owner)
     listed = "; ".join(" ".join([op, *arguments]) for op, arguments in steps)
     return (f"Plan approved for {minutes} minutes: {listed}. Each step runs once without asking again; "
@@ -180,8 +211,42 @@ def cancel(ctx: Context, args: list[str]):
 
 # --- the check (as polkitd, through agent-plan-check) --------------------------------------------------
 
-def use_step(directory: str, user: str, line: str, now: float | None = None, lookup=pwd.getpwnam) -> bool:
-    """Whether `line` is an unused step of `user`'s plan, which has not expired; if so it is marked used."""
+def started(pid: int, proc: str = "/proc") -> str | None:
+    """The moment process `pid` started, as the kernel counts it (it stays the same when the process becomes
+    another program, and no later process with the same number has it); None when there is no such process."""
+    try:
+        with open(os.path.join(proc, str(int(pid)), "stat"), encoding="utf-8", errors="replace") as handle:
+            return handle.read(4096).rsplit(")", 1)[1].split()[19]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _grant_file(directory: str, uid: int, pid: int) -> str:
+    return os.path.join(directory, f"{int(uid)}.{int(pid)}.grant")
+
+
+def _write_grant(directory: str, uid: int, pid: int, start: str, step: dict, now: float) -> bool:
+    path = _grant_file(directory, uid, pid)
+    try:
+        try:
+            os.unlink(path)                                       # left by an earlier process of that number
+        except FileNotFoundError:
+            pass
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"schema": GRANT_SCHEMA, "uid": uid, "pid": pid, "start": start, "granted": now,
+                       "command_line": step["command_line"], "input_sha256": step["input_sha256"]}, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError:
+        return False
+    return True
+
+
+def use_step(directory: str, user: str, line: str, now: float | None = None, lookup=pwd.getpwnam,
+             pid: int | None = None, started=started) -> bool:
+    """Whether `line` is an unused step of `user`'s plan, which has not expired; if so it is marked used. `pid`:
+    the process polkit asks about. A step with a pin passes only with a grant written for that process."""
     now = time.time() if now is None else now
     try:
         uid = lookup(user).pw_uid
@@ -206,6 +271,11 @@ def use_step(directory: str, user: str, line: str, now: float | None = None, loo
             return False
         for step in plan.get("steps", []):
             if isinstance(step, dict) and step.get("command_line") == line and step.get("used") is False:
+                if step.get("input_sha256") is not None:
+                    start = started(pid) if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1 else None
+                    if (not isinstance(step["input_sha256"], str) or start is None
+                            or not _write_grant(directory, uid, pid, start, step, now)):
+                        return False                              # the password dialog
                 step["used"] = True
                 handle.seek(0)
                 handle.truncate()
@@ -214,3 +284,51 @@ def use_step(directory: str, user: str, line: str, now: float | None = None, loo
                 os.fsync(handle.fileno())
                 return True
     return False
+
+
+# --- what a step reads (as root, in the operation the plan let through) ----------------------------------
+
+def pinned(ctx: Context, operation: str, arguments: list[str], now: float | None = None, pid: int | None = None,
+           started=started) -> str | None:
+    """The SHA-256 the input of `operation arguments` had when the plan was approved, when the plan's check
+    let this run through; None when the plan has no say (the run was allowed with the password). Asked before
+    the input is read, and once: the grant is taken away with the asking."""
+    now = time.time() if now is None else now
+    pid = os.getpid() if pid is None else pid
+    directory = ctx.root(PLAN_DIR)
+    line = command_line(operation, arguments)
+    try:
+        names = [name for name in os.listdir(directory)
+                 if name.startswith(f"{int(ctx.uid)}.") and name.endswith(".grant")]
+    except OSError:
+        return None
+    found = None
+    for name in sorted(names):
+        path = os.path.join(directory, name)
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            with os.fdopen(fd, encoding="utf-8") as handle:
+                grant = json.loads(handle.read(64 * 1024))
+        except (OSError, ValueError):
+            continue
+        if (not isinstance(grant, dict) or grant.get("schema") != GRANT_SCHEMA or grant.get("uid") != ctx.uid
+                or not isinstance(grant.get("input_sha256"), str) or not isinstance(grant.get("granted"), (int, float))):
+            continue
+        mine = grant.get("pid") == pid and grant.get("start") == started(pid)
+        fresh = 0 <= now - grant["granted"] <= GRANT_SECONDS
+        gone = started(grant.get("pid")) != grant.get("start") if isinstance(grant.get("pid"), int) else True
+        if grant.get("command_line") == line and (mine or fresh) and (found is None or mine):
+            found = (path, grant["input_sha256"], mine)
+        elif not fresh and gone:
+            _unlink(path)                                         # of a run that ended long ago
+    if found is None:
+        return None
+    _unlink(found[0])
+    return found[1]
+
+
+def _unlink(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass

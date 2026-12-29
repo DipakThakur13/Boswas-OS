@@ -77,7 +77,7 @@
   const POLICY_FOLDERS = ["documents", "downloads", "desktop", "pictures", "music", "videos"];
   const DEVICE_LABELS = { display: "Display", audio: "Audio", gpu: "GPU acceleration" };
   const UPDATE_CHANNELS = ["dev", "qa", "stable"];
-  const AI_AGENT_ACCESS = ["allow", "read", "deny"];
+  const AI_AGENT_ACCESS = ["allow", "interact", "read", "deny"];
   const EDR_RE = /^[A-Za-z0-9][A-Za-z0-9@_.-]{0,63}$/;
 
   // Mirrors boswas_agent.policydoc.default_policy(); used when no policy exists yet.
@@ -2188,7 +2188,8 @@
     const updates = u || {};
     const security = s || {};
     const aiText = !ai ? "Device default (agents.conf)"
-      : { allow: "Allowed (admin with the administrator's password)", read: "Read only", deny: "Off" }[ai.access]
+      : { allow: "Allowed (admin with the administrator's password)", interact: "Read, and open applications and Settings",
+          read: "Read only", deny: "Off" }[ai.access]
         + (ai.access === "allow" && ai.root_commands === "deny" ? ", no commands as root" : "");
     return facts([
       ["Heartbeat interval", agent.heartbeat_seconds ? `${agent.heartbeat_seconds} s` : null],
@@ -2338,7 +2339,8 @@
     const aiAgents = selectEl([
       { value: "", label: "Device default (agents.conf)" },
       { value: "allow", label: "Allow (up to admin, each change with the administrator's password)" },
-      { value: "read", label: "Read only (state, logs; open applications)" },
+      { value: "interact", label: "Read, and open applications and Settings (no changes)" },
+      { value: "read", label: "Read only (state; the log where the person allows it)" },
       { value: "deny", label: "Off" },
     ], (doc.ai_agents || {}).access || "");
     const aiRootCommands = selectEl([
@@ -2380,7 +2382,7 @@
       tpmPcrs.node,
       h("h3", null, "AI agents"),
       h("div", { class: "form-grid" },
-        field("What AI agents may do", aiAgents, "Claude Code, Gemini CLI, Codex and others, through the Boswas Agent Connector: the most a person on the device may choose. Stricter than the device's own setting wins."),
+        field("What AI agents may do", aiAgents, "Claude Code, Gemini CLI, Codex and others, through the Boswas Agent Connector: the most a person on the device may choose. Stricter than the device's own setting wins. A device agent that does not know \"Read, and open applications and Settings\" yet refuses a policy with it and keeps the one it has: choose it once the devices are updated."),
         field("Commands as root", aiRootCommands, "Only with Allow. This can forbid commands as root, never turn them on: the device's own policy does that, and it ships with them off. Where allowed, each command needs the administrator's password and is recorded.")),
       errors,
       h("div", { class: "form-actions" }, cancel, publish));

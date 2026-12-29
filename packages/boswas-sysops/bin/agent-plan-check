@@ -1,7 +1,8 @@
 #!/usr/bin/python3 -IB
 """Whether an AI agent's request is an unused step of the plan the person approved (ADR-0097). Started only by
-polkit's rule 50-boswas-agent-plan.rules, as the polkitd user: agent-plan-check USER COMMAND_LINE. Exit status 0
-(the step is marked used) lets the request through without a password; anything else leaves the password dialog."""
+polkit's rule 50-boswas-agent-plan.rules, as the polkitd user: agent-plan-check USER COMMAND_LINE [PID], PID the
+process polkit asks about (ADR-0101: a step that pins a file passes only with it). Exit status 0 (the step is
+marked used) lets the request through without a password; anything else leaves the password dialog."""
 
 import sys
 
@@ -9,6 +10,7 @@ sys.path.insert(0, "/usr/lib/boswas/python")
 
 from boswas_sysops.plans import PLAN_DIR, use_step  # noqa: E402
 
-if len(sys.argv) != 3:
+if len(sys.argv) not in (3, 4):
     sys.exit(2)
-sys.exit(0 if use_step(PLAN_DIR, sys.argv[1], sys.argv[2]) else 1)
+pid = int(sys.argv[3]) if len(sys.argv) == 4 and sys.argv[3].isascii() and sys.argv[3].isdigit() else None
+sys.exit(0 if use_step(PLAN_DIR, sys.argv[1], sys.argv[2], pid=pid) else 1)

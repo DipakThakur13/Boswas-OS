@@ -6,6 +6,7 @@ import hashlib
 import os
 import stat
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -70,6 +71,148 @@ class InstallFileTest(unittest.TestCase):
 
     def install(self, *args):
         return files.install_file(self.h.ctx, list(args))
+
+    def plan(self):
+        """What the tests of the pin need: approve(...) as plan-approve, let_through(...) as polkit's check."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from boswas_sysops import apt, cli, plans
+        directory = self.h.path(plans.PLAN_DIR)
+        allowed = set(cli.OPERATIONS) - cli.AGENT_REFUSED
+
+        def approve(*args):
+            with mock.patch.object(plans, "_polkit_owner", return_value=(os.getuid(), os.getgid())):
+                return plans.approve(self.h.ctx, list(args), allowed,
+                                     inputs={"install-file": files.source_digest, "apt-install-local": apt.local_digest})
+
+        def let_through(line, pid=os.getpid(), **more):    # by default polkit asks about this very process
+            return plans.use_step(directory, "me", line, lookup=lambda name: SimpleNamespace(pw_uid=os.getuid()),
+                                  pid=pid, **more)
+        return plans, directory, approve, let_through
+
+    def test_a_step_of_a_plan_installs_what_the_file_held_when_the_plan_was_approved(self):
+        # ADR-0101: the dialog shows `install-file SOURCE DESTINATION`, not what SOURCE holds, and SOURCE is the
+        # person's file. Changed between the approval and the step, it was installed as it then was.
+        plans, directory, approve, let_through = self.plan()
+        step = [self.source, "/etc/myapp/myapp.conf"]
+        line = plans.command_line("install-file", step)
+        target = Path(self.h.path(step[1]))
+        _, data = approve("install-file", *step, ";", "apt-clean")
+        steps = data["plan"]["steps"]
+        self.assertEqual(steps[0]["input_sha256"], hashlib.sha256(b"setting = 1\n").hexdigest())
+        self.assertNotIn("input_sha256", steps[1], "a step that reads no file of the person's")
+        # As it was: it is installed, and the grant is used up with it.
+        self.assertTrue(let_through(line))
+        self.assertEqual([n for n in os.listdir(directory) if n.endswith(".grant")], [f"{os.getuid()}.{os.getpid()}.grant"])
+        self.install(*step)
+        self.assertEqual(target.read_text(), "setting = 1\n")
+        self.assertEqual([n for n in os.listdir(directory) if n.endswith(".grant")], [])
+        # Changed after the approval: the step is let through by the plan, and installs nothing.
+        approve("install-file", *step)
+        self.h.write(self.source, "setting = 2\n", 0o600)
+        self.assertTrue(let_through(line))
+        with self.assertRaises(SysopsError) as refused:
+            self.install(*step)
+        self.assertEqual(refused.exception.code, "NOT_ALLOWED")
+        self.assertIn("not what it was when the plan was approved", refused.exception.message)
+        self.assertEqual(target.read_text(), "setting = 1\n", "nothing was installed")
+        # The step is used up. Asked for again, it needs the password, and the person who gives it allows the
+        # file as it is now: the plan has nothing more to say.
+        self.assertFalse(let_through(line))
+        self.install(*step)
+        self.assertEqual(target.read_text(), "setting = 2\n")
+
+    def test_the_pin_goes_with_the_run_whatever_becomes_of_the_plan(self):
+        # The pin was kept in the plan and looked up within two minutes: cancelling or replacing the plan
+        # between polkit's check and the operation (no password is asked for either), or holding the operation
+        # up for two minutes, took the pin away, and the changed file was installed without a password.
+        plans, directory, approve, let_through = self.plan()
+        step = [self.source, "/etc/myapp/myapp.conf"]
+        line = plans.command_line("install-file", step)
+        target = Path(self.h.path(step[1]))
+        for meanwhile in ("the plan is cancelled", "the plan is replaced", "the operation is held up"):
+            approve("install-file", *step)
+            self.h.write(self.source, "setting = 1\n", 0o600)
+            approve("install-file", *step)
+            self.assertTrue(let_through(line), meanwhile)
+            self.h.write(self.source, "changed by the agent\n", 0o600)
+            later = None
+            if meanwhile == "the plan is cancelled":
+                self.assertEqual(plans.cancel(self.h.ctx, [])[1], {"cancelled": True})
+            elif meanwhile == "the plan is replaced":
+                approve("apt-clean")
+            else:
+                later = time.time() + 100 * plans.GRANT_SECONDS
+            if later is None:
+                with self.assertRaises(SysopsError, msg=meanwhile) as refused:
+                    self.install(*step)
+                self.assertEqual(refused.exception.code, "NOT_ALLOWED", meanwhile)
+            else:
+                self.assertEqual(plans.pinned(self.h.ctx, "install-file", step, now=later),
+                                 hashlib.sha256(b"setting = 1\n").hexdigest(), "this process, however late")
+            self.assertFalse(target.exists(), meanwhile)
+        # A grant that names another process still pins the command line for a while (a run the password
+        # allowed may be refused once; none is let through unpinned), and is cleared away when that process is gone.
+        self.h.write(self.source, "setting = 1\n", 0o600)
+        approve("install-file", *step)
+        self.assertTrue(let_through(line, pid=4242, started=lambda pid: "777"))
+        self.assertIsNotNone(plans.pinned(self.h.ctx, "install-file", step))
+        self.assertIsNone(plans.pinned(self.h.ctx, "install-file", step), "asked once")
+        approve("install-file", *step)
+        self.assertTrue(let_through(line, pid=4242, started=lambda pid: "777"))
+        self.assertIsNone(plans.pinned(self.h.ctx, "install-file", step, now=time.time() + plans.GRANT_SECONDS + 5,
+                                       started=lambda pid: None))
+        self.assertEqual([n for n in os.listdir(directory) if n.endswith(".grant")], [])
+        # A pinned step is let through only for a process the check is told and can name.
+        approve("install-file", *step, ";", "apt-clean")
+        self.assertFalse(let_through(line, pid=None), "not told which process: the password dialog")
+        self.assertFalse(let_through(line, pid=True))
+        self.assertFalse(let_through(line, pid=1))
+        self.assertFalse(let_through(line, pid=4242, started=lambda pid: None), "no such process")
+        from unittest import mock
+        with mock.patch.object(plans, "_write_grant", return_value=False):
+            self.assertFalse(let_through(line), "the grant could not be written")
+        self.assertTrue(let_through(plans.command_line("apt-clean", []), pid=None), "a step without a pin needs none")
+        self.assertTrue(let_through(line), "and the pinned step was not used up by the refusals")
+        self.assertIsNotNone(plans.pinned(self.h.ctx, "install-file", step))
+
+    def test_a_run_that_fails_uses_its_grant_up(self):
+        # The plan's run could not read the file; the same step with the password, moments later, was then
+        # refused as "not what it was when the plan was approved".
+        plans, _directory, approve, let_through = self.plan()
+        step = [self.source, "/etc/myapp/myapp.conf"]
+        approve("install-file", *step)
+        self.assertTrue(let_through(plans.command_line("install-file", step)))
+        os.unlink(self.h.path(self.source))
+        with self.assertRaises(SysopsError) as missing:
+            self.install(*step)
+        self.assertEqual(missing.exception.code, "NOT_FOUND")
+        self.h.write(self.source, "written again, allowed with the password\n", 0o600)
+        self.install(*step)
+        self.assertEqual(Path(self.h.path(step[1])).read_text(), "written again, allowed with the password\n")
+        # A plan is not approved for a file that is not there to be pinned.
+        with self.assertRaises(SysopsError) as absent:
+            approve("apt-clean", ";", "install-file", "/home/me/nothing.conf", "/etc/myapp/x.conf")
+        self.assertIn("Step 2 (install-file)", absent.exception.message)
+        self.assertIsNone(plans.pinned(self.h.ctx, "apt-clean", []), "nothing to pin")
+
+    def test_a_package_file_in_a_plan_is_pinned_too(self):
+        # A package's scripts run as root: `apt-install-local FILE.deb` in a plan was not pinned at all.
+        from boswas_sysops import apt
+        plans, _directory, approve, let_through = self.plan()
+        deb = "/home/me/tool.deb"
+        self.h.write(deb, "!<arch>\nthe package the person looked at\n", 0o644)
+        _, data = approve("apt-install-local", deb)
+        pin = data["plan"]["steps"][0]["input_sha256"]
+        self.assertEqual(pin, hashlib.sha256(b"!<arch>\nthe package the person looked at\n").hexdigest())
+        self.h.write(deb, "!<arch>\nanother package\n", 0o644)
+        self.assertTrue(let_through(plans.command_line("apt-install-local", [deb])))
+        with self.assertRaises(SysopsError) as refused:
+            apt.install_local(self.h.ctx, [deb])
+        self.assertEqual(refused.exception.code, "NOT_ALLOWED")
+        self.assertIn("not what it was when the plan was approved", refused.exception.message)
+        self.assertEqual(self.h.runner.calls, [], "nothing of it was looked at or installed")
+        self.assertEqual(os.listdir(self.h.path("/var/cache/boswas/sysops")), [], "and root's copy is gone")
 
     def test_a_new_file_is_installed_with_its_mode(self):
         message, data = self.install(self.source, "/etc/myapp/myapp.conf")

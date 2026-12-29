@@ -248,21 +248,41 @@ def cmd_mcp(args) -> int:
 
 _LEVEL_WORDS = {
     "off": "Off: AI agents get nothing from this device.",
-    "read": "Read: AI agents may read this device's state and open applications and Settings; nothing changes "
-            "the system.",
+    "read": "Read: AI agents may look at this device's state (status, hardware, applications); nothing is started "
+            "or changed.",
+    "interact": "Interact: AI agents may look at this device's state, start applications and open Settings; "
+                "nothing changes the system.",
     "admin": "Admin: AI agents may also ask to change the system; each change asks for the administrator's "
              "password and shows what will run.",
 }
 
 
 def cmd_agents(args) -> int:
-    """`boswas agents [status|off|read|admin]`: what AI agents may do here (ADR-0078)."""
+    """`boswas agents [status|off|read|interact|admin] [--for TIME]`, `boswas agents logs [on|off|preview]`: what
+    AI agents may do here (ADR-0078, ADR-0101)."""
+    if args.level == "logs":
+        return _agents_logs(args)
+    seconds = None
+    if args.logs != "status" or (args.lease is not None and args.level in ("status", "off")):
+        sys.stderr.write("boswas agents: off, read, interact or admin, with --for TIME if it is to end by itself; "
+                         "or logs on, off or preview\n")
+        return EXIT_USAGE
+    if args.lease is not None:
+        try:
+            seconds = agents.duration(args.lease)
+        except ValueError as exc:
+            sys.stderr.write(f"boswas agents: --for takes {exc}\n")
+            return EXIT_USAGE
     if args.level != "status":
-        agents.choose(os.environ, args.level)
-    if args.level == "off":
+        agents.choose(os.environ, args.level, seconds)
+    if args.level in ("off", "read", "interact"):         # a plan is for admin access: it goes with it
         agents.cancel_plan()
     access = agents.access(os.environ)
     lines = [_LEVEL_WORDS[access.level]]
+    if access.ended:
+        lines.append(f"Your choice ended at {_when(access.until)}: choose again to turn AI agents on.")
+    elif access.until and access.level != "off":
+        lines.append(f"Until {_when(access.until)}; then off.")
     if access.level != access.chosen:
         lines.append(f"You chose {access.chosen}; this device's policy allows at most {access.allowed}.")
     if access.problem:
@@ -271,10 +291,56 @@ def cmd_agents(args) -> int:
         lines.append("Commands as root: " + ("allowed, each with the administrator's password." if access.root_commands
                                              else "not allowed by this device's policy."))
     if access.level != "off":
+        lines.append("Your log: " + ("given to AI agents, credentials left out (boswas agents logs off ends that)."
+                                     if access.logs else
+                                     "not given to AI agents (boswas agents logs preview shows what would be given; "
+                                     "boswas agents logs on allows it)."))
         lines.append("Connect an agent: claude mcp add boswas -- boswas mcp (Claude Code); "
                      "\"mcpServers\": {\"boswas\": {\"command\": \"boswas\", \"args\": [\"mcp\"]}} (Gemini CLI); "
                      "[mcp_servers.boswas] command = \"boswas\", args = [\"mcp\"] (Codex).")
     _emit(args, "agents", {"access": access.to_dict()}, "\n".join(lines))
+    return EXIT_OK
+
+
+def _when(until: str) -> str:
+    """An end time of agents.json in the person's own time."""
+    try:
+        return datetime.fromisoformat(until).astimezone().strftime("%Y-%m-%d %H:%M")
+    except (ValueError, OverflowError):
+        return until
+
+
+def _agents_logs(args) -> int:
+    """`boswas agents logs [on|off|preview]`: whether the log is given to AI agents (ADR-0101). What programs
+    wrote there goes to the agent's vendor, so it is allowed apart from the level, after a look at it."""
+    if args.lease is not None:
+        sys.stderr.write("boswas agents logs: on, off or preview\n")
+        return EXIT_USAGE
+    if args.logs == "preview":
+        from . import mcp
+        try:
+            text = mcp.Connector(os.environ).log({"lines": max(1, min(500, args.lines))})
+        except mcp.ToolError as exc:
+            sys.stderr.write(f"boswas agents: {exc}\n")
+            return EXIT_UNAVAILABLE
+        sys.stderr.write(f"What an AI agent would be given: the last lines of your log (at most {args.lines} here, "
+                         "500 for an agent), with what looks like a credential or an address left out. Names, host "
+                         "names and file names stay.\n")
+        _emit(args, "agents", {"log": text}, text.rstrip("\n"))
+        return EXIT_OK
+    if args.logs in ("on", "off"):
+        agents.allow_logs(os.environ, args.logs == "on")
+    access = agents.access(os.environ)
+    stored = agents.read_settings(os.environ)["logs"]
+    if stored and access.level == "off":
+        text = "Your log would be given to AI agents, but AI agents are off."
+    elif stored:
+        text = ("Your log is given to AI agents that ask for it, with what looks like a credential or an address "
+                "left out. It goes to the agent's vendor.")
+    else:
+        text = ("Your log is not given to AI agents. boswas agents logs preview shows what would be given; "
+                "boswas agents logs on allows it.")
+    _emit(args, "agents", {"logs": stored, "access": access.to_dict()}, text)
     return EXIT_OK
 
 
@@ -519,8 +585,16 @@ def build_parser() -> argparse.ArgumentParser:
     add("info", cmd_info, "show OS identity, build and device summary")
     add("status", cmd_status, "run all local posture checks")
     add("version", cmd_version, "show the boswas CLI version")
-    ag = add("agents", cmd_agents, "what AI agents may do on this device: off, read or admin")
-    ag.add_argument("level", nargs="?", default="status", choices=("status", "off", "read", "admin"))
+    ag = add("agents", cmd_agents, "what AI agents may do on this device: off, read, interact or admin; and "
+                                   "whether they are given the log")
+    ag.add_argument("level", nargs="?", default="status",
+                    choices=("status", "off", "read", "interact", "admin", "logs"))
+    ag.add_argument("logs", nargs="?", default="status", choices=("status", "on", "off", "preview"),
+                    metavar="on|off|preview", help="with logs: allow or end giving the log to agents, or show what "
+                                                   "would be given")
+    ag.add_argument("--for", dest="lease", metavar="TIME",
+                    help="the choice ends by itself after TIME (30m, 2h, 1d; at most 30d), then agents are off")
+    ag.add_argument("--lines", type=int, default=50, help="with logs preview: how many lines (default 50)")
     add("mcp", cmd_mcp, "the Boswas Agent Connector: an MCP server for AI agents (stdin/stdout)")
     ap = sub.add_parser("ai", parents=[common], help="language models on this computer (llama.cpp)",
                         description="Local language models: build llama.cpp, download a verified model, serve "

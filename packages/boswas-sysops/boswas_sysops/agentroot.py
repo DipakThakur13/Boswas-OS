@@ -22,10 +22,18 @@ inactive sessions get nothing. Here, as root, before anything runs:
   leaves running with its output still open is stopped when it ends. (Something it started that left the
   session and closed the output is not seen here: this is no confinement.)
 
+A command that runs can be stopped (ADR-0101). The one who started agent-root holds its standard input: a line
+"cancel" there stops the command and everything in its session (the connector writes it when the person turns
+AI agents off, or the agent takes its request back; the end of input is not a cancel). And the device's policy
+is read again every two seconds while the command runs: once it no longer allows commands as root, the command
+is stopped. Stopping is asked for by someone who could not have started anything with it, so it needs no
+check.
+
 Every run is a line of /var/log/boswas/sysops.log (operation agent-root, the command, the exit code), as every
 boswas-sysops operation is. The result is one JSON object on standard output: exit (the command's own; 124
-when it was stopped), stdout, stderr, truncated, timed_out, seconds. agent-root itself ends with 0 once the
-command ran, whatever the command's exit: the connector reads `exit` and reports a failure as one.
+at the time limit, 130 when it was stopped), stdout, stderr, truncated, timed_out, stopped ("" or why: "asked",
+"policy"), seconds. agent-root itself ends with 0 once the command ran, whatever the command's exit: the
+connector reads `exit` and reports a failure as one.
 
 The password is consent, not a limit: what an allowed command does as root is not restricted here. That is
 why the device's policy ships with ROOT_COMMANDS="deny".
@@ -35,6 +43,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import signal
 import stat
 import subprocess
@@ -44,6 +53,7 @@ import time
 
 from . import audit
 from .agentpolicy import POLICY_FILE, policy_allows  # noqa: F401  (agent-root's check)
+from .context import CancelRequest, watch_stdin
 
 SEARCH_PATH = ("/usr/sbin", "/usr/bin", "/sbin", "/bin")
 ENVIRONMENT = {"PATH": ":".join(SEARCH_PATH), "LANG": "C.UTF-8", "HOME": "/root", "TERM": "dumb",
@@ -55,7 +65,9 @@ TIMEOUT = 30 * 60
 # hold the pipes open).
 DRAIN = 5.0
 EXIT_USAGE, EXIT_DENIED, EXIT_NOT_ROOT = 64, 77, 77
-EXIT_TIMEOUT = 124
+EXIT_TIMEOUT, EXIT_STOPPED = 124, 130
+# While a command runs: how often it is looked at (was it asked to stop), and how often the policy is read again.
+LOOK, POLICY_EVERY = 0.25, 2.0
 
 
 def resolve(program: str, exists=os.access) -> str | None:
@@ -153,21 +165,38 @@ class Tail:
 
 
 def run(argv: list[str], timeout: float = TIMEOUT, limit: int = OUTPUT_MAX, drain: float = DRAIN,
-        executable: str | None = None) -> dict:
+        executable: str | None = None, stop=None, allowed=None) -> dict:
     """Runs the command and returns its result. `executable` is the file to run when it is not `argv[0]` itself:
     the program keeps the name it was asked for by. Its output is read from the pipes themselves (no buffer of
-    Python's in between, so a reader that is still waiting never holds anything up at the end)."""
+    Python's in between, so a reader that is still waiting never holds anything up at the end). While it runs,
+    `stop()` says whether it was asked to stop, and `allowed()` whether the policy still allows it."""
     started = time.monotonic()
+    if stop is not None and stop():               # asked to stop before it began: nothing is started
+        return {"exit": EXIT_STOPPED, "stdout": "", "stderr": "", "truncated": False, "timed_out": False,
+                "stopped": "asked", "seconds": 0.0}
     proc = subprocess.Popen(argv, executable=executable, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, cwd="/", env=dict(ENVIRONMENT), start_new_session=True,
                             close_fds=True, bufsize=0)
     out, err = Tail(proc.stdout, limit), Tail(proc.stderr, limit)
-    timed_out = False
-    try:
-        code = proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out, code = True, EXIT_TIMEOUT
-        _stop(proc)
+    why, code, policy_due = "", None, started + POLICY_EVERY
+    while code is None:
+        try:
+            code = proc.wait(timeout=min(LOOK, max(0.0, started + timeout - time.monotonic())))
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        now = time.monotonic()
+        if now - started >= timeout:
+            why, code = "time", EXIT_TIMEOUT
+        elif stop is not None and stop():
+            why, code = "asked", EXIT_STOPPED
+        elif allowed is not None and now >= policy_due:
+            policy_due = now + POLICY_EVERY
+            if not allowed():
+                why, code = "policy", EXIT_STOPPED
+        if why:
+            _stop(proc)
+    timed_out = why == "time"
     result = {"exit": code, "stdout": out.text(drain), "stderr": err.text(drain)}
     if out.thread.is_alive() or err.thread.is_alive():
         # Something the command started in its session still holds its output open: it is stopped too, and
@@ -176,8 +205,38 @@ def run(argv: list[str], timeout: float = TIMEOUT, limit: int = OUTPUT_MAX, drai
         out.thread.join(1)
         err.thread.join(1)
     result.update(truncated=out.total > limit or err.total > limit, timed_out=timed_out,
-                  seconds=round(time.monotonic() - started, 2))
+                  stopped="" if timed_out else why, seconds=round(time.monotonic() - started, 2))
     return result
+
+
+def _listen(source, asked: CancelRequest) -> None:
+    """Listens on `source` (agent-root's standard input) for the line "cancel" from whoever started it. Not on a
+    terminal: started by hand in the background of one, reading it would stop agent-root itself, and nobody
+    writes "cancel" there. What already waits is read first, so that a command that was taken back while the
+    password was asked for is never started."""
+    if source is None or source is False:
+        return
+    try:
+        if source.isatty():
+            return
+    except (AttributeError, ValueError, OSError):
+        pass
+    stream = getattr(source, "buffer", source)
+    try:
+        descriptor = stream.fileno()
+    except (AttributeError, ValueError, OSError):
+        watch_stdin(stream, asked).join(0.5)      # lines given by a test: read at once
+        return
+    try:
+        if select.select([descriptor], [], [], 0)[0]:
+            waiting = os.read(descriptor, 4096)
+            if any(line.strip() == b"cancel" for line in waiting.split(b"\n")):
+                asked.request()
+            if not waiting:                       # the end of input: nothing more will come
+                return
+    except (OSError, ValueError):
+        return
+    watch_stdin(stream, asked)
 
 
 def _stop(proc) -> None:
@@ -194,7 +253,7 @@ def _stop(proc) -> None:
 
 def main(argv: list[str] | None = None, *, euid: int | None = None, environ=None, stdout=None,
          policy_path: str = POLICY_FILE, root=lambda path: path, runner=run, exists=os.access,
-         roots_own=roots_own) -> int:
+         roots_own=roots_own, stdin=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     environ = os.environ if environ is None else environ
     stdout = stdout or sys.stdout
@@ -225,12 +284,16 @@ def main(argv: list[str] | None = None, *, euid: int | None = None, environ=None
         sys.stderr.write(f"agent-root: {argv[0]}: not run as root: the program, a link to it or a folder on the "
                          "way to it does not belong to root or can be written by others\n")
         return EXIT_DENIED
+    asked = CancelRequest()
+    _listen(sys.stdin if stdin is None else stdin, asked)
     try:
-        result = runner([program, *argv[1:]], executable=found)
+        result = runner([program, *argv[1:]], executable=found, stop=asked.requested,
+                        allowed=lambda: policy_allows(policy_path))
     except OSError as exc:                        # not a program the kernel can start (no #! line, no interpreter)
         audit.record(root, uid, "agent-root", argv, "NOT_STARTED")
         sys.stderr.write(f"agent-root: {argv[0]} could not be started: {exc.strerror or exc}\n")
         return EXIT_USAGE
-    audit.record(root, uid, "agent-root", argv, f"EXIT_{result['exit']}")
+    stopped = result.get("stopped")
+    audit.record(root, uid, "agent-root", argv, f"STOPPED_{stopped.upper()}" if stopped else f"EXIT_{result['exit']}")
     stdout.write(json.dumps(result, ensure_ascii=False) + "\n")
     return 0

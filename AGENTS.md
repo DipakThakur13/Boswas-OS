@@ -74,6 +74,10 @@ test to match your machine.
 - **The connector trusts nothing it is sent.** In `packages/boswas-cli/boswas_cli/mcp.py`, a new tool gets a
   schema with `additionalProperties: false` and a `maxLength` on every text (the tests check it), and a failure of
   what it started is raised as `ToolError(..., ran=True)`, never returned as text.
+- **A new tool gets the lowest level that is true of it (ADR-0101).** `read` only looks; what starts or opens
+  something for the person is `interact`; what changes the system is `admin`. A tool that runs a program runs it
+  through `Connector._program`, so that it stops when the person turns the access off. What hands on text that
+  other programs wrote (a log, a file) goes through `_filtered` and needs a consent of its own, as `read_log` has.
 - **Qt with PySide6 6.8.** Do not install an application-wide Python event filter: it crashes on Qt Quick items.
   Per-widget work goes through `boswas_fluent.polish.PolishingStyle` (`desktop/ui/qt/boswas_fluent/polish.py`).
 - **Rust 1.85.** `rust-version = "1.85"`; code and dependencies must build with Debian 13's toolchain.
@@ -93,8 +97,8 @@ test to match your machine.
 
 ## On a Boswas OS device
 
-- `boswas agents` shows what agents may do here, and the person changes it. `boswas mcp` is the Agent
-  Connector (tools and `boswas://` resources).
+- `boswas agents` shows what agents may do here (off, read, interact, admin; the log apart), and the person
+  changes it. `boswas mcp` is the Agent Connector (tools and `boswas://` resources).
 - Run yourself in `boswas sandbox run -- <agent>`: the system is read-only and only the project is writable.
   `boswas sandbox undo` puts the project back.
 - To try a desktop program, use your own invisible desktop: `boswas desktop start`, `boswas desktop run --

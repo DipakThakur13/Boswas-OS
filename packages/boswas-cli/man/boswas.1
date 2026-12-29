@@ -55,11 +55,15 @@ Update channel and automatic security update state.
 .B version
 Version of the boswas tool.
 .TP
-.B agents \fR[\fBstatus\fR|\fBoff\fR|\fBread\fR|\fBadmin\fR]
+.B agents \fR[\fBstatus\fR|\fBoff\fR|\fBread\fR|\fBinteract\fR|\fBadmin\fR] [\fB\-\-for\fR \fITIME\fR]
 What AI agents may do on this device through the Boswas Agent Connector:
-nothing (\fBoff\fR, the default), read its state and open applications and
-Settings (\fBread\fR), or also ask to change the system (\fBadmin\fR: each
-change asks for the administrator's password and shows what will run). The
+nothing (\fBoff\fR, the default), look at its state (\fBread\fR: nothing is
+started or changed), also start applications and open Settings
+(\fBinteract\fR), or also ask to change the system (\fBadmin\fR: each
+change asks for the administrator's password and shows what will run). With
+\fB\-\-for\fR the choice ends by itself after \fITIME\fR (30m, 2h, 1d; at
+most 30d) and agents are off again. Turning agents off, or to a lower
+level, also stops what an agent has running at that moment. The
 device policy \fI/etc/boswas/agents.conf\fR is the most anyone may choose,
 and what it does not say is not allowed: commands as root need
 ROOT_COMMANDS="allow" there, and it ships with "deny". Without the file
@@ -67,6 +71,13 @@ agents may read and nothing more. A policy file that cannot be relied on (a
 line that is neither a comment nor KEY="value", a value a setting does not
 have, a setting made twice, text that is not UTF-8) allows nothing, and
 \fBboswas agents\fR says which line is wrong.
+.TP
+.B agents logs \fR[\fBon\fR|\fBoff\fR|\fBpreview\fR] [\fB\-\-lines\fR \fIN\fR]
+Whether AI agents are given your log (the journal you may read). Off until
+you turn it \fBon\fR, whatever the level: what programs wrote there goes to
+the agent's vendor. \fBpreview\fR shows what would be given, its last
+\fIN\fR lines (default 50) with what looks like a credential or an address
+left out. Boswas AI runs on this device and reads the log without this.
 .TP
 .B mcp
 The Boswas Agent Connector: a Model Context Protocol server on standard
@@ -109,7 +120,8 @@ end. The model is \fINAME\fR, else Boswas AI's own (\fBboswas\-ai\-4b\fR, a
 preview) when it is downloaded, else the catalogue's Qwen3. It reaches the system as every AI agent does,
 through the Boswas Agent Connector, with the access chosen with
 \fBboswas agents\fR: nothing while that is \fBoff\fR, reading with
-\fBread\fR, and with \fBadmin\fR also changes, each asked in the terminal
+\fBread\fR, starting applications and opening Settings with \fBinteract\fR,
+and with \fBadmin\fR also changes, each asked in the terminal
 first (answer \fBy\fR to allow it) and then with the administrator's
 password. \fBask\fR gives one answer on standard output (with
 \fB\-\-json\fR also the tools it called); it may read the system and is

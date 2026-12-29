@@ -110,7 +110,8 @@ class Case(unittest.TestCase):
         return self.answer
 
     def connector(self) -> mcp.Connector:
-        return mcp.Connector(self.environ, run=self.run_program, policy_path=str(self.policy))
+        # As Boswas AI makes it: in its own program, with a model on this device (the log needs no consent).
+        return mcp.Connector(self.environ, run=self.run_program, policy_path=str(self.policy), local="Boswas AI")
 
     def confirm(self, shown: str) -> bool:
         self.asked.append(shown)
@@ -127,7 +128,8 @@ class PromptTest(Case):
         text = assistant.system_prompt()
         self.assertNotIn("{", text)
         self.assertIn("Authorized scope: this computer only", text)
-        self.assertIn("- boswas agents [status|off|read|admin]: what AI agents may do on this device", text)
+        self.assertIn("- boswas agents [status|off|read|interact|admin|logs] [on|off|preview] [--for TIME] "
+                      "[--lines LINES]: what AI agents may do on this device", text)
         self.assertIn("- boswas ai chat [NAME] [--port PORT]: talk to Boswas AI", text)
         self.assertIn("- boswas sandbox run [--no-network] [--keep PATH] [--no-snapshot] -- PROGRAM [ARGS]... "
                       "[--project DIR]", text)
@@ -140,7 +142,9 @@ class PromptTest(Case):
         """The model is told its access in words: it does not reliably see it from the tools alone."""
         self.assertTrue(assistant.PROMPT.endswith("What you may do on this computer now: {access}"))
         for level, words in (("off", "you have no tools and cannot look at this computer"),
-                             ("read", "You cannot change anything."), ("admin", "change it with the admin tools")):
+                             ("read", "You cannot start or change anything."),
+                             ("interact", "start applications and open Settings (interact access)"),
+                             ("admin", "change it with the admin tools")):
             text = assistant.system_prompt(access=level)
             self.assertNotIn("{", text)
             self.assertIn(words, text.rsplit("What you may do on this computer now: ", 1)[1])
@@ -169,7 +173,15 @@ class PromptTest(Case):
             "name": "system_info", "description": mcp.TOOLS["system_info"][1], "parameters": mcp.TOOLS["system_info"][2]}})
         agents.choose(self.environ, "admin")
         self.assertEqual(len(assistant.tools_shown(self.connector())), len(mcp.TOOLS))
-        self.assertEqual(assistant.tools_shown(self.connector(), changes=False), read)   # boswas ai ask
+        # boswas ai ask: no tool that changes the system; opening an application is still offered, as it was
+        # when that was part of read access.
+        asked = [tool["function"]["name"] for tool in assistant.tools_shown(self.connector(), changes=False)]
+        self.assertEqual(asked, [name for name, (level, _d, _s) in mcp.TOOLS.items() if level != "admin"])
+        self.assertIn("open_application", asked)
+        agents.choose(self.environ, "interact")
+        self.assertEqual([tool["function"]["name"] for tool in assistant.tools_shown(self.connector(), changes=False)], asked)
+        agents.choose(self.environ, "read")
+        self.assertEqual(assistant.tools_shown(self.connector(), changes=False), read)
 
 
 class ReplyTest(Case):
@@ -407,7 +419,7 @@ class ConversationTest(Case):
         self.assertEqual(helper.calls[0]["outcome"], "not called")
 
     def test_a_refusal_of_the_connector_is_the_tools_result(self):
-        agents.choose(self.environ, "read")
+        agents.choose(self.environ, "interact")
         server = Server(calls("open_application", {"id": "org.none.App"}), says("It is not installed."))
         self.assistant(server).answer("open it")
         self.assertEqual(server.requests[1]["messages"][-1]["content"],

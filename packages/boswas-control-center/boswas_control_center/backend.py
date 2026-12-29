@@ -453,8 +453,8 @@ class Backend:
     # --- Boswas Store -------------------------------------------------------------------------------------------
     def agents_access(self, level: str | None = None) -> str:
         """`boswas agents` (what AI agents may do here), or `boswas agents LEVEL` to choose: its one-line answer."""
-        if level is not None and level not in ("off", "read", "admin"):
-            raise ValueError("level is off, read or admin")
+        if level is not None and level not in ("off", "read", "interact", "admin"):
+            raise ValueError("level is off, read, interact or admin")
         command = argv("boswas", "agents", *((level,) if level else ()))
         if not self.commands.available(command[0]):
             raise CommandUnavailable("boswas")

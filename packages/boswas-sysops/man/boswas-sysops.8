@@ -58,8 +58,12 @@ nobody else may write them, so a script in a home folder or in /tmp, or a
 link there to a program of the system, is not run. It runs under the name
 it was asked for by. Its output is read as it comes
 and the last 256 KiB of each stream are kept; at 30 minutes the command and
-everything it started are stopped. Its result is one JSON object: exit,
-stdout, stderr, truncated, timed_out, seconds.
+everything it started are stopped. A line "cancel" on its standard input
+stops the command at once (the connector writes it when the person turns AI
+agents off, or the agent takes its request back), and so does a policy that
+no longer allows commands as root, which is read again every two seconds.
+Its result is one JSON object: exit, stdout, stderr, truncated, timed_out,
+stopped, seconds.
 .PP
 Plans (ADR-0097), through agent-sysops only:
 .B plan-approve
@@ -72,7 +76,14 @@ each step through without the password once, when
 \fI/usr/libexec/boswas/agent\-plan\-check\fR (run by polkit as polkitd)
 finds its exact command line unused in the caller's plan. Up to 20 steps;
 no argument may contain a space or ';'; no plan operation, recovery\-key\-show
-or realm\-join may be a step.
+or realm\-join may be a step. For an install\-file or apt\-install\-local
+step the plan keeps the SHA\-256 of the file as it was when the plan was
+approved, and the step installs only that: a file changed since is refused.
+The check is given the process polkit asks about as a third argument and
+writes a grant for it (\fI/run/boswas/agent\-plans/uid.pid.grant\fR), which
+the operation takes; without it a step with such a file asks for the
+password. A plan is the person's: any program of theirs in the active
+local session can use a step.
 .B plan-status
 shows the plan and
 .B plan-cancel

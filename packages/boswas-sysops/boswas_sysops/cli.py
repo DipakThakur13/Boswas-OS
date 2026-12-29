@@ -107,7 +107,9 @@ AGENT_REFUSED = frozenset({"recovery-key-show", "realm-join"})
 # Plans (ADR-0097): only through agent-sysops. Approving asks for the password every time and shows the plan;
 # its steps then pass polkit once each (50-boswas-agent-plan.rules). Showing and cancelling need no password.
 AGENT_OPERATIONS = {
-    "plan-approve": Operation(lambda ctx, args: plans.approve(ctx, args, set(OPERATIONS) - AGENT_REFUSED), False,
+    "plan-approve": Operation(lambda ctx, args: plans.approve(ctx, args, set(OPERATIONS) - AGENT_REFUSED,
+                                                              inputs={"install-file": files.source_digest,
+                                                                      "apt-install-local": apt.local_digest}), False,
                               False, "Approve an AI agent's plan",
                               "Authentication is required to approve an AI agent's plan."),
     "plan-status": Operation(plans.status, False, True, "Show the AI agent's approved plan",

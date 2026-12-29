@@ -11,13 +11,14 @@ weakened (APT::Get::AllowUnauthenticated=false, no --allow-* and no dpkg
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import stat
 import tempfile
 from dataclasses import dataclass, field
 
-from . import locks, policy, validate
+from . import locks, plans, policy, validate
 from .context import Context, Reporter
 from .protocol import SysopsError
 from .runner import STATUS_FD_TOKEN, argv
@@ -375,11 +376,35 @@ def _remove_tree(path: str) -> None:
     os.rmdir(path)
 
 
+def _sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def local_digest(ctx: Context, args: list[str]) -> str:
+    """The SHA-256 of what `apt-install-local ARGS` would install now (for a plan, which pins it: plans.py)."""
+    workdir, copy = secure_copy(ctx, validate.local_deb_path(args))
+    try:
+        return _sha256(copy)
+    finally:
+        _remove_tree(workdir)
+
+
 def install_local(ctx: Context, args: list[str]) -> tuple[str, dict]:
     path = validate.local_deb_path(args)
     policy.require_allowed(ctx.root, "LOCAL_DEB", "Installing packages from local files")
+    # A step of an approved plan installs the package file as it was when the plan was approved (ADR-0101):
+    # its scripts run as root. What is compared is root's own copy, which is what is installed.
+    pin = plans.pinned(ctx, "apt-install-local", args)
     workdir, copy = secure_copy(ctx, path)
     try:
+        if pin is not None and pin != _sha256(copy):
+            raise SysopsError("NOT_ALLOWED", f"{path} is not what it was when the plan was approved, so it was not "
+                                             "installed. Ask for the step on its own (the person is asked for the "
+                                             "password) or for a new plan.")
         ctx.emit.progress("inspect", None, "Checking the package file", cancellable=ctx.cancellable)
         info = ctx.runner.run(argv("dpkg-deb", "--field", copy, "Package", "Version", "Architecture"), TIMEOUT_QUERY)
         fields = dict(line.split(": ", 1) for line in info.stdout.splitlines() if ": " in line)

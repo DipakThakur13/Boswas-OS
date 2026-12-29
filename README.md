@@ -142,7 +142,7 @@ password or a recovery key, and everything it asks for is logged.
 </table>
 
 ```sh
-boswas agents admin                     # or: read, off
+boswas agents admin                     # or: interact, read, off; --for 2h ends it by itself
 claude mcp add boswas -- boswas mcp     # Claude Code; Boswas Store's Connect button does this
 ```
 

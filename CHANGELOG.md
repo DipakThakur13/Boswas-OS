@@ -1500,6 +1500,33 @@ Verification status of the native desktop
     into the user's `kdeglobals`.
 
 ### Security
+- **What AI agents may do, in parts: the rest of the gap review's
+  findings on the Agent Connector**
+  ([ADR-0101](docs/architecture/decisions.md#adr-0101-what-an-agent-may-do-in-parts-interact-apart-from-read-the-log-by-consent-choices-that-end-calls-that-stop)):
+  - **Looking is not acting.** Read access started applications and
+    opened Settings. That is a level of its own now, `boswas agents
+    interact`, between read and admin (`AGENTS="interact"` in the
+    policy, and in the Control Plane's). People who chose read keep
+    read, which only looks.
+  - **The log by consent.** No level gives an agent your log any more:
+    `boswas agents logs preview` shows what would be given, `boswas
+    agents logs on` allows it. Boswas AI, which runs on the device,
+    reads it without that.
+  - **Turning agents off stops what runs.** `boswas agents off`, a lower
+    level, or the agent taking its request back used to change nothing
+    for a call that already ran. The connector now tells root's helper
+    to stop; agent-root stops its command at once, boswas-sysops where
+    its operation can stop safely. agent-root also reads the policy
+    again while its command runs.
+  - **A choice can end by itself:** `boswas agents admin --for 2h`.
+  - **The record says who asked:** the name the agent's program gave and
+    the program that started the connector.
+  - **A plan's file is pinned.** A plan with `install-file` or
+    `apt-install-local` keeps the SHA-256 of the file as it was when you
+    approved; changed since, it is not installed under that approval,
+    whatever is done to the plan in between.
+  - **Settings** offers the fourth level and a switch for the log, shows
+    who asked, and says why a level is not the one you chose.
 - **What AI agents may do as root, after the engineering gap review of
   2026-12-29** ([ADR-0100](docs/architecture/decisions.md#adr-0100-the-agents-boundary-after-the-gap-review-of-2026-12-29-commands-as-root-off-a-policy-that-fails-closed-a-connector-that-trusts-nothing-it-is-sent)).
   The review's code findings on the Agent Connector were reproduced

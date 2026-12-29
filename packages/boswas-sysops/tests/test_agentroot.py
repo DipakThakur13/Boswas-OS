@@ -28,13 +28,15 @@ class AgentRootTest(unittest.TestCase):
         self.policy.write_text(ALLOW)
         self.ran: list[list[str]] = []
         self.files: list[str | None] = []
+        self.checks: list = []
 
     def root(self, path: str) -> str:
         return str(self.base / path.lstrip("/"))
 
-    def runner(self, argv, executable=None):
+    def runner(self, argv, executable=None, stop=None, allowed=None):
         self.ran.append(argv)
         self.files.append(executable)
+        self.checks.append((stop, allowed))
         return {"exit": 0, "stdout": "done\n", "stderr": "", "truncated": False, "seconds": 0.0}
 
     def main(self, argv, euid=0, environ=None, exists=lambda path, mode: path in ("/usr/bin/apt-get", "/usr/sbin/ufw"),
@@ -42,7 +44,7 @@ class AgentRootTest(unittest.TestCase):
         out = io.StringIO()
         code = agentroot.main(argv, euid=euid, environ={"PKEXEC_UID": "1000"} if environ is None else environ,
                               stdout=out, policy_path=str(self.policy), root=self.root, runner=self.runner,
-                              exists=exists, roots_own=roots_own)
+                              exists=exists, roots_own=roots_own, stdin=False)
         return code, out.getvalue()
 
     def log(self) -> str:
@@ -106,6 +108,13 @@ class AgentRootTest(unittest.TestCase):
                         "what the organisation's file leaves unsaid it does not limit")
         self.policy.write_text('AGENTS="read"\n')
         self.assertFalse(agentpolicy.agents_may_change(str(self.policy), str(managed)), "never looser")
+        # ADR-0101: "interact" lets agents open applications and Settings; it lets them ask for nothing as root.
+        self.policy.write_text('AGENTS="interact"\nROOT_COMMANDS="allow"\n')
+        self.assertFalse(agentpolicy.agents_may_change(str(self.policy), str(self.base / "no-managed.conf")))
+        self.assertFalse(agentpolicy.policy_allows(str(self.policy), str(self.base / "no-managed.conf")))
+        self.policy.write_text(ALLOW)
+        managed.write_text('AGENTS="interact"\n')
+        self.assertFalse(agentpolicy.agents_may_change(str(self.policy), str(managed)), "the organisation's limit")
         managed.write_text(ALLOW)
         self.policy.write_text('AGENTS="allow"\n')
         self.assertFalse(agentpolicy.policy_allows(str(self.policy), str(managed)),
@@ -239,7 +248,7 @@ class AgentRootTest(unittest.TestCase):
         broken.chmod(0o755)
         out = io.StringIO()
         code = agentroot.main(["--", str(broken)], euid=0, environ={"PKEXEC_UID": "1000"}, stdout=out,
-                              policy_path=str(self.policy), root=self.root, roots_own=lambda path: path)
+                              policy_path=str(self.policy), root=self.root, roots_own=lambda path: path, stdin=False)
         self.assertEqual(code, agentroot.EXIT_USAGE)
         self.assertEqual(out.getvalue(), "")
         self.assertIn("code=NOT_STARTED", self.log())
@@ -249,7 +258,7 @@ class AgentRootTest(unittest.TestCase):
         # the connector reports a failure from them (ADR-0100).
         failed = agentroot.run([sys.executable, "-c", "import sys; print('partly done'); sys.exit(3)"])
         self.assertEqual((failed["exit"], failed["timed_out"], failed["stdout"]), (3, False, "partly done\n"))
-        self.runner = lambda argv, executable=None: failed
+        self.runner = lambda argv, **how: failed
         code, out = self.main(["--", "apt-get", "update"])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["exit"], 3)
@@ -301,6 +310,105 @@ class AgentRootTest(unittest.TestCase):
         self.assertEqual((result["exit"], result["timed_out"], result["stdout"]), (0, False, "started\n"))
         self.assertLess(result["seconds"], 15)
         self.assertFalse(self.alive(int(marker.read_text())))
+
+    def test_a_command_that_runs_is_stopped_when_asked(self):
+        # ADR-0101: turning AI agents off, or an agent taking its request back, used to change nothing for a
+        # command that already ran as root. Whoever started agent-root writes "cancel" to its standard input.
+        marker = self.base / "child.pid"
+        program = ("import subprocess, sys, time\n"
+                   "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                   f"open({str(marker)!r}, 'w').write(str(child.pid))\nprint('begun', flush=True)\ntime.sleep(60)\n")
+        asked = []
+        result = agentroot.run([sys.executable, "-c", program], timeout=30, drain=1.0,
+                               stop=lambda: marker.exists() and bool(asked.append(1) or True))
+        self.assertEqual((result["exit"], result["stopped"], result["timed_out"]), (agentroot.EXIT_STOPPED, "asked", False))
+        self.assertEqual(result["stdout"], "begun\n", "what it did until then is given")
+        self.assertLess(result["seconds"], 15)
+        self.assertFalse(self.alive(int(marker.read_text())), "and what it started is stopped with it")
+        # Through agent-root itself: the line on its standard input, and the record says why it ended.
+        out = io.StringIO()
+        code = agentroot.main(["--", sys.executable, "-c", "import time; time.sleep(60)"], euid=0,
+                              environ={"PKEXEC_UID": "1000"}, stdout=out, policy_path=str(self.policy), root=self.root,
+                              roots_own=lambda path: path, stdin=["not this\n", "cancel\n"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out.getvalue())["stopped"], "asked")
+        self.assertIn("code=STOPPED_ASKED", self.log())
+        # The end of input is not a cancel: the one who started it going away does not end what was allowed.
+        out = io.StringIO()
+        agentroot.main(["--", sys.executable, "-c", "print('ran to its end')"], euid=0, environ={"PKEXEC_UID": "1000"},
+                       stdout=out, policy_path=str(self.policy), root=self.root, roots_own=lambda path: path, stdin=[])
+        self.assertEqual((json.loads(out.getvalue())["stopped"], json.loads(out.getvalue())["stdout"]), ("", "ran to its end\n"))
+
+    def test_a_command_taken_back_before_it_began_is_never_started(self):
+        # "cancel" was already there when agent-root began (the request was taken back while the password was
+        # asked for): the command was started all the same and ended a quarter of a second later.
+        marker = self.base / "started-as-root"
+        command = ["--", sys.executable, "-c", f"open({str(marker)!r}, 'w').write('ran')\nimport time\ntime.sleep(5)\n"]
+
+        def agent_root(stdin):
+            out = io.StringIO()
+            code = agentroot.main(command, euid=0, environ={"PKEXEC_UID": "1000"}, stdout=out,
+                                  policy_path=str(self.policy), root=self.root, roots_own=lambda path: path, stdin=stdin)
+            return code, json.loads(out.getvalue())
+        read, write = os.pipe()
+        os.write(write, b"cancel\n")
+        with os.fdopen(read, "rb", buffering=0) as waiting:
+            code, result = agent_root(waiting)
+        os.close(write)
+        self.assertEqual((code, result["stopped"], result["exit"], result["seconds"]), (0, "asked", agentroot.EXIT_STOPPED, 0.0))
+        self.assertFalse(marker.exists(), "nothing was started")
+        self.assertIn("code=STOPPED_ASKED", self.log())
+        code, result = agent_root(["cancel\n"])
+        self.assertEqual(result["stopped"], "asked")
+        self.assertFalse(marker.exists())
+        self.assertEqual(agentroot.run([sys.executable, "-c", "pass"], stop=lambda: True)["stopped"], "asked")
+
+    def test_a_terminal_is_not_listened_to(self):
+        # Started by hand in the background of a terminal, reading it stopped agent-root itself (SIGTTIN), and
+        # nobody writes "cancel" there. No standard input at all is nothing to listen to either.
+        from boswas_sysops.context import CancelRequest
+
+        class Terminal:
+            read = False
+
+            def isatty(self):
+                return True
+
+            def fileno(self):
+                Terminal.read = True
+                raise AssertionError("a terminal is not read")
+        asked = CancelRequest()
+        agentroot._listen(Terminal(), asked)
+        agentroot._listen(None, asked)
+        agentroot._listen(False, asked)
+        self.assertFalse(Terminal.read)
+        self.assertFalse(asked.requested())
+        # The end of input that is already there is not a cancel, and is not waited on.
+        read, write = os.pipe()
+        os.close(write)
+        with os.fdopen(read, "rb", buffering=0) as ended:
+            agentroot._listen(ended, asked)
+        self.assertFalse(asked.requested())
+
+    def test_a_command_is_stopped_when_the_policy_no_longer_allows_it(self):
+        # The policy is root's and is read again while the command runs.
+        import threading
+        from unittest import mock
+        out = io.StringIO()
+        threading.Timer(0.6, lambda: self.policy.write_text('AGENTS="allow"\nROOT_COMMANDS="deny"\n')).start()
+        with mock.patch.object(agentroot, "POLICY_EVERY", 0.3):
+            code = agentroot.main(["--", sys.executable, "-c", "import time; time.sleep(60)"], euid=0,
+                                  environ={"PKEXEC_UID": "1000"}, stdout=out, policy_path=str(self.policy),
+                                  root=self.root, roots_own=lambda path: path, stdin=False)
+        result = json.loads(out.getvalue())
+        self.assertEqual((code, result["stopped"], result["exit"]), (0, "policy", agentroot.EXIT_STOPPED))
+        self.assertLess(result["seconds"], 15)
+        self.assertIn("code=STOPPED_POLICY", self.log())
+        # What agent-root gives its command to look at: the request to stop, and the policy.
+        self.policy.write_text(ALLOW)
+        self.main(["--", "apt-get", "update"])
+        stop, allowed = self.checks[-1]
+        self.assertEqual((stop(), allowed()), (False, True))
 
     @staticmethod
     def alive(pid: int) -> bool:

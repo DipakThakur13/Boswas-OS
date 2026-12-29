@@ -82,9 +82,20 @@ exec > >(tee "$report") 2>&1
 echo "Boswas AI on this device, $(date -u +%Y-%m-%dT%H:%MZ)"
 work="$(mktemp -d)"
 before=""
+# The person's choice (its level, when it ends, the log) is their file: it is put back as it was, not chosen again.
+case "${XDG_CONFIG_HOME:-}" in
+/*) choice="$XDG_CONFIG_HOME/boswas/agents.json" ;;
+*) choice="$HOME/.config/boswas/agents.json" ;;
+esac
 restore() {
-	if [ -n "$before" ] && ! boswas agents "$before" >/dev/null 2>&1; then
-		echo "AI agent access could not be put back to $before: run  boswas agents $before" >&2
+	if [ -n "$before" ]; then
+		if [ -f "$work/choice.json" ]; then
+			cp -p "$work/choice.json" "$choice" ||
+				echo "AI agent access could not be put back to $before: run  boswas agents $before" >&2
+		else
+			boswas agents off >/dev/null 2>&1
+			rm -f "$choice"
+		fi
 	fi
 	rm -rf "$work"
 }
@@ -110,7 +121,10 @@ pass "Boswas AI's model is here ($MODEL, verified when it was downloaded)"
 boswas --json agents status > "$work/agents.json" 2>/dev/null
 before="$(field "$work/agents.json" 'd["access"]["chosen"]')"
 case "$before" in
-off|read|admin) echo "  AI agent access was: $before; it is put back at the end" ;;
+off|read|interact|admin)
+	if [ -f "$choice" ]; then cp -p "$choice" "$work/choice.json"; fi
+	echo "  AI agent access was: $before; it is put back at the end"
+	;;
 *)
 	before=""
 	fail "boswas agents status says what the access is now (nothing is changed without it)"

@@ -27,7 +27,7 @@ boswas-status [--json]     # = boswas status
 | `boswas update status` | Update channel, repository, automatic security updates, package list age |
 | `boswas version` | CLI version |
 | `boswas hwreport [-o DIR] [--include-serials] [--checklist]` | The hardware certification report of this computer (ADR-0072): see [below](#boswas-hwreport-hardware-report) |
-| `boswas agents [status\|off\|read\|admin]` | What AI agents may do on this device (ADR-0078): see [below](#ai-agents-boswas-agents-and-boswas-mcp) |
+| `boswas agents [status\|off\|read\|interact\|admin] [--for TIME]`, `boswas agents logs [on\|off\|preview]` | What AI agents may do on this device (ADR-0078, ADR-0101): see [below](#ai-agents-boswas-agents-and-boswas-mcp) |
 | `boswas mcp` | The Boswas Agent Connector: an MCP server on standard input and output, which an AI agent starts (ADR-0078) |
 | `boswas ai doctor\|setup\|models\|pull NAME [--from FILE]\|serve [NAME]` | Language models on this computer: what the hardware can run, the pinned llama.cpp build, the verified downloads (or a model file that is here already, verified the same way), and a server on 127.0.0.1 (ADR-0094) |
 | `boswas ai chat [NAME]`, `boswas ai ask QUESTION...` | Boswas AI, the assistant that runs on this computer (ADR-0099): see [below](#boswas-ai-boswas-ai-chat-and-boswas-ai-ask) |
@@ -214,11 +214,22 @@ Context Protocol server the agent starts as the person who runs it
 |---------|--------|
 | `boswas agents` | What agents may do now, and how to connect one |
 | `boswas agents off` | Nothing: every tool is refused |
-| `boswas agents read` | Read the device's state (status, hardware, applications, the journal) and open applications and Settings pages; nothing changes the system |
+| `boswas agents read` | Look: the device's state (status, hardware, applications). Nothing is started or changed |
+| `boswas agents interact` | Also act on the desktop as you could: start applications and open Settings pages (`open_application`, `open_settings`); nothing changes the system (ADR-0101) |
 | `boswas agents admin` | Also ask to change the system: `admin_operation` (boswas-sysops' operations) and, only where the device's policy says `ROOT_COMMANDS="allow"`, `run_root_command` (a command as root). Each asks for the administrator's password in the desktop's prompt, which shows what will run; a root command asks every time |
 
-The choice is kept in `~/.config/boswas/agents.json`. The device policy
-`/etc/boswas/agents.conf` (`AGENTS="allow|read|deny"`,
+Three more things are yours to decide (ADR-0101):
+
+| Command | Effect |
+|---------|--------|
+| `boswas agents LEVEL --for TIME` | The choice ends by itself after TIME (`30m`, `2h`, `1d`; a minute to 30 days). After it agents are off, and `boswas agents` says when it ended |
+| `boswas agents logs preview` | Shows what an agent would be given of your log: its last lines (`--lines N`, default 50) with what looks like a credential or an address left out. Names, host names and file names stay |
+| `boswas agents logs on` / `off` | Whether agents are given your log at all. Off until you turn it on, whatever the level: what programs wrote there goes to the agent's vendor. `read_log` is refused until then and tells the agent how you can allow it |
+| `boswas agents off` | Also stops what an agent has running at that moment (below) |
+
+The choice is kept in `~/.config/boswas/agents.json` (`access`, `until`,
+`logs`). The device policy
+`/etc/boswas/agents.conf` (`AGENTS="allow|interact|read|deny"`,
 `ROOT_COMMANDS="allow|deny"`) is the most anyone may choose there; an
 organisation sets it (also from the Control Plane, which can only limit).
 
@@ -246,10 +257,12 @@ what the tools return to that vendor):
     command = "boswas"
     args = ["mcp"]
 
-The tools: `system_info`, `system_status`, `hardware_report` (no serial
-numbers), `list_applications`, `read_log` (at most 500 lines, a unit, a
-priority), `open_application`, `open_settings`; with admin access
-`admin_operation` and `run_root_command`. No tool hands an agent a secret:
+The tools, by level: with read access `system_info`, `system_status`,
+`hardware_report` (no serial numbers), `list_applications` and, where you
+allowed your log, `read_log` (at most 500 lines, a unit, a priority); with
+interact access also `open_application` and `open_settings`; with admin
+access also `admin_operation` and, where the policy allows it,
+`run_root_command`. No tool hands an agent a secret:
 `recovery-key-show` and `realm-join` and the `--key-on-stdin` form are
 refused (the person does those in Settings). Every call (tool, arguments,
 outcome; never its output) is kept for the person in
@@ -284,10 +297,38 @@ and filtered (ADR-0100):
 - `open_settings` and `open_application` start the program in a session of
   its own and do not wait for it to be closed.
 
-Not covered: turning access off takes effect at the next call and does not
-stop an operation that already runs as root; every program that runs as the
-person can read and change the person's own record and choice (the
-protected record is `/var/log/boswas/sysops.log`).
+Stopping what runs (ADR-0101). While a call runs, the connector reads your
+choice again every second. When it no longer covers the tool (`boswas agents
+off`, the taskbar's agent mark, a lower level, a choice that ended), or the
+agent takes its request back (`notifications/cancelled`), what the call
+started is stopped: a program of yours directly, and so the password
+dialog (nothing runs when the request is taken back before you answered);
+root's helper by a line `cancel` on its input, which `agent-root` obeys at
+once (the command and everything in its session end) and `boswas-sysops`
+at the next point where its operation can stop safely (a package
+installation is never cut in the middle). A request that was taken back is
+not answered. What is said is what happened:
+
+| The record's outcome | What happened |
+|----------------------|---------------|
+| `stopped: ...` | It was ended, or ended itself when asked. The result begins `Stopped:` |
+| `ok (asked to stop: ...; it ran to its end)` | The change was made all the same |
+| `asked to stop (...); it still runs` | Root's helper could not stop at that point and runs on; what it does is not undone |
+
+A plan asked for through the connector lasts no longer than a choice made
+with `--for`, and choosing a level below admin cancels it.
+
+Who asked (ADR-0101). Each record carries `client`: the name the agent's
+program gave for itself when it connected and the program that started the
+connector (`claude-code 2.1 via claude`). It is what the client says, for
+you to read, and not a proof.
+
+Not covered: every program that runs as the person can use the connector at
+the person's level and can read and change the person's own record and
+choice (the protected record is `/var/log/boswas/sysops.log`), so the
+levels are not a boundary between programs of one person. Run an agent you
+do not trust in `boswas sandbox`. A helper that is asked to stop and cannot
+at that point runs on; the result says so.
 
 ## Boswas AI: `boswas ai chat` and `boswas ai ask`
 
@@ -314,7 +355,8 @@ as every other agent, with the same checks and the same record.
 | `boswas agents` | Boswas AI |
 |---------|--------|
 | `off` (the default) | Answers from what it knows and from the list of `boswas` commands; it cannot look at this computer, and says so |
-| `read` | Also reads the device's state (status, hardware, applications, your log) and opens applications and Settings pages |
+| `read` | Also reads the device's state (status, hardware, applications, your log: the assistant runs on this device, so your log goes nowhere and needs no `logs on`) |
+| `interact` | Also starts applications and opens Settings pages |
 | `admin` | Also asks for changes. Each is shown in the terminal first (`Boswas AI wants to: ...  Allow it? [y/N]`); after `y`, the desktop asks for the administrator's password as for every agent. The steps of a plan you approved are not asked again in the terminal; anything else is |
 
 The assistant is told which of the three holds, in words, with every

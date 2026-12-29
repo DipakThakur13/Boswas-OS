@@ -63,7 +63,7 @@ COMPAT_STATUSES = tuple(s for s in compat_manifest.STATUSES if s != "blocked")
 DEVICES = ("display", "audio", "gpu")
 AGENT_UPDATES = ("manual", "managed")
 UPDATE_CHANNELS = ("dev", "qa", "stable")
-AI_AGENT_ACCESS = ("allow", "read", "deny")
+AI_AGENT_ACCESS = ("allow", "interact", "read", "deny")      # interact: ADR-0101
 DIRECT_WINE = ("deny", "allow")
 # A known EDR agent name or a systemd service name (without or with ".service").
 EDR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@_.-]{0,63}$")
@@ -185,7 +185,7 @@ def validate_policy(doc: object) -> list[str]:
         agents = _closed(top.get("ai_agents"), {"access"}, "policy.ai_agents", problems,
                          optional=frozenset({"root_commands"}))
         if agents and agents.get("access") not in AI_AGENT_ACCESS:
-            problems.append("policy.ai_agents.access: allow, read or deny")
+            problems.append("policy.ai_agents.access: allow, interact, read or deny")
         if agents and "root_commands" in agents and agents["root_commands"] not in ("allow", "deny"):
             problems.append("policy.ai_agents.root_commands: allow or deny")
     return problems

@@ -17,7 +17,9 @@ POLICY_FILE = "/etc/boswas/agents.conf"
 # only make the device's own file stricter, so a missing one changes nothing.
 MANAGED_FILE = "/var/lib/boswas/agent/managed-agents.conf"
 POLICY_MAX = 64 * 1024
-_VALUES = {"AGENTS": ("deny", "read", "allow"), "ROOT_COMMANDS": ("deny", "allow")}
+# AGENTS: deny | read (look) | interact (also open applications and Settings, ADR-0101) | allow (up to admin).
+# Only "allow" lets an agent ask for anything as root.
+_VALUES = {"AGENTS": ("deny", "read", "interact", "allow"), "ROOT_COMMANDS": ("deny", "allow")}
 # What a file leaves unsaid (ADR-0100): the device's own file allows reading only, so nothing as root; the
 # organisation's sets no limit.
 UNSAID_DEVICE = {"AGENTS": "read", "ROOT_COMMANDS": "deny"}
@@ -122,7 +124,7 @@ def agents_may_change(path: str = POLICY_FILE, managed: str = MANAGED_FILE) -> b
 
 def _stricter(a: dict[str, str], b: dict[str, str]) -> dict[str, str]:
     """Each value the stricter of the two; anything unknown counts as deny."""
-    agents = {"deny": 0, "read": 1, "allow": 2}
+    agents = {"deny": 0, "read": 1, "interact": 2, "allow": 3}
     roots = {"deny": 0, "allow": 1}
     return {"AGENTS": min(a["AGENTS"], b["AGENTS"], key=lambda v: agents.get(v, 0)),
             "ROOT_COMMANDS": min(a["ROOT_COMMANDS"], b["ROOT_COMMANDS"], key=lambda v: roots.get(v, 0))}

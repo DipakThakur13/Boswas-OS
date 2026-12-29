@@ -184,7 +184,8 @@ class RuleTest(unittest.TestCase):
         self.assertIn('"com.boswas.agent.sysops."', rule)
         self.assertIn("!subject.local || !subject.active", rule)
         self.assertIn('program !== "/usr/libexec/boswas/agent-sysops"', rule)
-        self.assertIn('polkit.spawn(["/usr/libexec/boswas/agent-plan-check", String(subject.user), String(line)])',
+        self.assertIn('polkit.spawn(["/usr/libexec/boswas/agent-plan-check", String(subject.user), String(line), '
+                      'String(subject.pid)])',
                       rule)
         self.assertEqual(rule.count("polkit.Result.YES"), 1)
         self.assertNotIn("agent.root", rule, "commands as root are never part of a plan")

@@ -38,6 +38,7 @@ class Case(unittest.TestCase):
         self.answer = (0, "", "")
         self.said = io.StringIO()
         agents.choose(self.environ, "admin")
+        agents.allow_logs(self.environ, True)             # these tests are about what is given, not whether
 
     def run_program(self, argv, timeout):
         self.started.append(argv)

@@ -114,7 +114,7 @@ class AccessTest(Case):
             'AGENTS="allow"\nROOT_COMMANDS = deny now\n': "line 2",
             'AGENTS="deny"\nROOT_COMMANDS="deny"\nAGENTS="allow"\nROOT_COMMANDS="allow"\n': "line 3 sets AGENTS a second time",
             'AGENTS="allow"\nROOT_COMMANDS="perhaps"\n': "ROOT_COMMANDS is one of deny, allow",
-            'AGENTS=""\n': "AGENTS is one of deny, read, allow",
+            'AGENTS=""\n': "AGENTS is one of deny, read, interact, allow",
             "allow everything\n": "line 1",
             'AGENTS="allow"\nROOT_COMMANDS=allow#no-space\n': "line 2",
             'AGENTS="allow"\nexport ROOT_COMMANDS="allow"\n': "line 2",
@@ -251,7 +251,8 @@ class ResourcesTest(Case):
         agents.choose(self.environ, "read")
         content = self.rpc("resources/read", {"uri": "boswas://guide"})["result"]["contents"][0]
         self.assertEqual((content["uri"], content["mimeType"]), ("boswas://guide", "text/markdown"))
-        self.assertIn("read (look and open applications; no changes)", content["text"])
+        self.assertIn("read (look; nothing is started or changed)", content["text"])
+        self.assertIn("read_log is refused until they run `boswas agents logs on`", content["text"])
         self.assertIn("boswas sandbox run", content["text"])
         self.assertIn("restore-file", content["text"])
         agents.choose(self.environ, "admin")
@@ -295,7 +296,8 @@ class ToolsTest(Case):
         connector = self.connector()
         with mock.patch.object(connector, "_call", side_effect=during):
             connector.call("system_status", {})
-        self.assertEqual(seen, {"tool": "system_status", "pid": os.getpid()})
+        self.assertEqual({key: seen[key] for key in ("tool", "pid")}, {"tool": "system_status", "pid": os.getpid()})
+        self.assertIsInstance(seen["client"], str, "and who asks (ADR-0101)")
         self.assertFalse(working.exists())
 
     def test_off_refuses_everything_and_says_how_to_turn_it_on(self):
@@ -315,6 +317,7 @@ class ToolsTest(Case):
             failed, text = self.call("system_info")
         self.assertFalse(failed)
         self.assertEqual(json.loads(text)["os"]["name"], "Boswas OS")
+        agents.allow_logs(self.environ, True)             # the log is a consent of its own (ADR-0101)
         self.answer = (0, "2026-12-08T07:00:00+0530 laptop kernel: hello\n", "")
         failed, text = self.call("read_log", {"lines": 20, "unit": "NetworkManager.service", "priority": "err"})
         self.assertFalse(failed)
@@ -324,7 +327,7 @@ class ToolsTest(Case):
             self.assertTrue(self.call("read_log", bad)[0], bad)
 
     def test_applications_are_listed_and_started_by_id(self):
-        agents.choose(self.environ, "read")
+        agents.choose(self.environ, "interact")           # starting something is not reading (ADR-0101)
         apps = Path(self.environ["XDG_DATA_DIRS"]) / "applications"
         apps.mkdir(parents=True)
         (apps / "org.example.Files.desktop").write_text("[Desktop Entry]\nType=Application\nName=Files\nComment=Browse\nExec=files\n")

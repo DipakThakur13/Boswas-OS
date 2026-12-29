@@ -290,6 +290,21 @@ class BackendActionTest(RigTestCase):
             self.backend.apply_preset("classic")
         self.assertIn("no such preset", raised.exception.message)
 
+    def test_what_agents_may_do_is_one_of_four_levels(self):
+        for level in ("off", "read", "interact", "admin"):
+            self.rig.commands.outputs[(E["boswas"], "agents", level)] = fx.completed(f"{level.capitalize()}: ...\n")
+            self.assertEqual(self.backend.agents_access(level), f"{level.capitalize()}: ...")
+            self.assertEqual(self.rig.commands.ran_program("boswas")[-1], [E["boswas"], "agents", level])
+        for bad in ("", "interact ", "Interact", "root", "logs", "status", "admin --for 2h", "--json", 3, ["admin"]):
+            with self.assertRaises(ValueError):
+                self.backend.agents_access(bad)
+        self.assertEqual(len(self.rig.commands.ran_program("boswas")), 4, "nothing ran for a level it does not know")
+        self.rig.commands.outputs[(E["boswas"], "agents")] = fx.completed(
+            "Interact: AI agents may look at this device's state, start applications and open Settings; nothing "
+            "changes the system.\nYour log: not given to AI agents.\n")
+        self.assertTrue(self.backend.agents_access().startswith("Interact:"))
+        self.assertEqual(self.rig.commands.ran_program("boswas")[-1], [E["boswas"], "agents"])
+
     def test_restart(self):
         self.backend.restart()
         self.assertEqual(self.rig.commands.ran_program("systemctl"), [[E["systemctl"], "reboot"]])

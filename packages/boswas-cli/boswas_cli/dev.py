@@ -121,7 +121,7 @@ def doctor(environ, *, version=_version, git_config=_git_config, read=None) -> l
     checks.append(_check("agent-access", access.level != "off",
                          f"AI agents may: {access.level} (boswas agents)." if access.level != "off"
                          else "AI agents get nothing from Boswas OS (off).",
-                         "boswas agents read   (or admin; Settings > Privacy & security > AI agents)", warn=True))
+                         "boswas agents read   (or interact, admin; Settings > Privacy & security > AI agents)", warn=True))
     checks.append(_check("sandbox", os.access(sandbox.BWRAP, os.X_OK),
                          "boswas sandbox can run agents shut in with one project."
                          if os.access(sandbox.BWRAP, os.X_OK) else "bubblewrap is not installed.",

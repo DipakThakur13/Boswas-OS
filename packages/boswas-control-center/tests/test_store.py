@@ -113,7 +113,11 @@ class StoreWindowTest(unittest.TestCase):
         self.addCleanup(fx.use_rig_for_settings(self.rig))
         self.E = commands.EXECUTABLES
         self.rig.commands.outputs[(self.E["boswas"], "agents")] = fx.completed(
-            "Read: AI agents may read this device's state and open applications and Settings.\n")
+            "Read: AI agents may look at this device's state (status, hardware, applications); nothing is started "
+            "or changed.\n")
+        self.rig.commands.outputs[(self.E["boswas"], "agents", "interact")] = fx.completed(
+            "Interact: AI agents may look at this device's state, start applications and open Settings; nothing "
+            "changes the system.\n")
         self.rig.commands.outputs[(self.E["boswas"], "agents", "admin")] = fx.completed(
             "Admin: AI agents may also ask to change the system.\n")
         self.questions = []
@@ -168,6 +172,19 @@ class StoreWindowTest(unittest.TestCase):
         self.assertTrue(page.access_buttons["admin"].isChecked())
         page.filter("wire shark")
         self.assertFalse(page.rows["nmap"][0].isVisibleTo(page))
+
+    def test_discover_offers_the_four_levels(self):
+        page = self.window.page("discover")
+        self.assertEqual(list(page.access_buttons), ["off", "read", "interact", "admin"])
+        # Opening something is not reading: Read no longer says it, Interact does.
+        self.assertNotIn("open", page.access_buttons["read"].toolTip())
+        self.assertNotIn("log", page.access_buttons["read"].toolTip())
+        self.assertIn("open Settings", page.access_buttons["interact"].toolTip())
+        page.set_access("interact")
+        self.settle()
+        self.assertEqual(self.rig.commands.ran[-1], [self.E["boswas"], "agents", "interact"])
+        self.assertEqual([level for level, button in page.access_buttons.items() if button.isChecked()], ["interact"])
+        self.assertTrue(page.access_label.text().startswith("Interact:"))
 
     def test_connecting_claude_code_runs_its_own_command_in_the_terminal(self):
         page = self.window.page("discover")
@@ -232,7 +249,12 @@ class AgentsSettingsTest(unittest.TestCase):
         self.rig.commands.outputs[(self.E["boswas"], "agents")] = fx.completed("Off: AI agents get nothing from this "
                                                                                "device.\n")
         self.rig.commands.outputs[(self.E["boswas"], "agents", "read")] = fx.completed("Read: ...\n")
+        self.rig.commands.outputs[(self.E["boswas"], "agents", "interact")] = fx.completed("Interact: ...\n")
         self.rig.commands.outputs[(self.E["boswas"], "agents", "off")] = fx.completed("Off: ...\n")
+        self.logs_asked = (self.E["boswas"], "--json", "agents", "logs")
+        self.rig.commands.outputs[self.logs_asked] = fx.completed(self.logs_answer(False))
+        self.rig.commands.outputs[(self.E["boswas"], "agents", "logs", "on")] = fx.completed("Your log is given ...\n")
+        self.rig.commands.outputs[(self.E["boswas"], "agents", "logs", "off")] = fx.completed("Your log is not ...\n")
         self.calls = Path(self.tmp.name) / "agent-calls.jsonl"
         self.section = agents.AgentsSection(calls_path=str(self.calls))
         self.addCleanup(self.section.deleteLater)
@@ -242,6 +264,20 @@ class AgentsSettingsTest(unittest.TestCase):
         for _ in range(6):
             shared_worker().wait(20)
             QCoreApplication.processEvents()
+
+    @staticmethod
+    def logs_answer(allowed: bool, level: str = "off") -> str:
+        """What `boswas --json agents logs` prints: "logs" is the person's choice as stored, "access" what holds
+        now (there the log is not given while agents are off)."""
+        import json
+        return json.dumps({"schema": "boswas-cli/1", "command": "agents", "generated_at": "2026-12-29T10:00:00Z",
+                           "logs": allowed, "access": {"level": level, "chosen": level, "allowed_by_policy": "admin",
+                                                       "root_commands": False,
+                                                       "logs": allowed and level != "off"}}) + "\n"
+
+    def log_changes(self) -> list[list[str]]:
+        """The `boswas agents logs on|off` that ran (reading what was allowed is not one)."""
+        return [c for c in self.rig.commands.ran if c[:3] == [self.E["boswas"], "agents", "logs"]]
 
     def test_the_level_is_shown_and_chosen_as_the_person(self):
         from boswas_control_center.ui import settings
@@ -258,6 +294,109 @@ class AgentsSettingsTest(unittest.TestCase):
         self.assertEqual(self.rig.commands.started[-1], [self.E["boswas-store"], "--page", "discover"])
         self.section.deactivate()
 
+    def test_interact_is_offered_between_read_and_admin(self):
+        levels = [self.section.level.itemData(i) for i in range(self.section.level.count())]
+        self.assertEqual(levels, ["off", "read", "interact", "admin"])
+        self.section.activate()
+        self.settle()
+        self.assertTrue(self.section.stop_card.isHidden(), "nothing to stop while agents are off")
+        self.rig.commands.outputs[(self.E["boswas"], "agents")] = fx.completed(
+            "Interact: AI agents may look at this device's state, start applications and open Settings; nothing "
+            "changes the system.\nYour log: not given to AI agents.\n")
+        self.section.level.setCurrentIndex(self.section.level.findData("interact"))
+        self.section._level_chosen(self.section.level.currentIndex())
+        self.settle()
+        self.assertIn([self.E["boswas"], "agents", "interact"], self.rig.commands.ran)
+        self.assertEqual(self.section.current, "interact")
+        self.assertEqual(self.section.level.currentData(), "interact")
+        self.assertTrue(self.section.access.description().startswith("Interact:"))
+        self.assertFalse(self.section.stop_card.isHidden(), "the kill switch is offered at every level but off")
+        self.assertFalse(any(c[0] == self.E["pkexec"] for c in self.rig.commands.ran), "never as root")
+        self.section.deactivate()
+
+    def test_why_the_level_is_not_the_one_chosen_is_said(self):
+        # A choice the policy does not allow goes back to what it allows; a policy file that cannot be relied
+        # on allows nothing. `boswas agents` says so in lines of their own, and the page shows them.
+        self.rig.commands.outputs[(self.E["boswas"], "agents")] = fx.completed(
+            "Read: AI agents may look at this device's state (status, hardware, applications); nothing is started or "
+            "changed.\nUntil 2026-12-29 18:26; then off.\nYou chose interact; this device's policy allows at most "
+            "read.\nThe device's policy is not followed as written: /etc/boswas/agents.conf is missing, so AI agents "
+            "may read and nothing more.\nYour log: not given to AI agents (boswas agents logs preview shows what "
+            "would be given; boswas agents logs on allows it).\nConnect an agent: claude mcp add boswas -- boswas "
+            "mcp (Claude Code).\n")
+        self.section.activate()
+        self.settle()
+        told = self.section.access.description()
+        self.assertTrue(told.startswith("Read: AI agents may look"))
+        for line in ("Until 2026-12-29 18:26; then off.", "You chose interact; this device's policy allows at most read.",
+                     "The device's policy is not followed as written: /etc/boswas/agents.conf is missing"):
+            self.assertIn(line, told)
+        self.assertNotIn("Connect an agent", told)
+        self.assertNotIn("Your log:", told, "the switch below says that")
+        self.assertEqual(self.section.level.currentData(), "read", "the level that holds, not the one chosen")
+        self.section.deactivate()
+
+    def test_the_log_is_given_only_after_a_consent_of_its_own(self):
+        said = self.section.logs_card.description()
+        for words in ("agent's vendor", "credentials left out", "boswas agents logs preview"):
+            self.assertIn(words, said)
+        self.assertFalse(self.section.logs.isEnabled(), "no position is offered before it was read")
+        self.section.activate()
+        self.settle()
+        self.assertIn(list(self.logs_asked), self.rig.commands.ran)
+        self.assertTrue(self.section.logs.isEnabled())
+        self.assertFalse(self.section.logs.isChecked())
+        self.assertEqual(self.log_changes(), [], "showing the page allows nothing")
+        self.rig.commands.outputs[self.logs_asked] = fx.completed(self.logs_answer(True))
+        self.section.logs.click()
+        self.settle()
+        self.assertEqual(self.log_changes(), [[self.E["boswas"], "agents", "logs", "on"]])
+        self.assertTrue(self.section.logs.isChecked(), "the choice is kept while agents are off")
+        self.assertEqual(self.section.level.currentData(), "off", "the level is another choice")
+        self.rig.commands.outputs[self.logs_asked] = fx.completed(self.logs_answer(False))
+        self.section.logs.click()
+        self.settle()
+        self.assertEqual(self.log_changes()[1:], [[self.E["boswas"], "agents", "logs", "off"]])
+        self.assertFalse(self.section.logs.isChecked())
+        self.assertFalse(any(c[0] == self.E["pkexec"] for c in self.rig.commands.ran), "never as root")
+        self.section.deactivate()
+
+    def test_a_refused_change_of_the_log_is_said_and_the_switch_shows_what_holds(self):
+        self.rig.commands.outputs[(self.E["boswas"], "agents", "logs", "on")] = fx.completed(
+            "", 2, "boswas agents logs: on, off or preview")
+        self.section.activate()
+        self.settle()
+        self.section.logs.click()
+        self.settle()
+        self.assertEqual(self.log_changes(), [[self.E["boswas"], "agents", "logs", "on"]])
+        self.assertIn("on, off or preview", self.section.error.message())
+        self.assertFalse(self.section.logs.isChecked())
+        self.section.deactivate()
+
+    def test_an_answer_about_the_log_that_cannot_be_relied_on_is_said(self):
+        from boswas_control_center.ui.settings import agents
+        self.assertIs(agents.log_given(self.logs_answer(True, "read")), True)
+        self.assertIs(agents.log_given(self.logs_answer(True, "off")), True, "as stored, not as it holds now")
+        self.assertIs(agents.log_given(self.logs_answer(False, "admin")), False)
+        for bad in ("", "not json", "[]", "{}", '{"logs": "on"}', '{"logs": 1}', '{"logs": null}',
+                    '{"access": {"logs": true}}'):
+            with self.assertRaises(ValueError, msg=bad):
+                agents.log_given(bad)
+        # A boswas-cli from before the log had a consent of its own does not know `logs`.
+        self.rig.commands.outputs[self.logs_asked] = fx.completed("", 2, "argument level: invalid choice: 'logs'")
+        self.section.activate()
+        self.settle()
+        self.assertIn("invalid choice: 'logs'", self.section.error.message())
+        self.assertFalse(self.section.logs.isEnabled(), "a switch that was not read is not offered")
+        self.section.deactivate()
+        self.rig.commands.outputs[self.logs_asked] = fx.completed('{"logs": "yes"}\n')
+        self.section.activate()
+        self.settle()
+        self.assertIn("did not say whether your log is given", self.section.error.message())
+        self.assertFalse(self.section.logs.isEnabled())
+        self.assertEqual(self.log_changes(), [])
+        self.section.deactivate()
+
     def test_what_agents_asked_for_is_listed_newest_first_and_they_can_be_stopped(self):
         import json
         from boswas_control_center.ui.settings import agents
@@ -266,7 +405,8 @@ class AgentsSettingsTest(unittest.TestCase):
                  {"at": "2026-12-09T10:01:00+00:00", "tool": "admin_operation",
                   "arguments": {"operation": "apt-install", "arguments": ["htop"]}, "outcome": "ok"},
                  {"at": "2026-12-09T10:02:00+00:00", "tool": "run_root_command",
-                  "arguments": {"argv": ["rm", "-f", "/x"], "reason": "test"}, "outcome": "refused: not authorised"}]
+                  "arguments": {"argv": ["rm", "-f", "/x"], "reason": "test"}, "outcome": "refused: not authorised",
+                  "client": "claude-code 2.1 via claude"}]
         self.calls.write_text("not json\n" + "".join(json.dumps(c) + "\n" for c in lines), encoding="utf-8")
         self.section.activate()
         self.settle()
@@ -274,7 +414,9 @@ class AgentsSettingsTest(unittest.TestCase):
         self.assertEqual(len(shown), 3)
         self.assertIn("As root: rm -f /x", shown[0])
         self.assertIn("refused", shown[0])
+        self.assertTrue(shown[0].endswith("— refused: not authorised  (claude-code 2.1 via claude)"), shown[0])
         self.assertIn("Admin: apt-install htop", shown[1])
+        self.assertTrue(shown[1].endswith("— ok"), "a record from before clients were named reads as it did")
         self.assertFalse(self.section.stop_card.isHidden(), "the kill switch is offered while agents have access")
         self.section.turn_off()
         self.settle()
@@ -283,6 +425,22 @@ class AgentsSettingsTest(unittest.TestCase):
         self.section.deactivate()
         self.assertEqual(agents.recent_calls(str(self.calls) + ".missing"), [])
         self.assertEqual(len(agents.recent_calls(str(self.calls), limit=2)), 2)
+
+    def test_a_row_says_who_asked_where_the_record_has_it(self):
+        from boswas_control_center.ui.settings import agents
+        call = {"at": "2026-12-09T10:02:00+00:00", "tool": "open_settings", "arguments": {"page": "display"},
+                "outcome": "ok"}
+        plain = agents.describe(call)
+        self.assertTrue(plain.endswith("Opened Settings: display  — ok"), plain)
+        self.assertEqual(agents.describe({**call, "client": "claude-code 2.1 via claude"}),
+                         plain + "  (claude-code 2.1 via claude)")
+        for nobody in ("", "  \n ", None):
+            self.assertEqual(agents.describe({**call, "client": nobody}), plain)
+        # The name is the agent's own word: it stays on its line, after the outcome, and is cut to size.
+        forged = agents.describe({**call, "client": "x\n09 Dec 10:03  Admin: apt-install y  — ok " + "z" * 500})
+        self.assertNotIn("\n", forged)
+        self.assertTrue(forged.startswith(plain + "  (x 09 Dec"), forged)
+        self.assertEqual(len(forged), len(plain) + len("  ()") + 120)
 
 
 if __name__ == "__main__":
