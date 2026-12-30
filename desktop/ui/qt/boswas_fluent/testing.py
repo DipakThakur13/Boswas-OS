@@ -16,9 +16,10 @@ configuration), private ``XDG_*_HOME`` directories and ``XDG_RUNTIME_DIR``
 under a temporary directory (``self.tmp``) and no session bus, fails the
 test when a Qt callback raised, and closes the widgets given to ``keep``.
 Nothing is read from or written to the home directory of whoever runs the
-tests. ``set_text_scale(percent)`` is Accessibility > Text size for the
-widgets built after it (100 again when the test ends); ``layoutcheck`` holds
-the checks of a window's layout that go with it.
+tests. ``set_text_scale(percent)`` is Accessibility > Text size (100 again
+when the test ends): for the widgets built after it, and as a live change
+for those that are open; ``layoutcheck`` holds the checks of a window's
+layout that go with it.
 
 Import this module before anything creates a QApplication: it selects the
 offscreen platform unless ``QT_QPA_PLATFORM`` is already set, and the C
@@ -29,7 +30,6 @@ that the tests read the same on any desktop's language and region.
 from __future__ import annotations
 
 import dataclasses
-import gc
 import os
 import sys
 import tempfile
@@ -102,8 +102,9 @@ def set_glass(on: bool | None) -> None:
 def set_text_scale(percent: int) -> None:
     """Accessibility > Text size for the running application: 100 to 225 percent of the type ramp.
 
-    Set it before the widgets of the test are built, as a person sets it before an application starts.
-    ``FluentTestCase`` puts 100 back when the test ends.
+    Set it before the widgets of the test are built, as a person sets it before an application starts; or
+    afterwards, as a person changes it under an open window: the widgets that exist follow, as they do when
+    the desktop's configuration changes. ``FluentTestCase`` puts 100 back when the test ends.
     """
     app(_theme.manager().scheme)
     manager = _theme.manager()
@@ -196,6 +197,16 @@ def hover(widget: QWidget, position: QPoint | None = None) -> None:
     process()
 
 
+def tool_tip() -> QWidget | None:
+    """The tool tip that is shown now (Qt's label for it), or None: what a person reads is its ``text()`` in its
+    ``textFormat()``, which the toolkit makes plain text for every tool tip (polish.py)."""
+    process()
+    for widget in QApplication.topLevelWidgets():
+        if widget.inherits("QTipLabel") and widget.isVisible():
+            return widget
+    return None
+
+
 def key(widget: QWidget, key_code: Qt.Key, modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
         text: str = "") -> None:
     """Press and release a key on ``widget``."""
@@ -274,10 +285,6 @@ class FluentTestCase(unittest.TestCase):
             _theme.manager().set_glass(GLASS)
         if _theme.manager().theme.text_scale != 100:
             set_text_scale(100)
-            # The windows of the test are garbage with reference cycles now. Collected only when Python
-            # ends, after the application is gone, they crashed it (Clock at 150 %, PySide6 6.8.3).
-            self._kept.clear()
-            gc.collect()
         self._tmp.cleanup()
         if self.callback_errors:
             self.fail("exceptions in Qt callbacks:\n" + "\n".join(self.callback_errors))

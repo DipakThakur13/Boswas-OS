@@ -122,7 +122,18 @@ it when it starts.
   dark and the name of an accent colour. Any program of the user may read
   them, which is their purpose. The shell also writes `button-layout` of
   `org.gnome.desktop.wm.preferences`, the fixed `:minimize,maximize,close`
-  (which title-bar buttons programs show); nothing else is written there.
+  (which title-bar buttons programs show); nothing else is written there
+  by the shell.
+- **Your proxy** (Settings > Network & internet > Proxy): a proxy you set
+  is kept in two places of your own account, both readable by every
+  program you run, which is their purpose: the file
+  `~/.config/environment.d/90-boswas-proxy.conf` (the proxy's address and
+  port, the hosts that are reached directly, or the address of a
+  configuration file) and the keys of `org.gnome.system.proxy` in your
+  GSettings database. Neither ever holds a user name or a password:
+  Settings refuses an address with one, and a proxy that asks for a
+  sign-in asks in the browser. Nothing of it leaves the device; the
+  organisation's Control Plane has no part in it. Off removes both.
 - **Glass** (ADR-0063): for its own glass when it draws with pixman, the
   compositor reads back a small picture (480 pixels wide) of the shell's
   background surface, the wallpaper with the desktop icons, and keeps it
@@ -170,6 +181,30 @@ it when it starts.
   the login screen it runs as the greeter's account and keeps its settings
   in memory only (the runtime directory). Boswas OS does not record any of
   it.
+- **The on-screen keyboard** (ADR-0103): part of the shell. It types
+  what the pointer or a finger presses on it and nothing else: no
+  program, message, file or D-Bus call can make it type (its keys are
+  named for a screen reader but offer no press on the accessibility bus),
+  and it shows, suggests and stores none of what was typed. Its keys reach the compositor through a virtual
+  keyboard that is offered only to the programs the compositor starts
+  itself; from there they go where a real key goes, to the input method
+  only under the rules below. It is taken off the screen when the
+  session is locked, and what a virtual keyboard sends then is dropped.
+- **The input method** (ADR-0103): off unless the person turns it on in
+  Settings > Bluetooth & devices > Keyboard. While it is on, the input
+  method (fcitx5, started by the compositor) is handed every key typed
+  while a text field of the window that has the keyboard is in use, and
+  may read the text around the cursor that the program tells it, by its
+  purpose; it keeps what it needs in memory and writes its settings and
+  the person's list of input methods to `~/.config/fcitx5`. It is not
+  handed the keys of a password field (a field whose program says its
+  text is hidden or that it is for a password or a PIN), of a window
+  without a text field in use, of the lock screen or of the login screen,
+  where it does not run at all. A password typed where the program does
+  not say so (a terminal's `sudo`) is text like any other. fcitx5 is
+  started without its clipboard history and without a connection to the
+  X server; its `spell` add-on reads dictionaries from the device.
+  Nothing is sent off the device.
 - **Switch user** (ADR-0071): the login screen started for switching
   marks the people who are signed in on this device ("Signed in") to
   whoever stands at it, as Windows' does; the sessions themselves stay

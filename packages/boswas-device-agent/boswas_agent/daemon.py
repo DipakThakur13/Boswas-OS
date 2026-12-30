@@ -63,8 +63,10 @@ RUNTIME_CHECK_SECONDS = 600
 MAX_WAIT = 60
 BOSWAS = "/usr/bin/boswas"
 # Root units that apply parts of a policy outside the agent's sandbox: the APT
-# source for the update channel (boswas-os) and direct Wine (boswas-compat).
-POLICY_UNITS = ("boswas-apt-sources.service", "boswas-wine-policy.service")
+# source for the update channel (boswas-os), direct Wine (boswas-compat), and the
+# end of a pause of automatic updates the policy no longer allows (boswas-sysops;
+# the unit does nothing while no pause file is there).
+POLICY_UNITS = ("boswas-apt-sources.service", "boswas-wine-policy.service", "boswas-update-resume.service")
 REPORTED_CHECKS = SECURITY_CHECK_IDS + ("updates", "agent", "enrollment")
 # The device certificate is renewed over mutual TLS once two thirds of its
 # lifetime have passed (a 365-day certificate: after about 243 days), so a
@@ -511,8 +513,9 @@ class Agent:
             self.apply_system_policy()
 
     def apply_system_policy(self) -> None:
-        """Ask systemd to run the units that apply the update channel and direct Wine (best effort:
-        each unit reads the managed files and the local configuration itself and fails closed)."""
+        """Ask systemd to run the units that apply the update channel, direct Wine and the longest pause of
+        updates (best effort: each unit reads the managed files and the local configuration itself and fails
+        closed)."""
         if not self.is_root:
             return
         for unit in POLICY_UNITS:

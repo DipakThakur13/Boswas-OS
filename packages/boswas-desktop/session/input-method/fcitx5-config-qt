@@ -1,0 +1,14 @@
+#!/bin/sh
+# Boswas OS: what "Configure" in the input method's menu opens.
+#
+# fcitx5 has a menu on its icon in the taskbar's notification area. Its
+# entry "Configure" runs /usr/bin/fcitx5-configtool, which starts the first
+# fcitx5-config-qt on PATH and, where there is none, opens the folder of
+# fcitx5's settings files. fcitx5's own configuration program is not on the
+# image: the input methods are set up in Settings. The compositor starts
+# the input method with this folder first on PATH (boswas-compositor(1),
+# INPUT METHOD), so "Configure" finds this program and opens Settings >
+# Bluetooth & devices > Keyboard at the input methods.
+#
+# What fcitx5 passes (the address of one add-on's settings) is not used.
+exec /usr/bin/boswas-control-center --page keyboard --section input-methods </dev/null

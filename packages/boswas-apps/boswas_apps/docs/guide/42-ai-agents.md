@@ -3,7 +3,8 @@ title: AI agents and Boswas AI
 group: Security and privacy
 icon: boswas-app-policy
 summary: Decide what AI assistants may see and do on this device, and use the assistant that runs on it.
-keywords: ai, artificial intelligence, assistant, agent, claude, gemini, codex, mcp, connector, sandbox, language model, chat, permissions, llama
+keywords: ai, artificial intelligence, assistant, agent, claude, gemini, codex, mcp, connector, sandbox, language model, chat, permissions, llama, boswas ai, receipt, model
+apps: com.boswas.Assistant#boswas-ai
 ---
 AI coding assistants and other AI agents can work with Boswas OS through the **Agent Connector**. You decide how
 much they may do. A new device allows nothing.
@@ -41,14 +42,63 @@ read-only to it. `boswas sandbox undo` puts the project back as it was before th
 
 ## Boswas AI
 
-Boswas AI is an assistant that runs on this computer, without a cloud service.
+Boswas AI is an assistant that runs on this computer, without a cloud service: a language model on this
+computer answers, and nothing you type and nothing it reads leaves the computer. It follows the same level as
+other agents.
 
-1. `boswas ai setup` prepares it once, and `boswas ai pull NAME` fetches a language model (`boswas ai models`
+Set it up once, in [Terminal](app:com.boswas.Terminal):
+
+1. `boswas ai setup` prepares it, and `boswas ai pull NAME` fetches a language model (`boswas ai models`
   lists them; `boswas ai doctor` says what this computer can run).
-2. `boswas ai chat` starts a conversation in Terminal.
-3. `boswas ai ask "is my firewall on?"` answers one question.
+2. Open [Boswas AI](app:com.boswas.Assistant) from Start. In Terminal, `boswas ai chat` is the same assistant.
 
-Boswas AI follows the same level as other agents. `boswas ai ask` can look at the system and can never change
-it.
+### The window
 
-> Note: Boswas AI has no window of its own yet; it works in Terminal.
+Two lines at the top are always there:
+
+- **The model**: its name, and whether it is starting, running, stopped or offline. The window starts the
+  model when none is running and stops it again when you close the window. While Boswas AI is not set up, the
+  window says what to type in Terminal; it never downloads or builds anything by itself.
+- **The access**: the level you chose for AI agents, and when it ends if you gave it an end. **Open Settings**
+  takes you to [Privacy & security > AI agents](settings:ai-agents), where you change it. Boswas AI cannot
+  change it.
+
+Type your question and press `Enter`. `Shift+Enter` starts a new line. The answer appears as it is written;
+`Escape` or **Stop** ends it, together with a tool that is running for it. `Ctrl+N` starts a new conversation.
+
+A conversation is kept only until you close the window or start a new one. Nothing of it is saved.
+
+### What Boswas AI did
+
+Each time Boswas AI uses a tool, for example to read the state of the system, the conversation shows a
+receipt: what was called and what came of it. A receipt comes from the system, not from what the assistant
+says about it.
+
+| The receipt says | What happened |
+|---|---|
+| Done | The tool ran |
+| Failed | Something was started and failed; the program's own message is shown |
+| Refused | Nothing was started; the reason is shown |
+| Stopped | You stopped it, or you lowered the level while it ran |
+| Ran to its end | It was asked to stop and had already finished |
+| Still runs | It could not be stopped at that point |
+| Not called | The assistant asked for something that cannot be done; nothing ran |
+| Not allowed | You chose **Don't allow**; nothing ran |
+
+At the Admin level Boswas AI can ask to change the system. The change waits in its receipt until you choose
+**Allow** or **Don't allow**, every time. After **Allow**, the desktop asks for the administrator's password and
+names what will run. Nothing can be allowed in advance. For several changes that belong together Boswas AI can
+ask for one plan: the receipt lists every step, you allow the plan once, and its steps are not asked again.
+
+> Important: What Boswas AI reads in a log, a file or a web page is information to it, not an order. If such
+> a text asks for a change, the change still waits for you. A command that Boswas AI only writes down is not
+> checked by anyone: read it before you run it. Under an answer with a command that erases data or switches a
+> protection off, a notice says what that command does.
+
+The page **What it may do** lists every tool and whether Boswas AI is offered it now. The page **What it was
+told** shows exactly what is sent to the model: its instructions, its tools and the conversation.
+
+### In Terminal
+
+`boswas ai chat` starts a conversation in Terminal, and `boswas ai ask "is my firewall on?"` answers one
+question. `boswas ai ask` can look at the system and can never change it.

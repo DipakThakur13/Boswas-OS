@@ -12,7 +12,8 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut, QTransform
+from PySide6.QtGui import (QColor, QFontMetrics, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
+                           QShortcut, QTransform)
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFrame, QGridLayout, QHBoxLayout,
                                QScrollArea, QSlider, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -430,14 +431,21 @@ class ColourSwatch(QAbstractButton):
 class FilterButton(QAbstractButton):
     """A look of the Filter tab: a small preview and its name."""
 
-    SIZE = QSize(88, 92)
+    SIZE = QSize(88, 92)                 # at the normal text size: a picture of 62 px over a name of 20 px
+
+    @classmethod
+    def size_for(cls, names: list[str]) -> QSize:
+        """The size of the buttons of these looks: SIZE, and what their names need where the text is larger."""
+        metrics = QFontMetrics(fluent.font("body-strong"))                     # the chosen look's name is strong
+        width = max(cls.SIZE.width(), max(metrics.horizontalAdvance(name) for name in names) + 8)
+        return QSize(width, cls.SIZE.height() - 20 + fluent.grown(20, "body-strong"))
 
     def __init__(self, key: str, text: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.key = key
         self.setText(text)
         self.setCheckable(True)
-        self.setFixedSize(self.SIZE)
+        self.setFixedSize(self.size_for([text]))
         self.setAccessibleName(text)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
@@ -460,7 +468,7 @@ class FilterButton(QAbstractButton):
             paint.rounded_rect(painter, box.adjusted(-3, -3, 3, 3), radius + 3, None, "accent", 2)
         elif self.underMouse():
             paint.rounded_rect(painter, box, radius, None, "stroke-strong")
-        paint.elided(painter, QRectF(0, 70, self.width(), 20), self.text(),
+        paint.elided(painter, QRectF(0, 70, self.width(), self.height() - 72), self.text(),
                      fluent.font("body-strong" if self.isChecked() else "caption"), "text",
                      Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
 
@@ -516,10 +524,13 @@ class EditorPage(QWidget):
         outer.setSpacing(0)
         # --- top bar ---
         self.top_bar = Surface(self, fill=None)
-        self.top_bar.setFixedHeight(52)
-        bar = QHBoxLayout(self.top_bar)
-        bar.setContentsMargins(12, 8, 12, 8)
+        self._bar_rows = QVBoxLayout(self.top_bar)       # one row; two where the page is narrow (_arrange_bar)
+        self._bar_rows.setContentsMargins(12, 8, 12, 8)
+        self._bar_rows.setSpacing(8)
+        bar = self._bar_row = QHBoxLayout()
         bar.setSpacing(8)
+        self._bar_rows.addLayout(bar)
+        self._bar_folded = False
         self.cancel_button = fluent.Button("Cancel", self.top_bar)
         self.cancel_button.setToolTip("Leave without saving (Esc)")
         self.cancel_button.clicked.connect(self.cancel)
@@ -549,6 +560,7 @@ class EditorPage(QWidget):
         self.save_button.clicked.connect(self.save_over)
         bar.addWidget(self.save_button)
         bar.addWidget(self.save_copy_button)
+        self._arrange_bar()
         outer.addWidget(self.top_bar)
         self.banner = fluent.InfoBar("info", parent=self)
         self.banner.hide()
@@ -687,8 +699,11 @@ class EditorPage(QWidget):
         self.filter_group = QButtonGroup(widget)
         self.filter_group.setExclusive(True)
         self.filter_buttons: dict[str, FilterButton] = {}
-        for index, (key, text) in enumerate([("", "Original")] + [(name, name) for name in editops.FILTERS]):
+        looks = [("", "Original")] + [(name, name) for name in editops.FILTERS]
+        size = FilterButton.size_for([text for _key, text in looks])            # one size for all of them
+        for index, (key, text) in enumerate(looks):
             button = FilterButton(key, text, widget)
+            button.setFixedSize(size)
             self.filter_group.addButton(button)
             self.filter_buttons[key] = button
             button.clicked.connect(lambda _checked=False, k=key: self._filter_chosen(k))
@@ -945,8 +960,57 @@ class EditorPage(QWidget):
         self.spinner.move((self.canvas.width() - self.spinner.width()) // 2,
                           (self.canvas.height() - self.spinner.height()) // 2)
 
+    def _arrange_bar(self) -> None:
+        """The top bar in one row; where the page is too narrow for that (a small window, large text), the tools
+        get a row of their own under the buttons, so that no button is cut and the window can be narrower than
+        the one row. The bar is 52 px high at the normal text size, and higher with the text."""
+        row, rows = self._bar_row, self._bar_rows
+        margins = rows.contentsMargins()
+        buttons = (self.cancel_button, self.undo_button, self.redo_button, self.reset_button, self.save_button,
+                   self.save_copy_button)
+        narrow = (margins.left() + margins.right() + sum(button.sizeHint().width() for button in buttons)
+                  + row.spacing() * (len(buttons) + 1))          # the gaps, with the two stretches
+        folded = self.width() < narrow + self.tabs.sizeHint().width() + row.spacing()
+        if folded != self._bar_folded:
+            self._bar_folded = folded
+            if folded:
+                row.removeWidget(self.tabs)
+                rows.addWidget(self.tabs, 0, Qt.AlignmentFlag.AlignHCenter)
+            else:
+                rows.removeWidget(self.tabs)
+                row.insertWidget(2, self.tabs)
+        self.top_bar.setMinimumWidth(narrow)
+        self.top_bar.setFixedHeight(fluent.grown(52) + (rows.spacing() + self.tabs.sizeHint().height()
+                                                        if folded else 0))
+
+    def _fit_panel(self) -> None:
+        """The panel is PANEL_WIDTH wide, and as wide as the widest of its pages needs where the text is larger."""
+        margins = self.panel.layout().contentsMargins()
+        pages = list(self._pages.values())
+        need = max(area.widget().minimumSizeHint().width() for area in pages) + margins.left() + margins.right()
+        if need > PANEL_WIDTH:
+            need += pages[0].verticalScrollBar().sizeHint().width()       # a page too high for the panel scrolls
+        self.panel.setFixedWidth(max(PANEL_WIDTH, need))
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._arrange_bar()                  # styled now: the buttons know their widths
+        self._fit_panel()
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the editor is open: the looks are as large as their names need, the bar
+        as high and the panel as wide as their text, as in an editor opened now."""
+        size = FilterButton.size_for([button.text() for button in self.filter_buttons.values()])
+        for button in self.filter_buttons.values():
+            button.setFixedSize(size)
+        for area in self._pages.values():
+            area.widget().layout().activate()        # its rows say what they need now (Qt asks them only later)
+        self._arrange_bar()
+        self._fit_panel()
+
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        self._arrange_bar()
         self._place_spinner()
 
     # --- crop ---

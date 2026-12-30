@@ -236,7 +236,9 @@ class SnapshotTest(Files):
         self.assertEqual(snapshot.get("policy", "privileged_protocols"), "shell")
         self.assertEqual(snapshot.get("lock", "command"), ["/usr/libexec/boswas/boswas-shell", "--lock"])
         self.assertEqual(snapshot.get("shell", "command"), ["/usr/libexec/boswas/boswas-shell"])
-        self.assertEqual(snapshot.get("input_method", "command"), [])
+        # The input method stays the one the system files name (fcitx5, as shipped): never the person's program.
+        self.assertEqual(snapshot.get("input_method", "command")[0], "/usr/bin/fcitx5")
+        self.assertNotIn("/home/u/keys", snapshot.get("input_method", "command"))
         self.assertEqual([snapshot.lock_allowed(s) for s in (0, 60, 600, 601, -1)], [False, True, True, False, False])
         self.put(self.user, "[lock]\nidle_seconds = 120\n")
         self.assertEqual(self.settings.snapshot().get("lock", "idle_seconds"), 120)
@@ -369,6 +371,21 @@ class SnapshotTest(Files):
 
 
 class WriterTest(unittest.TestCase):
+    def test_the_on_screen_keyboard_and_its_button_are_the_persons_switches(self):
+        for table, key in (("accessibility", "on_screen_keyboard"), ("taskbar", "keyboard_button")):
+            found = cc.SCHEMA[table][key]
+            self.assertIs(found.default, False, f"[{table}] {key} is off unless someone turns it on")
+            self.assertTrue(cc.check_value(table, key, True))
+            for wrong in ("yes", 1, None, [True]):
+                with self.assertRaises(ValueError, msg=f"[{table}] {key} = {wrong!r}"):
+                    cc.check_value(table, key, wrong)
+        text = cc.serialize({"accessibility": {"on_screen_keyboard": True}, "taskbar": {"keyboard_button": True}})
+        parsed = tomllib.loads(text)
+        self.assertEqual(parsed["accessibility"], {"on_screen_keyboard": True})
+        self.assertEqual(parsed["taskbar"], {"keyboard_button": True})
+        # The shortcut is one of the desktop's, changed like the others.
+        self.assertEqual(cc.SCHEMA["shortcuts"]["on_screen_keyboard"].default, ["Super+Ctrl+O"])
+
     def test_every_user_key_round_trips_and_nothing_else_is_written(self):
         config = {table: {key: (found.default if found.default is not None else "")
                           for key, found in keys.items()} for table, keys in cc.SCHEMA.items()}
@@ -381,7 +398,8 @@ class WriterTest(unittest.TestCase):
         parsed = tomllib.loads(text)
         self.assertTrue(text.startswith(cc.HEADER))
         self.assertEqual(sorted(parsed), ["accessibility", "appearance", "apps", "clipboard", "color_filter",
-                                          "desktop", "graphics", "keyboard", "lock", "magnifier", "multitasking", "night_light",
+                                          "desktop", "graphics", "input_method", "keyboard", "lock", "magnifier",
+                                          "multitasking", "night_light",
                                           "notifications", "output", "outputs", "pointer", "power", "screen_reader",
                                           "shortcuts", "start", "taskbar", "touchpad", "xwayland"])
         self.assertEqual(parsed["lock"], {"idle_seconds": 600, "show_weather": True})   # never the command
@@ -394,7 +412,7 @@ class WriterTest(unittest.TestCase):
         self.assertIsInstance(parsed["output"]["scale"], float)
         self.assertIsInstance(parsed["keyboard"]["repeat_delay"], int)
         self.assertNotIn("policy", text)
-        self.assertNotIn("input_method", text)
+        self.assertEqual(parsed["input_method"], {"enabled": False})   # the person's switch, never the command
         self.assertEqual(cc._schema_problem(parsed), "")
         self.assertEqual(cc.serialize({}), cc.HEADER)
         self.assertEqual(cc.serialize({"keyboard": {}}, ""), "")

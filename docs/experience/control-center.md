@@ -151,7 +151,7 @@ the user's layer of the compositor's settings; both are described under
 | Cameras | The cameras of the device, one per device, with the bus; Open Camera | `/sys/class/video4linux`; `boswas-camera` |
 | Mouse | Pointer speed, enhance pointer precision, primary button, scroll direction, pointer size (a change also goes to the user manager and D-Bus activation as `XCURSOR_SIZE`, for programs started afterwards; open programs keep their size, and X11 and self-drawing programs get it at the next sign-in; ADR-0061) | `[pointer]`; `systemctl --user set-environment XCURSOR_SIZE=N`, `dbus-update-activation-environment XCURSOR_SIZE=N` |
 | Touchpad | Tap to click, scroll direction, speed, ignore while typing, three- and four-finger gestures. Without a touchpad the page says that the settings apply when one is connected | `[touchpad]` |
-| Keyboard | Layouts (at most four, the limit of XKB), a second switching shortcut, repeat delay and rate, Num Lock | `[keyboard]` |
+| Keyboard | Layouts (at most four, the limit of XKB), a second switching shortcut, repeat delay and rate, Num Lock. **Input methods** (ADR-0103; `--page keyboard --section input-methods`): the switch, off as shipped, which starts and stops the input method (fcitx5) at once; **Your input methods**: the keyboard first, then what the person added, with move up, move down and remove; **Add an input method**: a list to search, by language, each language with its own name and the English one (m17n's tables as fcitx5 offers them, and the engines of other fcitx5 packages once installed); the key that switches (Ctrl+Space, read from fcitx5's own settings; not changed here); and what an input method reads: text fields while it is on, never password fields, the lock screen or the sign-in screen. On a device without an input method program the section says so and shows no control. An entry of the list that is not installed is kept and marked | `[input_method] enabled`; the compositor's `input-method` command; the person's `~/.config/fcitx5/profile`, read always, written through `userfiles` only while fcitx5 does not run; while it runs, `busctl --user --auto-start=no ... call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 SetInputMethodGroupInfo` and fcitx5 writes its file; `/usr/share/m17n/*.mim`, `/usr/share/fcitx5/m17n/default`, `/usr/share/fcitx5/inputmethod/*.conf`; `~/.config/fcitx5/config` (read: the key) |
 | USB | The USB devices connected now, with their makers and drivers; never serial numbers. A drive on a USB device has **Open in Files** (its mounted folder, else This PC) and **Eject**, which unmounts its file systems, locks an open encrypted volume and powers the drive off, the steps Files takes; a drive with a file system mounted outside `/media` and `/run/media` (the boot medium of a live session, for example) is never ejected (ADR-0061) | `/sys/bus/usb/devices`, `/sys/block`, `/proc/self/mountinfo`; `udisksctl unmount\|lock\|power-off -b DEVICE` (UDisks2 asks polkit); `boswas-files` |
 | Hardware & Drivers | The PCI and USB devices with IDs, class and bound driver (never serial numbers); missing firmware with the Debian package that provides it | sysfs, `pci.ids`, `usb.ids`; sysops `firmware-report` (read-only, no password), `apt-install` |
 
@@ -163,7 +163,7 @@ the user's layer of the compositor's settings; both are described under
 | Ethernet | The wired connection, connected or not. **Wired connection**, per adapter (ADR-0061): **IP assignment**, automatic (DHCP) or manual (an IPv4 address, prefix length, gateway and DNS servers); **DNS server assignment**, automatic or up to three IPv4 and three IPv6 servers; **Metered connection**; **Properties** (link speed, IPv4 and IPv6 addresses, gateways, DNS servers, hardware address) with Copy. Every value is checked before it is written. **802.1X authentication**: Set up or Edit, the same dialog as Wi-Fi's, saved over the adapter's profile (ADR-0066) | The bridge; `nmcli -t ... connection show`; `nmcli connection modify uuid UUID` with `ipv4.method`, `ipv4.addresses`, `ipv4.gateway`, `ipv4.dns`, `ipv4.ignore-auto-dns`, `ipv6.dns`, `ipv6.ignore-auto-dns`, `connection.metered`, then `nmcli connection up uuid UUID` when the connection is active (NetworkManager asks polkit) |
 | VPN | The VPN and WireGuard connections of NetworkManager: Connect, Disconnect, Remove (after a question), Edit, **Add VPN** typed in: OpenConnect (AnyConnect and compatible, GlobalProtect, Pulse, Fortinet, F5 and others), L2TP/IPsec with a pre-shared key, Cisco IPsec (vpnc), OpenVPN with a user name and password; and **From a file**: a WireGuard or OpenVPN file the person chooses, recognised by its content and imported. A password or one-time code is asked for by the desktop's prompt when the VPN connects, unless it was saved (ADR-0066) | `nmcli -t ... connection show`; `nmcli connection up\|down\|delete uuid UUID`, `nmcli connection import type openvpn\|wireguard file PATH` (NetworkManager asks polkit); new and edited profiles through the bridge (`profile-save`), so no secret is on a command line |
 | Airplane mode | The switch for every radio | The bridge |
-| Proxy | The proxy variables of this session, read-only | The environment |
+| Proxy | The person's own proxy, without administrator rights: **Off**, **Manual** (an address and a port for HTTP; "Use the same proxy for HTTPS" or one of its own; optionally a SOCKS proxy, version 5; the hosts, domains, addresses and networks that are reached directly) or **Automatic configuration** (the `https` or `http` address of a PAC file). Everything is checked as it is typed and again before it is written; an address with a user name or a password is refused, and the page says why (both places it is kept in can be read by every program the person runs; a proxy that asks for a sign-in asks in the browser). **Save** writes the setting; **Off** removes exactly what the page wrote. **What follows this setting, and when**: at once Firefox and Thunderbird ("Use system proxy settings") and what the desktop's services start from then on; after the next sign-in every other program (Chromium and web apps, terminals: they take the proxy from the session's environment when they start; an automatic configuration reaches only Firefox, Thunderbird and Chromium); not at all system services, the package manager and Boswas Update, which are the administrator's (`/etc/apt/apt.conf.d`, `/etc/environment`). **Proxy of this session**: the proxy variables the session started with, a password in them hidden, and where they come from: the person's setting, or elsewhere (an administrator's `/etc/environment`); those are shown and not changed, and a setting that would take their place asks first | `proxyconfig.py`; `userfiles.py` writes `~/.config/environment.d/90-boswas-proxy.conf` (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy`, their upper-case forms, `auto_proxy`), which systemd's user manager reads at sign-in and `/etc/profile.d/boswas-proxy.sh` exports into the session and login shells; `gsettings set\|reset` on `org.gnome.system.proxy` (`mode`, `autoconfig-url`, `ignore-hosts`) and its `.http`, `.https` and `.socks` (`host`, `port`); `systemctl --user set-environment\|unset-environment` and `dbus-update-activation-environment` with those variables |
 | Advanced network settings | **Network adapters**: every adapter with its state and connection, the data it moved since the device started, its hardware address when asked for, and Disable (after a question) or Enable. **Connection details**: addresses, gateways, name servers, hardware address, link speed, with Copy | `nmcli -t ... device`, `/sys/class/net`; `nmcli device disconnect\|connect IFNAME`; `ip -j`, `/etc/resolv.conf` |
 
 ### Personalization
@@ -173,8 +173,8 @@ the user's layer of the compositor's settings; both are described under
 | Background | The Boswas wallpapers and the pictures of the user's Pictures folder as thumbnails, any PNG or JPEG file through Browse, or the default background | `[appearance] wallpaper` in `appearance.toml` |
 | Colours | **Colour mode** (dark or light; a Boswas wallpaper changes to its artwork for the other mode, as a preset does). **Accent colour**: one of eight hues of the palette (iris, the default, azure, sky, mint, sun, coral, orchid, slate); the shell, the compositor's own surfaces and every Qt application take it. **Transparency effects**: off turns Boswas glass off everywhere: the shell's and the compositor's surfaces and every Qt application are their opaque tints, the compositor blurs nothing and title bars lose their `mica` backdrop (ADR-0063) | `scheme` in `appearance.toml`; `accent` and `transparency` in the user's `compositor.toml` |
 | Themes | The Boswas presets (light or dark, wallpaper, the colours of KDE applications) and "Reset to Boswas Default". **Desktop icons** (ADR-0060): Show desktop icons; Desktop icon settings (Home, Trash, This device); icon size (large, medium, small); auto arrange; align to grid. The desktop's own View menu changes the same keys | `boswas-preset --json list`, `apply`, `reset`; `[desktop]` |
-| Start | Layout (more pins, default, more recommendations), recently added and most used applications under "Recommended", the folders next to the power button (Settings, Files, Documents, Downloads, Music, Pictures, Videos) | `[start]` |
-| Taskbar | **Taskbar items**: Search (a search box, the search icon only, or hidden; it opens Start's search, which searches the web with DuckDuckGo only when that result is chosen; ADR-0077), Widgets (the weather at the left end, which opens the widgets board; ADR-0059) and Task View. **Taskbar behaviours**: alignment (centre or left), automatically hide the taskbar, badges on taskbar buttons (the number of notifications), seconds in the clock | `[taskbar]` |
+| Start | Layout (more pins, default, more recommendations); what "Recommended" shows: **Show recently added apps**, **Show most used apps** and **Show recently opened files** (the files come from the list applications share, which Privacy & security > Activity history clears; with the switch off the shell does not read that list and the Boswas applications add nothing to it; search finds the switch under "recently opened" and "recent files"); the folders next to the power button (Settings, Files, Documents, Downloads, Music, Pictures, Videos) | `[start] layout`, `recently_added`, `most_used`, `recent_files`, `folders` |
+| Taskbar | **Taskbar items**: Search (a search box, the search icon only, or hidden; it opens Start's search, which searches the web with DuckDuckGo only when that result is chosen; ADR-0077), Widgets (the weather at the left end, which opens the widgets board; ADR-0059), Task View and **Show the keyboard button on the taskbar** (beside the notification area; it shows and hides the on-screen keyboard, and is always there while that keyboard is turned on in Accessibility > Keyboard; ADR-0103). **Taskbar behaviours**: alignment (centre or left), **Taskbar position** (Bottom, as Windows 11 has it, or Top: the shell moves the taskbar at once, and Start, quick settings, notifications, menus, tool tips and previews then open downwards from it; maximised windows keep to the room under it; the left and right edges are not offered; search finds it under "taskbar position", "taskbar at the top" and "move the taskbar"), automatically hide the taskbar (it comes back at its edge of the screen), badges on taskbar buttons (the number of notifications), seconds in the clock | `[taskbar]` (`position` is `"bottom"` or `"top"`) |
 | Fonts | The installed font families with a search box and a preview at a chosen size; **Add**: a `.ttf`, `.otf` or `.ttc` file, checked by its header and at most 64 MB, installed for this account only; a family the user installed can be removed after a question. Fonts of the system come with packages and are not removed here | `fc-list` (fixed format); the file is copied to `~/.local/share/fonts` (`userfiles.py`), then `fc-cache -f` on that folder |
 
 ### Apps
@@ -215,7 +215,7 @@ the user's layer of the compositor's settings; both are described under
 | Colour filters | On or off, the filter (greyscale, inverted, greyscale inverted, and corrections for deuteranopia, protanopia and tritanopia), and whether Super+Ctrl+C switches it. Where the compositor cannot draw them (`color_filters` false: since ADR-0068 only when no renderer runs) the controls are disabled and the page says why | `[color_filter]`; `color_filters` of the compositor's `version` answer |
 | Contrast themes | None, Lagoon, Dune, Dusk or Starlight, shown in a preview drawn in the theme's own colours (text, a link, disabled text, a selected item, a button) and applied with **Apply**. The shell, the compositor's own surfaces and every Boswas Qt application take it; glass is off with it (ADR-0068) | `[accessibility] contrast_theme` |
 | Narrator | **Narrator**: the screen reader (Orca) on or off now, as Super+Ctrl+Enter; **Start Narrator after sign-in**; **Keyboard shortcut** (Super+Ctrl+Enter); **Narrator settings**: voice, speed, pitch and what it reads while typing are Orca's own settings, opened by restarting the screen reader with its preferences window, so that it keeps the keyboard (ADR-0068) | The compositor's `screen-reader` command (`on`, `query`, `preferences`); `[screen_reader] enabled`, `shortcut` |
-| Keyboard | **Sticky keys**: Shift, Ctrl, Alt and AltGr pressed on their own stay down for the next key; pressed twice, they lock. **Filter keys**: slow keys (a key counts only after it was held) and bounce keys (a repeated press soon after its release is ignored) | `[keyboard] sticky_keys`, `sticky_keys_lock`, `filter_keys`, `slow_keys_ms`, `bounce_keys_ms` |
+| Keyboard | **Sticky keys**: Shift, Ctrl, Alt and AltGr pressed on their own stay down for the next key; pressed twice, they lock. **Filter keys**: slow keys (a key counts only after it was held) and bounce keys (a repeated press soon after its release is ignored). **On-screen keyboard**: the shell's keyboard at the bottom of the screen, shown at once and from sign-in on; Super+Ctrl+O, its own key and the taskbar's keyboard button show and hide it in between, which the switch does not follow. The page says that it keeps nothing that is typed and that it is not on the lock screen or the sign-in screen (ADR-0103) | `[keyboard] sticky_keys`, `sticky_keys_lock`, `filter_keys`, `slow_keys_ms`, `bounce_keys_ms`; `[accessibility] on_screen_keyboard` |
 | Keyboard shortcuts | Every shortcut of the desktop in its group with its keys (ADR-0071). **Change…** records the next combination the person presses (Super+E is recorded, not run); a combination another action has moves here when saved, and the page says which action lost it; a combination that can never be a shortcut (no Super, Ctrl or Alt), Super+L and Ctrl+Alt+Del are refused with the reason. **Reset** and **Reset all**. **Fixed shortcuts**: Super, Super+1 to 9, Alt+Tab, Ctrl+Alt+F1 to F12, Super+L, Ctrl+Alt+Del | `[shortcuts]` in the user's file (both actions written when one takes the other's keys); the compositor's `capture-keys` and `shortcuts` (without a running desktop the dialog reads the keys itself) |
 
 ### Privacy & security
@@ -226,14 +226,14 @@ the user's layer of the compositor's settings; both are described under
 | Device encryption | ADR-0070, like Windows' Device encryption: whether the system disk is encrypted and the TPM unlocks it at start-up; the TPM protector and its PCRs; the recovery key's ID and where it is backed up (escrowed with the organisation, or for you to back up); a passphrase that also starts the device; a start that needed the recovery key; a replacement the organisation asked for; Secure Boot that the organisation requires and that is off. **Turn on TPM unlock…**, **Seal again…** (after a firmware or Secure Boot change), **Back up recovery key…** (an administrator's password every time; the key is shown once on two lines, never put on the clipboard, and can be saved as a new `.txt` file on a removable drive, mode 0600, never replacing a file or following a link) and **Replace recovery key…** (then the backup). Without a stored copy of the key a change asks for the disk's passphrase or recovery key | The world-readable `/var/lib/boswas/disk/state.json`, the agent's `recovery-key-escrow.json`, `recovery-key-rotation.json`, `managed-security.conf` and `status.json`; sysops `tpm-enroll`, `tpm-reseal`, `recovery-key-rotate` (a typed key on the helper's standard input) and `recovery-key-show`. `boswas-control-center --security-notices` (started at sign-in) shows the notices "This device started with its recovery key" and, critical and resident, "Secure Boot is off" where the organisation requires it |
 | Lock screen | "Lock automatically after", up to the limit of the device's policy, which the page shows as set by the organisation. "Show weather on the lock screen": the weather of the home place chosen in Weather, with the next hours; the page says that the lock screen itself never goes online (ADR-0051). Search finds the switch under "weather", "forecast" and "temperature" | `[lock] idle_seconds`, `[lock] show_weather` |
 | App permissions | What sandboxed (Flatpak) applications were allowed or denied through the desktop portals (camera, microphone, location, screenshots, running in the background, ...), per application; **Revoke** forgets one decision after a question, so the application asks again. Native applications are not sandboxed and have the permissions of the account; the page says so | `flatpak permission-list`; `flatpak permission-remove TABLE OBJECT APP` (the user's own store) |
-| Activity history | **Clear activity history**, and **What Clear removes**, each list with its count: the recently used files that applications share, Text Editor's recent files, Document Viewer's recent documents with the page and zoom each was left at, Media Player's recently played items and where each video was stopped, Archive Manager's recent archives. The files themselves are not touched; Files and Photos keep no list; an application that is open writes its list again when it next saves it (ADR-0061) | `~/.local/share/recently-used.xbel`; in `~/.local/state`: `com.boswas.TextEditor/recent.json`, `com.boswas.DocumentViewer/documents.json`, `com.boswas.MediaPlayer/recent.json` and `resume.json`, `com.boswas.ArchiveManager/state.json` (each rewritten with its other settings kept) |
+| Activity history | **Clear activity history**, and **What Clear removes**, each list with its count: the recently used files that applications share (Start's recent files come from this list, so clearing it empties them too), Text Editor's recent files, Document Viewer's recent documents with the page and zoom each was left at, Media Player's recently played items and where each video was stopped, Archive Manager's recent archives. The files themselves are not touched; Files and Photos keep no list; an application that is open writes its list again when it next saves it (ADR-0061) | `~/.local/share/recently-used.xbel`; in `~/.local/state`: `com.boswas.TextEditor/recent.json`, `com.boswas.DocumentViewer/documents.json`, `com.boswas.MediaPlayer/recent.json` and `resume.json`, `com.boswas.ArchiveManager/state.json` (each rewritten with its other settings kept) |
 | Diagnostics & feedback | That Boswas OS collects no diagnostic data; what the device agent may send to an organisation that manages the device; the privacy statement | The device agent's configuration and status |
 
 ### Boswas Update
 
 | Page | What it holds | Backend |
 |------|---------------|---------|
-| Boswas Update (the category itself) | Whether automatic security updates are on and when they last ran, the pending updates (security updates marked), Check for Updates, Install Updates (never removes packages); then the cards of its two pages | APT periodic settings and stamps, the unattended-upgrades log, `apt-get -s ... upgrade` as the user; sysops `apt-refresh`, `apt-upgrade` |
+| Boswas Update (the category itself) | Whether automatic security updates are on, or paused and until when, and when they last ran, the pending updates (security updates marked), Check for Updates, Install Updates (never removes packages). **Pause updates**: one to five weeks, with the day they resume shown before the click; while paused, the day, who paused and since when, and **Resume updates**. Paused means that the device installs nothing by itself, security updates included; checking and installing here stay possible, and the question before installing says that updates are paused. The pause ends by itself on its day, also when the device was off or nobody opens Settings. Where an organisation's policy shortens the longest pause or forbids pausing, the choices follow it and the card says so. Then the cards of its two pages | APT periodic settings and stamps, the unattended-upgrades log, `apt-get -s ... upgrade` as the user; the world-readable pause file `/etc/apt/apt.conf.d/99boswas-update-pause` and `MAX_UPDATE_PAUSE_DAYS` of `managed-security.conf` (`updatepause.py`; no password to look); sysops `apt-refresh`, `apt-upgrade`, `update-pause YYYY-MM-DD`, `update-resume` |
 | Update history | What the package manager installed, upgraded and removed, newest first, and who started it (automatic updates, Control Center, a person). Where the log may not be read, the page says so | `/var/log/apt/history.log` and its rotated `.gz` files |
 | Advanced options | The automatic update settings, the update source and channel, the device policy: the administrator's, shown and not changed | What the Update page read |
 
@@ -325,12 +325,20 @@ Never a control that does nothing. Not offered:
   configurations; OpenConnect sign-ins that need more than a password and
   one code (ADR-0066).
 - **Manual IPv6 addresses and DNS over HTTPS** on the Ethernet page.
-- **Editing the proxy** (shown read-only), a test sound, an automatic
+- **A test sound**, an automatic
   suspend time (the compositor has no key for it), identifying monitors,
   a pointer theme or pointer colour (Boswas-Cursors is drawn in one
   colour when the package is built), drawing tablets, locking an
   account.
-- **Pausing updates:** nothing would resume them on time.
+- **On the Proxy page:** finding a proxy by itself (WPAD), a user name
+  and password for a proxy (the browser asks), and a proxy for system
+  services and the package manager, which an administrator sets. A proxy
+  set there reaches the programs the desktop starts at the next sign-in,
+  not at once: only Firefox and Thunderbird read the desktop's proxy
+  settings while they run.
+- **Pausing updates for longer than five weeks**, or choosing which
+  updates to hold back: a pause holds every automatic update, and ends by
+  itself.
 - **Resetting the device:** Recovery says to reinstall instead.
 - **Notifications on the lock screen:** the lock screen is a program of
   its own that shows no notifications (ADR-0035).
@@ -361,8 +369,9 @@ Never a control that does nothing. Not offered:
   (printing support as `apt-install --no-recommends cups`).
   `commands.sysops_argv()` accepts only the operations Control Center uses and
   validates each operation's arguments (package names, one absolute path,
-  remote names); `pkexec` cannot be started any other way, and is never
-  started detached or with `run()`.
+  remote names, the one day of `update-pause` as a date that exists);
+  `pkexec` cannot be started any other way, and is never started detached
+  or with `run()`.
 * Every other program has fixed forms, each built and checked in
   `commands.py`:
   - `apt-get` only as a simulation (`-s`); `apt-cache` only for search,
@@ -392,9 +401,22 @@ Never a control that does nothing. Not offered:
     never with a password, and for logind's two read-only questions
     `CanRebootToFirmwareSetup` and `CanRebootToBootLoaderMenu`;
   - `systemctl` only as `reboot`, `reboot --firmware-setup`, `reboot
-    --boot-loader-menu=0`, `is-active bluetooth.service` and `--user
-    set-environment XCURSOR_SIZE=N`; `dbus-update-activation-environment`
-    only as `XCURSOR_SIZE=N` (N from 16 to 96);
+    --boot-loader-menu=0`, `is-active bluetooth.service`, `--user
+    set-environment XCURSOR_SIZE=N` and, for the person's proxy, `--user
+    set-environment NAME=VALUE...` and `--user unset-environment NAME...`
+    with the nine proxy variables (`http_proxy`, `https_proxy`,
+    `all_proxy`, `no_proxy`, their upper-case forms, `auto_proxy`) and
+    values that are a proxy as the page writes it (`http://HOST:PORT`,
+    `socks5://HOST:PORT`, a list of hosts, an `http` or `https` address;
+    never a user name or password); `dbus-update-activation-environment`
+    only as `XCURSOR_SIZE=N` (N from 16 to 96) and with the same proxy
+    variables, where an empty value clears a name (never `auto_proxy`);
+  - `gsettings` only as `set` and `reset` on the proxy keys of
+    `org.gnome.system.proxy` (`mode`, `autoconfig-url`, `ignore-hosts`)
+    and of its `.http`, `.https` and `.socks` (`host`, `port`), each
+    value of its kind and checked: the person's own settings, no
+    administrator rights, never the keys for a proxy's user name and
+    password and never another schema;
   - `fc-list` only with its fixed format; `fc-cache -f` only on the user's
     font folder; `lpstat` only as `-e`, `-l -e` and `-p -d`; `lp` only for
     CUPS's own test page on a validated printer name; `lpq` only as `-P
@@ -416,7 +438,9 @@ Never a control that does nothing. Not offered:
   `~/.local/share/applications/boswas-appimage-*.desktop`;
   `~/.cache/thumbnails`; through `write_config` the settings files
   `boswas/compositor.toml`, its backup, `boswas/appearance.toml`,
-  `mimeapps.list` and `autostart/<id>.desktop` below the configuration
+  `mimeapps.list`, `autostart/<id>.desktop` and
+  `environment.d/90-boswas-proxy.conf` (the person's own proxy; removed
+  for "off") below the configuration
   directory; `~/.face`, the account picture; the list of recently used
   files, which it can empty, and the recent lists of the Boswas
   applications below `~/.local/state` (`userfiles.APP_HISTORIES`), which it
@@ -471,8 +495,8 @@ Assumptions where the contract leaves details open:
 
 ## Tests
 
-`packages/boswas-control-center/tests` (791 tests, 6 skipped, on the
-merged tree of round 8):
+`packages/boswas-control-center/tests` (981 tests, 6 skipped, on the
+merged tree of ADR-0103; 791 on that of round 8):
 
 - the categories and pages, deep links, the moved sections and search,
   and the readers of the pages added with the categories: device name,
@@ -524,7 +548,19 @@ merged tree of round 8):
   the new configuration keys (`test_compositorconfig.py`); the 802.1X
   domain rule and the kept CA certificate (`test_netprofiles.py`); the
   realm-join password not kept after the job, PKCS#11 modules registered
-  by their resolved path. 826 tests pass on the merged tree (6 skipped).
+  by their resolved path (826 tests on the merged tree of that batch).
+- the person's proxy and the pause of updates: what is typed and what is
+  refused, the environment file as written and read back, the fixed forms
+  of `gsettings` and of the proxy variables for the user manager and
+  D-Bus activation, `/etc/profile.d/boswas-proxy.sh` run by the real `sh`
+  on files in a temporary home (lines that are no proxy are skipped,
+  nothing in the file is run), and the page with a recording runner in
+  place of the three programs (`test_proxy.py`); the pause file as the
+  page reads it, the organisation's limit, the exact helper commands,
+  nothing asked for before a click and a confirmation, and the card in
+  each of its states (`test_updatepause.py`). Both pages are looked at
+  with the layout check at 100, 150 and 200 % text in each state, not
+  only in the one the fake system starts in.
 
 **Not verified:** no page has run against a real system service: the
 build environment has no NetworkManager, BlueZ, sound server,
@@ -548,4 +584,22 @@ Debian 13's (ADR-0061). The terse output of `nmcli` for the Ethernet
 section, `udisksctl` with a real drive, and the pointer size in a real
 systemd user manager have not been tried. Three tests of the display
 and input sections run against the real compositor on its headless back
-end when `BOSWAS_TEST_COMPOSITOR=1` is set.
+end when `BOSWAS_TEST_COMPOSITOR=1` is set. The Proxy page has written
+to no real dconf database, systemd user manager or session: `systemctl
+--user` and `dbus-update-activation-environment` are recording stand-ins.
+Where they are installed, the tests run the page's `gsettings` commands
+with the real program on a copy of the schema's keys, with GLib's keyfile
+backend in place of dconf, and give the environment file to systemd's own
+reader (`30-systemd-environment-d-generator`); both ran in the
+development container (GLib 2.80, systemd 255), not on Debian 13. That
+Firefox reads `org.gnome.system.proxy` on this desktop
+whenever the schema is installed, and that Chromium and GLib's own
+resolver read it only on desktops they know by name and otherwise take
+the environment, was read in those programs' sources (Firefox's
+`nsUnixSystemProxySettings.cpp`, Chromium's
+`proxy_config_service_linux.cc`, glib-networking's
+`gproxyresolvergnome.c`, libproxy's `config-gnome.c`), not tried with the
+packages of Debian 13. The pause of updates has not met Debian 13's APT,
+unattended-upgrades or systemd: the drop-in was read by the `apt-config`
+of the development container (APT 2.8) and the units by its
+`systemd-analyze verify` (systemd 255).

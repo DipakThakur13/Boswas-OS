@@ -22,11 +22,13 @@ Depends: python3 (>= 3.11),
          shared-mime-info,
          tzdata,
          boswas-branding (>= 3.0~alpha1),
+         boswas-cli (>= 3.0~alpha1),
          ${misc:Depends}
 Recommends: 7zip,
             boswas-desktop,
             fonts-hack,
             fonts-noto-color-emoji,
+            python3-pypdf,
             sane-airscan,
             sane-utils,
             udisks2,
@@ -55,7 +57,8 @@ Description: Boswas OS system applications
   * Photos: picture viewer, editor, gallery and slideshow
   * Media Player: music and video with a library, playlists and MPRIS
   * Camera: photos and video from a webcam
-  * Document Viewer: a PDF reader (office documents open in LibreOffice)
+  * Document Viewer: a PDF reader with highlights and notes, which are
+    written with python3-pypdf (office documents open in LibreOffice)
   * Archive Manager: ZIP and TAR archives (7z and RAR with 7zip)
   * Clock: alarms, timers, stopwatch and world clock
   * Calendar: a local calendar with reminders and iCalendar files
@@ -68,9 +71,15 @@ Description: Boswas OS system applications
   * Boswas Docs: the guide to the system, how to use the desktop, each
     application and Settings; it needs no network, and F1 in an
     application opens its chapter
+  * Boswas AI: a window for the assistant that runs on this computer
+    (the one "boswas ai chat" of boswas-cli runs in a terminal): the
+    model's status, a receipt for every tool it calls, and Stop; nothing
+    leaves the computer and no conversation is kept
  .
  Each application is one program and runs as the desktop user. None of
  them starts a shell or keeps running in the background, except the small
- reminders service that rings alarms and shows calendar reminders. A
+ reminders service that rings alarms and shows calendar reminders. Boswas
+ AI starts the model's server (llama.cpp, built by "boswas ai setup") when
+ none runs, and ends it when its window closes. A
  systemd user timer fetches the forecast of the home place chosen in Weather
  every half hour for the lock screen; without a place it sends nothing.

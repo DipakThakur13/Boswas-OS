@@ -15,6 +15,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 
 import boswas_fluent as fluent
+from boswas_fluent import recent as shared_recent
 
 from . import model, opening
 from .backend import PlayerBackend
@@ -410,6 +411,10 @@ class PlayerController(QObject):
         locations = [location for location in locations if isinstance(location, str) and location]
         if not locations:
             return
+        # The files that were named (not what a folder or a playlist holds, and no address) also go on the list
+        # applications share, which Start shows (unless the person turned that off).
+        self.worker.submit(shared_recent.note_many, locations, app_name="Media Player",
+                           program="boswas-media-player")
         self.worker.submit(opening.expand, locations,
                            on_done=lambda opened: self._opened(opened, mode),
                            on_error=lambda error: self.message.emit("error", f"Couldn't open that: {error}"))

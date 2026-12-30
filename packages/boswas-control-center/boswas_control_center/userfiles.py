@@ -8,6 +8,10 @@
   <config>/boswas/appearance.toml                        [appearance] scheme and wallpaper (boswas-preset's file)
   <config>/mimeapps.list                                 default applications
   <config>/autostart/<id>.desktop                        start-up applications and their overrides
+  <config>/environment.d/90-boswas-proxy.conf            the proxy the user set for their own session, as
+                                                         environment variables (proxyconfig.py; removed for "off")
+  <config>/fcitx5/profile                                the user's list of input methods, in fcitx5's own form
+                                                         (fcitx5profile.py; only while fcitx5 does not run)
   ~/.face                                                the account picture
   <data>/recently-used.xbel                              the list of recently used files (emptied)
   <state>/<app id>/<file>                                the recent lists of the Boswas applications (emptied;
@@ -259,7 +263,8 @@ def clean_thumbnails(environ) -> int:
 
 # The files write_config() and remove_config() accept, relative to the config directory; besides these,
 # autostart/<id>.desktop with an id of AUTOSTART_RE.
-CONFIG_FILES = ("boswas/compositor.toml", "boswas/compositor.toml.bak", "boswas/appearance.toml", "mimeapps.list")
+CONFIG_FILES = ("boswas/compositor.toml", "boswas/compositor.toml.bak", "boswas/appearance.toml", "mimeapps.list",
+                "environment.d/90-boswas-proxy.conf", "fcitx5/profile")
 AUTOSTART_RE = re.compile(r"^autostart/[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}\.desktop$")
 MAX_CONFIG = 256 * 1024
 FACE_FILE = ".face"

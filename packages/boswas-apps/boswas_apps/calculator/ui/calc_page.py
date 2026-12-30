@@ -468,7 +468,7 @@ class CalcPage(QWidget):
 
     def _flyout_key(self, label: str, command: str, tooltip: str = "", *, checkable: bool = False) -> KeyButton:
         button = KeyButton(label, command, OPERATOR, tooltip, checkable=checkable, style="body")
-        button.setFixedSize(72, 40)
+        button.set_design_size(72, 40)
         return button
 
     def _show_trigonometry(self) -> None:
@@ -602,12 +602,18 @@ class CalcPage(QWidget):
             self.setFocus()
 
     def _place_sheet(self) -> None:
-        top = self.pads.geometry().top() + 36
+        top = self.pads.geometry().top() + fluent.grown(36)          # under the first row of the keypad
         self.sheet.setGeometry(0, top, self.width(), max(self.height() - top, 120))
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         if self.sheet.isVisible():
+            self._place_sheet()
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the sheet is open: the display above the keypad has another height now."""
+        if self.sheet.isVisible():
+            self.layout().activate()
             self._place_sheet()
 
     def mousePressEvent(self, event) -> None:

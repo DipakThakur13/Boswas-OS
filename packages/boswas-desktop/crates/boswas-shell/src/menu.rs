@@ -37,6 +37,8 @@ pub enum Cmd {
     /// An entry of the quick-link menu and the other menus of the taskbar
     /// that act inside the shell (quicklinks.rs).
     Shell(crate::quicklinks::ShellCmd),
+    /// An entry of a recent file's menu in Start (recent.rs).
+    Recent(crate::recent::Cmd),
     /// Opens the entry's submenu.
     Submenu,
     Nothing,
@@ -118,7 +120,8 @@ pub struct Menu {
     /// Where the panel's corner goes on the output, in logical pixels.
     pub x: f32,
     pub y: f32,
-    /// The panel grows upwards from `y` (menus opened from the taskbar).
+    /// The panel grows upwards from `y` (menus opened from a taskbar at the
+    /// bottom, and from the buttons at the foot of Start).
     pub upward: bool,
     /// The panel's size, set by [`Menu::place`].
     pub width: f32,

@@ -11,21 +11,38 @@ socket (ADR-0102).
 cargo build --locked -p boswas-compositor -p boswas-shell    # in packages/boswas-desktop
 tests/desktop/screens.py OUT                                 # as an ordinary user, not as root
 tests/desktop/screens.py OUT --scheme light --scenes start,docs-home
+tests/desktop/screens.py OUT --config more.toml --scenes desktop   # more settings for the compositor
 tests/desktop/screens.py --list
 ```
+
+`--config FILE` adds the tables of a TOML file to the compositor's
+configuration of every scene, for example `[taskbar]` with `auto_hide =
+true` or `[start]` with `layout = "more_pins"` (not the tables `screens.py`
+writes itself: the shell and lock commands, the policy, the keyboard and
+the colour scheme). A scene that needs settings of its own has them in
+`SCENE_CONFIG` and runs on a desktop of its own, as the scene with the
+simulated services does.
 
 | Scene | What it shows |
 |-------|---------------|
 | `desktop` | The desktop of a new account: the background, the Trash, the taskbar with its pins |
 | `start` | Start, opened with the Super key: the pins of a new account, Boswas Docs among them |
 | `start-search` | Start's search finding Boswas Docs by a word of its keywords |
+| `start-recent-files` | Start with recently opened files under Recommended: the scene writes six files and a list of recently used files (`~/.local/share/recently-used.xbel`, as GTK writes it) into its temporary home, and removes them after the picture |
 | `docs-home`, `docs-article`, `docs-search` | Boswas Docs: the first page, a chapter with its sections, a search over the guide |
 | `terminal-panes` | Terminal: one tab split into three panes, each with its own shell |
 | `text-editor` | Text Editor with syntax highlighting on a Python file |
 | `files` | Files in the home folder |
 | `settings-home` | Settings: the Home page |
 | `settings-installed-app` | Settings opened as Start's Uninstall opens it: one application's row marked, nothing removed |
+| `settings-proxy` | Settings > Network & internet > Proxy: the person's own proxy, off as it starts |
+| `settings-updates` | Settings > Boswas Update with the card that pauses updates; nothing answers for the package system in the scene, and the page says so |
+| `settings-input-methods` | Settings > Bluetooth & devices > Keyboard at "Input methods", with the input method named as the image names it: the switch, off as shipped, the person's list and the key that switches. Where fcitx5 is not installed the page says that the device has no input method |
+| `assistant` | Boswas AI's window where no model is installed (the scene's home folder is empty): what to run in Terminal, the access off, and nothing started |
 | `notifications` | The notification centre holding three notifications, and the calendar |
+| `on-screen-keyboard`, `on-screen-keyboard-top` | A desktop of its own with the on-screen keyboard turned on as Settings does it (`[accessibility] on_screen_keyboard = true`), and a maximised Text Editor. With the taskbar at the bottom, "Hello from the screen" is typed on the keyboard with the pointer (Shift clicked once for the capital), then Shift is clicked again and waits for the next key: the window ends above the taskbar, which stands on the keyboard. With the taskbar at the top, the keyboard is at the bottom edge and `Fn`, clicked twice, shows the function keys |
+| `input-method`, `input-method-candidates` | A desktop of its own with the input method as the image starts it (`[input_method] command` of the shipped configuration), turned on the way Settings does it: the person's list in `~/.config/fcitx5/profile`, then `[input_method] enabled = true` in their own settings file and a reload. "namaste duniya" typed into Text Editor arrives as Hindi (m17n's table `itrans`) with m17n's icon for the method on the taskbar; "nam" with m17n's Vietnamese Han table shows the candidate window under the text cursor. Skipped (the output says so) where fcitx5 with m17n's tables is not installed |
+| `taskbar-top`, `taskbar-top-start`, `taskbar-top-window`, `taskbar-top-task-view`, `taskbar-top-notifications`, `taskbar-top-menu` | A desktop of its own with the taskbar at the top edge (`[taskbar] position = "top"`): the icons under it, Start opened under it, a maximised window (Files) in the room below it, Task View with its windows under the taskbar and the desktops at the bottom, the notification centre hanging under the clock, and Start's quick-link menu (Super+X) opening downwards |
 | `quick-settings` | Quick settings, on a second desktop that runs the shell's **simulated** system services (`BOSWAS_SHELL_FAKE_SERVICES`): the file's name says so, and it is not a device's state |
 
 ## What a picture taken here is evidence of

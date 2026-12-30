@@ -67,6 +67,7 @@ same while another keyboard layout is active.
 | `Super+Plus`, `Super+Minus` | Start the magnifier or enlarge; reduce |
 | `Super+Esc` | End the magnifier |
 | `Super+Ctrl+C` | Colour filter on or off, when Settings allows the shortcut |
+| `Super+Ctrl+O` | On-screen keyboard shown or hidden |
 | `Super+Ctrl+Enter` | Screen reader (Narrator) on or off; also on the lock and sign-in screens |
 
 ## In flyouts and dialogs

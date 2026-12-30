@@ -75,6 +75,8 @@ pub enum ControlEvent {
     Projection { outputs: usize, mode: String },
     /// Ctrl+Alt+Del: the security options.
     Security,
+    /// Super+Ctrl+O: the on-screen keyboard shown or hidden.
+    OnScreenKeyboard,
     /// How Switch user went (the lock screen tells a failure).
     SwitchUser { ok: bool, message: String },
     Layout { layouts: Vec<String>, active: usize },
@@ -313,6 +315,7 @@ pub fn parse_message(message: &Value) -> Vec<ControlEvent> {
             mode: data.get("mode").and_then(Value::as_str).unwrap_or("extend").chars().take(16).collect(),
         }],
         Some("security") => vec![ControlEvent::Security],
+        Some("on-screen-keyboard") => vec![ControlEvent::OnScreenKeyboard],
         Some("switch-user") => vec![ControlEvent::SwitchUser {
             ok: data.get("ok").and_then(Value::as_bool).unwrap_or(false),
             message: data.get("message").and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_control()).take(300).collect(),

@@ -14,10 +14,10 @@ import os
 
 import boswas_fluent as fluent
 from boswas_fluent import paint
-from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtCore import QEvent, QRect, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPixmap
-from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QSizePolicy, QStyle,
-                               QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QSizePolicy,
+                               QStyle, QToolButton, QVBoxLayout, QWidget)
 
 from .. import viewmodel as vm
 
@@ -113,20 +113,92 @@ def heading(text: str = "", scale: float = 1.6, parent: QWidget | None = None) -
     return label
 
 
-def title_label(text: str = "", scale: float = 1.05, parent: QWidget | None = None) -> QLabel:
-    """The title of a card or row (body-strong; from scale 1.2 the larger body-large step, semibold)."""
-    label = fluent.Label(text, "body-strong", parent, wrap=True)
-    if scale >= 1.2:
+class _LargeTitle(fluent.Label):
+    """A title in the body-large step of the type ramp, semibold: a font of this program's own, which it takes
+    again when the text size changes while the window is open."""
+
+    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(text, "body-strong", parent, wrap=True)
+        self._embolden()
+
+    def _embolden(self) -> None:
         font = fluent.font("body-large")
         font.setWeight(fluent.font("body-strong").weight())
-        label.setFont(font)
-    return label
+        fluent.set_font(self, font)
+
+    def fluent_text_size_changed(self) -> None:
+        super().fluent_text_size_changed()
+        self._embolden()
+
+
+def title_label(text: str = "", scale: float = 1.05, parent: QWidget | None = None) -> QLabel:
+    """The title of a card or row (body-strong; from scale 1.2 the larger body-large step, semibold)."""
+    if scale >= 1.2:
+        return _LargeTitle(text, parent)
+    return fluent.Label(text, "body-strong", parent, wrap=True)
 
 
 def muted_label(text: str = "", *, wrap: bool = True, selectable: bool = False,
                 parent: QWidget | None = None) -> QLabel:
     """Secondary text."""
     return fluent.Label(text, "body", parent, tone="secondary", wrap=wrap, selectable=selectable)
+
+
+class ChoiceBox(QComboBox):
+    """A combo box that is after a change of the text size what it is in a window opened at that size.
+
+    Qt measures a combo box by the choices it has when it is first shown, and again only when its font or
+    its style changes. A box that got its choices after that (the page read them) kept the width of the
+    empty one, and was after a change of the text size as wide as its longest choice, which took the room
+    of the text beside it. This one keeps to the choices it was first measured with, in the type of now.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._shown = False
+        # Per measure (sizeHint, minimumSizeHint): the choices Qt has it from (None: it measures at the next
+        # question), and the choices it had it from at first.
+        self._measured: dict[str, tuple | None] = {"hint": None, "least": None}
+        self._first: dict[str, tuple | None] = {"hint": None, "least": None}
+
+    def _choices(self) -> tuple:
+        """What Qt measures: the choices (text, and whether with an icon), and the text of the empty box."""
+        return (tuple((self.itemText(index), not self.itemIcon(index).isNull()) for index in range(self.count())),
+                self.placeholderText())
+
+    def _room(self, measured: tuple) -> int:
+        """The width Qt keeps for these choices (QComboBoxPrivate::recomputeSizeHint)."""
+        choices, placeholder = measured
+        metrics, icon = self.fontMetrics(), self.iconSize().width() + 4
+        width = max((metrics.boundingRect(text).width() + (icon if has_icon else 0) for text, has_icon in choices),
+                    default=7 * metrics.horizontalAdvance("x"))
+        return max(width, metrics.boundingRect(placeholder).width()) if placeholder else width
+
+    def _held(self, measure: str, hint: QSize) -> QSize:
+        if self._measured[measure] is None:
+            self._measured[measure] = self._choices()
+            if self._first[measure] is None and (self._shown or measure == "least"):
+                self._first[measure] = self._measured[measure]
+        first, measured = self._first[measure], self._measured[measure]
+        if first is not None and first != measured:
+            hint.setWidth(hint.width() - self._room(measured) + self._room(first))
+        return hint
+
+    def sizeHint(self) -> QSize:
+        return self._held("hint", super().sizeHint())
+
+    def minimumSizeHint(self) -> QSize:
+        return self._held("least", super().minimumSizeHint())
+
+    def showEvent(self, event) -> None:
+        if not self._shown:
+            self._shown, self._measured["hint"] = True, None        # Qt measures it when it is first shown
+        super().showEvent(event)
+
+    def changeEvent(self, event) -> None:
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._measured = {"hint": None, "least": None}          # and when its type changes
+        super().changeEvent(event)
 
 
 class StatusIcon(QLabel):
@@ -200,11 +272,15 @@ class StatusLine(QWidget):
         text.addWidget(self.detail)
         self.state_label = fluent.Label(vm.STATE_LABELS[vm.CHECKING], "body", self, tone="secondary")
         self.state_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.state_label.setMinimumWidth(QFontMetrics(self.state_label.font()).horizontalAdvance("Not available") + 8)
+        self.fluent_text_size_changed()
         layout.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(text, 1)
         layout.addWidget(self.state_label, 0, Qt.AlignmentFlag.AlignVCenter)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)          # the toolkit draws the focus ring
+
+    def fluent_text_size_changed(self) -> None:
+        """Room for the longest state in words: at first, and when the text size changes under the open window."""
+        self.state_label.setMinimumWidth(QFontMetrics(self.state_label.font()).horizontalAdvance("Not available") + 8)
 
     def set_status(self, state: str, detail: str, title: str | None = None) -> None:
         if title is not None:
@@ -303,7 +379,7 @@ class Collapsible(QWidget):
         self.toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.toggle.setIconSize(QSize(12, 12))
         self.toggle.setIcon(fluent.glyph_icon("chevron-right"))
-        self.toggle.setFont(fluent.font("body-strong"))
+        self.fluent_text_size_changed()
         self.toggle.setAccessibleName(title)
         self.toggle.setAccessibleDescription("Shows or hides this section")
         self.content = QWidget(self)
@@ -313,6 +389,10 @@ class Collapsible(QWidget):
         layout.addWidget(self.toggle, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self.content)
         self.toggle.toggled.connect(self.set_open)
+
+    def fluent_text_size_changed(self) -> None:
+        """The strong type of the title: at first, and when the text size changes while the window is open."""
+        fluent.set_font(self.toggle, fluent.font("body-strong"))
 
     def set_open(self, opened: bool) -> None:
         if self.toggle.isChecked() != opened:

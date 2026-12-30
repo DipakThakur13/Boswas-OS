@@ -29,8 +29,14 @@ localectl_argv(), hostnamectl only to set the static host name
 (hostnamectl_argv()), systemctl only for the restarts and the one query of
 SYSTEMCTL_FORMS (systemd's own services ask polkit for the changes) and to
 give the user manager the pointer size (cursor_environment_argv(), with
-dbus-update-activation-environment for D-Bus activation: XCURSOR_SIZE=N,
-nothing else).
+dbus-update-activation-environment for D-Bus activation: XCURSOR_SIZE=N)
+and the proxy the person set for their own session
+(proxy_environment_argv(): the variables of proxyconfig.VARIABLES with
+values that are a proxy, also taken away again with `systemctl --user
+unset-environment`); nothing else. gsettings only writes and resets the
+proxy keys of org.gnome.system.proxy with checked values
+(gsettings_proxy_argv(): the person's own settings, read by Firefox; never
+the keys for a proxy's user name and password).
 
 nmcli changes only what nmcli_change_argv() builds: a connection up, down,
 deleted or imported from a file the user chose, an adapter connected or
@@ -59,6 +65,13 @@ read-only questions of logind_argv(). passwd is started without
 arguments (the user's own password) on a pseudo-terminal by converse(),
 which types the answers of a conversation object and never keeps or logs
 what was typed or printed.
+
+busctl also hands the person's list of input methods to the input method
+that runs in their session (fcitx5_argv(): ``SetInputMethodGroupInfo`` on
+org.fcitx.Fcitx5 on the session bus, with a group name, a layout and input
+method names that pass the same patterns fcitx5profile.py reads them with,
+and ``--auto-start=no``, so that the call never starts fcitx5: only the
+compositor does, when the person turned it on).
 
 realm (realmd) only as ``realm list``: which work or school domain the
 device belongs to and who may sign in, read over D-Bus without privileges.
@@ -130,6 +143,7 @@ EXECUTABLES = {
     "boswas-scanner": "/usr/bin/boswas-scanner",                  # Scanner (boswas-apps)
     "opensc-tool": "/usr/bin/opensc-tool",                        # opensc: only `opensc-tool --list-readers`
     "p11-kit": "/usr/bin/p11-kit",                                # p11-kit: only `p11-kit list-modules`
+    "gsettings": "/usr/bin/gsettings",                            # libglib2.0-bin: only gsettings_proxy_argv()
 }
 ALLOWED_PATHS = frozenset(EXECUTABLES.values())
 
@@ -145,6 +159,7 @@ SYSOPS_OPERATIONS = frozenset({
     "journal-vacuum", "firmware-report", "flatpak-remote-enable", "flatpak-remote-disable",
     "realm-discover", "realm-status", "realm-join", "realm-leave", "realm-permit",
     "tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show",
+    "update-pause", "update-resume",
 })
 # The operations that read a secret from their standard input: the password of the account that joins the device
 # (realm-join), and the disk's passphrase or recovery key when the device has no stored copy of its recovery key
@@ -222,6 +237,18 @@ BLOCK_DEVICE_RE = re.compile(r"^/dev/(sd[a-z]{1,3}[0-9]{0,3}|mmcblk[0-9]{1,3}(p[
                              r"nvme[0-9]{1,3}n[0-9]{1,3}(p[0-9]{1,3})?)$")
 # The pointer size the user manager and D-Bus activation pass to what they start.
 CURSOR_SIZES = (16, 96)
+# The desktop's proxy settings (GSettings; Firefox and Thunderbird read them): the keys Settings > Network &
+# internet > Proxy writes, by the names of proxyconfig.gsettings_values(): schema, key, kind of value.
+PROXY_SCHEMA = "org.gnome.system.proxy"
+PROXY_KEYS = {
+    "mode": (PROXY_SCHEMA, "mode", "mode"),
+    "autoconfig-url": (PROXY_SCHEMA, "autoconfig-url", "url"),
+    "ignore-hosts": (PROXY_SCHEMA, "ignore-hosts", "hosts"),
+    "http.host": (PROXY_SCHEMA + ".http", "host", "host"), "http.port": (PROXY_SCHEMA + ".http", "port", "port"),
+    "https.host": (PROXY_SCHEMA + ".https", "host", "host"), "https.port": (PROXY_SCHEMA + ".https", "port", "port"),
+    "socks.host": (PROXY_SCHEMA + ".socks", "host", "host"), "socks.port": (PROXY_SCHEMA + ".socks", "port", "port"),
+}
+PROXY_MODES = ("manual", "auto")            # no proxy is the key's default: it is reset, like every key not in use
 
 # fontconfig and CUPS.
 FONT_LIST_FORMAT = "--format=%{family[0]}\\t%{style[0]}\\t%{file}\\n"
@@ -320,7 +347,8 @@ def argv(name: str, *args: str) -> list[str]:
         raise ValueError(f"{name} is started only through its builder")
     if name == "boswas-scanner" and args:
         raise ValueError("Scanner is started without arguments")
-    if name in ("hostnamectl", "fc-cache", "lp", "dpkg-query", "udisksctl", "dbus-update-activation-environment"):
+    if name in ("hostnamectl", "fc-cache", "lp", "dpkg-query", "udisksctl", "dbus-update-activation-environment",
+                "gsettings"):
         raise ValueError(f"{name} is started only through its builder")
     if name in ("timedatectl", "localectl"):
         raise ValueError(f"{name} is started only through {name}_argv()")
@@ -436,6 +464,55 @@ def logind_argv(question: str) -> list[str]:
             LOGIND_PATH, LOGIND_INTERFACE, question]
 
 
+# The input method of the session (fcitx5, started by the compositor): its controller on the session bus.
+FCITX5_SERVICE = "org.fcitx.Fcitx5"
+FCITX5_PATH = "/controller"
+FCITX5_INTERFACE = "org.fcitx.Fcitx.Controller1"
+FCITX5_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,127}$")     # an input method: m17n_hi_itrans, pinyin
+FCITX5_LAYOUT_RE = re.compile(r"^[A-Za-z0-9_()+-]{0,64}$")                # "us", "in-eng" or nothing
+FCITX5_MAX = 32
+
+
+def fcitx5_argv(group: str, layout: str, entries) -> list[str]:
+    """busctl --user --auto-start=no ... call org.fcitx.Fcitx5 /controller ... SetInputMethodGroupInfo.
+
+    Hands the running input method the person's list: ``group`` (the name of
+    the group in use), its keyboard ``layout`` and ``entries`` as (input
+    method, layout) pairs in order. fcitx5 takes the list at once and writes
+    its own profile. ``--auto-start=no``: when fcitx5 is not running the
+    call fails instead of starting it through D-Bus activation.
+    """
+    if (not isinstance(group, str) or not 0 < len(group) <= 128
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in group)):
+        raise ValueError("a group of input methods has a name of 1 to 128 characters without control characters")
+    if not isinstance(layout, str) or not FCITX5_LAYOUT_RE.fullmatch(layout):
+        raise ValueError("not a keyboard layout as the input method names them")
+    entries = list(entries)
+    if not 0 < len(entries) <= FCITX5_MAX:
+        raise ValueError(f"a list holds 1 to {FCITX5_MAX} input methods")
+    words = []
+    for entry in entries:
+        if (not isinstance(entry, (tuple, list)) or len(entry) != 2 or not isinstance(entry[0], str)
+                or not isinstance(entry[1], str) or not FCITX5_NAME_RE.fullmatch(entry[0])
+                or not FCITX5_LAYOUT_RE.fullmatch(entry[1])):
+            raise ValueError("an entry is an input method's name and a keyboard layout")
+        words += [entry[0], entry[1]]
+    return [EXECUTABLES["busctl"], "--user", "--auto-start=no", "--timeout=5", "--", "call", FCITX5_SERVICE,
+            FCITX5_PATH, FCITX5_INTERFACE, "SetInputMethodGroupInfo", "ssa(ss)", group, layout, str(len(entries)),
+            *words]
+
+
+def _fcitx5_expected(command: list[str]) -> list[str] | None:
+    """What fcitx5_argv() builds from the arguments of ``command``, None when they are not its arguments."""
+    words = command[14:]
+    if len(command) < 16 or len(words) % 2:
+        return None
+    try:
+        return fcitx5_argv(command[11], command[12], list(zip(words[0::2], words[1::2])))
+    except ValueError:
+        return None
+
+
 def valid_hostname(name: object) -> bool:
     """1-63 characters of A-Z, a-z, 0-9 and "-", not starting or ending with "-" (a static host name)."""
     return isinstance(name, str) and bool(HOSTNAME_RE.fullmatch(name))
@@ -541,6 +618,128 @@ def _cursor_size_of(command: list[str]) -> int:
     if not word.startswith("XCURSOR_SIZE=") or not word[13:].isdigit() or len(word) > 16:
         return 0
     return int(word[13:])
+
+
+def _proxy_variant(kind: str, value: object) -> str:
+    """A proxy value as GVariant text for `gsettings set` (ValueError for anything that is not one).
+
+    What passes holds no quote and no backslash (proxyconfig's hosts, networks and addresses), so quoting
+    is putting it between two single quotes.
+    """
+    from . import proxyconfig
+    if kind == "mode" and isinstance(value, str) and value in PROXY_MODES:
+        return f"'{value}'"
+    if kind == "port" and isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 65535:
+        return str(value)
+    if kind == "host" and isinstance(value, str):
+        bracketed = value.startswith("[") and value.endswith("]")
+        bare = value[1:-1] if bracketed else value
+        if bare and proxyconfig.normal_host(bare) == bare and (":" in bare) == bracketed:
+            return f"'{value}'"                         # an IPv6 address in brackets, every other host as it is
+    if kind == "url" and isinstance(value, str) and value and proxyconfig.normal_pac(value) == value:
+        return f"'{value}'"
+    if kind == "hosts" and isinstance(value, (tuple, list)) and len(value) <= proxyconfig.MAX_BYPASS and \
+            len(set(value)) == len(value) and \
+            all(isinstance(item, str) and proxyconfig.normal_bypass(item) == (item,) for item in value):
+        return "[" + ", ".join(f"'{item}'" for item in value) + "]" if value else "@as []"
+    raise ValueError(f"not a proxy {kind}: {value!r}")
+
+
+def gsettings_proxy_argv(action: str, name: str, value: object = None) -> list[str]:
+    """gsettings set SCHEMA KEY VALUE or gsettings reset SCHEMA KEY: the person's own proxy settings.
+
+    Only the keys of PROXY_KEYS (mode, autoconfig-url, ignore-hosts, and host and port of the HTTP, HTTPS and
+    SOCKS proxy), each with a value of its kind that proxyconfig accepts: a host, a port from 1 to 65535, a
+    list of hosts and networks, an http or https address without a user name or password. The keys for a
+    proxy's user name and password are not among them. No administrator rights: the person's own dconf.
+    """
+    entry = PROXY_KEYS.get(name) if isinstance(name, str) else None
+    if entry is None:
+        raise ValueError(f"{name!r} is not a proxy setting")
+    schema, key, kind = entry
+    if action == "reset" and value is None:
+        return [EXECUTABLES["gsettings"], "reset", schema, key]
+    if action == "set":
+        return [EXECUTABLES["gsettings"], "set", schema, key, _proxy_variant(kind, value)]
+    raise ValueError(f"gsettings {action!r} is not allowed")
+
+
+def _gsettings_expected(command: list[str]) -> list[str] | None:
+    """The command gsettings_proxy_argv() builds for what ``command`` asks (None when it is not one of them)."""
+    name = next((name for name, (schema, key, _kind) in PROXY_KEYS.items() if [schema, key] == command[2:4]), None)
+    if name is None or len(command) not in (4, 5):
+        return None
+    try:
+        if len(command) == 4:
+            return gsettings_proxy_argv(command[1], name) if command[1] == "reset" else None
+        kind, text = PROXY_KEYS[name][2], command[4]
+        if command[1] != "set":
+            return None
+        if kind == "port":
+            value: object = int(text) if re.fullmatch(r"[0-9]{1,5}", text) else None
+        elif kind == "hosts":
+            listed = re.fullmatch(r"\[('[^']*'(?:, '[^']*')*)\]", text)
+            value = () if text == "@as []" else tuple(item[1:-1] for item in listed.group(1).split(", ")) \
+                if listed else None
+        else:
+            value = text[1:-1] if len(text) >= 2 and text[0] == text[-1] == "'" else None
+        return gsettings_proxy_argv("set", name, value)
+    except ValueError:
+        return None
+
+
+def proxy_environment_argv(program: str, action: str, values) -> list[str]:
+    """The proxy variables for the programs the user manager and D-Bus activation start from now on:
+
+      systemctl --user set-environment NAME=VALUE...     ``values``: {name: value}
+      systemctl --user unset-environment NAME...         ``values``: names
+      dbus-update-activation-environment NAME=VALUE...   ``values``: {name: value}; "" clears a name there
+
+    Names of proxyconfig.VARIABLES only (http_proxy, https_proxy, all_proxy, no_proxy, their upper-case forms,
+    auto_proxy), each once, in that order; values that proxyconfig would write itself. D-Bus activation cannot
+    forget a variable, so a name is cleared there with an empty value; auto_proxy is never given to it (an
+    empty one means "detect the proxy" to Chromium).
+    """
+    from . import proxyconfig
+    names = list(values) if isinstance(values, (dict, list, tuple)) else []
+    if not names or len(set(names)) != len(names) or any(name not in proxyconfig.VARIABLES for name in names):
+        raise ValueError("these are not the proxy variables")
+    ordered = [name for name in proxyconfig.VARIABLES if name in names]
+    if program == "systemctl" and action == "unset" and not isinstance(values, dict):
+        return [EXECUTABLES["systemctl"], "--user", "unset-environment", *ordered]
+    if action != "set" or not isinstance(values, dict):
+        raise ValueError(f"{program} {action!r} is not a way to pass the proxy on")
+    clearing = program == "dbus-update-activation-environment"
+    if clearing and "auto_proxy" in names:
+        raise ValueError("auto_proxy is not passed to D-Bus activation")
+    for name in ordered:
+        if not (proxyconfig.valid_assignment(name, values[name]) or (clearing and values[name] == "")):
+            raise ValueError(f"{name} would not be a proxy this page writes")
+    words = [f"{name}={values[name]}" for name in ordered]
+    if program == "systemctl":
+        return [EXECUTABLES["systemctl"], "--user", "set-environment", *words]
+    if clearing:
+        return [EXECUTABLES[program], *words]
+    raise ValueError(f"{program!r} does not take the proxy variables")
+
+
+def _proxy_environment_expected(command: list[str]) -> list[str] | None:
+    """The command proxy_environment_argv() builds for what ``command`` asks (None when it is not one of them)."""
+    try:
+        if command[:3] == [EXECUTABLES["systemctl"], "--user", "unset-environment"]:
+            return proxy_environment_argv("systemctl", "unset", command[3:])
+        if command[:3] == [EXECUTABLES["systemctl"], "--user", "set-environment"]:
+            program, words = "systemctl", command[3:]
+        elif command[:1] == [EXECUTABLES["dbus-update-activation-environment"]]:
+            program, words = "dbus-update-activation-environment", command[1:]
+        else:
+            return None
+        if not all("=" in word for word in words) or len({word.partition("=")[0] for word in words}) != len(words):
+            return None
+        return proxy_environment_argv(program, "set", {word.partition("=")[0]: word.partition("=")[2]
+                                                       for word in words})
+    except ValueError:
+        return None
 
 
 def fc_cache_argv(directory: str) -> list[str]:
@@ -707,6 +906,10 @@ def _validate_sysops(operation: str, args: tuple[str, ...]) -> None:
     elif operation in ("flatpak-remote-enable", "flatpak-remote-disable"):
         if len(args) != 1 or not REMOTE_RE.fullmatch(args[0]):
             raise ValueError(f"{operation} needs one remote name")
+    elif operation == "update-pause":
+        from . import updatepause
+        if len(args) != 1 or not updatepause.valid_argument(args[0]):
+            raise ValueError("update-pause needs the day updates resume, as YYYY-MM-DD")
     elif operation.startswith("realm-"):
         _validate_realm(operation, args)
     elif operation in DISK_OPTIONS:
@@ -808,6 +1011,9 @@ def _check(command: list[str]) -> None:
     elif command[0] == EXECUTABLES["busctl"] and len(command) > 6 and command[6] == CUPS_PK_SERVICE:
         if command != _cups_admin_expected(command):
             raise ValueError("busctl only makes the printer changes of cups_admin_argv()")
+    elif command[0] == EXECUTABLES["busctl"] and (command[1:2] == ["--user"] or FCITX5_SERVICE in command):
+        if command != _fcitx5_expected(command):
+            raise ValueError("busctl only hands the input method the list of fcitx5_argv()")
     elif command[0] == EXECUTABLES["busctl"]:
         fixed = [command[0], "--system", "--json=short"]
         if (len(command) < 10 or command[:3] != fixed or not re.fullmatch(r"--timeout=[0-9]{1,3}", command[3])
@@ -852,8 +1058,15 @@ def _check(command: list[str]) -> None:
             expected = cursor_environment_argv(program, size)
         except ValueError:
             expected = None
-        if command != expected:
-            raise ValueError("only the pointer size is passed to the user manager and D-Bus activation")
+        if command != expected and command != _proxy_environment_expected(command):
+            raise ValueError("only the pointer size and the person's proxy are passed to the user manager and "
+                             "D-Bus activation")
+    elif command[0] == EXECUTABLES["systemctl"] and args[:2] == ["--user", "unset-environment"]:
+        if command != _proxy_environment_expected(command):
+            raise ValueError("only the proxy variables are taken from the user manager again")
+    elif command[0] == EXECUTABLES["gsettings"]:
+        if command != _gsettings_expected(command):
+            raise ValueError("gsettings only writes the proxy settings of gsettings_proxy_argv()")
     elif command[0] == EXECUTABLES["flatpak"] and args[:1] == ["permission-remove"]:
         if len(args) != 4 or command != permission_remove_argv(*args[1:]):
             raise ValueError("flatpak permission-remove takes a table, an object and an application")

@@ -106,6 +106,27 @@ class CatalogTest(unittest.TestCase):
                          ("Show weather on the lock screen", "lock-screen", "lock-screen"))
         self.assertIn("lock-screen", [entry.page for entry in catalog.search("forecast", catalog.entries())])
 
+    def test_the_taskbar_position_is_found(self):
+        found = catalog.search("taskbar position", catalog.entries())
+        self.assertEqual((found[0].title, found[0].page, found[0].section),
+                         ("Taskbar position", "taskbar", "taskbar-behaviours"))
+        # By what people call it: the search leads to the section that holds it, and names the setting.
+        for query in ("taskbar at the top", "move the taskbar", "taskbar location", "top of the screen"):
+            found = catalog.search(query, catalog.entries())
+            self.assertTrue(found, query)
+            self.assertEqual((found[0].page, found[0].section), ("taskbar", "taskbar-behaviours"), query)
+            self.assertIn("Taskbar position", [entry.title for entry in found], query)
+
+    def test_recent_files_in_start_are_found(self):
+        for query in ("recently opened", "recent files in start", "recent documents"):
+            found = catalog.search(query, catalog.entries())
+            self.assertTrue(found, query)
+            self.assertEqual((found[0].title, found[0].page), ("Show recently opened files in Start", "start"), query)
+        # "recent files" alone leads to both places: the switch in Start and the list's own page.
+        pages = [entry.page for entry in catalog.search("recent files", catalog.entries())]
+        self.assertIn("start", pages)
+        self.assertIn("recent-files", pages)
+
     def test_single_settings_point_at_places_that_exist(self):
         for setting in catalog.SETTINGS:
             self.assertIn(setting.page, catalog.BY_KEY, setting.title)

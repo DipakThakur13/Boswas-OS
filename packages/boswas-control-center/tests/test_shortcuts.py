@@ -69,6 +69,16 @@ class RulesTest(unittest.TestCase):
         self.assertEqual([a.id for a in sc.ACTIONS if a.reserved], ["lock", "security_options"])
         self.assertEqual(sc.resolve({}), {a.id: list(a.defaults) for a in sc.ACTIONS})
 
+    def test_the_on_screen_keyboard_has_a_shortcut_of_its_own(self):
+        action = sc.BY_ID["on_screen_keyboard"]
+        self.assertEqual((action.defaults, action.group, action.reserved), (("Super+Ctrl+O",), sc.ACCESSIBILITY, False))
+        self.assertIn("On-screen keyboard", action.label)
+        # No other action has the combination, and the keys beside it stay free for applications.
+        owners = [other.id for other in sc.ACTIONS if "Super+Ctrl+O" in other.defaults]
+        self.assertEqual(owners, ["on_screen_keyboard"])
+        for near in ("Super+O", "Ctrl+O"):
+            self.assertFalse(any(near in other.defaults for other in sc.ACTIONS), near)
+
     def test_conflicts_go_to_the_more_specific_file(self):
         everything = {a.id: list(a.defaults) for a in sc.ACTIONS}
         shipped = {a.id: 1 for a in sc.ACTIONS}

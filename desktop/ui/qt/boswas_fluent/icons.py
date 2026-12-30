@@ -22,6 +22,12 @@ the symbolic icon when no coloured icon has that name (``"go-next"`` finds
 Rendering uses QtSvg directly and does not need Qt's SVG image plugin.
 ``glyph_icon`` gives the toolkit's own drawn glyphs (chevrons, close, check,
 more) the same treatment.
+
+The icons are drawn by an icon engine written in Python (``SvgIconEngine``).
+Such an engine has to belong to Qt alone, which PySide6 6.8 does not arrange
+by itself: every QIcon on a Python engine is made with ``engine_icon``, and
+``QIconEngine.clone`` returns its clone through ``keep_for_qt`` (an
+application with an engine of its own does the same; both say why).
 """
 
 from __future__ import annotations
@@ -139,7 +145,7 @@ def _hicolor_icon(name: str) -> QIcon:
         if size == 0:
             data = _read(path)
             if data is not None:
-                return QIcon(SvgIconEngine(data, None))
+                return engine_icon(SvgIconEngine(data, None))
     result = QIcon()
     for size, path in files:
         if size:
@@ -161,8 +167,45 @@ def missing_icons() -> list[str]:
     return sorted(_missing)
 
 
+def engine_icon(engine: QIconEngine) -> QIcon:
+    """A QIcon drawn by ``engine``, an icon engine written in Python, which Qt alone owns from here on.
+
+    Use it instead of ``QIcon(engine)``. PySide6 6.8 makes the engine's Python object a child of the one
+    QIcon object it was given to, while Qt shares the engine among every copy of that icon (a button's,
+    an action's, the cache's). When the garbage collector found the two in one unreachable cycle (a
+    closed window that kept the icon in an attribute) and came to the engine first, it handed the engine
+    back to Python, which deleted it under the icon: the next paint or the icon's own end then used
+    freed memory. That was the crash of the interpreter at exit after a theme change in a window with
+    icons (seen with Clock and Weather after a change of the text size): until ``clear_cache`` ran, the
+    cache kept every icon reachable, and the collector never met one.
+
+    Here the QIcon that got the engine ends at once, by its reference count, and a copy is returned: the
+    engine's Python object is then held by the engine itself, no object the collector looks at refers
+    to it, and Qt deletes the engine with the last copy of the icon, whenever that is.
+    """
+    first = QIcon(engine)
+    return QIcon(first)
+
+
+def keep_for_qt(engine: QIconEngine) -> QIconEngine:
+    """``engine`` with a reference that is never given back: for what ``QIconEngine.clone`` returns.
+
+    Qt asks an engine for a clone when a shared icon is changed (``QIcon.addPixmap``, ``addFile``,
+    ``setIsMask``) and owns it. PySide6 6.8 has no rule that says so: the clone's Python object would
+    end on its way back to Qt and take the engine with it, and Qt would use freed memory at once. With
+    a reference of its own the Python object stays (a few hundred bytes for each icon that was changed,
+    for the life of the process) and Qt deletes the engine when it is done with it.
+    """
+    import ctypes
+    ctypes.pythonapi.Py_IncRef(ctypes.py_object(engine))
+    return engine
+
+
 class SvgIconEngine(QIconEngine):
-    """Paints one SVG, optionally recoloured to a token colour that is looked up at paint time."""
+    """Paints one SVG, optionally recoloured to a token colour that is looked up at paint time.
+
+    Make its icon with ``engine_icon``, never with ``QIcon(engine)``.
+    """
 
     def __init__(self, source: bytes, tint: str | None) -> None:
         super().__init__()
@@ -172,7 +215,7 @@ class SvgIconEngine(QIconEngine):
         self._cache: dict[tuple, QPixmap] = {}
 
     def clone(self) -> "SvgIconEngine":
-        return SvgIconEngine(self._source, self._tint)
+        return keep_for_qt(SvgIconEngine(self._source, self._tint))
 
     def _render(self, size: QSize, mode: QIcon.Mode) -> QPixmap:
         theme = _theme.current_theme()
@@ -277,7 +320,7 @@ def _lookup(name: str, color: str | None, symbolic: bool | None) -> QIcon:
         if data is None:
             continue
         tint = (color or "text") if candidate.endswith("-symbolic") else None
-        return QIcon(SvgIconEngine(data, tint))
+        return engine_icon(SvgIconEngine(data, tint))
     for candidate in names:
         own = _hicolor_icon(candidate)
         if not own.isNull():
@@ -306,7 +349,7 @@ def glyph_icon(glyph: str, color: str = "text-secondary") -> QIcon:
     if cached is None:
         # Drawn opaque and recoloured when painted, so it follows the scheme like a symbolic icon.
         svg = assets.glyph_svg(_OPAQUE, glyph, "text")
-        cached = QIcon(SvgIconEngine(svg.encode("utf-8"), color))
+        cached = engine_icon(SvgIconEngine(svg.encode("utf-8"), color))
         _icons[key] = cached
     return cached
 

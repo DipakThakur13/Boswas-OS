@@ -34,4 +34,6 @@ pub enum Action {
     Security(crate::security::Act),
     /// The display projection flyout (Super+P).
     Projection(crate::projection::Act),
+    /// A key of the on-screen keyboard (osk.rs).
+    Osk(crate::osk::Act),
 }

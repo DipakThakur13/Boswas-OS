@@ -1390,6 +1390,20 @@ def g_docs():
              S(hook, ink, 15), F(circle(176, 164, 9.5), ink)])
 
 
+def spark(cx: float, cy: float, r: float, waist: float = 0.2) -> str:
+    """Four-pointed spark: its sides curve in towards the middle."""
+    q = r * waist
+    return (f"M{pt(cx, cy - r)}Q{pt(cx + q, cy - q)} {pt(cx + r, cy)}Q{pt(cx + q, cy + q)} {pt(cx, cy + r)}"
+            f"Q{pt(cx - q, cy + q)} {pt(cx - r, cy)}Q{pt(cx - q, cy - q)} {pt(cx, cy - r)}Z")
+
+
+def g_assistant():
+    """Iris speech bubble with a white four-pointed spark and a smaller sun one beside it."""
+    b = bubble(22, 34, 212, 150)
+    return ([shadow(112, 224, 84, 8)] + obj(b, "iris", "body", 14, (22, 34, 234, 210)) +
+            [F(spark(112, 110, 56), white("iris")), F(spark(186, 78, 24), family("iris")["accent"])])
+
+
 def g_archive():
     """Cardboard box with a lighter lid and a metal zip running down its front."""
     body = rr(34, 92, 188, 132, 16)
@@ -1857,6 +1871,7 @@ APP_ICONS = [
     ("boswas-lock", "Lock Screen", g_lock, (), "iris"),
     ("boswas-scanner", "Scanner", g_scanner, (), "metal"),
     ("boswas-docs", "Boswas Docs", g_docs, (), "azure"),
+    ("boswas-assistant", "Boswas AI", g_assistant, (), "iris"),
     ("boswas-web-app", "Web App", g_web_app, (), "azure"),
 ]
 

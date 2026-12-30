@@ -40,5 +40,5 @@ currency). They apply after you sign in again. More languages for Firefox are in
 To type in another language, add a keyboard layout in [Keyboard](settings:keyboard) and switch with
 `Super+Space`.
 
-> Note: Input methods for languages such as Hindi, Chinese, Japanese or Korean are not part of Boswas OS yet.
-> See [What is not there yet](topic:not-yet).
+Languages that need more than a layout, such as Hindi typed by sound, use an input method: see
+[Typing in other languages](topic:devices#typing-in-other-languages).

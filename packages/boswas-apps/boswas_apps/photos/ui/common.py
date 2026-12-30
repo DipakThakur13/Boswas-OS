@@ -23,6 +23,9 @@ class _TintedEngine(QIconEngine):
     theme it inherits. The toolkit recolours only Prism's own symbolic
     icons, so the same is done here for the inherited ones: every pixel
     takes the token colour, the shape (alpha) stays.
+
+    An engine written in Python belongs to Qt alone: its icon is made with ``fluent.icons.engine_icon`` and
+    its clone is kept with ``keep_for_qt`` (both say why).
     """
 
     def __init__(self, base: QIcon, tint: str = "text") -> None:
@@ -31,7 +34,7 @@ class _TintedEngine(QIconEngine):
         self._tint = tint
 
     def clone(self) -> "_TintedEngine":
-        return _TintedEngine(self._base, self._tint)
+        return fluent.icons.keep_for_qt(_TintedEngine(self._base, self._tint))
 
     def _render(self, size: QSize, mode: QIcon.Mode) -> QPixmap:
         image = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
@@ -89,7 +92,7 @@ def action_icon(name: str, *fallbacks: str, color: str = "text") -> QIcon:
             symbolic = candidate if candidate.endswith("-symbolic") else f"{candidate}-symbolic"
             for theme_name in (symbolic, candidate):
                 if QIcon.hasThemeIcon(theme_name):
-                    result = QIcon(_TintedEngine(QIcon.fromTheme(theme_name), color))
+                    result = fluent.icons.engine_icon(_TintedEngine(QIcon.fromTheme(theme_name), color))
                     break
             if not result.isNull():
                 break
@@ -166,9 +169,17 @@ class ElidedLabel(QLabel):
         self.setTextFormat(Qt.TextFormat.PlainText)
         self._full = text
         self._mode = mode
+        self._style = style
         self.setFont(fluent.font(style))
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.setMinimumWidth(40)
+        self._apply()
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the label is open: its step of the type ramp at the new size, and where
+        the text is cut."""
+        fluent.set_font(self, fluent.font(self._style))
+        self.updateGeometry()
         self._apply()
 
     def full_text(self) -> str:

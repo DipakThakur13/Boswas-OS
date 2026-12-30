@@ -300,6 +300,11 @@ class ContentDialog(QWidget):
         if self._open:
             self.card.strip_top = self._strip.geometry().top() if not self._strip.isHidden() else 0
 
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the dialog is open: the card is as high as its text needs now."""
+        if self._open:
+            self._place()
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         colour, alpha = current_theme().rgba("smoke")
@@ -400,6 +405,11 @@ class Flyout(QWidget):
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
         self.closed.emit()
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the flyout is open: it is as large as its content needs now."""
+        if self.isVisible():
+            self.adjustSize()
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)

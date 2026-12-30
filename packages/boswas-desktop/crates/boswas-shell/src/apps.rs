@@ -121,7 +121,9 @@ pub fn load_apps(dirs: &[PathBuf], locale: &str) -> Vec<App> {
                 if seen.contains_key(&id) || seen.len() >= MAX_APPS {
                     continue;
                 }
-                let app = read_capped(&file_path).and_then(|text| parse_entry(&id, &text, locale));
+                let app = read_capped(&file_path)
+                    .filter(|_| !started_by_the_system(&id, program_exists))
+                    .and_then(|text| parse_entry(&id, &text, locale));
                 seen.insert(id, app);
             }
         }
@@ -129,6 +131,30 @@ pub fn load_apps(dirs: &[PathBuf], locale: &str) -> Vec<App> {
     let mut apps: Vec<App> = seen.into_values().flatten().collect();
     apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
     apps
+}
+
+/// Desktop entries of programs the system starts and sets up itself, by
+/// their ids: they are not applications to start from Start, the taskbar
+/// or a search, whatever their own entries say (those are Debian's files
+/// and stay as they are).
+///
+/// The input method (fcitx5) is started by the compositor when the person
+/// turned it on in Settings > Bluetooth & devices > Keyboard, as the one
+/// program that is handed the keys; its entry "Fcitx 5" would start a
+/// second copy that is handed nothing and takes the first one's place on
+/// the session bus. Its "Fcitx 5 Configuration" runs a script that looks
+/// for fcitx5's own configuration program, which is not on the image, and
+/// then opens a folder of settings files: it is hidden unless that program
+/// (`fcitx5-config-qt`) was installed (`exists` says whether a program
+/// is). So is the keyboard layout viewer that comes with that program,
+/// and the entry of Debian's input method chooser, which starts input
+/// methods outside the compositor.
+pub fn started_by_the_system(id: &str, exists: impl Fn(&str) -> bool) -> bool {
+    match id {
+        "org.fcitx.Fcitx5" | "fcitx5-wayland-launcher" | "im-config" => true,
+        "fcitx5-configtool" | "kbd-layout-viewer5" => !exists("/usr/bin/fcitx5-config-qt"),
+        _ => false,
+    }
 }
 
 fn read_capped(path: &Path) -> Option<String> {
@@ -666,6 +692,42 @@ mod tests {
         assert!(!dolphin.owns_window(""));
         assert!(app("foot", "Foot", &[]).owns_window("foot"));
         assert!(app("firefox-esr", "Firefox", &[]).owns_window("org.mozilla.firefox-esr"));
+    }
+
+    #[test]
+    fn the_input_methods_own_entries_are_not_in_start() {
+        // As Debian's fcitx5 ships them (NotShowIn=KDE on the second: shown
+        // on every other desktop), beside an ordinary application.
+        let root = std::env::temp_dir().join(format!("boswas-shell-fcitx-{}", std::process::id()));
+        let apps = root.join("applications");
+        std::fs::create_dir_all(&apps).unwrap();
+        let entry = |name: &str, exec: &str, extra: &str| format!("[Desktop Entry]\nName={name}\nExec={exec}\nIcon=fcitx\nType=Application\nCategories=System;Utility;\n{extra}");
+        std::fs::write(apps.join("org.fcitx.Fcitx5.desktop"), entry("Fcitx 5", "/usr/bin/fcitx5", "")).unwrap();
+        std::fs::write(apps.join("fcitx5-configtool.desktop"), entry("Fcitx 5 Configuration", "/usr/bin/fcitx5-configtool", "NotShowIn=KDE\n")).unwrap();
+        std::fs::write(apps.join("fcitx5-wayland-launcher.desktop"), entry("Fcitx 5 Wayland Launcher (Experimental)", "/usr/libexec/fcitx5-wayland-launcher --reopen", "")).unwrap();
+        std::fs::write(apps.join("im-config.desktop"), entry("Input Method", "im-config", "")).unwrap();
+        std::fs::write(apps.join("org.example.Notes.desktop"), entry("Notes", "notes", "")).unwrap();
+        let shown: Vec<String> = load_apps(&[apps], "").into_iter().map(|app| app.name).collect();
+        let _ = std::fs::remove_dir_all(&root);
+        // (The configuration program is not installed where the tests run;
+        // where it is, its entry is shown, as the last lines check.)
+        let expected: &[&str] = if Path::new("/usr/bin/fcitx5-config-qt").is_file() { &["Fcitx 5 Configuration", "Notes"] } else { &["Notes"] };
+        assert_eq!(shown, expected, "the compositor starts the input method, Settings sets it up");
+
+        let (installed, missing) = (|_: &str| true, |_: &str| false);
+        for id in ["org.fcitx.Fcitx5", "fcitx5-wayland-launcher", "im-config"] {
+            assert!(started_by_the_system(id, installed) && started_by_the_system(id, missing), "{id}: always");
+        }
+        for id in ["fcitx5-configtool", "kbd-layout-viewer5"] {
+            assert!(started_by_the_system(id, missing), "{id}: it leads to a program that is not there");
+            assert!(!started_by_the_system(id, installed), "{id}: shown once fcitx5's own configuration program is installed");
+        }
+        for id in ["org.example.Notes", "com.boswas.Files", "fcitx5", "org.fcitx.Fcitx5.extra", ""] {
+            assert!(!started_by_the_system(id, missing), "{id:?}");
+        }
+        // Only that one program is asked for.
+        assert!(!started_by_the_system("fcitx5-configtool", |program: &str| program == "/usr/bin/fcitx5-config-qt"));
+        assert!(started_by_the_system("fcitx5-configtool", |program: &str| program == "/usr/bin/fcitx5-configtool"));
     }
 
     #[test]

@@ -10,30 +10,44 @@ a wide range of real computers. Expect rough edges, and keep a backup of what ma
 
 ## The desktop
 
-- The taskbar is at the bottom edge only.
+- The taskbar can be at the bottom or at the top of the screen, not at the left or right edge, and it is at
+  the same edge on every monitor.
 - Desktop icons show on the main monitor only, and cannot be dragged into other programs.
-- Start does not list recent files and does not search inside your files; use `Ctrl+F` in Files.
+- Start lists a recent file only when the application that opened it adds it to the list applications share.
+  The Boswas applications and Files do; a program that does not, and was not started from Files, leaves no entry.
+- Start does not search inside your files or through your folders; use `Ctrl+F` in Files.
 - Notifications are not shown on the lock screen, on purpose.
 - A single window cannot be shared in a video meeting; a whole monitor can.
 - There is no "Cast to a wireless display".
 
 ## Typing and languages
 
-- There is no input method for languages such as Hindi, Chinese, Japanese or Korean, and no on-screen keyboard.
+- The input methods for Chinese, Japanese and Korean are not installed, nor are fonts for those languages;
+  they are packages to add. See [Typing in other languages](topic:devices#typing-in-other-languages).
+- An input method does not reach Start's search box, the Run dialog, the name of a desktop icon, or programs
+  made for X11 (Windows programs among them).
+- The key that switches to the input method is `Ctrl+Space` and cannot be changed in Settings.
+- The [on-screen keyboard](topic:accessibility#the-on-screen-keyboard) is not on the lock screen or the sign-in
+  screen: a real keyboard is needed to sign in and to unlock. It does not open by itself when a text field is
+  touched, and it does not move a window out from under it.
+- A touch screen works the taskbar, Start and the other parts of the desktop with one finger; there are no
+  gestures with several fingers on them.
 - The desktop's own text is in English.
 
 ## Settings
 
-- The proxy is shown but cannot be edited.
-- Updates cannot be paused, and there is no automatic sleep after a time without input.
+- A proxy you set reaches most programs only after you sign in again, and never system services or the package
+  manager; a proxy is not found by itself.
+- There is no automatic sleep after a time without input.
 - There is no "reset this device"; reinstalling starts again.
 - Settings for drawing tablets are missing.
 
 ## Applications
 
-- Document Viewer cannot write notes into a PDF.
+- Document Viewer writes highlights and notes into a PDF and nothing else: no drawing on a page, no
+  underlining, no filling in of forms. What is filled into a form is not shown either.
 - Calendar does not synchronise with a server; Thunderbird does.
-- Boswas AI works in Terminal and has no window of its own.
+- Boswas AI does not keep its conversations: one is gone when its window closes.
 - The desktop applications of Microsoft 365, Outlook, Teams and Acrobat are not available; LibreOffice,
   Thunderbird and web apps stand in.
 - Google Play is not available for Android apps.

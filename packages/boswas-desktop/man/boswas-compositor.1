@@ -49,7 +49,10 @@ Read only this configuration file instead of the layers below.
 Do not start the shell.
 .TP
 .B \-\-test\-input
-Accept input-injection commands on trusted control connections. For tests.
+Accept input-injection commands on trusted control connections
+(\fBpointer\fR, \fBbutton\fR, \fBkey\fR, \fBscroll\fR and \fBtouch\fR:
+a finger by "id", with "phase" "down", "motion" or "up" at "x" and "y";
+"connect" only gives the seat a touch screen). For tests.
 .TP
 .B \-\-print\-env
 Print \fBWAYLAND_DISPLAY\fR and \fBBOSWAS_COMPOSITOR_SOCKET\fR on standard
@@ -314,6 +317,10 @@ T}
 Super+Ctrl+C|T{
 colour filter on or off (when \fB[color_filter] shortcut\fR is true)
 T}
+Super+Ctrl+O|T{
+the shell's on-screen keyboard shown or hidden (not while the session is
+locked)
+T}
 Super+Ctrl+Enter|T{
 screen reader on or off (when \fB[screen_reader] shortcut\fR is true; also
 while the session is locked, on the login screen and while a program has
@@ -355,7 +362,14 @@ Enter or Esc; a window being moved also follows the pointer until a click.
 .SH POINTER, TOUCH AND GESTURES
 Drag a title bar to move a window; drag it to a screen edge to snap it (top:
 maximize; sides: halves; the outer quarter of a side: that corner), with a
-preview of the result. Double-click a title bar to maximize; right-click it
+preview of the result. Maximized and snapped windows take what panels
+leave free: the room the taskbar reserves, at the bottom or at the top, is
+not theirs. With a taskbar at the top, the taskbar's strip is the top edge:
+a window dragged onto it or up to it is maximized, and a window whose title
+bar would lie in the strip (dropped there, moved there with the arrow keys,
+restored to where it was, or there when the taskbar moved) comes down to
+the taskbar's lower edge, so that its title bar stays in reach.
+Double-click a title bar to maximize; right-click it
 for the window menu, which also sends the window to another monitor or
 desktop. Drag the border or a corner to resize. Super+left drag
 moves and Super+right drag resizes from anywhere on a window.
@@ -363,7 +377,8 @@ moves and Super+right drag resizes from anywhere on a window.
 Resting the pointer on the maximize button opens the snap layouts: two
 halves, a half beside two quarters, and four quarters. Clicking a zone puts
 the window there. Dragging a window to the middle of a screen's top edge
-opens the same layouts at the top of the screen; dropping the window on a
+opens the same layouts at the top of the screen (under a taskbar that is
+there); dropping the window on a
 zone puts it there. \fB[multitasking]\fR turns each of these off.
 .PP
 On a touch screen a finger does what the pointer does on title bars,
@@ -460,8 +475,11 @@ network.
 \fBcommand\fR: the shell program.
 .TP
 .B [input_method]
-\fBcommand\fR: the input method program, for example ["fcitx5"]; empty for
-none.
+\fBenabled\fR (default: false): the person turned the input method on
+(Settings > Bluetooth & devices > Keyboard > Input methods); a user's file
+may set it. \fBcommand\fR: the input method program with its arguments;
+empty for none. The shipped defaults name \fB/usr/bin/fcitx5\fR. See INPUT
+METHOD.
 .PP
 .RS
 The three \fBcommand\fR keys are read from the first two files only: a
@@ -510,7 +528,9 @@ be changed), \fBscreen_reader\fR, \fBcapture_screen\fR, \fBcapture_region\fR,
 \fBfocus_taskbar\fR, \fBfocus_tray\fR, \fBclipboard\fR, \fBemoji\fR,
 \fBnext_layout\fR, \fBproject\fR, \fBfiles\fR, \fBsettings\fR,
 \fBaccessibility_settings\fR, \fBterminal\fR, \fBtask_manager\fR,
-\fBzoom_in\fR, \fBzoom_out\fR, \fBzoom_off\fR and \fBcolor_filter\fR. A
+\fBzoom_in\fR, \fBzoom_out\fR, \fBzoom_off\fR, \fBcolor_filter\fR and
+\fBon_screen_keyboard\fR (Super+Ctrl+O: the shell shows or hides its
+on-screen keyboard). A
 combination needs Super, Ctrl or Alt, except function keys, Print, Pause and
 Scroll Lock; Super+1 to 9 (with or without Shift), Alt+Tab, Alt+Shift+Tab
 and Ctrl+Alt+F1 to F12 cannot be taken. When two actions name one
@@ -551,7 +571,11 @@ of thin lines that widen under the pointer) and \fBcontrast_theme\fR
 "starlight"; its colours replace the scheme in the shell, the compositor's
 own surfaces and the Qt applications, every text has at least 7:1 against
 what it is drawn on, outlines and focus marks are drawn in the text colour,
-and glass is off as with a high-contrast preset).
+and glass is off as with a high-contrast preset) and
+\fBon_screen_keyboard\fR (default false: the shell shows its on-screen
+keyboard from sign-in on, and when the setting changes; see
+.B ON-SCREEN KEYBOARD
+below).
 .TP
 .B [screen_reader]
 \fBenabled\fR (the screen reader starts when the session starts; default
@@ -597,9 +621,16 @@ show the picture without magnification.
 .TP
 .B [taskbar]
 Read by the shell: \fBalignment\fR ("center", the default, or "left"),
+\fBposition\fR ("bottom", the default, or "top": the edge of the screen
+the taskbar is at; what opens from it opens away from it, see
+.BR boswas-shell (1);
+the compositor also reads it, for where a minimized window flies to; any
+other value is the bottom, with a warning),
 \fBauto_hide\fR (the taskbar reserves no room and stays out of sight but for
-a sliver at the bottom edge, where the pointer brings it back),
-\fBtask_view\fR (the Task View button; default true), \fBclock_seconds\fR,
+a sliver at its edge of the screen, where the pointer brings it back),
+\fBtask_view\fR (the Task View button; default true),
+\fBkeyboard_button\fR (a button beside the notification area that shows
+and hides the on-screen keyboard; default false), \fBclock_seconds\fR,
 \fBbadges\fR (a taskbar button shows how many notifications of its
 application the notification centre holds; default true) and
 \fBwidgets\fR (the widgets button at the left end, or beside the tray when
@@ -621,10 +652,15 @@ snap to the grid; default true). The desktop's View menu changes the last
 three and \fBicons\fR in the user's file.
 .TP
 .B [start]
-Read by the shell: \fBlayout\fR ("default": three rows of pinned
-applications and three of recommendations; "more_pins": four and one;
-"more_recommendations": two and four), \fBrecently_added\fR and
-\fBmost_used\fR (what "Recommended" shows; both default true), and
+Read by the shell: \fBlayout\fR ("default": two rows of pinned
+applications and two of recommendations; "more_pins": three and one;
+"more_recommendations": one and three), \fBrecently_added\fR,
+\fBmost_used\fR and \fBrecent_files\fR (what "Recommended" shows: new
+applications, the applications used most, and the files opened most
+recently, from the list applications share,
+\fI~/.local/share/recently\-used.xbel\fR; all three default true; with
+\fBrecent_files\fR false the shell does not read that list, and with all
+three false the section is gone), and
 \fBfolders\fR (buttons next to the power button, from "settings", "files",
 "documents", "downloads", "music", "pictures" and "videos"; default
 ["settings", "files"]).
@@ -665,6 +701,92 @@ Read from the first two files only; ignored in a user's file.
 \fBlock_idle_max_seconds\fR: the longest lock timeout a user may choose (0:
 no limit). \fBprivileged_protocols\fR: "shell" (default) or "all" (see
 SECURITY).
+.SH INPUT METHOD
+An input method turns key strokes into the text of languages a keyboard
+layout alone cannot type: Hindi and the other Indian languages by sound,
+Chinese, Japanese, Korean and others. The compositor starts the program
+\fB[input_method] command\fR names (on Boswas OS
+.BR fcitx5 (1)
+with m17n's tables) when \fB[input_method] enabled\fR is true, and stops it
+when it is false; \fBreload\-config\fR does both in the running session.
+It is off as shipped: an input method reads what is typed, so it runs only
+for a person who asked for it. Programs reach it through the text-input
+protocol (\fBzwp_text_input_v3\fR), which every client is offered.
+.PP
+Only the process the compositor started is offered the input-method
+protocol. A copy somebody starts from a terminal, a desktop entry or D-Bus
+activation is an ordinary program and is handed no key; the shipped command
+has \fB\-r\fR, so the compositor's own takes such a copy's place on the
+session bus. The input method gets no control connection, and
+\fI/usr/libexec/boswas/input\-method\fR first on its \fBPATH\fR: the
+\fBfcitx5\-config\-qt\fR there is what "Configure" in fcitx5's menu on the
+taskbar finds, and it opens Settings at the input methods. The shipped
+command turns off what fcitx5 does not need here: its own clipboard
+history, its connection to the X server (so X11 applications do not get
+the input method), the D-Bus interfaces of other input methods and its
+on-screen keyboard.
+.PP
+What it is never given:
+.IP \(bu 2
+On the login screen no input method is started.
+.IP \(bu 2
+While the session is locked it is handed no key and cannot type: its hold
+on the keyboard ends when the session locks, one it takes while locked ends
+before the next key, and what it sends through its virtual keyboard is
+dropped.
+.IP \(bu 2
+A password field does not turn it on. A text field counts as one when its
+program says that the text is hidden or that the field is for a password
+or a PIN (the content type of the text-input protocol: Qt's and GTK's
+password fields, Firefox's and Chromium's say so). For such a field the
+program's request for the input method is not passed on: the input method
+is told nothing about it and the keys go to the program as without an input
+method. A program that hides what is typed without saying so (a terminal
+asking for a password) is a text field like any other.
+.IP \(bu 2
+It holds the keyboard only while a text field of the window that has the
+keyboard is turned on for it. In any other window, and on the desktop, the
+keys go where they go without an input method.
+.PP
+An input method that ends by itself is started again at once; when it ends
+again right after it started, after a pause; after three such ends in a
+row it is not started again until it is turned off and on, or the next
+sign-in. A program that is not installed is said once in the log and not
+tried again. The \fBinput\-method\fR command of the control socket says
+whether there is a program, whether it is turned on, whether it runs and,
+if not, why.
+.PP
+The candidate window of an input method (its popup surface) is placed
+under the text cursor, above it where there is no room below, and moved
+left where it would leave the screen; it stays clear of the taskbar.
+.SH ON-SCREEN KEYBOARD
+The on-screen keyboard is the shell's (see
+.BR boswas-shell (1)):
+a surface at the bottom of the screen that never has the keyboard focus.
+The compositor's part is how its keys arrive. The shell types through a
+virtual keyboard (\fBzwp_virtual_keyboard_v1\fR), which is offered to the
+programs the compositor starts itself and to no other.
+.IP \(bu 2
+A key the shell sends is a key of the session's keyboard, read with the
+session's keymap: the screen reader, the shortcuts (Super alone opens
+Start, Alt+Tab switches windows), the input method while it holds the
+keyboard, then the window that has the keyboard, with the session's repeat
+delay and rate. The modifiers are keys the on-screen keyboard holds down;
+what it says about modifiers itself is ignored. Sticky keys and filter
+keys are for fingers on a real keyboard and do not act on it.
+.IP \(bu 2
+The virtual keyboard of any other program (the input method's) keeps what
+the protocol gives it: its keys go to the window that has the keyboard, with
+its own keymap, and run no shortcut.
+.IP \(bu 2
+While the session is locked nothing a virtual keyboard sends arrives
+anywhere, the shell's included; what the on-screen keyboard held down is
+let go as the lock begins. A key it holds is also let go when its virtual
+keyboard goes (the shell ended).
+.PP
+\fB[accessibility] on_screen_keyboard\fR, \fB[taskbar] keyboard_button\fR
+and \fB[shortcuts] on_screen_keyboard\fR are passed on to the shell, which
+shows and hides the keyboard; the compositor draws nothing of it.
 .SH X11 APPLICATIONS
 With \fB[xwayland] enabled\fR the compositor of a desktop session starts
 .BR Xwayland (1)
@@ -738,6 +860,10 @@ on) and
 it again with its preferences window open, \fB\-\-setup\fR added to its command;
 the answer says whether it runs, whether the shortcut is on and whether the
 program is installed),
+\fBinput\-method\fR (asks only: "available": the system files name an input
+method program and it is installed, and this is not the login screen;
+"enabled": the person turned it on; "running"; "problem": why it does not
+run though turned on),
 \fBshortcuts\fR (every action of \fB[shortcuts]\fR with the combinations in
 use, its defaults and whether it can be changed) and
 \fBcapture\-keys\fR (Settings' shortcut editor: the next key combination is

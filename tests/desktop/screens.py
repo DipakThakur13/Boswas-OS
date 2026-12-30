@@ -2,7 +2,8 @@
 """Pictures of the real desktop without a display: the compositor and the shell of this checkout on the
 headless back end, the applications of this checkout in it, driven by injected keys.
 
-    tests/desktop/screens.py OUTPUT_DIR [--size 1600x1000] [--scheme dark|light] [--scenes NAME,...] [--list]
+    tests/desktop/screens.py OUTPUT_DIR [--size 1600x1000] [--scheme dark|light] [--scenes NAME,...]
+                             [--config FILE] [--list]
 
 What runs is the real thing: `boswas-compositor --backend headless` (drawing with pixman, as in a virtual
 machine), `boswas-shell` started by it, a session bus of its own, and the Boswas applications from the source
@@ -16,11 +17,16 @@ Run it as an ordinary user: the applications refuse to run as root. It needs the
 `packages/boswas-desktop` (`cargo build --locked -p boswas-compositor -p boswas-shell`), `dbus-daemon`, PySide6
 and the fonts of the image. Everything it writes is under a temporary folder (in /dev/shm where that is a
 tmpfs) and OUTPUT_DIR. `tests/desktop/README.md` says what each scene shows.
+
+`--config FILE` adds the tables of a TOML file to the compositor's configuration of every scene (for example
+`[taskbar]` with `auto_hide = true`); a scene that needs settings of its own names them in `SCENE_CONFIG` and
+gets a desktop of its own.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -29,6 +35,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -61,9 +69,11 @@ SCHEME = '[appearance]\nscheme = "{scheme}"\n'
 class Desk:
     """One headless desktop: a session bus, the compositor, its shell, and the programs started in it."""
 
-    def __init__(self, root: Path, size: str, scheme: str, *, fake_services: bool = False) -> None:
+    def __init__(self, root: Path, size: str, scheme: str, *, fake_services: bool = False, config: str = "") -> None:
         self.root, self.size, self.scheme, self.fake = root, size, scheme, fake_services
+        self.config = config                         # more tables for the compositor's configuration (TOML)
         self.width, self.height = agentdesk.parse_size(size)
+        self.forget: list[Path] = []                 # what a scene put into the home and the next must not see
         self.processes: list[subprocess.Popen] = []
         self.state: dict = {}
         self.env: dict[str, str] = {}
@@ -83,7 +93,8 @@ class Desk:
             binaries[program] = str(found[0])
         self._entries_and_wrappers()
         (root / "home/.config/boswas/appearance.toml").write_text(SCHEME.format(scheme=self.scheme))
-        (root / "compositor.toml").write_text(CONFIG.format(shell=binaries["boswas-shell"], scheme=self.scheme))
+        (root / "compositor.toml").write_text(CONFIG.format(shell=binaries["boswas-shell"], scheme=self.scheme)
+                                              + self.config)
         bus_config = root / "bus.conf"
         bus_config.write_text(f"""<busconfig><type>session</type><listen>unix:path={root}/run/bus</listen>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/>
@@ -241,6 +252,43 @@ def scene_start_search(desk: Desk) -> None:
     desk.type("help", wait=1.5)
 
 
+def scene_start_recent_files(desk: Desk) -> None:
+    """Start with recently opened files under Recommended, from the list applications share."""
+    home = Path(desk.env["HOME"])
+    now = datetime.now(timezone.utc)
+    files = (("Documents/Reports/Annual report 2026.pdf", timedelta(minutes=4)),
+             ("Pictures/Holiday in Goa.jpg", timedelta(hours=2)),
+             ("Documents/Budget 2027.ods", timedelta(hours=26)),
+             ("Downloads/boswas-os-3.0-release-notes.txt", timedelta(days=3)),
+             ("Music/Morning raga.flac", timedelta(days=5)),
+             ("Documents/Minutes of the planning meeting of the whole department in December.odt",
+              timedelta(days=40)))
+    entries = []
+    for name, ago in files:
+        path = home / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"sample\n")
+        when = (now - ago).strftime("%Y-%m-%dT%H:%M:%SZ")
+        href = "file://" + "".join(c if c.isalnum() or c in "/-._~" else "".join(f"%{b:02X}" for b in c.encode())
+                                   for c in str(path))
+        entries.append(f'  <bookmark href="{href}" added="{when}" modified="{when}" visited="{when}">\n    <info>\n'
+                       '      <metadata owner="http://freedesktop.org">\n        <bookmark:applications>\n'
+                       f'          <bookmark:application name="screens.py" exec="&apos;true %u&apos;" '
+                       f'modified="{when}" count="1"/>\n        </bookmark:applications>\n'
+                       '      </metadata>\n    </info>\n  </bookmark>\n')
+        desk.forget.append(path)
+    listing = home / ".local/share/recently-used.xbel"
+    listing.parent.mkdir(parents=True, exist_ok=True)
+    listing.write_text('<?xml version="1.0" encoding="UTF-8"?>\n<xbel version="1.0"\n'
+                       '      xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks"\n'
+                       '      xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info"\n>\n'
+                       + "".join(entries) + "</xbel>\n", encoding="utf-8")
+    listing.chmod(0o600)
+    desk.forget.append(listing)
+    time.sleep(1.0)                                 # the shell sees the list change and reads it
+    desk.tap("super", wait=1.8)
+
+
 def scene_docs_home(desk: Desk) -> None:
     """Boswas Docs: the first page, every chapter by group."""
     desk.run("boswas-docs", wait=6)
@@ -298,6 +346,29 @@ def scene_settings_installed_app(desk: Desk) -> None:
     desk.run("boswas-control-center", "--page", "installed-apps", "--app", "com.boswas.Docs", wait=9)
 
 
+def scene_settings_proxy(desk: Desk) -> None:
+    """Settings > Network & internet > Proxy (ADR-0103): the person's own proxy, off as it starts."""
+    desk.run("boswas-control-center", "--page", "proxy", wait=9)
+
+
+def scene_settings_updates(desk: Desk) -> None:
+    """Settings > Boswas Update (ADR-0103): the card that pauses updates. No package system answers in the
+    scene's home, so the page says what it could not read."""
+    desk.run("boswas-control-center", "--page", "updates", wait=9)
+
+
+def scene_settings_input_methods(desk: Desk) -> None:
+    """Settings > Bluetooth & devices > Keyboard at "Input methods" (ADR-0103), with the input method named
+    as the image names it: the switch, off as shipped, the person's list and the key that switches. Where
+    fcitx5 is not installed the page says that the device has no input method."""
+    desk.run("boswas-control-center", "--page", "keyboard", "--section", "input-methods", wait=9)
+
+
+def scene_assistant(desk: Desk) -> None:
+    """Boswas AI's window on a computer where no model is installed: what to run, and nothing started."""
+    desk.run("boswas-assistant", wait=7)
+
+
 def scene_notifications(desk: Desk) -> None:
     """The notification centre holding three notifications."""
     code = ("import boswas_fluent as fluent; from PySide6.QtCore import QCoreApplication; a = QCoreApplication([]);"
@@ -315,14 +386,229 @@ def scene_quick_settings(desk: Desk) -> None:
     desk.keys("super+a", wait=1.8)
 
 
+class Skip(Exception):
+    """A scene cannot be shown here (a program it is about is not installed); the reason is the message."""
+
+
+FCITX5 = "/usr/bin/fcitx5"
+FCITX5_PROFILE = """[Groups/0]
+# Group Name
+Name=Default
+# Layout
+Default Layout=us
+# Default Input Method
+DefaultIM={method}
+
+[Groups/0/Items/0]
+# Name
+Name=keyboard-us
+# Layout
+Layout=
+
+[Groups/0/Items/1]
+# Name
+Name={method}
+# Layout
+Layout=
+
+[GroupOrder]
+0=Default
+
+"""
+
+
+def input_method(desk: Desk, method: str, table: str) -> None:
+    """Turn the input method on as Settings does (the person's list in fcitx5's file, then the switch in their
+    own settings file and a reload), with ``method`` as the one in use from the first key."""
+    if not os.access(FCITX5, os.X_OK) or not Path("/usr/share/m17n", table).is_file():
+        raise Skip("fcitx5 with m17n's tables is not installed here")
+    home = Path(desk.env["HOME"])
+    settings = home / ".config/fcitx5"
+    settings.mkdir(parents=True, exist_ok=True)
+    own = home / ".config/boswas/compositor.toml"
+
+    def switch(enabled: str) -> None:
+        own.write_text(f'[input_method]\nenabled = {enabled}\n[keyboard]\nlayout = "us"\n', encoding="utf-8")
+        agentdesk.send(desk.state, {"cmd": "reload-config"})
+        time.sleep(2.0)
+    # Off first: fcitx5 writes its own list when it ends, and reads the file only when it starts.
+    switch("false")
+    (settings / "profile").write_text(FCITX5_PROFILE.format(method=method), encoding="utf-8")
+    (settings / "config").write_text("[Behavior]\nActiveByDefault=True\n", encoding="utf-8")
+    # Boswas' defaults for fcitx5's own surfaces, which the package installs in /etc/xdg/fcitx5/conf: here as
+    # the person's files, where fcitx5 reads them the same way.
+    (settings / "conf").mkdir(exist_ok=True)
+    for name in ("classicui.conf", "keyboard.conf"):
+        shutil.copy(REPO / "packages/boswas-desktop/session/input-method" / name, settings / "conf" / name)
+    switch("true")
+    # What Text Editor keeps of a window that was closed with text in it is not for the next scene.
+    desk.forget += [own, settings / "profile", settings / "config",
+                    home / ".local/state/com.boswas.TextEditor/session.json"]
+    state = agentdesk.send(desk.state, {"cmd": "input-method"})
+    if not state.get("running"):
+        raise agentdesk.DesktopError(f"the input method does not run: {state}")
+    time.sleep(1.5)
+
+
+def scene_input_method(desk: Desk) -> None:
+    """The input method (fcitx5 with m17n's Hindi table "itrans"): "namaste duniya" typed into Text Editor
+    arrives as Hindi, and the taskbar shows the method in use. Only where fcitx5 is installed."""
+    input_method(desk, "m17n_hi_itrans", "hi-itrans.mim")
+    desk.run("boswas-text-editor", wait=6)
+    desk.type("namaste duniya ", wait=1.5)
+
+
+def scene_input_method_candidates(desk: Desk) -> None:
+    """The input method's candidate window (m17n's Vietnamese Han table): the choices for "nam" under the
+    text cursor of Text Editor. Only where fcitx5 is installed."""
+    input_method(desk, "m17n_vi_han", "vi-han.mim")
+    desk.run("boswas-text-editor", wait=6)
+    desk.type("nam", wait=1.5)
+
+
+def keyboard_key(desk: Desk, row: int, units: float, width: float = 1.0) -> tuple[float, float]:
+    """The middle of a key of the on-screen keyboard: in ``row`` (0 at the top), ``units`` letter keys from the
+    left end of its row, ``width`` letter keys wide (the rows of crates/boswas-shell/src/osk.rs: 15.5 letter
+    keys wide, five rows, 8 pixels around them and 6 between them, at most 1440 pixels wide)."""
+    output = agentdesk.send(desk.state, {"cmd": "outputs"})[0]
+    usable = output["usable"]
+    # The keyboard begins under what is left to the windows, and under a taskbar that stands on it.
+    top = usable["y"] + usable["height"] + (48 if usable["y"] == 0 else 0)
+    height = desk.height - top
+    if height < 100:
+        raise agentdesk.DesktopError(f"the on-screen keyboard is not there: {usable}")
+    board = min(desk.width, 1440)
+    unit = (board - 16 + 6) / 15.5
+    row_height = (height - 16 + 6) / 5
+    return ((desk.width - board) // 2 + 8 + (units + width / 2) * unit - 3, top + 8 + (row + 0.5) * row_height - 3)
+
+
+def keyboard_type(desk: Desk, text: str) -> None:
+    """Type on the on-screen keyboard with the pointer: letters of the American layout and spaces, a capital
+    with its Shift key first (one click holds it for the next key)."""
+    rows = ("qwertyuiop", "asdfghjkl", "zxcvbnm")
+    starts = (1.5, 1.75, 2.5)
+    for letter in text:
+        if letter == " ":
+            desk.click(*keyboard_key(desk, 4, 3.75, 6.5), wait=0.25)
+            continue
+        if letter.isupper():
+            desk.click(*keyboard_key(desk, 3, 0, 1.5), wait=0.25)
+        row = next(index for index, keys in enumerate(rows) if letter.lower() in keys)
+        desk.click(*keyboard_key(desk, row + 1, starts[row] + rows[row].index(letter.lower())), wait=0.25)
+
+
+def scene_on_screen_keyboard(desk: Desk) -> None:
+    """The on-screen keyboard (Accessibility > Keyboard) with a maximised Text Editor: the window ends above
+    the taskbar, which stands on the keyboard. "Hello from the screen" is typed on it with the pointer, then
+    Shift is clicked once: it waits for the next key, and the keys show their capitals."""
+    desk.run("boswas-text-editor", wait=6)
+    desk.keys("super+up", wait=1.5)
+    keyboard_type(desk, "Hello from the screen")
+    desk.click(*keyboard_key(desk, 3, 0, 1.5), wait=0.6)
+    desk.forget.append(Path(desk.env["HOME"]) / ".local/state/com.boswas.TextEditor/session.json")
+
+
+def scene_on_screen_keyboard_top(desk: Desk) -> None:
+    """The on-screen keyboard with the taskbar at the top: the keyboard is at the bottom edge, a maximised
+    Text Editor between the two, and the second view (Fn) shows the function keys."""
+    desk.run("boswas-text-editor", wait=6)
+    desk.keys("super+up", wait=1.5)
+    keyboard_type(desk, "Function keys")
+    desk.click(*keyboard_key(desk, 2, 0, 1.75), wait=0.3)
+    desk.click(*keyboard_key(desk, 2, 0, 1.75), wait=0.6)
+    desk.forget.append(Path(desk.env["HOME"]) / ".local/state/com.boswas.TextEditor/session.json")
+
+
+def scene_taskbar_top(desk: Desk) -> None:
+    """The desktop with the taskbar at the top edge: the icons begin under it."""
+
+
+def scene_taskbar_top_start(desk: Desk) -> None:
+    """The taskbar at the top: Start opens under it."""
+    desk.tap("super", wait=1.8)
+
+
+def scene_taskbar_top_window(desk: Desk) -> None:
+    """The taskbar at the top: a maximised window (Files) takes what is under it."""
+    desk.run("boswas-files", wait=6)
+    desk.keys("super+up", wait=1.5)
+
+
+def scene_taskbar_top_task_view(desk: Desk) -> None:
+    """The taskbar at the top: Task View (Super+Tab) lays the windows out under it, the desktops at the bottom."""
+    desk.run("boswas-files", wait=6)
+    desk.keys("super+tab", wait=2)
+
+
+def scene_taskbar_top_notifications(desk: Desk) -> None:
+    """The taskbar at the top: the notification centre and the calendar hang under the clock."""
+    scene_notifications(desk)
+
+
+def scene_taskbar_top_menu(desk: Desk) -> None:
+    """The taskbar at the top: Start's quick-link menu (Super+X) opens downwards."""
+    desk.keys("super+x", wait=1.5)
+
+
 SCENES = {
     "desktop": scene_desktop, "start": scene_start, "start-search": scene_start_search,
+    "start-recent-files": scene_start_recent_files,
     "docs-home": scene_docs_home, "docs-article": scene_docs_article, "docs-search": scene_docs_search,
     "terminal-panes": scene_terminal_panes, "text-editor": scene_text_editor, "files": scene_files,
     "settings-home": scene_settings_home, "settings-installed-app": scene_settings_installed_app,
+    "settings-proxy": scene_settings_proxy, "settings-updates": scene_settings_updates,
+    "settings-input-methods": scene_settings_input_methods,
+    "assistant": scene_assistant,
     "notifications": scene_notifications, "quick-settings": scene_quick_settings,
+    "taskbar-top": scene_taskbar_top, "taskbar-top-start": scene_taskbar_top_start,
+    "taskbar-top-window": scene_taskbar_top_window, "taskbar-top-task-view": scene_taskbar_top_task_view,
+    "taskbar-top-notifications": scene_taskbar_top_notifications, "taskbar-top-menu": scene_taskbar_top_menu,
+    "input-method": scene_input_method, "input-method-candidates": scene_input_method_candidates,
+    "on-screen-keyboard": scene_on_screen_keyboard, "on-screen-keyboard-top": scene_on_screen_keyboard_top,
 }
 FAKE_SERVICES = ("quick-settings",)                 # scenes that only make sense with the simulated services
+# Scenes with settings of their own (TOML, tables the compositor's configuration gets): each kind of desktop is
+# started once for the scenes that share it.
+TASKBAR_TOP = '[taskbar]\nposition = "top"\n'
+SCENE_CONFIG: dict[str, str] = {name: TASKBAR_TOP for name in (
+    "taskbar-top", "taskbar-top-start", "taskbar-top-window", "taskbar-top-task-view", "taskbar-top-notifications",
+    "taskbar-top-menu")}
+# The input method as the image starts it (the command of packages/boswas-desktop/config/compositor.toml), not
+# turned on: the scene turns it on as a person does (the scene of Settings leaves it off).
+INPUT_METHOD = tomllib.loads((REPO / "packages/boswas-desktop/config/compositor.toml").read_text(encoding="utf-8"))
+SCENE_CONFIG.update({name: "[input_method]\ncommand = " + json.dumps(INPUT_METHOD["input_method"]["command"]) + "\n"
+                     for name in ("input-method", "input-method-candidates", "settings-input-methods")})
+# The on-screen keyboard as someone has it who turned it on in Settings: there from sign-in on.
+ON_SCREEN_KEYBOARD = "[accessibility]\non_screen_keyboard = true\n"
+SCENE_CONFIG["on-screen-keyboard"] = ON_SCREEN_KEYBOARD
+SCENE_CONFIG["on-screen-keyboard-top"] = ON_SCREEN_KEYBOARD + TASKBAR_TOP
+OWN_TABLES = ("policy", "lock", "shell", "xwayland", "keyboard", "appearance")     # what CONFIG sets itself
+
+
+def merged_config(*texts: str) -> str:
+    """The tables of several TOML texts as one text to put after CONFIG; a later text's keys win."""
+    tables: dict[str, dict] = {}
+    for text in texts:
+        for table, keys in tomllib.loads(text).items():
+            if table in OWN_TABLES or not isinstance(keys, dict):
+                raise SystemExit(f"screens.py: [{table}] cannot be set here: screens.py writes it itself, "
+                                 "or it is not a table")
+            tables.setdefault(table, {}).update(keys)
+
+    def value(item) -> str:
+        if isinstance(item, bool):
+            return "true" if item else "false"
+        if isinstance(item, (int, float)):
+            return repr(item)
+        if isinstance(item, str):
+            return json.dumps(item)                 # a JSON string is a TOML basic string
+        if isinstance(item, list):
+            return "[" + ", ".join(value(part) for part in item) + "]"
+        raise SystemExit(f"screens.py: a value of this kind cannot be passed on: {item!r}")
+
+    return "".join(f"[{table}]\n" + "".join(f"{key} = {value(item)}\n" for key, item in keys.items())
+                   for table, keys in tables.items())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -331,11 +617,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--size", default="1600x1000")
     parser.add_argument("--scheme", choices=("dark", "light"), default="dark")
     parser.add_argument("--scenes", default="", help="names separated by commas (default: all)")
+    parser.add_argument("--config", default="", metavar="FILE",
+                        help="a TOML file whose tables are added to the compositor's configuration")
     parser.add_argument("--list", action="store_true", help="print the scenes and exit")
     args = parser.parse_args(argv)
     if args.list:
         for name, scene in SCENES.items():
-            print(f"{name:<24}{scene.__doc__}")
+            print(f"{name:<28}{scene.__doc__}")
         return 0
     if not args.output:
         parser.error("name the folder for the pictures")
@@ -349,13 +637,19 @@ def main(argv: list[str] | None = None) -> int:
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     base = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else None
+    try:
+        extra = Path(args.config).read_text(encoding="utf-8") if args.config else ""
+        merged_config(extra)
+    except (OSError, ValueError) as exc:
+        parser.error(f"--config: {exc}")
+    # One desktop for each kind the chosen scenes need: the plain one first, in the order asked for.
+    kinds: dict[tuple[bool, str], list[str]] = {}
+    for name in names:
+        kinds.setdefault((name in FAKE_SERVICES, SCENE_CONFIG.get(name, "")), []).append(name)
     failed = []
-    for fake in (False, True):
-        chosen = [name for name in names if (name in FAKE_SERVICES) == fake]
-        if not chosen:
-            continue
+    for (fake, own), chosen in sorted(kinds.items(), key=lambda kind: kind[0]):
         root = Path(tempfile.mkdtemp(prefix="boswas-screens-", dir=base))
-        desk = Desk(root, args.size, args.scheme, fake_services=fake)
+        desk = Desk(root, args.size, args.scheme, fake_services=fake, config=merged_config(extra, own))
         try:
             desk.start()
             for name in chosen:
@@ -364,12 +658,17 @@ def main(argv: list[str] | None = None) -> int:
                     suffix = "-simulated-services" if fake else ""
                     desk.shot(output / f"{name}{suffix}-{args.scheme}.png")
                     print(f"{name}: {len(desk.windows())} window(s)")
+                except Skip as reason:
+                    print(f"{name}: skipped: {reason}")
                 except agentdesk.DesktopError as exc:
                     failed.append(name)
                     print(f"{name}: FAILED: {exc}")
                 desk.keys("escape", wait=0.5)
                 desk.keys("escape", wait=0.5)
                 desk.close_windows()
+                for path in desk.forget:
+                    path.unlink(missing_ok=True)
+                desk.forget.clear()
         finally:
             desk.stop()
             shutil.rmtree(root, ignore_errors=True)

@@ -30,3 +30,5 @@ override_dh_auto_install:
 		data/com.boswas.DeviceEncryption.desktop $(APPS)/
 	# The desktop's device encryption notices (Secure Boot required, a start with the recovery key)
 	install -D -m 0644 autostart/com.boswas.SecurityNotices.desktop $(PKG)/etc/xdg/autostart/com.boswas.SecurityNotices.desktop
+	# The proxy a person set in Settings, for their session and login shells (read by /etc/profile, never run)
+	install -D -m 0644 profile.d/boswas-proxy.sh $(PKG)/etc/profile.d/boswas-proxy.sh

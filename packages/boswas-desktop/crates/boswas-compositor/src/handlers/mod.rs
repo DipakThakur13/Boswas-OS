@@ -16,22 +16,28 @@ use smithay::{
     delegate_idle_notify, delegate_input_method_manager, delegate_keyboard_shortcuts_inhibit, delegate_output,
     delegate_pointer_constraints, delegate_pointer_gestures, delegate_presentation, delegate_primary_selection,
     delegate_relative_pointer, delegate_seat, delegate_security_context, delegate_single_pixel_buffer,
-    delegate_tablet_manager, delegate_text_input_manager, delegate_viewporter, delegate_virtual_keyboard_manager,
-    delegate_xdg_activation, delegate_xdg_foreign, delegate_xdg_system_bell,
+    delegate_tablet_manager, delegate_viewporter, delegate_xdg_activation, delegate_xdg_foreign, delegate_xdg_system_bell,
     desktop::{utils::surface_primary_scanout_output, PopupKind, PopupManager},
     input::{
         pointer::{CursorImageStatus, PointerHandle},
         Seat, SeatHandler, SeatState,
     },
-    reexports::wayland_server::{
-        protocol::{wl_data_source::WlDataSource, wl_surface::WlSurface},
-        Resource,
+    reexports::{
+        wayland_protocols_misc::zwp_virtual_keyboard_v1::server::{
+            zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1,
+            zwp_virtual_keyboard_v1::{self, ZwpVirtualKeyboardV1},
+        },
+        wayland_server::{
+            protocol::{wl_data_source::WlDataSource, wl_surface::WlSurface},
+            Client, DataInit, Dispatch, DisplayHandle, Resource,
+        },
     },
     utils::{Logical, Point, Rectangle},
     wayland::{
         compositor::with_states,
         idle_notify::{IdleNotifierHandler, IdleNotifierState},
         input_method::{InputMethodHandler, PopupSurface as InputMethodPopup},
+        virtual_keyboard::{VirtualKeyboardManagerState, VirtualKeyboardUserData},
         xdg_foreign::{XdgForeignHandler, XdgForeignState},
         xdg_system_bell::XdgSystemBellHandler,
         foreign_toplevel_list::{ForeignToplevelListHandler, ForeignToplevelListState},
@@ -86,6 +92,8 @@ impl SeatHandler for Boswas {
         let client = focused.and_then(|focus| dh.get_client(focus.surface().id()).ok());
         set_data_device_focus(dh, seat, client.clone());
         set_primary_focus(dh, seat, client);
+        // The input method is off until the new surface asks for it.
+        self.input_method.focus_changed();
     }
 
     fn led_state_changed(&mut self, _seat: &Seat<Self>, led_state: smithay::input::keyboard::LedState) {
@@ -336,20 +344,92 @@ delegate_security_context!(Boswas);
 // Text input, input methods, tablets and the rest
 // ---------------------------------------------------------------------------
 
-delegate_text_input_manager!(Boswas);
-delegate_virtual_keyboard_manager!(Boswas);
+// Text input: the manager is Smithay's; the requests of a text field pass
+// through inputmethod.rs first, which keeps password fields from the input
+// method.
+smithay::reexports::wayland_server::delegate_global_dispatch!(Boswas: [
+    smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3: ()
+] => smithay::wayland::text_input::TextInputManagerState);
+smithay::reexports::wayland_server::delegate_dispatch!(Boswas: [
+    smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3: ()
+] => smithay::wayland::text_input::TextInputManagerState);
+
+// The virtual keyboard: the manager is Smithay's; what a virtual keyboard
+// types passes through `Boswas::virtual_keyboard_request` first.
+smithay::reexports::wayland_server::delegate_global_dispatch!(Boswas: [
+    ZwpVirtualKeyboardManagerV1: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerGlobalData
+] => VirtualKeyboardManagerState);
+smithay::reexports::wayland_server::delegate_dispatch!(Boswas: [
+    ZwpVirtualKeyboardManagerV1: ()
+] => VirtualKeyboardManagerState);
+
+impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData<Boswas>> for Boswas {
+    fn request(
+        state: &mut Self,
+        client: &Client,
+        keyboard: &ZwpVirtualKeyboardV1,
+        request: zwp_virtual_keyboard_v1::Request,
+        data: &VirtualKeyboardUserData<Boswas>,
+        dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        use zwp_virtual_keyboard_v1::Request;
+        // Nothing types into the lock screen but the keyboard itself: what
+        // an input method (or anything else) types while the session is
+        // locked is dropped.
+        if state.lock.locked && matches!(request, Request::Key { .. } | Request::Modifiers { .. }) {
+            return;
+        }
+        // The shell's on-screen keyboard: its keys are keys of the
+        // session's keyboard and go the way a real key goes (shortcuts,
+        // the input method, the focused window), not straight to a window
+        // as an input method's do. Its modifiers are keys it holds down.
+        if client.get_data::<ClientState>().is_some_and(|data| data.trust == Trust::Shell) {
+            match request {
+                Request::Key { time, key, state: pressed } => {
+                    // Evdev code on the wire; XKB keycodes are offset by 8.
+                    let Some(keycode) = key.checked_add(8).filter(|code| *code < 0x300) else {
+                        return;
+                    };
+                    let held = state.shell_keys.entry(keyboard.id()).or_default();
+                    let pressed = pressed == 1;
+                    // A key is pressed once and released once.
+                    if if pressed { held.insert(keycode) } else { held.remove(&keycode) } {
+                        state.shell_key(keycode, pressed, time);
+                    }
+                    return;
+                }
+                Request::Modifiers { .. } => return,
+                _ => {}
+            }
+        }
+        <VirtualKeyboardManagerState as Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData<Boswas>, Boswas>>::request(
+            state, client, keyboard, request, data, dh, data_init,
+        );
+    }
+
+    fn destroyed(state: &mut Self, _client: smithay::reexports::wayland_server::backend::ClientId, keyboard: &ZwpVirtualKeyboardV1, _data: &VirtualKeyboardUserData<Boswas>) {
+        // An on-screen keyboard that goes (the shell ended, or was started
+        // again) leaves no key held down.
+        state.release_shell_keys(Some(&keyboard.id()));
+    }
+}
 delegate_tablet_manager!(Boswas);
 delegate_alpha_modifier!(Boswas);
 delegate_content_type!(Boswas);
 
 impl InputMethodHandler for Boswas {
     fn new_popup(&mut self, surface: InputMethodPopup) {
+        self.place_input_popup(&surface);
         if let Err(err) = self.popups.track_popup(PopupKind::from(surface)) {
             warn!("could not track an input method popup: {err}");
         }
     }
 
-    fn popup_repositioned(&mut self, _surface: InputMethodPopup) {}
+    fn popup_repositioned(&mut self, surface: InputMethodPopup) {
+        // The text cursor moved: the candidate window follows it.
+        self.place_input_popup(&surface);
+    }
 
     fn dismiss_popup(&mut self, surface: InputMethodPopup) {
         if let Some(parent) = surface.get_parent().map(|parent| parent.surface.clone()) {

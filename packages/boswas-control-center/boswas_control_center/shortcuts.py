@@ -187,6 +187,7 @@ ACTIONS = (
     Action("zoom_out", "Magnifier: zoom out", ACCESSIBILITY, ("Super+Minus", "Super+KeypadMinus")),
     Action("zoom_off", "Magnifier: turn off", ACCESSIBILITY, ("Super+Esc",)),
     Action("color_filter", "Colour filter on or off", ACCESSIBILITY, ("Super+Ctrl+C",)),
+    Action("on_screen_keyboard", "On-screen keyboard: show or hide", ACCESSIBILITY, ("Super+Ctrl+O",)),
 )
 BY_ID = {action.id: action for action in ACTIONS}
 

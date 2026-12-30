@@ -26,6 +26,9 @@ pub struct Desktop {
     pub contrast: String,
     /// Text size in percent, 100 to 225.
     pub text_scale: u32,
+    /// The on-screen keyboard is shown (Accessibility > Keyboard): from
+    /// sign-in on, and when the setting changes.
+    pub on_screen_keyboard: bool,
     pub taskbar: Taskbar,
     pub start: Start,
     pub notifications: Notifications,
@@ -148,6 +151,12 @@ pub struct Taskbar {
     pub widgets: bool,
     /// Search beside Start (Personalization > Taskbar > Search, ADR-0077).
     pub search: SearchButton,
+    /// The edge of the screen the taskbar is at (`[taskbar] position`): the
+    /// bottom or the top. What opens from it follows (edge.rs).
+    pub edge: crate::edge::Edge,
+    /// A button beside the notification area that shows and hides the
+    /// on-screen keyboard (Personalization > Taskbar).
+    pub keyboard_button: bool,
 }
 
 /// Search on the taskbar, as Windows offers it: a search box, a search
@@ -252,6 +261,9 @@ pub struct Start {
     pub layout: StartLayout,
     pub recently_added: bool,
     pub most_used: bool,
+    /// "Recommended" also shows the files opened most recently (`[start]
+    /// recent_files`); off, the shared list is not read at all.
+    pub recent_files: bool,
     pub folders: Vec<Folder>,
 }
 
@@ -276,6 +288,7 @@ impl Default for Desktop {
             high_contrast: false,
             contrast: "none".into(),
             text_scale: 100,
+            on_screen_keyboard: false,
             taskbar: Taskbar::default(),
             start: Start::default(),
             notifications: Notifications::default(),
@@ -300,6 +313,8 @@ impl Default for Taskbar {
             all_desktops: false,
             widgets: true,
             search: SearchButton::Box,
+            edge: crate::edge::Edge::Bottom,
+            keyboard_button: false,
         }
     }
 }
@@ -310,6 +325,7 @@ impl Default for Start {
             layout: StartLayout::Default,
             recently_added: true,
             most_used: true,
+            recent_files: true,
             folders: vec![Folder::Settings, Folder::Files],
         }
     }
@@ -406,6 +422,7 @@ impl Desktop {
                 .unwrap_or("none")
                 .to_owned(),
             text_scale: value["text_scale"].as_u64().map_or(100, |s| s.clamp(100, 225) as u32),
+            on_screen_keyboard: flag(&value["on_screen_keyboard"], false),
             taskbar: Taskbar {
                 left: taskbar["alignment"].as_str() == Some("left"),
                 auto_hide: flag(&taskbar["auto_hide"], d.taskbar.auto_hide),
@@ -415,11 +432,14 @@ impl Desktop {
                 all_desktops: taskbar["windows"].as_str() == Some("all"),
                 widgets: flag(&taskbar["widgets"], d.taskbar.widgets),
                 search: SearchButton::parse(taskbar["search"].as_str()),
+                edge: crate::edge::Edge::parse(taskbar["position"].as_str()),
+                keyboard_button: flag(&taskbar["keyboard_button"], false),
             },
             start: Start {
                 layout,
                 recently_added: flag(&start["recently_added"], d.start.recently_added),
                 most_used: flag(&start["most_used"], d.start.most_used),
+                recent_files: flag(&start["recent_files"], d.start.recent_files),
                 folders,
             },
             notifications: Notifications {
@@ -478,9 +498,9 @@ mod tests {
     fn everything_the_compositor_sends_is_read() {
         let value = json!({
             "scheme": "light", "wallpaper": "/usr/share/w.png", "reduced_motion": true, "accent": "coral",
-            "transparency": false, "text_scale": 150,
-            "taskbar": {"alignment": "left", "auto_hide": true, "task_view": false, "clock_seconds": true, "badges": false, "windows": "all", "search": "icon"},
-            "start": {"layout": "more_pins", "recently_added": false, "most_used": false, "folders": ["music", "settings", "music", "nope"]},
+            "transparency": false, "text_scale": 150, "on_screen_keyboard": true,
+            "taskbar": {"alignment": "left", "auto_hide": true, "task_view": false, "clock_seconds": true, "badges": false, "windows": "all", "search": "icon", "position": "top", "keyboard_button": true},
+            "start": {"layout": "more_pins", "recently_added": false, "most_used": false, "recent_files": false, "folders": ["music", "settings", "music", "nope"]},
             "notifications": {"do_not_disturb": true, "scheduled": true, "from": "21:30", "to": "06:00", "banners_off": ["Mail"], "toast_seconds": 30},
             "lock": {"show_weather": false},
             "desktop": {"icons": false, "system_icons": ["computer", "home", "computer", "nope"], "icon_size": "large", "auto_arrange": true, "align_to_grid": false}
@@ -488,13 +508,20 @@ mod tests {
         let d = Desktop::parse(&value).unwrap();
         assert!(d.light && d.reduced_motion && !d.transparency && !d.high_contrast);
         assert_eq!((d.wallpaper.as_str(), d.accent.as_str(), d.text_scale), ("/usr/share/w.png", "coral", 150));
-        assert_eq!(d.taskbar, Taskbar { left: true, auto_hide: true, task_view: false, clock_seconds: true, badges: false, all_desktops: true, widgets: true, search: SearchButton::Icon });
+        assert_eq!(d.taskbar, Taskbar { left: true, auto_hide: true, task_view: false, clock_seconds: true, badges: false, all_desktops: true, widgets: true, search: SearchButton::Icon, edge: crate::edge::Edge::Top, keyboard_button: true });
+        assert!(d.on_screen_keyboard);
+        // Neither is on unless the compositor says so.
+        let plain = Desktop::parse(&json!({"scheme": "dark"})).unwrap();
+        assert!(!plain.on_screen_keyboard && !plain.taskbar.keyboard_button);
         assert_eq!(d.icons, DesktopIcons { icons: false, system_icons: vec![SystemIcon::Computer, SystemIcon::Home], size: IconSize::Large, auto_arrange: true, align_to_grid: false });
         let off = Desktop::parse(&json!({"scheme": "dark", "taskbar": {"widgets": false, "search": "hidden"}})).unwrap();
         assert!(!off.taskbar.widgets);
         assert_eq!(off.taskbar.search, SearchButton::Hidden);
         let plain = Desktop::parse(&json!({"scheme": "dark"})).unwrap();
         assert_eq!(plain.taskbar.search, SearchButton::Box, "a search box unless the settings say otherwise");
+        assert_eq!(plain.taskbar.edge, crate::edge::Edge::Bottom, "at the bottom unless the settings say the top");
+        let sideways = Desktop::parse(&json!({"scheme": "dark", "taskbar": {"position": "left"}})).unwrap();
+        assert_eq!(sideways.taskbar.edge, crate::edge::Edge::Bottom, "an edge this taskbar does not have: the bottom");
         assert_eq!(SearchButton::parse(Some("sideways")), SearchButton::Box);
         assert_eq!(d.contrast, "none");
         let dusk = Desktop::parse(&json!({"scheme": "dark", "contrast": "dusk", "high_contrast": true})).unwrap();
@@ -502,7 +529,8 @@ mod tests {
         let unknown = Desktop::parse(&json!({"scheme": "dark", "contrast": "neon"})).unwrap();
         assert_eq!(unknown.contrast, "none", "only the token file's themes"); 
         assert_eq!(d.start.layout, StartLayout::MorePins);
-        assert!(!d.start.recently_added && !d.start.most_used);
+        assert!(!d.start.recently_added && !d.start.most_used && !d.start.recent_files);
+        assert!(Desktop::parse(&json!({"scheme": "dark", "start": {"recent_files": "no"}})).unwrap().start.recent_files, "recent files are shown unless the settings plainly say no");
         assert_eq!(d.start.folders, [Folder::Music, Folder::Settings]);
         assert!(d.notifications.do_not_disturb && d.notifications.scheduled);
         assert_eq!((d.notifications.from.as_str(), d.notifications.to.as_str(), d.notifications.toast_seconds), ("21:30", "06:00", 30));

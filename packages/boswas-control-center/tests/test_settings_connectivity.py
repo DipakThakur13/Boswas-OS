@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -527,9 +529,19 @@ class OtherConnectionsTest(SectionCase if PYSIDE else unittest.TestCase):
         self.assertFalse(section.copy_button.isEnabled())
         self.assertEqual(section.interfaces.keys(), [])
 
-    def test_proxy_is_shown_read_only(self):
-        env = {"http_proxy": "http://alice:s3cret@proxy.example:3128/", "no_proxy": "localhost," + "x" * 500}
-        section = connectivity.ProxySection(self.host, environ=env)
+    def test_the_sessions_proxy_is_shown_as_it_is_and_showing_changes_nothing(self):
+        """What the session started with (an administrator's /etc/environment, say) is shown, a password in it
+        hidden, and stays as it is; the person's own setting is typed above it (tests/test_proxy.py)."""
+        class NoProgram:
+            def available(self, _path):
+                raise AssertionError("showing the page asks for no program")
+            run = available
+
+        home = Path(tempfile.mkdtemp(prefix="proxy-home-"))
+        self.addCleanup(shutil.rmtree, home, True)
+        env = {"HOME": str(home), "http_proxy": "http://alice:s3cret@proxy.example:3128/",
+               "no_proxy": "localhost," + "x" * 500}
+        section = connectivity.ProxySection(self.host, environ=env, runner=NoProgram())
         self.host.layout().addWidget(section)
         self.show(self.host, 900, 700)
         section.activate()
@@ -537,13 +549,19 @@ class OtherConnectionsTest(SectionCase if PYSIDE else unittest.TestCase):
         self.assertEqual(section.values()[0], ("HTTP proxy", "http://alice:***@proxy.example:3128/"))
         self.assertEqual(section.values()[1][0], "No proxy for")
         self.assertTrue(section.card.is_expanded())
+        self.assertIn("This page shows it and does not change it", section.card.header.description())
         self.assertLess(section.minimumSizeHint().width(), 500)          # a long value does not widen the page
-        self.assertEqual(section.findChildren(QLineEdit), [])            # nothing to edit
-        empty = connectivity.ProxySection(self.host, environ={})
+        self.assertEqual(section.mode.currentText(), "Off")
+        self.assertFalse(section.form.isVisibleTo(self.host))            # nothing of the person's own is set
+        self.assertTrue(all(not field.text() for field in section.findChildren(QLineEdit)),
+                        "the device's proxy is not copied into the person's form")
+        self.assertEqual(os.listdir(home), [], "nothing was written")
+        empty = connectivity.ProxySection(self.host, environ={"HOME": str(home)}, runner=NoProgram())
         self.host.layout().addWidget(empty)
         empty.activate()
         self.assertEqual(empty.values(), [])
-        self.assertIn("No proxy is set", empty.card.header.description())
+        self.assertEqual(empty.card.header.description(), "No proxy: programs connect directly.")
+        self.assertFalse(empty.card.is_expanded())
 
 
 @unittest.skipUnless(PYSIDE, "PySide6 is not installed")

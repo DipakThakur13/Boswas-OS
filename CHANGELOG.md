@@ -110,6 +110,21 @@ Verification status of the native desktop
   with real devices; screen sharing through the portal.
 
 ### Fixed
+- **A program could crash when it ended after the text size or the theme
+  had changed** ([ADR-0103](docs/architecture/decisions.md#adr-0103-the-open-items-of-the-maturity-round-layouts-without-known-findings-text-size-that-reaches-open-windows-a-proxy-a-pause-for-updates-recent-files-a-taskbar-at-the-top-a-window-for-boswas-ai-notes-in-pdf-files-an-input-method-and-an-on-screen-keyboard)):
+  an icon drawn by the toolkit could be freed while Qt still used it
+  (PySide6 6.8 ties a Python icon engine to one copy of its icon; Qt
+  shares it among all). The toolkit now hands such an engine to Qt for
+  good, and Media Player, Files, Camera and Photos make their own icons
+  the same way.
+- **A tool tip could be laid out as markup** ([ADR-0103](docs/architecture/decisions.md#adr-0103-the-open-items-of-the-maturity-round-layouts-without-known-findings-text-size-that-reaches-open-windows-a-proxy-a-pause-for-updates-recent-files-a-taskbar-at-the-top-a-window-for-boswas-ai-notes-in-pdf-files-an-input-method-and-an-on-screen-keyboard)):
+  a file, a process or a terminal tab whose name looked like markup had
+  its tool tip shown as a heading, with any picture it named loaded from
+  the disk. Every tool tip of a Boswas application is plain text now.
+- **Half an answer of Boswas AI passed for the whole one**: a reply the
+  model's server cut off is an error in `boswas ai chat` and `ask` now.
+- **A double click did not select a word in Document Viewer**: the page
+  view never received it.
 - **Settings opened by an AI agent closed again after thirty seconds**
   ([ADR-0100](docs/architecture/decisions.md#adr-0100-the-agents-boundary-after-the-gap-review-of-2026-12-29-commands-as-root-off-a-policy-that-fails-closed-a-connector-that-trusts-nothing-it-is-sent)):
   the connector's `open_settings` waited for Settings to end. Where
@@ -506,6 +521,55 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **The open items of the maturity round**
+  ([ADR-0103](docs/architecture/decisions.md#adr-0103-the-open-items-of-the-maturity-round-layouts-without-known-findings-text-size-that-reaches-open-windows-a-proxy-a-pause-for-updates-recent-files-a-taskbar-at-the-top-a-window-for-boswas-ai-notes-in-pdf-files-an-input-method-and-an-on-screen-keyboard);
+  the report's "Still open" list:
+  [docs/reports/2026-12-29-gui-maturity.md](docs/reports/2026-12-29-gui-maturity.md)).
+  Nothing of this has run on a device, in an image or through a package
+  build.
+  - **An input method** for the languages a keyboard layout alone cannot
+    type (Hindi and the other Indian languages by sound, and many more):
+    fcitx5 with m17n's tables, started by the compositor for a person who
+    turned it on in Settings > Bluetooth & devices > Keyboard > Input
+    methods. It is never started on the login screen, gets no key while
+    the session is locked and is not turned on for a password field.
+    Ctrl+Space switches.
+  - **An on-screen keyboard** drawn by the shell, for a pointer or a touch
+    screen: Settings > Accessibility > Keyboard, Super+Ctrl+O, or a button
+    on the taskbar. Its keys are those of the session's keyboard layout,
+    and they reach shortcuts and the input method like real keys. **Not
+    yet on the lock and login screens.**
+  - **Recent files in Start**, under Recommended, from the list
+    applications share; Files, Text Editor, Document Viewer, Photos, Media
+    Player and Archive Manager add what is opened in them. One switch
+    (Settings > Personalization > Start) turns both the showing and the
+    remembering off; Privacy & security > Activity history clears the list.
+  - **The taskbar at the top** of the screen (Settings > Personalization >
+    Taskbar), with everything that opens from it.
+  - **A proxy of your own** (Settings > Network & internet > Proxy): by
+    hand or by an automatic configuration, without an administrator.
+    Firefox and Thunderbird follow at once, other programs after the next
+    sign-in; system services and the package manager do not use it. An
+    address with a password in it is refused.
+  - **Pause updates** for up to five weeks (Settings > Boswas Update). The
+    pause ends by itself, the organisation's policy can shorten or forbid
+    it (`security.max_update_pause_days`), `boswas status` warns while it
+    lasts, and an AI agent can end a pause but never start one.
+    `boswas-sysops update-pause` and `update-resume`.
+  - **Boswas AI in a window** (`boswas-assistant`, in Start): the same
+    assistant as `boswas ai chat`, with the model's state and the agents'
+    access always in view, a receipt for every tool call, and Allow before
+    every change. Conversations are not kept.
+  - **Highlights and notes in PDF files** (Document Viewer): Ctrl+Alt+H
+    highlights the selection, Ctrl+Alt+M adds a note; they are written
+    into the file on Save, as other PDF readers write them, and nothing
+    else in the file changes. A signed file is saved only as a copy.
+  - **A change of the text size reaches windows that are open**, in the
+    toolkit, every application and every page of Settings, and a test
+    compares each window with one built at the new size.
+  - **No known layout finding is left** at 1024 by 720 and 200 % text in
+    Task Manager, Calendar, Calculator, Clock, Media Player, Photos and
+    the Compatibility Manager; Document Viewer has its layout test.
 - **Boswas Docs, and what the GUI maturity review of 2026-12-29 found that
   code can close**
   ([ADR-0102](docs/architecture/decisions.md#adr-0102-after-the-gui-maturity-review-of-2026-12-29-a-guide-on-the-device-the-gaps-that-code-can-close-and-two-kinds-of-evidence-the-review-missed);

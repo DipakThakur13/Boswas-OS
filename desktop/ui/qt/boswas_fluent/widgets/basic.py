@@ -5,12 +5,12 @@ from __future__ import annotations
 import hashlib
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QFont, QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QLabel, QPushButton, QSizePolicy, QToolButton, QWidget
 
 from .. import icons, paint
 from ..animation import Animation
-from ..theming import current_theme, duration, easing, font, grown, manager, qcolor, repolish
+from ..theming import current_theme, duration, easing, font, grown, manager, qcolor, repolish, set_font
 
 TONES = ("secondary", "muted", "accent", "success", "warning", "danger", "info", "on-accent")
 
@@ -24,6 +24,24 @@ def to_icon(source: QIcon | str | None) -> QIcon:
     return QIcon()
 
 
+def follow_font(widget: QWidget, given: QFont, style: str) -> QFont:
+    """Give ``widget`` the font of ``style`` at the text size of now; returns the font it has from the toolkit.
+
+    For ``fluent_text_size_changed()`` of a widget that took a font of the type ramp when it was built.
+    ``given`` is the font it got then: a widget whose font is another one by now got it from the
+    application (``setFont``), which changes it itself if it has to; it is left alone and ``given``
+    comes back. What counts is what was set on the widget itself (the families, the size, the weight and
+    nothing else), not what its font takes over from the widget it is in.
+    """
+    current = widget.font()
+    if (current.resolveMask() != given.resolveMask() or current.pixelSize() != given.pixelSize()
+            or current.weight() != given.weight() or current.families() != given.families()):
+        return given
+    given = font(style)
+    set_font(widget, given)
+    return given
+
+
 class Label(QLabel):
     """Text in a step of the type ramp. Always plain text, so text from outside cannot inject markup.
 
@@ -32,6 +50,9 @@ class Label(QLabel):
     ``elide``: one line that is cut with an ellipsis where it has no room, and then says the whole text in
     its tool tip (for a title or a name that may be longer than any window: the label can be narrower
     than its text, which a QLabel cannot, so it never makes its window wider). Not together with ``wrap``.
+
+    The label follows Accessibility > Text size while it is open, unless the application gave it a font
+    of its own with ``setFont``.
     """
 
     def __init__(self, text: str = "", style: str = "body", parent: QWidget | None = None, *,
@@ -42,7 +63,8 @@ class Label(QLabel):
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setText(text)
         self._style = style
-        self.setFont(font(style))
+        self._ramp_font = font(style)
+        self.setFont(self._ramp_font)
         self.setWordWrap(wrap)
         if tone:
             self.setProperty("tone", tone)
@@ -51,7 +73,14 @@ class Label(QLabel):
 
     def set_style(self, style: str) -> None:
         self._style = style
-        self.setFont(font(style))
+        self._ramp_font = font(style)
+        set_font(self, self._ramp_font)
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the label is open: its step of the ramp at the new size."""
+        self._ramp_font = follow_font(self, self._ramp_font, self._style)
+        if self._eliding:
+            self._sync_tool_tip()
 
     def set_tone(self, tone: str | None) -> None:
         self.setProperty("tone", tone or "")
@@ -553,9 +582,13 @@ class Badge(QWidget):
         self._text = text
         self._kind = kind if kind in _BADGE_KINDS else "neutral"
         self._icon = to_icon(icon)
-        self.setFont(font("caption"))
+        self._ramp_font = font("caption")
+        self.setFont(self._ramp_font)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setAccessibleName(text)
+
+    def fluent_text_size_changed(self) -> None:
+        self._ramp_font = follow_font(self, self._ramp_font, "caption")
 
     def text(self) -> str:
         return self._text
@@ -615,9 +648,13 @@ class InfoBadge(QWidget):
         super().__init__(parent)
         self._value = value
         self._kind = kind
-        self.setFont(font("caption"))
+        self._ramp_font = font("caption")
+        self.setFont(self._ramp_font)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self._describe()
+
+    def fluent_text_size_changed(self) -> None:
+        self._ramp_font = follow_font(self, self._ramp_font, "caption")
 
     def value(self) -> int | str | None:
         return self._value

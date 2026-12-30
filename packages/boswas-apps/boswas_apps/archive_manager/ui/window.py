@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QHBoxLayo
                                QStackedWidget, QTreeView, QVBoxLayout, QWidget)
 
 import boswas_fluent as fluent
+from boswas_fluent import recent as shared_recent
 
 from .. import APP_ID, DISPLAY_NAME, create, extract, formats, model, names, previewing, reader
 from ..errors import ArchiveError, Cancelled, PasswordRequired, UnsupportedFormat, WrongPassword
@@ -278,6 +279,7 @@ class ArchiveWindow(fluent.FluentWindow):
         for column, width in _COLUMN_WIDTHS.items():
             header.resizeSection(column, fluent.scaled(width))      # wider with Accessibility > Text size
         header.setMinimumSectionSize(fluent.scaled(72))
+        self._widths_for = fluent.theme().text_scale                # the text size the columns have their widths for
         header.setSectionResizeMode(listmodel.NAME, QHeaderView.ResizeMode.Stretch)   # the name takes what is left
         self.view.selectionModel().selectionChanged.connect(lambda *_args: self._selection_changed())
         self.empty_folder = fluent.EmptyState("This folder is empty", "", "folder")
@@ -468,6 +470,9 @@ class ArchiveWindow(fluent.FluentWindow):
         if password:
             self.password = password
         self.state.add_recent(path)
+        # Also on the list applications share, which Start shows (unless the person turned that off).
+        self.worker.submit(shared_recent.note_many, [path], app_name="Archive Manager",
+                           program="boswas-archive-manager")
         totals = archive.listing.totals
         sample = archive.entries[:5000]
         self.view.setColumnHidden(listmodel.CRC, not any(entry.crc is not None for entry in sample))
@@ -693,6 +698,25 @@ class ArchiveWindow(fluent.FluentWindow):
             self.go_to(entry.path)
         else:
             self.open_entry(entry)
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the window is open: a column that has the width it started with takes
+        the one of the new size, as in a window opened now; one the person made wider or narrower keeps its
+        share of it."""
+        header = getattr(self, "view", None) and self.view.header()
+        if not header:
+            return                                          # no archive has been opened yet: no list
+        before, self._widths_for = self._widths_for, fluent.theme().text_scale
+        least = header.minimumSectionSize()                 # of the text size before: no column was narrower
+        widths = {column: header.sectionSize(column) for column in _COLUMN_WIDTHS}
+        header.setMinimumSectionSize(fluent.scaled(72))     # after the widths were read: it changes them
+        for column, design in _COLUMN_WIDTHS.items():       # as a window opened now gives them
+            header.resizeSection(column, fluent.scaled(design))
+        if self.view.isVisible():                           # (a list that is not shown is measured when it is)
+            header.resizeSections()                         # the name takes what is left, where something is
+        for column, design in _COLUMN_WIDTHS.items():
+            if column != listmodel.NAME and widths[column] != max(least, round(design * before / 100)):
+                header.resizeSection(column, round(widths[column] * self._widths_for / before))
 
     def _selection_changed(self) -> None:
         self._sync()

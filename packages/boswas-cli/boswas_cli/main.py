@@ -186,11 +186,14 @@ def cmd_update_status(args) -> int:
     update_conf = system.load_env(identity.UPDATE_CONF)
     check = checks.updates()
     age = checks.package_lists_age_days()
+    paused, until = checks.update_pause()
     payload = {
         "update": {
             "channel": ident["channel"],
             "repository": update_conf.get("REPOSITORY") or None,
             "automatic_security_updates": checks.unattended_upgrades_enabled(),
+            "paused": paused,
+            "paused_until": until,
             "package_lists_age_days": None if age is None else round(age, 1),
             "status": check.status,
             "detail": check.detail,

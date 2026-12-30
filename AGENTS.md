@@ -66,7 +66,8 @@ test to match your machine.
   The tests check that these agree.
 - **No passwordless root.** Never add `NOPASSWD`, a polkit rule that returns YES, or a setuid program (ADR-0087).
 - **AI agents never get secrets.** No recovery keys and no passwords. `recovery-key-show` and `realm-join` are
-  refused to agents (ADR-0088).
+  refused to agents (ADR-0088). Nor may an agent hold security updates back: `update-pause` is refused to agents
+  (it has no action in the agents' polkit policy), `update-resume` is not (ADR-0103).
 - **The agents' policy fails closed (ADR-0100).** The device's policy for AI agents (`agents.conf`, installed in
   /etc/boswas from `packages/boswas-sysops/data/agents.conf`) is read by two parsers with the same rules,
   `packages/boswas-cli/boswas_cli/agents.py` (the person's side, which says what is wrong) and
@@ -81,13 +82,30 @@ test to match your machine.
   other programs wrote (a log, a file) goes through `_filtered` and needs a consent of its own, as `read_log` has.
 - **Qt with PySide6 6.8.** Do not install an application-wide Python event filter: it crashes on Qt Quick items.
   Per-widget work goes through `boswas_fluent.polish.PolishingStyle` (`desktop/ui/qt/boswas_fluent/polish.py`).
+  An icon engine written in Python becomes an icon only through `boswas_fluent.icons.engine_icon`, and its
+  `clone()` returns `keep_for_qt(...)`: PySide6 otherwise deletes an engine that Qt still shares, and the program
+  crashes when it ends (ADR-0103).
+- **Text from outside is text (ADR-0103).** The toolkit shows every tool tip as plain text, as its labels do: a
+  file's name or a command line cannot make itself markup. Write no markup into a tool tip and escape nothing
+  for one.
 - **Text grows (ADR-0102).** A window has to hold at 1024 by 720 and at 200 % text: no fixed pixel height or width
   around text (take them from the toolkit's `grown` and `scaled`), and a layout test with the application's suite
   (`desktop/ui/qt/boswas_fluent/layoutcheck.py`; a finding that is left is written into the test with its reason).
+  The text size can change under an open window: a widget that keeps a size or a font it took from the theme takes
+  it again in `fluent_text_size_changed()`, and the layout test has `layoutcheck.FollowTests` too (ADR-0103).
 - **The guide follows the system (ADR-0102).** Boswas Docs explains every feature to the person who uses it. A new
   application gets a chapter, and a renamed page of Settings or a changed shortcut is changed there too
   (`packages/boswas-apps/boswas_apps/docs/guide`); the guide's tests check every link against the tree and fail
   for an application without a chapter. What the system does not do is said in its chapter "What is not there yet".
+- **Keys are the session's (ADR-0103).** The input-method and virtual-keyboard protocols are offered only to
+  programs the compositor starts itself. Only the system's files name the input method; it is never started on the
+  login screen, gets no key while the session is locked and is not turned on for a password field
+  (`packages/boswas-desktop/crates/boswas-compositor/src/inputmethod.rs`). A key of the shell's on-screen keyboard
+  takes the way of a real key. Keep all of this when you touch the key path; its tests are
+  `packages/boswas-desktop/crates/boswas-compositor/tests/input_method.rs`.
+- **What the person opened (ADR-0103).** An application adds a file it opened for the person to the shared list of
+  recent files through `boswas_fluent.recent` on its worker, never by writing the list itself: the module keeps to
+  the person's switch and leaves hidden and temporary files out.
 - **Rust 1.85.** `rust-version = "1.85"`; code and dependencies must build with Debian 13's toolchain.
 - **New packages in the image** go into `docs/architecture/package-manifest.md`, with the reason.
 - **Version bumps** touch `config/boswas/release.conf`, every package's Debian changelog and

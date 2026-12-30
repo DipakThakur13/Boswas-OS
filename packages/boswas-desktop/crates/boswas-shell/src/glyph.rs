@@ -33,6 +33,12 @@ pub enum Glyph {
     Shield,
     /// A monitor on its stand: a screen to share or to capture.
     Monitor,
+    ArrowUp,
+    ArrowDown,
+    /// The key that deletes to the left.
+    Backspace,
+    /// A keyboard with an arrow down: takes the on-screen keyboard away.
+    KeyboardHide,
 }
 
 /// Draws `glyph` centred in `rect` (a square is expected).
@@ -76,6 +82,29 @@ pub fn draw(canvas: &mut Canvas, glyph: Glyph, rect: Rect, color: Rgba) {
         Glyph::Close => {
             line(canvas, &[(4.0, 4.0), (12.0, 12.0)]);
             line(canvas, &[(12.0, 4.0), (4.0, 12.0)]);
+        }
+        Glyph::ArrowUp => {
+            line(canvas, &[(8.0, 13.0), (8.0, 3.0)]);
+            line(canvas, &[(4.0, 7.0), (8.0, 3.0), (12.0, 7.0)]);
+        }
+        Glyph::ArrowDown => {
+            line(canvas, &[(8.0, 3.0), (8.0, 13.0)]);
+            line(canvas, &[(4.0, 9.0), (8.0, 13.0), (12.0, 9.0)]);
+        }
+        Glyph::Backspace => {
+            line(canvas, &[(5.5, 3.5), (14.0, 3.5), (14.0, 12.5), (5.5, 12.5), (1.5, 8.0), (5.5, 3.5)]);
+            line(canvas, &[(7.5, 6.0), (11.5, 10.0)]);
+            line(canvas, &[(11.5, 6.0), (7.5, 10.0)]);
+        }
+        Glyph::KeyboardHide => {
+            let (x, y) = p(1.5, 1.5);
+            canvas.stroke_rounded_rect(x, y, 13.0 * s / 16.0, 8.0 * s / 16.0, 1.5 * s / 16.0, width, color);
+            line(canvas, &[(5.0, 7.0), (11.0, 7.0)]);
+            for dot in [4.5, 8.0, 11.5] {
+                let (cx, cy) = p(dot, 4.25);
+                canvas.fill_circle(cx, cy, 0.8 * s / 16.0, color);
+            }
+            line(canvas, &[(5.5, 12.0), (8.0, 14.5), (10.5, 12.0)]);
         }
         Glyph::Check => line(canvas, &[(3.5, 8.5), (6.5, 11.5), (12.5, 4.5)]),
         Glyph::Dot => {

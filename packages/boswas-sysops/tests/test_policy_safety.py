@@ -26,18 +26,20 @@ from boswas_sysops.cli import OPERATIONS  # noqa: E402
 PACKAGE = Path(__file__).resolve().parents[1]
 CODE = sorted((PACKAGE / "boswas_sysops").glob("*.py"))
 SCRIPT = PACKAGE / "bin" / "sysops"
-SCRIPTS = [SCRIPT, PACKAGE / "bin" / "disk-encryption", PACKAGE / "bin" / "agent-root", PACKAGE / "bin" / "agent-sysops"]
+SCRIPTS = [SCRIPT, PACKAGE / "bin" / "disk-encryption", PACKAGE / "bin" / "agent-root", PACKAGE / "bin" / "agent-sysops",
+           PACKAGE / "bin" / "update-resume"]
 ALL = CODE + SCRIPTS
 TESTS = sorted((PACKAGE / "tests").glob("*.py"))
 DATA = [PACKAGE / "data" / "com.boswas.sysops.policy", PACKAGE / "data" / "apps.conf",
         PACKAGE / "data" / "disk-encryption.conf", PACKAGE / "man" / "boswas-sysops.8",
-        *sorted((PACKAGE / "systemd").glob("*.service"))]
+        *sorted((PACKAGE / "systemd").glob("*.service")), *sorted((PACKAGE / "systemd").glob("*.timer"))]
 EXCLUDE_PREF = PACKAGE.parents[1] / "config" / "live-build" / "config" / "archives" / "boswas-exclude.pref.chroot"
 CONTRACT = PACKAGE.parents[1] / "docs" / "architecture" / "platform-contracts.md"
 
 CONTRACT_OPERATIONS = {
     "apt-refresh": "auth_admin_keep", "apt-upgrade": "auth_admin_keep", "apt-install": "auth_admin_keep",
     "apt-remove": "auth_admin_keep", "apt-install-local": "auth_admin_keep", "apt-clean": "auth_admin_keep",
+    "update-pause": "auth_admin_keep", "update-resume": "auth_admin_keep",
     "journal-vacuum": "auth_admin_keep", "journal-read": "auth_admin_keep", "install-file": "auth_admin",
     "restore-file": "auth_admin",
     "firmware-report": "yes", "flatpak-remote-enable": "auth_admin_keep",
@@ -212,7 +214,13 @@ class SafetyTest(unittest.TestCase):
         from boswas_sysops.cli import AGENT_OPERATIONS
         self.assertEqual(set(agent), {AGENT_POLKIT_PREFIX + n for n in OPERATIONS if n not in AGENT_REFUSED}
                          | {AGENT_POLKIT_PREFIX + n for n in AGENT_OPERATIONS})
-        self.assertEqual(AGENT_REFUSED, {"recovery-key-show", "realm-join"})
+        # ... nor for the one that holds security updates back for weeks. Turning them on again has an action.
+        from boswas_sysops.cli import AGENT_SECRETS, AGENT_WEAKENING
+        self.assertEqual(AGENT_SECRETS, {"recovery-key-show", "realm-join"})
+        self.assertEqual(AGENT_WEAKENING, {"update-pause"})
+        self.assertEqual(AGENT_REFUSED, {"recovery-key-show", "realm-join", "update-pause"})
+        self.assertNotIn(AGENT_POLKIT_PREFIX + "update-pause", agent)
+        self.assertIn(AGENT_POLKIT_PREFIX + "update-resume", agent)
         # Plans (ADR-0097): approving asks every time and shows the plan; showing and cancelling need nothing.
         plan_defaults = {"plan-approve": "auth_admin", "plan-status": "yes", "plan-cancel": "yes"}
         self.assertEqual(set(AGENT_OPERATIONS), set(plan_defaults))

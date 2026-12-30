@@ -368,6 +368,7 @@ class ToolsTest(Case):
             {"reason": "x", "minutes": 61, "steps": [{"operation": "apt-clean"}]},
             {"reason": "x", "minutes": True, "steps": [{"operation": "apt-clean"}]},
             {"reason": "x", "steps": [{"operation": "recovery-key-show"}]},
+            {"reason": "x", "steps": [{"operation": "update-pause", "arguments": ["2027-01-12"]}]},
             {"reason": "x", "steps": [{"operation": "plan-cancel"}]},
             {"reason": "x", "steps": [{"operation": "apt-install", "arguments": ["two words"]}]},
             {"reason": "x", "steps": [{"operation": "apt-install", "arguments": ["a;b"]}]},
@@ -413,6 +414,25 @@ class ToolsTest(Case):
                           {"operation": "apt-install", "arguments": ["x"] * 51}):
             self.assertTrue(self.call("admin_operation", arguments)[0], arguments)
         self.assertEqual(self.started, [])
+
+    def test_an_agent_may_not_pause_updates_and_may_resume_them(self):
+        """Pausing holds security updates back for weeks: the person does it in Settings. Nothing is started."""
+        agents.choose(self.environ, "admin")
+        failed, text = self.call("admin_operation", {"operation": "update-pause", "arguments": ["2027-01-12"]})
+        self.assertTrue(failed)
+        self.assertIn("holds security updates back", text)
+        self.assertIn("update-resume", text)
+        self.assertEqual(self.started, [])
+        record = (self.home / ".local/state/boswas/agent-calls.jsonl").read_text().splitlines()
+        self.assertTrue(json.loads(record[-1])["outcome"].startswith("refused: "))
+        self.assertEqual(mcp.WEAKENING_OPERATIONS, {"update-pause"})
+        self.assertEqual(mcp.SECRET_OPERATIONS, {"recovery-key-show", "realm-join"})
+        self.answer = (0, '{"type": "result", "ok": true, "code": "OK", "message": "Automatic updates are on again."}\n',
+                       "")
+        failed, text = self.call("admin_operation", {"operation": "update-resume"})
+        self.assertFalse(failed, text)
+        self.assertEqual(self.started, [[mcp.PKEXEC, mcp.SYSOPS, "update-resume"]])
+        self.assertIn("update-resume", mcp.TOOLS["admin_operation"][1])
 
     def test_root_commands_show_the_command_and_need_a_reason(self):
         agents.choose(self.environ, "admin")

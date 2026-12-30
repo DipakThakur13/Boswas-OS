@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import boswas_fluent as fluent
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QTreeWidget, QTreeWidgetItem,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QFontMetrics
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QScrollArea, QSizePolicy,
+                               QSpacerItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .. import viewmodel as vm
 from .common import dot_label, muted_label, plain_label, set_dot, status_dot
@@ -20,14 +21,37 @@ class _Count(fluent.Card):
         super().__init__(parent, padding=12, spacing=0)
         self.filter_key = filter_key
         self.value = fluent.Button("–", self, subtle=True)
-        self.value.setFont(fluent.font("title"))
-        self.value.setMinimumHeight(48)
         self.value.setCursor(Qt.CursorShape.PointingHandCursor)
         self.value.setAccessibleName(caption)
         self.caption = muted_label(caption, wrap=False)
         self.caption.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        self.add(self.value)
+        # The least height the style sheet gives a button is for body text, and it replaces any minimum set on
+        # the button itself: the row keeps the height of the number, so that a page short of room (large text
+        # on a small screen) does not cut it at the top and bottom.
+        number = self._number = QHBoxLayout()
+        self._strut = QSpacerItem(0, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
+        number.addItem(self._strut)
+        number.addWidget(self.value)
+        self.add_layout(number)
         self.add(self.caption)
+        self.fluent_text_size_changed()
+
+    def fluent_text_size_changed(self) -> None:
+        """The large type of the number and the height of its row: at first, and when the text size changes
+        while the window is open."""
+        fluent.set_font(self.value, fluent.font("title"))
+        self._strut.changeSize(0, QFontMetrics(fluent.font("title")).height() + 2, QSizePolicy.Policy.Fixed,
+                               QSizePolicy.Policy.Minimum)
+        self._number.invalidate()
+
+
+class _ActivityList(QTreeWidget):
+    """Recent activity. The list scrolls by itself and takes the room the page has left: it asks for no more than
+    its least height (its headings and a row at least), so that the page scrolls only when even that does not fit."""
+
+    def sizeHint(self) -> QSize:
+        least = max(self.minimumSizeHint().height(), self.header().sizeHint().height() + fluent.grown(32))
+        return QSize(super().sizeHint().width(), least)
 
 
 class DashboardPage(QWidget):
@@ -37,7 +61,18 @@ class DashboardPage(QWidget):
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        layout = QVBoxLayout(self)
+        # The page scrolls up and down where it is higher than the window (large text on a small screen):
+        # squeezed into the window instead, its numbers and values were cut at the top and bottom.
+        area = QScrollArea(self)
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setFocusPolicy(Qt.FocusPolicy.NoFocus)           # no stop of its own for the Tab key
+        content = QWidget(area)
+        area.setWidget(content)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(area)
+        layout = QVBoxLayout(content)
         layout.setContentsMargins(*PAGE_MARGINS)
         layout.setSpacing(12)
         self.supported = muted_label(f"Supported: {vm.SUPPORTED_ARCHITECTURE}")
@@ -63,7 +98,7 @@ class DashboardPage(QWidget):
         layout.addLayout(health)
 
         activity = fluent.Card(self, title="Recent activity")
-        self.activity = QTreeWidget(activity)
+        self.activity = _ActivityList(activity)
         self.activity.setColumnCount(2)
         self.activity.setHeaderLabels(["When", "Activity"])
         self.activity.setRootIsDecorated(False)
@@ -71,7 +106,8 @@ class DashboardPage(QWidget):
         self.activity.setFrameShape(QFrame.Shape.NoFrame)
         self.activity.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.activity.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.activity.setColumnWidth(0, 160)
+        self.activity.setColumnWidth(0, fluent.scaled(160))
+        self._when_for = fluent.theme().text_scale          # the text size the column of the times has its width for
         self.no_activity = muted_label("No recent activity.")
         activity.add(self.activity, 1)
         activity.add(self.no_activity)
@@ -102,6 +138,12 @@ class DashboardPage(QWidget):
         row.addWidget(value, 1)
         self.status_values[key] = (dot, value)
         return field
+
+    def fluent_text_size_changed(self) -> None:
+        """The column of the times is as wide as its text size makes it, unless the person gave it a width."""
+        before, self._when_for = self._when_for, fluent.theme().text_scale
+        if self.activity.columnWidth(0) == round(160 * before / 100):
+            self.activity.setColumnWidth(0, fluent.scaled(160))
 
     def set_summary(self, summary: vm.DashboardSummary) -> None:
         for key in self.counts:

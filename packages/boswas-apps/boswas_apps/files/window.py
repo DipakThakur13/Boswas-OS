@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QHBoxLayout, QSplitter, QStackedWidget, QToolButto
 
 import boswas_fluent as fluent
 from boswas_fluent import ContentDialog, paint
+from boswas_fluent import recent as shared_recent
 
 from . import APP_ID, DISPLAY_NAME, archives, desktopapps, fileops, mime, places, uiicons
 from .addressbar import AddressBar
@@ -45,6 +46,19 @@ class _ContentFrame(QWidget):
             paint.glass(painter, area, "card", radius=fluent.theme().radius("flyout"))
         else:
             paint.rounded_rect(painter, area, fluent.theme().radius("flyout"), "layer", "stroke-surface")
+
+
+class _BarButton(QToolButton):
+    """A button beside the commands of the bar: as high as they are, at any text size."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedHeight(fluent.grown(32))
+
+    def fluent_text_size_changed(self) -> None:
+        # Not higher than this. (Its least height is the style sheet's, which gives it again whenever the
+        # application is styled: with both set here the button was a pixel higher than in a new window.)
+        self.setMaximumHeight(fluent.grown(32))
 
 
 class MainWindow(fluent.FluentWindow):
@@ -166,6 +180,10 @@ class MainWindow(fluent.FluentWindow):
         button = self.commands.button(action)
         if button is not None:
             button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            # The style sheet looks at the popup mode, and the bar measured the button before it had this one:
+            # without this the button is 4 px wider until the application is styled again (a change of the
+            # scheme or the text size), and then narrower than in a window that was just opened.
+            fluent.repolish(button)
         return action
 
     def _build_ui(self) -> None:
@@ -241,11 +259,10 @@ class MainWindow(fluent.FluentWindow):
         for key in ("undo", "redo", "select_all", "select_none", "invert", "properties", "terminal", "hidden",
                     "settings"):
             self.commands.add_action(self.actions_[key], primary=False)
-        self.details_button = QToolButton(central)
+        self.details_button = _BarButton(central)
         self.details_button.setDefaultAction(self.actions_["details_pane"])
         self.details_button.setText("Details")
         self.details_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.details_button.setFixedHeight(fluent.grown(32))        # as high as the commands beside it
         self.commands.add_widget(self.details_button)
         command_row = QHBoxLayout()
         command_row.setContentsMargins(8, 4, 12, 8)
@@ -965,6 +982,9 @@ class MainWindow(fluent.FluentWindow):
         except LaunchError as error:
             self.notify("error", str(error))
             return False
+        # What was opened also goes on the list applications share, which Start shows (unless the person turned
+        # that off): not every program that opens a file says so itself.
+        self.services.worker.submit(shared_recent.note_many, paths, app_name=DISPLAY_NAME, program="boswas-files")
         return True
 
     def ask_run(self, path: str, mime_name: str) -> None:

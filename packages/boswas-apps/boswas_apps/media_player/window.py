@@ -81,6 +81,9 @@ class _Shell(QWidget):
         super().resizeEvent(event)
         self.arrange()
 
+    def fluent_text_size_changed(self) -> None:
+        self.arrange()                  # the bar has another height at another text size, the pages the rest
+
 
 class MainWindow(fluent.FluentWindow):
     """Navigation on the left, the pages, and the now-playing bar across the bottom."""

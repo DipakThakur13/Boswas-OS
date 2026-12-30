@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import tomllib
 from dataclasses import asdict, dataclass
+from datetime import date
 
 from . import encryption, system
 
@@ -319,11 +321,39 @@ def unattended_upgrades_enabled() -> bool:
     return code == 0 and out.replace("'", "").endswith("=1")
 
 
+# While automatic updates are paused in Settings > Boswas Update (boswas-sysops update-pause): an APT drop-in
+# that turns the periodic run off and says until when. boswas-update-resume.timer removes it on that day.
+UPDATE_PAUSE_FILE = "/etc/apt/apt.conf.d/99boswas-update-pause"
+_PAUSE_UNTIL = re.compile(r'^Boswas::Update-Pause::Until "([0-9]{4}-[0-9]{2}-[0-9]{2})";$', re.M)
+
+
+def update_pause() -> tuple[bool, str | None]:
+    """(whether automatic updates are paused, the day they resume as YYYY-MM-DD, None when the file does not
+    say). The file is there while the pause holds, whatever it holds: APT reads it either way."""
+    if not system.sysroot_path(UPDATE_PAUSE_FILE).exists() and not system.sysroot_path(UPDATE_PAUSE_FILE).is_symlink():
+        return False, None
+    text = system.read_text(UPDATE_PAUSE_FILE) or ""
+    match = _PAUSE_UNTIL.search(text[:4096])
+    until = match.group(1) if match else None
+    try:
+        date.fromisoformat(until or "")
+    except ValueError:
+        until = None
+    return True, until
+
+
 def updates() -> Check:
     title = "Security updates"
-    enabled = unattended_upgrades_enabled()
     age_days = package_lists_age_days()
     age = "unknown age" if age_days is None else f"{age_days:.0f} day(s) old"
+    paused, until = update_pause()
+    if paused:
+        # A warning, never a pass: security updates are not installed by themselves until that day.
+        when = f"until {until}" if until else ("(the day cannot be read: the pause ends at the next start of the "
+                                               "device or within a day)")
+        return Check("updates", "updates", title, WARN, f"automatic security updates paused {when}; resume them in "
+                                                        f"Settings > Boswas Update; package lists {age}")
+    enabled = unattended_upgrades_enabled()
     if not enabled:
         return Check("updates", "updates", title, WARN, f"automatic security updates disabled; package lists {age}")
     if age_days is not None and age_days > STALE_PACKAGE_LISTS_DAYS:

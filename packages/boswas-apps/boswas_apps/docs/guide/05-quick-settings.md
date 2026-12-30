@@ -29,8 +29,9 @@ screen.
 
 ## Notifications and the calendar
 
-Notifications appear above the taskbar, up to three at a time. Press `Super+N`, or click the clock, for the
-**notification centre**: everything you have not dismissed, grouped by application, and a month calendar.
+Notifications appear beside the taskbar (above it, or under it when it is at the top), up to three at a time.
+Press `Super+N`, or click the clock, for the **notification centre**: everything you have not dismissed, grouped
+by application, and a month calendar.
 
 - Click a notification to open what it is about; its buttons act on it.
 - `Delete` clears the notification that has the keyboard focus; "Clear all" clears the centre.

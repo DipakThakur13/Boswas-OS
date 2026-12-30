@@ -48,7 +48,12 @@ class ConfigFileTest(unittest.TestCase):
             self.assertEqual(path, str(self.config / name))
             self.assertEqual(Path(path).read_bytes(), b"x")
         self.assertEqual(set(userfiles.CONFIG_FILES), {"boswas/compositor.toml", "boswas/compositor.toml.bak",
-                                                       "boswas/appearance.toml", "mimeapps.list"})
+                                                       "boswas/appearance.toml", "mimeapps.list",
+                                                       # Settings > Proxy: the person's own proxy (proxyconfig.py)
+                                                       "environment.d/90-boswas-proxy.conf",
+                                                       # Settings > Keyboard: the person's input methods, in
+                                                       # fcitx5's own file (fcitx5profile.py)
+                                                       "fcitx5/profile"})
         for name in ("autostart/org.example.App.desktop", "autostart/a.desktop", "autostart/my_app-2.desktop",
                      "autostart/" + "a" * 128 + ".desktop"):
             self.assertTrue(os.path.isfile(write_config(self.env, name, b"[Desktop Entry]\n")), name)

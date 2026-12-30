@@ -37,6 +37,56 @@ section 1. This page covers administration and the security design.
 Any value other than `allow` counts as `deny`. The file is a conffile of the
 `boswas-sysops` package.
 
+## Pausing automatic updates
+
+| Operation | Who | What |
+|-----------|-----|------|
+| `update-pause YYYY-MM-DD` | administrator; never an AI agent | Automatic updates install nothing until that day (of the device's own time zone): tomorrow at the earliest, 35 days from today at the most |
+| `update-resume` | administrator | They install again now |
+
+Control Center's Boswas Update page starts them ("Pause updates", "Resume
+updates"). The pause is one file, `/etc/apt/apt.conf.d/99boswas-update-pause`
+(0644): an APT drop-in that is read after `21boswas-periodic`, sets
+`APT::Periodic::Unattended-Upgrade "0";` and says in keys of Boswas' own
+until when, since when and for which user ID. Nothing of Debian's is
+edited. While it is there, APT's daily run starts no unattended-upgrade;
+the package lists are still refreshed, and `apt-upgrade` (Install Updates
+in Settings) and `apt` by hand work as always. `boswas status` shows the
+`updates` check as a warning with the day.
+
+**The pause ends by itself.** `boswas-update-resume.timer` (daily, just
+after midnight, `Persistent=true`) and `boswas-update-resume.service` (also
+at every start of the device, before APT's own daily units) run
+`/usr/libexec/boswas/update-resume`, which removes the file when its day
+has come. The safe side is updates on: a file that is a link, that is not
+root's or that others may write, that holds anything but the four settings
+and comments, whose day is no date, or whose pause is longer than 35 days
+or began in the future, is removed as well, and a pause the unit ended is
+a line in `sysops.log` (`op=update-resume-due`). To end a pause by hand:
+`pkexec /usr/libexec/boswas/sysops update-resume`, or delete the file.
+An administrator who wants no pausing on a device that is not managed can
+deny the polkit action `com.boswas.sysops.update-pause` with a local rule.
+
+**A managed device.** The signed policy's `security.max_update_pause_days`
+(0 to 35; 0 means never) reaches the device as `MAX_UPDATE_PAUSE_DAYS` in
+`/var/lib/boswas/agent/managed-security.conf`. `update-pause` then refuses
+a longer pause (`NOT_ALLOWED`), Control Center offers only what is allowed
+and says whose limit it is, and a pause that is longer than a limit that
+arrived later ends when the policy is applied (the device agent starts the
+unit). A policy file that cannot be relied on, or a value that is no
+number from 0 to 35, allows no pause. The limit is for one pause: an
+administrator of the device can pause again after it ended, with the
+password each time; the Control Plane sees the `updates` check as a
+warning for as long as a pause holds.
+
+**AI agents** cannot ask for `update-pause`: the Agent Connector refuses
+it, agent-sysops refuses it as root whatever the device's policy says, a
+plan cannot hold it, and there is no polkit action for it in
+`com.boswas.agent.policy`. It is the one operation whose whole effect is
+that the device gets no security updates for weeks; the precedent is the
+operations that show or take a secret. `update-resume` is allowed to an
+agent, with the administrator's password, like `apt-upgrade`.
+
 ## Work and school domain (ADR-0065)
 
 `realm-discover DOMAIN`, `realm-status`, `realm-join DOMAIN USER

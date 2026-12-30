@@ -19,6 +19,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QFileDialog, QStackedWidget, QWidget
 
 import boswas_fluent as fluent
+from boswas_fluent import recent as shared_recent
 
 from .. import APP_ID, DISPLAY_NAME, cli, decode, imageio, library, openwith, thumbcache
 from .. import settings as settings_module
@@ -308,6 +309,9 @@ class PhotosWindow(fluent.FluentWindow):
         paths = [path for path in paths if path]
         if not paths:
             return
+        # The pictures that were named also go on the list applications share, which Start shows (unless the
+        # person turned that off); not every picture of a folder that was named.
+        self.worker.submit(shared_recent.note_many, paths, app_name=DISPLAY_NAME, program="boswas-photos")
         self.worker.submit(_resolve_job, paths, decode.supported_extensions(),
                            on_done=lambda result, s=slideshow: self._resolved(result, s))
 

@@ -686,6 +686,13 @@ class FileView(QWidget):
         header.blockSignals(blocked)
         self._sync_sort_indicator()
 
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the window is open: the columns nobody gave a width take the default
+        of the new size, as in a window opened now. The toolkit has just resized the columns that had Qt's
+        own default width; that was not the person's choice, so no width is saved for it."""
+        self._saving.stop()
+        self._columns_changed()
+
     def _save_widths(self) -> None:
         if self.tree.model() is not self.model:
             return

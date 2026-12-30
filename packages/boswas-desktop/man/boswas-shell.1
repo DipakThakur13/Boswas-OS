@@ -53,8 +53,14 @@ Pictures. A card opens its application; its menu changes its size (small
 or medium), moves it or removes it, and "Add widgets" brings a card back.
 Nothing is fetched from the network;
 .IP \(bu 2
-the taskbar along the bottom edge: Start, Task View and the pinned and
+the taskbar along the bottom edge of each screen, or along the top edge
+(\fB[taskbar] position\fR; the left and right edges are not offered: a
+taskbar that stands upright would be another taskbar): Start, Task View and
+the pinned and
 running applications in the centre (or at the left edge); tray icons, the
+keyboard button (\fB[taskbar] keyboard_button\fR, and always while the
+on-screen keyboard is turned on in Settings: it shows and hides that
+keyboard), the
 keyboard layout, the network, volume and battery icons, and the clock at the
 right. A click on an application shows its window, starts it, or goes
 through its windows; the secondary button opens its menu (new window, pin or
@@ -76,16 +82,46 @@ puts the keyboard on the applications' buttons and Super+B on the
 notification area: the arrow keys move, Enter presses, Escape leaves. The
 programs the shell starts get the pointer size of Settings now
 (\fBXCURSOR_SIZE\fR). The taskbar can hide itself: it then leaves the
-whole screen to the windows and comes back when the pointer touches the
-bottom edge, and while Start, a flyout, a menu or a preview is open;
+whole screen to the windows and comes back when the pointer touches its
+edge of the screen, and while Start, a flyout, a menu or a preview is
+open. Everything that opens from the taskbar opens away from it: up from a
+taskbar at the bottom, down from one at the top. That is Start, quick
+settings, the notification centre and calendar, the widgets board, the
+hidden icons (their chevron points that way), the menus of its buttons and
+of tray icons, tool tips, window previews, the volume and brightness
+display, the banners of notifications (at the right, the newest nearest
+the taskbar) and the Run dialog (at the left). The marks of running
+applications and of an open flyout are at the screen's edge of their
+buttons. Under a taskbar at the top the desktop's icons begin below it.
+The clipboard history and the emoji panel, which open from the keyboard,
+stay at the bottom of the screen. The room the taskbar reserves at its
+edge is what the compositor keeps maximised and snapped windows out of;
 .IP \(bu 2
-Start: search (applications, pages of Boswas Control Center, and running a
-command) over one scrolling page with the pinned applications (the first
-rows; "Show all" shows every pin), recommendations (applications installed
-in the last two weeks and the applications used most) and all applications
-by category, in a grid or in a list under letter headings (a letter opens
-an index of letters); the user and power menus, and the folders chosen
-in Settings next to the power button (Files opens a new window). An
+Start: search (applications, pages of Boswas Control Center, recently
+opened files by their names, and running a command) over one scrolling page
+with the pinned applications (the first rows; "Show all" shows every pin),
+recommendations (applications installed in the last two weeks, the
+applications used most and the files opened most recently) and all
+applications by category, in a grid or in a list under letter headings (a
+letter opens an index of letters); the user and power menus, and the
+folders chosen in Settings next to the power button (Files opens a new
+window). The recently opened files come from the list applications share
+(\fIrecently\-used.xbel\fR, see FILES): each with the icon of its type,
+its name, the folder it is in and when it was opened. They share the rows
+of "Recommended" with the applications (half of the places each, and what
+one kind leaves free), and "More files" shows all of them, twenty at most.
+A click or Enter opens a file with its default application, as a
+double-click on a desktop icon does (a \fI.desktop\fR file by the rule
+for launchers above: never started unless it is the user's own file that
+is allowed to run); its menu (the secondary button, the Menu key or
+Shift+F10) has Open, Open file location (Files with the file selected) and
+"Remove from list", which Delete does too: the file's entries are taken
+out of the shared list, the file itself stays. Entries marked private,
+files that are hidden, in a hidden folder or in the Trash, files that are
+no longer there and addresses that are not a file of this computer are not
+shown. With "Show recently opened files" off (\fB[start] recent_files\fR)
+the list is not read at all, and the section is gone when its three
+switches are off. An
 application's menu, and a search result's, has Open, pinning to Start and
 the taskbar, Open file location (Files, at its desktop entry), Uninstall
 and the application's actions. Uninstall opens Settings > Apps > Installed
@@ -138,7 +174,8 @@ package's
 .I /usr/share/glib\-2.0/schemas/90_boswas\-desktop.gschema.override
 makes the three buttons the default);
 .IP \(bu 2
-notifications: up to three at a time above the taskbar, and the
+notifications: up to three at a time beside the taskbar (above one at the
+bottom, under one at the top), and the
 notification centre with a calendar. While do not disturb is on only
 critical notifications pop up; it can turn itself on during set hours. An
 application whose banners are turned off reaches the notification centre
@@ -262,6 +299,64 @@ widgets board and the clipboard and emoji panels the icon under the pointer
 grows like a dock's (its neighbours a little), within its cell, unless
 motion is reduced. With \fB[appearance] transparency = false\fR or a
 high-contrast preset every surface is its opaque tint.
+.SH ON-SCREEN KEYBOARD
+A keyboard on the screen, for typing with the pointer or with fingers on a
+touch screen. It is shown from sign-in on with \fB[accessibility]
+on_screen_keyboard\fR (Settings > Accessibility > Keyboard), and shown and
+hidden at any time by Super+Ctrl+O (\fB[shortcuts] on_screen_keyboard\fR),
+by the taskbar's keyboard button and by the key at its lower right. A
+dialog of the shell that asks for text (a password, a Wi-Fi key, Run)
+brings it for someone who uses it (the setting is on, or the button is on
+the taskbar): the dialog covers the taskbar. It goes again with the dialog.
+.PP
+It lies along the bottom edge of the primary screen and never has the
+keyboard focus: the window that is typed into keeps it. Maximised and
+snapped windows end above it. A taskbar at the bottom stands on it, with
+everything that opens from the taskbar; with the taskbar at the top the
+keyboard is at the bottom edge and nothing else moves. Flyouts, menus,
+dialogs and notifications are placed in what is left, so none lies under
+it. A window that floats is not moved: the keyboard covers what is under
+it. It is as high as five rows of 44 to 56 pixels (with the screen's
+height), grows with the text size, and never takes more than 45 percent of
+the screen's height; on a screen wider than 1440 pixels its keys stay in
+the middle. On 1024 by 720 a letter key is 59 by 46 pixels.
+.PP
+Its keys are those of a keyboard on a desk, in its rows: the digits, three
+rows of letters with the key beside the left Shift, and Ctrl, Super, Alt,
+the space bar, AltGr and the arrow keys; Esc, Tab, Backspace, Enter and
+Delete. What is written on a key is what the session's keymap types with
+it in the active layout, at the level of Shift and AltGr that is held;
+small in its corners, what Shift and AltGr make of it. With several
+layouts the space bar names the active one. \fBFn\fR shows the function
+keys F1 to F12, Print Screen, Insert, Home, End, Page Up, Page Down and the
+menu key in the two upper rows.
+.PP
+A key is pressed when the pointer's button or a finger goes down on it and
+let go when it goes up, so a key that is held repeats, and several fingers
+hold several keys. Shift, Ctrl, Alt, AltGr and Super are held for the next
+key by one tap (an outline in the accent colour), kept by a second (filled)
+and let go by a third; Super tapped twice is Super alone, which opens
+Start. \fBFn\fR works the same way. Shortcuts are typed as on a keyboard:
+Ctrl, then C; Alt twice, then Tab as often as needed, then Alt. The keys go
+to the compositor through a virtual keyboard and take the way of a real
+key there (see
+.BR boswas-compositor (1)):
+the input method, when one is on, makes of them what it makes of typed
+keys.
+.PP
+The keyboard shows no text that was typed, suggests nothing, and keeps
+nothing. It follows the colour scheme, the contrast themes and the text
+size, and does not move, so there is nothing for reduced motion to stop.
+Every key is in the accessibility tree, named by what it types; the keys
+that hold say whether they are on. A key offers no press there: a screen
+reader reads the keyboard, and no program on the accessibility bus can
+make it type. It is not on the lock screen
+or the login screen: it is taken off the screen when the session is locked
+and is back after. It does not open by itself when a text field is touched.
+.PP
+On a touch screen the first finger also works the rest of the shell as the
+pointer does: it presses where it goes down, drags, and clicks where it
+goes up.
 .SH KEYBOARD
 Every flyout and dialog can be used without a pointer: Tab and Shift+Tab go
 through the controls, the arrow keys move to the nearest control in that
@@ -306,6 +401,25 @@ specification (\fBboswas\-mimeapps.list\fR before \fBmimeapps.list\fR in
 \fIapplications\fR directories of \fI$XDG_DATA_HOME\fR and
 \fI$XDG_DATA_DIRS\fR), then the desktop entries that declare the type;
 \fBxdg\-open\fR only when none is found.
+.TP
+.I ~/.local/share/recently\-used.xbel
+The list of recently used files that applications share (GTK programs,
+Firefox, LibreOffice and others write it, and the Boswas applications
+add what a person opens in them unless \fB[start] recent_files\fR is
+off; under \fB$XDG_DATA_HOME\fR when that is set): where Start's recently opened files come from, and the list
+Settings > Privacy & security > Activity history clears, which empties
+Start's too. Only the desktop reads it, never the lock screen or the login
+screen, and only while \fB[start] recent_files\fR is on: on a worker
+thread, when the settings arrive, when the file changes (it is watched)
+and when Start opens. It is read as untrusted input: only a regular file of
+the user, never through a symbolic link, at most 16 MB and 20000 entries,
+by a strict reader that knows no document type and no entities but XML's
+own five (a list that is not well formed shows nothing); of each entry
+only a \fBfile:\fR address of this computer counts, decoded and without
+"..". The shell adds nothing to the list. "Remove from list" writes it
+again without the file's entries, every other byte as it was: a new file
+of mode 0600 beside it, renamed over it, never through a link, and not at
+all when the list is not well formed.
 .TP
 .I ~/.local/state/boswas/launcher\-usage.json
 How often each application was started; used to rank search results and
@@ -442,11 +556,21 @@ its trusted Wayland connection nor its control connection to the
 compositor. Run starts a program with its arguments; there is no shell and
 nothing is expanded. Passwords and Wi-Fi passphrases are wiped from memory
 after use. Wallpapers, icons, window previews and what tray items send are
-decoded in the shell with size limits. The clipboard is read through
+decoded in the shell with size limits. The list of recently used files,
+which every program of the user can write, is read with limits and without
+expanding anything (see FILES), and a file opened from it goes to its
+default application as an argument: nothing in the list is ever run as a
+command. The clipboard is read through
 clipboard control, which the compositor offers to the programs it starts
 itself and to no application; each transfer has a size and a time limit,
 and what the shell puts on the clipboard is marked so that it does not
-take it in again.
+take it in again. The on-screen keyboard types only what the pointer or a
+finger presses on its own surface: no message, file or D-Bus call makes
+the shell type (its keys offer no action on the accessibility bus), and no
+program can read what was typed on it from the shell, which keeps none of
+it. The virtual keyboard it types through is the compositor's, offered to
+the programs the compositor starts itself; what it sends while the session
+is locked is dropped.
 .SH SEE ALSO
 .BR boswas-compositor (1),
 .BR boswas-session (1),

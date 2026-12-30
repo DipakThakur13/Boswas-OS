@@ -1,0 +1,43 @@
+[Unit]
+Description=Boswas Update: end a pause of automatic updates whose day has come
+Documentation=man:boswas-sysops(8)
+# Runs at every start of the device and once a day (boswas-update-resume.timer), and only while there is a
+# pause file. It removes /etc/apt/apt.conf.d/99boswas-update-pause when the day in it has come, when the file
+# is not what boswas-sysops writes, or when the organisation's policy no longer allows the pause: automatic
+# updates come back without anybody opening Settings. Before APT's own daily runs, which read that file.
+After=local-fs.target
+Before=apt-daily.service apt-daily-upgrade.service
+ConditionPathExists=|/etc/apt/apt.conf.d/99boswas-update-pause
+ConditionPathIsSymbolicLink=|/etc/apt/apt.conf.d/99boswas-update-pause
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/boswas/update-resume
+# It removes that one file and writes a line to the sysops log; it reads the organisation's limit from
+# /var/lib/boswas/agent. A folder that does not exist ("-": the live system has no /var/log/boswas) must
+# not stop the unit from starting.
+ProtectSystem=strict
+ReadWritePaths=-/etc/apt/apt.conf.d -/var/log/boswas
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

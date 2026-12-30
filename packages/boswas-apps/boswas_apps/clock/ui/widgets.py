@@ -25,6 +25,20 @@ def display_font(style: str = "title-large") -> QFont:
     return font
 
 
+class DisplayLabel(fluent.Label):
+    """A time in the display face (``display_font``) at a step of the type ramp. The font is Clock's own, so
+    Clock takes it again when the text size changes while the window is open."""
+
+    def __init__(self, style: str = "title-large", parent: QWidget | None = None) -> None:
+        super().__init__("", style, parent)
+        self._display_style = style
+        self.setFont(display_font(style))
+
+    def fluent_text_size_changed(self) -> None:
+        super().fluent_text_size_changed()
+        fluent.set_font(self, display_font(self._display_style))
+
+
 class RoundButton(fluent.IconButton):
     """An icon button drawn as a circle (NEW ERA: round icon buttons): the accent colour for the main action
     (``accent``), else the control fill with its outline. Hover and press are the layers of the scheme."""
@@ -318,13 +332,18 @@ class DayButton(QAbstractButton):
         super().__init__(parent)
         self.day = day
         self.setCheckable(True)
-        size = fluent.grown(size, "caption")          # the two letters are not cut at a larger text size
-        self.setFixedSize(size, size)
+        self._size = size
+        self.fluent_text_size_changed()
         self.setText(textfmt.WEEKDAYS_SHORT[day][:2])
         self.setAccessibleName(textfmt.WEEKDAYS[day])
         self.setToolTip(textfmt.WEEKDAYS[day])
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.dimmed = False                  # the days of an alarm that is off: chosen, but not in the accent
+
+    def fluent_text_size_changed(self) -> None:
+        """The size of the circle: at first, and when the text size changes while the window is open."""
+        size = fluent.grown(self._size, "caption")    # the two letters are not cut at a larger text size
+        self.setFixedSize(size, size)
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)

@@ -22,8 +22,9 @@ layer**.
 - The system applications are Boswas's own too (`boswas-apps`,
   ADR-0040): Files, Terminal, Text Editor, Calculator, Photos, Document
   Viewer, Archive Manager, Media Player, Camera, Clock, Calendar, Snipping
-  Tool and Weather (ADR-0046), and Boswas Docs, the guide to the system
-  (ADR-0102). They,
+  Tool and Weather (ADR-0046), Boswas Docs, the guide to the system
+  (ADR-0102), and Boswas AI, the window of the assistant that runs on the
+  device. They,
   Control Center and the Compatibility Manager take their look from the
   Boswas Qt toolkit (ADR-0039). KDE's applications are no longer in the
   image.
@@ -139,7 +140,8 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
   - Where you put icons is kept (`~/.local/state/boswas/desktop-layout.json`)
     while auto arrange is off. Settings > Personalization > Themes >
     Desktop icons holds the same choices and the system icons.
-- **Taskbar:** 48 px along the bottom edge of each screen.
+- **Taskbar:** 48 px along the bottom edge of each screen, or along the
+  top edge (Settings > Personalization > Taskbar > Taskbar position).
   - In the centre, as one group: Start (the Boswas mark), Task View, and
     the pinned and running applications. A new user finds Files, Firefox
     ESR and the Software Center pinned, as Windows pins its file manager,
@@ -196,14 +198,37 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
     a button can show how many notifications its application has in the
     notification centre. An
     automatically hidden taskbar reserves no room: it leaves a 2 px sliver
-    at the bottom edge, comes back when the pointer reaches it or while a
-    flyout, menu or preview is open, and goes 400 ms after.
+    at its edge of the screen, comes back when the pointer reaches it or
+    while a flyout, menu or preview is open, and goes 400 ms after.
+  - **At the top edge** (`[taskbar] position = "top"`): Windows 11 itself
+    has the taskbar at the bottom only; here it can also be at the top.
+    Everything that opens from it then opens downwards and stays on the
+    screen: Start, quick settings, the notification centre and calendar,
+    the widgets board, the hidden icons (their chevron points down), the
+    menus of its buttons and of tray icons, tool tips, window previews,
+    the volume and brightness display, the banners of notifications (top
+    right, the newest nearest the taskbar) and the Run dialog (top left).
+    The marks of running applications and of an open flyout are at the
+    top of their buttons, the desktop's icons begin under the taskbar, and
+    flyouts come down from it when they open. The clipboard history and
+    the emoji panel, which open from the keyboard, stay at the bottom.
+    Windows keep to the room under it: a maximised or snapped window
+    begins at the taskbar's lower edge, a window dragged onto the taskbar
+    or up to it is maximised (the strip is the top edge), the snap layouts
+    of a drag open just under it, and a window whose title bar would lie
+    under the taskbar (dropped there, moved there with the arrow keys,
+    restored to where it was, or there when the taskbar moved) comes down
+    to the taskbar's lower edge. A minimized window flies up to it. The left and right edges are not
+    offered: a taskbar that stands upright needs another layout (buttons
+    under each other, a clock for a narrow column), not this one turned.
 - **Start:** opens with the Super key (tap it) or its button. It is laid
   out like the Start of Windows 11 since 2025 (ADR-0053): one page that
   scrolls under the search box.
   - Search (Super+S, or the search box beside Start on the taskbar,
     ADR-0077, open Start with the search box) finds applications, pages of
-    Boswas Control Center (Clipboard among them, ADR-0062), offers to
+    Boswas Control Center (Clipboard among them, ADR-0062), files opened
+    recently by their names (under "Recent files"; they open with their
+    application and are never run), offers to
     search the web with DuckDuckGo, and runs a command. It ranks
     applications by how often they were started and is local: nothing
     typed leaves the computer unless "Search DuckDuckGo for …" is chosen,
@@ -216,9 +241,32 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
     Files, the Software Center, Settings, Photos, Calendar, Weather and
     Clock, then the other Boswas applications; an application that is not
     installed is left out and Start fills up with others.
-  - **Recommended:** applications installed in the last two weeks and the
-    applications used most, two to a row; the section is gone when both
-    are turned off in Settings.
+  - **Recommended:** applications installed in the last two weeks, the
+    applications used most and the files opened most recently, two to a
+    row; the section is gone when all three are turned off in Settings.
+  - **Recent files** under Recommended, as Windows shows them: each with
+    the icon of its type, its name, the folder it is in and when it was
+    opened ("2 hours ago", "Yesterday"). They come from the list
+    applications share (`~/.local/share/recently-used.xbel`, which GTK
+    programs, Firefox and LibreOffice write, and to which Files, Text
+    Editor, Document Viewer, Photos, Media Player and Archive Manager add
+    what a person opens in them: `boswas_fluent.recent`, ADR-0103), the
+    list Settings > Privacy & security > Activity history clears: clearing
+    there empties Start too. Files and applications share the layout's rows (half of the
+    places each, and what one kind leaves free); "More files" shows every
+    recent file, twenty at most. A click or Enter opens a file with its
+    default application, by the same rules as a desktop icon (a launcher
+    is never started unless it is your own file that you allowed to run);
+    the right-click menu (also the Menu key or Shift+F10) has Open, Open
+    file location (Files, with the file selected) and "Remove from list",
+    which Delete does too: the entry leaves the shared list, the file
+    stays. Not shown: entries an application marked private, hidden files
+    and anything in a hidden folder or the Trash, files that are gone, and
+    anything that is not a file on this computer. The shell reads the list
+    on a worker thread, with limits, and never on the lock screen or the
+    login screen; with "Show recently opened files" off it does not read
+    it at all, and the Boswas applications add nothing to it (one switch
+    for showing and for remembering, as on Windows).
   - **All:** every application (Windows applications included, as the
     menu entries `boswas-winapp` creates), in one of three views chosen
     at the section's right: **Category** (Productivity, Creativity,
@@ -235,7 +283,8 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
     arrow keys go through the whole page and it scrolls along, Page Up,
     Page Down, Home and End scroll, and Escape closes the index, clears
     the search or closes Start. Every application on the page, and every
-    application found by the search, has a right-click menu: open, pin to
+    application found by the search, has a right-click menu (the Menu key
+    or Shift+F10 opens it for the one that has the keyboard): open, pin to
     or unpin from Start and the taskbar, Open file location (Files, at its
     desktop entry), Uninstall, which goes straight to the application
     (ADR-0102): Settings opens at Apps > Installed apps with the
@@ -254,8 +303,9 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
     open.
   - Settings > Personalization > Start: three layouts (the default, two
     rows of pins and two of recommendations; more pins, three and one;
-    more recommendations, one and three), whether recently added and most
-    used applications are recommended, and the folders.
+    more recommendations, one and three), whether recently added
+    applications, most used applications and recently opened files are
+    recommended, and the folders.
 - **Quick settings** (Super+A): Wi-Fi with the list of networks,
   Bluetooth with the list of devices, airplane mode, night light, the
   power mode, do not disturb, media controls, brightness, and volume with
@@ -275,7 +325,8 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
   passkey or a comparison of numbers is paired in a dialog of the shell,
   and a toast says when it is connected. None of these dialogs appears
   while the session is locked.
-- **Notifications** (Super+N): up to three at a time above the taskbar,
+- **Notifications** (Super+N): up to three at a time beside the taskbar
+  (above one at the bottom, under one at the top),
   and the notification centre with a calendar (Delete clears the
   notification that has the keyboard focus). While do not disturb is on
   only critical notifications pop up; nothing pops up while the session
@@ -442,7 +493,11 @@ are when the defaults change. How often each application was started,
 when it was first seen (for "Recently added"), the applications that sent
 notifications, the last commands typed into Run, the pinned clipboard
 items, the recently used emoji and where you put desktop icons are in
-`~/.local/state/boswas/`. None of it leaves the device.
+`~/.local/state/boswas/`. None of it leaves the device. The recent files
+in Start are not the shell's own record: they are read from the list
+applications share, to which the shell adds nothing; the applications
+add what a person opens in them, unless "Show recently opened files" is
+off.
 
 ## Windows and shortcuts
 
@@ -497,6 +552,7 @@ applications get the same frame and behave like every other window.
 | Super+Plus, Super+Minus | Start the magnifier or enlarge by its step; reduce by the step |
 | Super+Esc | End the magnifier |
 | Super+Ctrl+C | Colour filter on or off (when Settings > Accessibility > Colour filters allows the shortcut) |
+| Super+Ctrl+O | On-screen keyboard shown or hidden (ADR-0103) |
 | Super+Ctrl+Enter | Screen reader (Narrator, Orca) on or off; also on the lock and login screens and while a program has taken the other shortcuts (ADR-0068) |
 | Print; Shift+Print, Super+Shift+S | Capture the screen; capture a region |
 | Volume, brightness and media keys | Handled by the shell; on the lock and login screens the volume and brightness keys work and show the level |
@@ -507,7 +563,9 @@ With the pointer:
 - drag a title bar to move a window; drag it to the top edge to maximise,
   to a side for that half, to the outer quarter of a side for that corner.
   A preview shows where the window will go. Dragged to the middle of the
-  top edge, it opens the snap layouts there; drop it on a zone;
+  top edge, it opens the snap layouts there; drop it on a zone. With the
+  taskbar at the top, the taskbar is the top edge: dragging onto it or up
+  to it maximises, and the snap layouts open just under it;
 - rest the pointer on the maximise button for the snap layouts (two
   halves, a half beside two quarters, four quarters) and click a zone;
 - double-click a title bar to maximise; right-click it for the window
@@ -661,15 +719,15 @@ page.
 |----------|---------------|
 | Home | The device (name, with Rename; maker and model), the account, the network, Boswas Update, dark mode and night light, Bluetooth devices, the background and theme, storage |
 | System | Display (monitors arranged by dragging; resolution, refresh rate, the fastest by default; variable refresh rate; scale, with the one recommended for the monitor marked; orientation; on or off; brightness; night light; Older apps: X11 apps sharp, or enlarged as before), Sound, Notifications (do not disturb and its schedule, banners per application), Power & battery (brightness, the time until the screens turn off), Storage (cleanup recommendations: temporary files, the Trash, old downloads), Multitasking, Troubleshoot (internet, sound, Bluetooth, display), Recovery (restart into the firmware settings or the boot menu), Clipboard (the clipboard history on or off, Clear clipboard data), About (rename the device); in a live session Install Boswas OS. A display change that could leave you without a picture asks "Keep these display settings?" and goes back after fifteen seconds |
-| Bluetooth & devices | Bluetooth (add, pair with a PIN or passkey, connect, remove, battery), Printers & scanners (add a printer found on the network or USB, driverless or with a driver; the queue; your default printer; a test page; the scanners and Scanner), Security keys & smart cards (readers, tokens, a maker's module), Cameras, Mouse, Touchpad, Keyboard (layouts and repeat; Num Lock at sign-in, which the compositor applies at the start of the session and when it changes, ADR-0062), USB (the devices connected; a drive opens in Files or is ejected), Hardware & Drivers |
-| Network & internet | Wi-Fi (networks, passphrase, forget, enterprise 802.1X sign-in), Ethernet (automatic or manual IP address, DNS servers, metered connection, 802.1X, the adapter's properties), VPN (OpenConnect, L2TP/IPsec, Cisco IPsec and OpenVPN typed in; WireGuard and OpenVPN files; connect, disconnect, edit, remove), Airplane mode, Proxy (read-only), Advanced network settings (adapters on and off, data used, connection details) |
-| Personalization | Background, Colours (dark or light, the accent colour, transparency), Themes (the ten presets: light or dark, the wallpaper and the colours of KDE applications, `boswas-preset apply <id>` does the same; desktop icons), Start, Taskbar (widgets, Task View, alignment, hiding, badges, seconds), Fonts (install and remove fonts for your account) |
+| Bluetooth & devices | Bluetooth (add, pair with a PIN or passkey, connect, remove, battery), Printers & scanners (add a printer found on the network or USB, driverless or with a driver; the queue; your default printer; a test page; the scanners and Scanner), Security keys & smart cards (readers, tokens, a maker's module), Cameras, Mouse, Touchpad, Keyboard (layouts and repeat; Num Lock at sign-in, which the compositor applies at the start of the session and when it changes, ADR-0062; Input methods: the switch that starts and stops fcitx5, the person's list with add, remove and order, the key that switches, and what an input method can read, ADR-0103), USB (the devices connected; a drive opens in Files or is ejected), Hardware & Drivers |
+| Network & internet | Wi-Fi (networks, passphrase, forget, enterprise 802.1X sign-in), Ethernet (automatic or manual IP address, DNS servers, metered connection, 802.1X, the adapter's properties), VPN (OpenConnect, L2TP/IPsec, Cisco IPsec and OpenVPN typed in; WireGuard and OpenVPN files; connect, disconnect, edit, remove), Airplane mode, Proxy (your own proxy: off, manual with HTTP, HTTPS, SOCKS and the hosts reached directly, or an automatic configuration; no password is kept; the session's proxy from elsewhere is shown), Advanced network settings (adapters on and off, data used, connection details) |
+| Personalization | Background, Colours (dark or light, the accent colour, transparency), Themes (the ten presets: light or dark, the wallpaper and the colours of KDE applications, `boswas-preset apply <id>` does the same; desktop icons), Start (layout, recommendations, recently opened files, folders), Taskbar (widgets, Task View, alignment, position at the bottom or the top, hiding, badges, seconds), Fonts (install and remove fonts for your account) |
 | Apps | Installed apps (uninstall each the way it was installed), the Software Center, Web apps (websites as applications of their own, with Chromium), Default apps, Startup, Optional features (codecs, printing, fonts, Firefox in your languages, ...), Windows Compatibility, Android |
 | Accounts | Your account (picture, name, password), other users, adding and removing users (changes to other accounts ask for an administrator's password); Access work or school (join a domain: Active Directory, Samba AD, Microsoft Entra Domain Services, FreeIPA; who may sign in; disconnect) |
 | Time & language | Date and time, time zone; system language and regional format |
-| Accessibility | Text size, Visual effects (scroll bars, how long notifications stay, transparency, animations), Mouse pointer (size), Magnifier, Colour filters, Contrast themes (Lagoon, Dune, Dusk, Starlight), Narrator (the screen reader: on or off, at sign-in, the shortcut, its settings), Keyboard (sticky keys, filter keys), Keyboard shortcuts (every shortcut of the desktop, changed by pressing the new keys) |
-| Privacy & security | Boswas Security Center, Device encryption (TPM unlock, the recovery key's ID and where it is backed up, Seal again, Back up recovery key, Replace recovery key), Lock screen (the timeout ends at the limit the organisation set, which the page shows; the weather on the lock screen), App permissions of sandboxed applications, Activity history (clears the shared list of recent files and the recent lists of Text Editor, Document Viewer, Media Player and Archive Manager), Diagnostics & feedback |
-| Boswas Update | Automatic updates, pending updates, checking and installing; Update history; Advanced options (read-only) |
+| Accessibility | Text size, Visual effects (scroll bars, how long notifications stay, transparency, animations), Mouse pointer (size), Magnifier, Colour filters, Contrast themes (Lagoon, Dune, Dusk, Starlight), Narrator (the screen reader: on or off, at sign-in, the shortcut, its settings), Keyboard (sticky keys, filter keys, the on-screen keyboard, ADR-0103), Keyboard shortcuts (every shortcut of the desktop, changed by pressing the new keys) |
+| Privacy & security | Boswas Security Center, Device encryption (TPM unlock, the recovery key's ID and where it is backed up, Seal again, Back up recovery key, Replace recovery key), Lock screen (the timeout ends at the limit the organisation set, which the page shows; the weather on the lock screen), App permissions of sandboxed applications, Activity history (clears the shared list of recent files, which empties the recent files in Start, and the recent lists of Text Editor, Document Viewer, Media Player and Archive Manager), Diagnostics & feedback |
+| Boswas Update | Automatic updates, pending updates, checking and installing; Pause updates for one to five weeks (they resume by themselves on the day shown) and Resume updates; Update history; Advanced options (read-only) |
 
 Wi-Fi, Bluetooth, airplane mode, night light, the power mode, do not
 disturb, brightness and volume are also in quick settings (Super+A).
@@ -721,9 +779,10 @@ What it cannot keep (comments, a key the compositor does not know) is not
 dropped silently: the previous file is saved as `compositor.toml.bak`
 first, and Control Center says so.
 
-Not in Settings: editing a proxy, drawing tablets, an automatic suspend
-time, pausing updates, notifications on the lock screen. The full list is
-in [control-center.md](control-center.md#left-out).
+Not in Settings: drawing tablets, an automatic suspend time, a proxy for
+system services and the package manager (an administrator sets it),
+notifications on the lock screen. The full list is in
+[control-center.md](control-center.md#left-out).
 
 ## Known gaps
 
@@ -760,12 +819,35 @@ The native desktop does not have, or has not shown yet:
   Domain Services (no MFA or Conditional Access at sign-in), and
   zero-touch enrolment (ADR-0065).
 - **What the system applications leave out** next to the KDE applications
-  they replace, for example PDF annotations (ADR-0040 has the list; split
-  terminal panes and syntax highlighting exist since ADR-0102).
-- **An input method in the image** (for example for Indic, Chinese,
-  Japanese or Korean text entry) and an on-screen keyboard. The
-  compositor supports an input method that the administrator configures;
-  none has been run.
+  they replace, for example spell checking in Text Editor and, in Document
+  Viewer, drawing on a page, filling in forms and selecting text across
+  pages (ADR-0040 has the list; split terminal panes and syntax
+  highlighting exist since ADR-0102, highlights and notes in PDF files
+  since ADR-0103).
+- **Input methods beyond m17n's tables.** The image has fcitx5 with
+  m17n's tables (ADR-0103: Hindi and the other Indian languages and some
+  forty more, turned on in Settings > Bluetooth & devices > Keyboard). The
+  engines for Chinese, Japanese and Korean are not on the image and
+  neither are fonts for those scripts (`fcitx5-chinese-addons`,
+  `fcitx5-mozc`, `fcitx5-hangul`, `fonts-noto-cjk` from the Software
+  Center; Settings lists an engine once it is installed). X11 programs
+  (Windows programs under Wine among them) do not get the input method,
+  nor do the shell's own text fields (Start's search, Run, renaming an
+  icon). The key that switches is fcitx5's Ctrl+Space and cannot be
+  changed in Settings. Tested on the headless compositor with fcitx5
+  5.1.7 and Qt 6.8.3 text fields only; GTK programs, Firefox,
+  Thunderbird, LibreOffice and Chromium reach it by their sources, which
+  nobody has tried, and nothing of it has run from an image.
+- **The on-screen keyboard beyond the session.** The shell's on-screen
+  keyboard (ADR-0103) is not on the lock screen or the login screen: a
+  real keyboard is needed to sign in and to unlock. It does not open by
+  itself when a text field is touched (only programs that speak
+  text-input would be seen, and not the shell's own fields), it does not
+  move a floating window out from under it, and it is on the primary
+  monitor only. On a touch screen one finger works the shell as the
+  pointer does; there are no gestures of several fingers on it. Tested
+  on the headless compositor with injected pointer and touch events; no
+  finger has touched it on a real touch screen.
 - **HDR** (the compositor reports what a monitor offers and shows SDR),
   and a fast path for monitors on a second graphics device, which get a
   copy of every frame through memory (ADR-0071); NVIDIA's own driver is
@@ -778,8 +860,21 @@ The native desktop does not have, or has not shown yet:
 - **Per-preset accents in the shell.** The taskbar, Start and the lock
   screen follow a preset's light or dark variant, not its accent colour;
   the accent is chosen in Settings, from eight hues of the palette.
-- **A taskbar at another edge,** desktop icons on other monitors and
-  dragged into other programs, and online feeds on the widgets board.
+- **Recent files from every application, and a search in files.** Start
+  lists what applications add to the shared list of recently used files.
+  The Boswas applications that open a person's files add to it (ADR-0103),
+  and Files adds what it opens with another program; a program that
+  neither does so itself nor was started from Files leaves no entry, and
+  which other programs of the image write the list has not been checked
+  on a running system. Start finds recent files by name and does not
+  search inside files or through folders.
+- **A taskbar at the left or right edge** (it can be at the bottom or the
+  top; an upright taskbar needs a layout of its own), a taskbar at
+  another edge on one monitor than on the others, desktop icons on other
+  monitors and dragged into other programs, and online feeds on the
+  widgets board. The taskbar at the top has run on the headless
+  compositor only: not on a real screen, with a real pointer, a touch
+  screen or several monitors.
 - **Super+K** (Cast to a wireless display; ADR-0071 says what it would
   take).
 - **Switch user on real hardware:** it ran on the headless compositor up
@@ -799,7 +894,7 @@ light, and each has a manual page (`man boswas-files`, and so on).
 | **Text Editor** | Plain text with tabs: the encoding and the line endings of a file are kept, find and replace with regular expressions, go to line, word wrap, zoom, printing. It restores the last session, unsaved text included. Programs and configuration files are coloured by their language (ADR-0102): twenty languages, known from the file's name or a first line that starts with `#!` and shown in the status bar, whose menu chooses another or plain text; the colours are the theme's (4.5:1 against the page, 7:1 in the contrast themes), nothing of them is saved, copied or printed, a text of more than two million characters is shown without them, and View > Syntax highlighting turns them off |
 | **Calculator** | Standard, scientific and programmer modes, date calculation and twelve unit converters, with memory and history. Arithmetic is exact: 0.1 + 0.2 is 0.3 |
 | **Photos** | A viewer (zoom, filmstrip, rotate, delete with undo, print, set as background), a gallery by month, a slideshow, and an editor: crop, straighten, ten adjustments, looks, pen and highlighter. "Save as copy" is the default |
-| **Document Viewer** | A PDF reader: tabs, thumbnails and outline, search, text selection and copy, continuous or page-wise view, presentation mode, printing. Word, Excel, PowerPoint and OpenDocument files it is asked to open go to LibreOffice, read-only until Edit Document (ADR-0067) |
+| **Document Viewer** | A PDF reader: tabs, thumbnails and outline, search, text selection and copy, continuous or page-wise view, presentation mode, printing. Highlights in four colours and notes (ADR-0103): select text and choose Highlight (Ctrl+Alt+H), add a note to it or a note of its own (Ctrl+Alt+M); the side pane lists every highlight and note of the document, those of other programs too, with the page, the colour in a word, the marked text, the note, and who wrote it when. They are standard PDF annotations, which other readers show. Nothing is written until Save (Ctrl+S), which asks the first time and names what it writes, or Save a copy (Ctrl+Shift+S); a tab with unsaved highlights has a dot and asks before it closes; Ctrl+Z and Ctrl+Y undo and redo. A signed document is only saved as a copy, and a protected one that does not allow annotating is not changed. Word, Excel, PowerPoint and OpenDocument files it is asked to open go to LibreOffice, read-only until Edit Document (ADR-0067) |
 | **Scanner** | Like Windows Scan: the scanner (network and USB, driverless or with a SANE driver), flatbed or feeder, colour mode, resolution, a preview, several pages; saved as PNG, JPEG or a PDF of several pages (ADR-0067) |
 | **Archive Manager** | Opens an archive like a folder; extracts, adds, deletes, tests, creates. ZIP and TAR (also compressed); 7z and RAR when the `7zip` package is installed |
 | **Media Player** | Music and video: a library from the tags of your files, a play queue, playlists, a mini player, subtitle and audio tracks, and an MPRIS interface for the media keys and the shell's media controls |
@@ -809,6 +904,7 @@ light, and each has a manual page (`man boswas-files`, and so on).
 | **Snipping Tool** | Screenshots of an area or the whole screen, now or after a delay, through the desktop's capture screen (the same one Print opens). The picture opens in an editor with a pen, a highlighter, arrows, rectangles, text, an eraser and crop, with undo; copy it, save it as PNG or JPEG or open it in Photos. It also marks up pictures you open or paste |
 | **Weather** | The places you add (it never uses your location): current conditions, the next 24 hours, details (wind, humidity, pressure, UV index, visibility, precipitation, sunrise and sunset) and 10 days, in the units you choose. It refreshes while open and shows the last forecast when there is no network. The home place's weather is also on the lock screen, fetched every half hour, also while Weather is closed (Settings > Privacy & security > Lock screen turns it off). Data from Open-Meteo |
 | **Boswas Docs** | The guide to Boswas OS, on the device (ADR-0102): how to use the desktop, the taskbar and Start, windows and desktops, each application, Settings, software and updates, security and privacy, AI agents, troubleshooting, and a chapter that lists what Boswas OS does not do yet. The chapters are in the pane, by group; the search box searches the whole guide as you type; a link in an article shows another place of the guide, opens the page of Settings it names or starts the application it names, and nothing else. It needs no network and keeps nothing of what was read or searched. **F1 in a Boswas application opens the chapter about that application** (in Terminal F1 belongs to the program inside). `boswas-docs --print TOPIC` prints a chapter as text, on a console too |
+| **Boswas AI** | A window for the assistant that runs on this computer, the one `boswas ai chat` runs in a terminal (ADR-0099): a language model served on this computer by llama.cpp answers, and nothing typed or read leaves the computer. Two lines are always there: the model (not set up, with what to run in Terminal, which the window can open and where it types nothing; starting; running, with its name; stopped; failed, with the reason; offline) and what AI agents may do on this device, with its end if the choice has one and the way to Settings > Privacy & security > AI agents, where it is changed and the window never changes it. The window uses a model server that already runs (`boswas ai serve`) and otherwise starts one as `boswas ai chat` does, and ends the one it started when it closes. Answers appear as they are written, as plain text. **Every tool the model calls has a receipt in the conversation**, before it runs and after: the call, and what came of it in the connector's own words (done, failed with the program's message, refused with the reason, stopped, ran to its end, still runs), never the model's claim. A change to the system waits in its receipt for Allow or Don't allow, each time, and then for the administrator's password in the desktop's own dialog; nothing can be allowed in advance. Stop (Escape) ends the request to the model and the tool that runs. Two more pages list every tool with whether the assistant is offered it now, and show exactly what is sent to the model. A conversation is kept in memory only and is gone when the window closes |
 | **Task Manager** | Ctrl+Shift+Esc. What is running, by application, with CPU, memory and disk use, and "End task"; performance graphs for the processor, memory, disks, network, graphics and battery; start-up applications (switch them off or on); the signed-in users; every process in detail; services |
 | **Boswas Control Center** | Settings, laid out like the Settings of Windows 11: eleven categories from Home to Boswas Update, each page with its settings, the device's state and its actions (see [Settings](#settings)), and the three centres below. It is the application Super+I opens ([control-center.md](control-center.md)) |
 | **Boswas Security Center** | Control Center's Privacy & security > Boswas Security Center: AppArmor, Windows-app sandbox, firewall, Secure Boot, disk encryption, screen lock, automatic security updates, device agent, device policy. Each item is Secure, Warning, Attention, Error or Not available, shown with an icon and text, never colour alone |
@@ -970,6 +1066,18 @@ of the compositor's configuration:
   opens Start; Windows treats it differently. **Filter keys:** slow keys
   (a key counts only after it was held for a set time) and bounce keys (a
   key pressed again soon after its release is ignored) (`[keyboard]`).
+- **On-screen keyboard:** a keyboard of the shell along the bottom of
+  the screen, typed on with the pointer or with fingers (Accessibility >
+  Keyboard, `[accessibility] on_screen_keyboard`; Super+Ctrl+O; the
+  taskbar's keyboard button, `[taskbar] keyboard_button`). Its keys are
+  those of a real keyboard and show what the session's keymap types with
+  them, for Shift and AltGr; Fn shows the function keys. Shift, Ctrl,
+  Alt, AltGr and Super are held for the next key by one tap and kept by
+  two; Super tapped twice opens Start. The keys take the way of a real
+  key in the compositor, so shortcuts and the input method work with it.
+  Maximised windows end above it and a taskbar at the bottom stands on
+  it. It keeps nothing that is typed and is never on a locked screen
+  (ADR-0103).
 - **Pointer size:** 16 to 96 (`[pointer] cursor_size`), also under
   Accessibility > Mouse pointer. The compositor's pointer changes at once.
   X11 programs and programs that draw their own pointer read the size
@@ -995,6 +1103,8 @@ flyout and Task View's desktop strip read by the screen reader. The
 screen reader ran with Orca 48.1 on the headless compositor, not on
 hardware, and speech on the login screen may need a sound server for its
 account.
+The on-screen keyboard has run on the headless compositor only, with
+injected pointer and touch events.
 Sticky and filter keys have run in unit tests only, and the magnifier
 and the colour filters have not run on real graphics hardware
 ([what is verified](../architecture/verification.md)).

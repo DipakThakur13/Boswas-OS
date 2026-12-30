@@ -33,6 +33,7 @@ APPLICATIONS: dict[str, tuple[str, str]] = {
     "com.boswas.Calendar": ("Calendar", "/usr/bin/boswas-calendar"),
     "com.boswas.Weather": ("Weather", "/usr/bin/boswas-weather"),
     "com.boswas.TaskManager": ("Task Manager", "/usr/bin/boswas-task-manager"),
+    "com.boswas.Assistant": ("Boswas AI", "/usr/bin/boswas-assistant"),
     "com.boswas.ControlCenter": ("Settings", CONTROL_CENTER),
     "com.boswas.SoftwareCenter": ("Boswas Store", "/usr/bin/boswas-store"),
     "com.boswas.CompatibilityManager": ("Compatibility Manager", "/usr/bin/boswas-compat-manager"),

@@ -27,6 +27,10 @@ from .views import AgendaView, MiniMonth, MonthView, WeekView
 PANE_WIDTH = 288        # the pane with the month and the calendars
 COMPACT_BELOW = 900     # window width under which the pane folds away (half of a 1600 px screen is 800)
 TITLE_MIN_WIDTH = 150   # room the bar keeps for "November 2026"
+MINIMUM_SIZE = (640, 480)
+# The four above are the measures at the normal text size: with Accessibility > Text size the pane is as wide as
+# its month, the title's room grows with the text, and the pane folds away as soon as the calendar beside it
+# would not have the room its bar needs (_reflow).
 
 VERSION = "1.0"
 VIEWS = settings_module.VIEWS
@@ -144,7 +148,7 @@ class CalendarWindow(fluent.FluentWindow):
     def __init__(self, arguments: list[str] | None = None, *, store: CalendarStore | None = None,
                  now: Callable[[], float] | None = None, zone: Callable[[], dt.tzinfo] = timeutil.system_zone,
                  service=None) -> None:
-        super().__init__(APP_ID, "Calendar", icon="office-calendar", size=(1180, 760), minimum_size=(640, 480))
+        super().__init__(APP_ID, "Calendar", icon="office-calendar", size=(1180, 760), minimum_size=MINIMUM_SIZE)
         self.store = store if store is not None else CalendarStore()
         self.context = Context(self.store, now=now, zone=zone)
         self.service = service if service is not None else ReminderService()
@@ -264,8 +268,8 @@ class CalendarWindow(fluent.FluentWindow):
         self.next_button.clicked.connect(lambda: self.step(1))
         self.title_label = fluent.Label("", "subtitle", main, elide=True)     # "Tuesday, 17 November 2026"
         self.search = fluent.SearchBox(main, placeholder="Search events")
-        self.search.setMinimumWidth(110)
-        self.search.setMaximumWidth(210)
+        self.search.setMinimumWidth(110)                     # what it keeps when the row is short of room
+        self.search.setMaximumWidth(fluent.scaled(210))
         self.search.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.search.setToolTip("Search events (Ctrl+F)")
         self.search.textChanged.connect(lambda _text: self._search_timer.start())
@@ -282,7 +286,7 @@ class CalendarWindow(fluent.FluentWindow):
         for widget in (self.today_button, self.previous_button, self.next_button):
             bar.addWidget(widget)
         bar.addSpacing(6)
-        self.title_label.setMinimumWidth(TITLE_MIN_WIDTH)
+        self.title_label.setMinimumWidth(self._title_least())
         bar.addWidget(self.title_label, 1)
         bar.addWidget(self.search)
         bar.addWidget(self.switch)
@@ -326,6 +330,11 @@ class CalendarWindow(fluent.FluentWindow):
         super().resizeEvent(event)
         self._reflow()
 
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the window is open: what the bar and the pane need is another width."""
+        self.search.setMaximumWidth(fluent.scaled(210))
+        self._reflow()
+
     def set_pane_open(self, shown: bool) -> None:
         """Compact arrangement only: show the pane (the month and the calendars) in the calendar's place,
         or go back to the calendar."""
@@ -338,16 +347,23 @@ class CalendarWindow(fluent.FluentWindow):
     def _reflow(self) -> None:
         if getattr(self, "main", None) is None:     # a resize before the window is built
             return
-        compact = self.width() < COMPACT_BELOW
+        # The least the calendar's side needs: its bar in two rows. The window is never narrower, and where the
+        # pane beside it would leave it less, the pane folds away (at the normal text size: below COMPACT_BELOW).
+        margins = self.main.layout().contentsMargins()
+        least = self._two_row_width() + margins.left() + margins.right()
+        pane_width = self._pane_width()
+        self.centralWidget().setMinimumWidth(least)
+        self.setMinimumWidth(max(MINIMUM_SIZE[0], least))
+        compact = self.width() < max(COMPACT_BELOW, pane_width + least)
         if compact != self._compact:
             self._compact = compact
             self._pane_open = False
         pane_shown = not compact or self._pane_open
         if compact:
-            self.pane.setMinimumWidth(PANE_WIDTH)
+            self.pane.setMinimumWidth(pane_width)
             self.pane.setMaximumWidth(16777215)
         else:
-            self.pane.setFixedWidth(PANE_WIDTH)
+            self.pane.setFixedWidth(pane_width)
         self.pane.setVisible(pane_shown)
         self.main.setVisible(not compact or not self._pane_open)
         self.pane_close_button.setVisible(compact)
@@ -356,10 +372,19 @@ class CalendarWindow(fluent.FluentWindow):
         self._arrange_bar(self._one_row_width() > self._main_width())
         self._fit_title()
 
+    def _pane_width(self) -> int:
+        """The width of the pane: PANE_WIDTH, and what its month needs where the text is larger."""
+        margins = self.pane.layout().contentsMargins()
+        return max(PANE_WIDTH, self.mini.sizeHint().width() + margins.left() + margins.right())
+
+    @staticmethod
+    def _title_least() -> int:
+        return fluent.scaled(TITLE_MIN_WIDTH)
+
     def _main_width(self) -> int:
         """The width the bar has: the window's, less the pane beside it and the margins."""
         margins = self.main.layout().contentsMargins()
-        return self.width() - (0 if self._compact else PANE_WIDTH) - margins.left() - margins.right()
+        return self.width() - (0 if self._compact else self._pane_width()) - margins.left() - margins.right()
 
     def _one_row_width(self) -> int:
         """What the bar needs to hold every control on one row."""
@@ -367,8 +392,16 @@ class CalendarWindow(fluent.FluentWindow):
         if self._compact:
             widgets += [self.pane_button, self.new_compact_button]
         spacing = self.bar.spacing()
-        return (sum(widget.sizeHint().width() + spacing for widget in widgets) + 6 + TITLE_MIN_WIDTH + spacing
+        return (sum(widget.sizeHint().width() + spacing for widget in widgets) + 6 + self._title_least() + spacing
                 + self.search.minimumWidth())
+
+    def _two_row_width(self) -> int:
+        """What the bar needs at least: in two rows, with the buttons that stand in for the folded pane."""
+        spacing = self.bar.spacing()
+        first = (self.pane_button, self.today_button, self.previous_button, self.next_button,
+                 self.new_compact_button, self.more_button)
+        top = sum(widget.sizeHint().width() + spacing for widget in first) + 6 + self._title_least()
+        return max(top, self.switch.sizeHint().width() + spacing + self.search.minimumWidth())
 
     def _title_room(self) -> int:
         """The most the title can have on its row: what the other controls leave with the search box (when it
@@ -386,7 +419,7 @@ class CalendarWindow(fluent.FluentWindow):
         """Keep the room the title's text needs, as far as the row has it: the search box gives way first, so
         that "16 – 22 November 2026" is not cut."""
         needed = QFontMetrics(self.title_label.font()).horizontalAdvance(self.title_label.text()) + 4
-        self.title_label.setMinimumWidth(max(TITLE_MIN_WIDTH, min(needed, self._title_room())))
+        self.title_label.setMinimumWidth(max(self._title_least(), min(needed, self._title_room())))
 
     def _arrange_bar(self, two_rows: bool) -> None:
         if two_rows == self._two_rows:

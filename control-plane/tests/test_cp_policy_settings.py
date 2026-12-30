@@ -56,6 +56,26 @@ class PublishTests(ControlPlaneCase):
         detail = [e["detail"] for e in self.events("POLICY_UPDATED") if e["detail"]["version"] == doc["version"]]
         self.assertEqual(detail[0]["ai_agents"], {"access": "allow", "root_commands": "deny"})
 
+    def test_the_longest_pause_of_updates_is_signed_and_recorded(self):
+        # 0 (a person may never pause automatic updates in Settings) to 35 days; absent: the device's own limit.
+        doc = self.cp.publish_policy(ADMIN, body(security={"required_edr": None, "max_update_pause_days": 7}))[
+            "document"]
+        self.assertEqual(doc["security"], {"required_edr": None, "max_update_pause_days": 7})
+        envelope = json.loads(self.cp.current_policy("engineering")["envelope"])
+        self.assertEqual(policydoc.open_envelope(envelope, self.pki.policy_public_key()), doc)
+        self.assertIn('MAX_UPDATE_PAUSE_DAYS="7"\n', policydoc.render_security_conf(doc))
+        detail = [e["detail"] for e in self.events("POLICY_UPDATED") if e["detail"]["version"] == doc["version"]]
+        self.assertEqual(detail[0]["max_update_pause_days"], 7)
+        never = self.cp.publish_policy(ADMIN, body(security={"required_edr": None, "max_update_pause_days": 0}))
+        self.assertEqual(never["document"]["security"]["max_update_pause_days"], 0)
+        plain = self.cp.publish_policy(ADMIN, body())["document"]
+        detail = [e["detail"] for e in self.events("POLICY_UPDATED") if e["detail"]["version"] == plain["version"]]
+        self.assertIsNone(detail[0]["max_update_pause_days"])
+        for bad in (36, -1, "7", True):
+            with self.assertRaises(ServiceError) as ctx:
+                self.cp.publish_policy(ADMIN, body(security={"required_edr": None, "max_update_pause_days": bad}))
+            self.assertEqual(ctx.exception.code, "INVALID_POLICY", bad)
+
     def test_invalid_settings_are_refused(self):
         for bad in (body(security={"required_edr": "not a service"}), body(security={"edr": "x"}),
                     body(other={}), body(ai_agents={"access": "admin"}), body(ai_agents={"level": "read"})):

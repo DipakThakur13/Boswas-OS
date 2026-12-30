@@ -19,17 +19,24 @@ The model's words are never trusted with more than the connector allows: a tool 
 tool's own description of its arguments, made through the connector (which reads the person's access again
 at every call and keeps their record of it), and what comes back is data for the model, cut to a size it
 can hold. A reply may make at most MAX_STEPS rounds of calls.
+
+Boswas AI's window (boswas-assistant, in boswas-apps) is this assistant with another face: it makes an
+Assistant and uses what is here for a face that is not a terminal. `on_call` tells it of every tool call
+before and after (what the terminal prints as a note, as data), `context()` is what the next reply is asked
+with, and `stop()` ends an answer from another thread (the terminal has Ctrl+C for that).
 """
 
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
 import secrets
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -196,12 +203,14 @@ def complete(base_url: str, model: str, messages: list[dict], tools: list[dict],
                                      headers={"Content-Type": "application/json", "Accept": "text/event-stream",
                                               **_authorization(key)})
     content, calls, shown = "", {}, 0
+    streamed, whole = False, False            # a stream is whole once the server said so: [DONE] or a finish reason
     try:
         with opener(request, timeout=timeout) as response:
             for raw in response:
                 line = raw.decode("utf-8", errors="replace").strip() if isinstance(raw, bytes) else raw.strip()
                 if not line.startswith("data:"):
                     if line.startswith("{"):                       # a server that does not stream
+                        whole = True
                         message = json.loads(line)["choices"][0]["message"]
                         content = message.get("content") or ""
                         calls = {i: {"name": (c.get("function") or {}).get("name") or "",
@@ -209,7 +218,9 @@ def complete(base_url: str, model: str, messages: list[dict], tools: list[dict],
                                  for i, c in enumerate(message.get("tool_calls") or [])}
                     continue
                 data = line[5:].strip()
+                streamed = True
                 if data == "[DONE]":
+                    whole = True
                     break
                 try:
                     chunk = json.loads(data)
@@ -217,7 +228,9 @@ def complete(base_url: str, model: str, messages: list[dict], tools: list[dict],
                     continue
                 if isinstance(chunk.get("error"), dict):
                     raise ai.AIError(f"The model's server reported: {str(chunk['error'].get('message'))[:300]}")
-                delta = ((chunk.get("choices") or [{}])[0]).get("delta") or {}
+                choice = (chunk.get("choices") or [{}])[0]
+                whole = whole or bool(choice.get("finish_reason"))
+                delta = choice.get("delta") or {}
                 content += delta.get("content") or ""
                 for part in delta.get("tool_calls") or []:
                     call = calls.setdefault(part.get("index", len(calls)), {"name": "", "arguments": ""})
@@ -233,8 +246,12 @@ def complete(base_url: str, model: str, messages: list[dict], tools: list[dict],
         except (ValueError, KeyError, TypeError):
             pass
         raise ai.AIError(f"The model's server refused the request ({exc.code}): {str(detail)[:300]}") from None
-    except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, KeyError, IndexError) as exc:
         raise ai.AIError(f"The model's server at {base_url} did not answer: {exc}") from None
+    if streamed and not whole:
+        # The connection ended in the middle (the server was stopped, or ran out of memory): half an answer
+        # is not an answer, and half a tool call must never be made.
+        raise ai.AIError(f"The model's server at {base_url} ended its answer before it was complete.")
     if on_text:
         _show(content, shown, on_text, final=True)
     found = [{"name": call["name"], "arguments": _json_object(call["arguments"])} for _, call in sorted(calls.items())]
@@ -373,16 +390,32 @@ def describe_call(name: str, arguments: dict) -> str:
 
 # --- the conversation ------------------------------------------------------------------------------------
 
+class Stopped(Exception):
+    """The answer was stopped (Assistant.stop). What had run by then has run; the question is not answered."""
+
+
 class Assistant:
     """One conversation. `ask_person(question) -> bool` is how a change is confirmed; without it (boswas ai
-    ask, or no terminal) nothing that changes the system is offered to the model at all."""
+    ask, or no terminal) nothing that changes the system is offered to the model at all.
+
+    `on_call(call)` is told of every tool call the model makes, on the thread that answers: first as it is
+    about to be made ({"number", "tool", "arguments", "shown", "outcome": ""}; a change is asked about after
+    that), then with what came of it ("outcome": one of the words in `calls`; "text": what the model is given
+    as the result, which is the connector's own text when the call went through it; "stop": "" or, for a call
+    that was asked to stop, "stopped", "ran to its end" or "still runs", with "why"). A call the model got
+    wrong is told once, as not called."""
 
     def __init__(self, base_url: str, model: str, connector: mcp.Connector, *, ask_person=None, on_text=None,
                  note=None, key: str = "", opener=urllib.request.urlopen,
-                 parser: argparse.ArgumentParser | None = None):
+                 parser: argparse.ArgumentParser | None = None, on_call=None):
         self.base_url, self.model, self.connector, self.key = base_url, model, connector, key
         self.ask_person, self.on_text, self.opener = ask_person, on_text, opener
         self.note = note or (lambda text: None)
+        self.on_call = on_call
+        # Set by stop(), from another thread, until answer() has obeyed it (or whoever asks next clears it).
+        self.stopping = threading.Event()
+        self._running: mcp.Stop | None = None      # the Stop of the tool call that runs now
+        self._lock = threading.Lock()
         self.parser = parser
         if self.parser is None:
             from . import main                  # here, not at the top: main imports this module
@@ -401,17 +434,44 @@ class Assistant:
             level = "read"                      # nobody to ask: no tool that changes the system is offered
         return {"role": "system", "content": system_prompt(self.parser, level)}
 
+    def context(self) -> dict:
+        """What the next reply is asked with, as `answer` sends it: {"messages", "tools"}. The system message
+        with what the model may do now, the conversation so far, and the tools the person's access offers."""
+        return {"messages": [self.system] + [message for earlier in self.turns for message in earlier],
+                "tools": tools_shown(self.connector, changes=self.ask_person is not None)}
+
+    def stop(self) -> None:
+        """Ends the answer that is being made. Called from another thread than the one in `answer`.
+
+        No further reply is asked of the model and no further tool is called; the tool call that runs is
+        stopped as a request taken back stops one (the connector's Stop, ADR-0101: a program of the person's
+        directly, root's helper by the line on its input), and its result says what came of that; `answer`
+        then ends with Stopped. A reply that is being read is not ended from here: whoever gave the opener
+        holds that connection."""
+        self.stopping.set()
+        with self._lock:
+            if self._running is not None:
+                self._running.cancelled.set()
+
+    def _go_on(self) -> None:
+        if self.stopping.is_set():
+            self.stopping.clear()
+            raise Stopped("stopped")
+
     def answer(self, question: str) -> str:
-        """The assistant's answer to one message of the person, after the tool calls it took."""
+        """The assistant's answer to one message of the person, after the tool calls it took. Stopped when
+        `stop()` ended it: the caller forgets the question then (`turns.pop()`), as after an error."""
         turn = [{"role": "user", "content": question}]
         self.turns.append(turn)
         self._forget()
         for _step in range(MAX_STEPS):
-            tools = tools_shown(self.connector, changes=self.ask_person is not None)
+            self._go_on()
+            asked = self.context()
+            tools, messages = asked["tools"], asked["messages"]
             schemas = {tool["function"]["name"]: tool["function"]["parameters"] for tool in tools}
-            messages = [self.system] + [message for earlier in self.turns for message in earlier]
             reply = complete(self.base_url, self.model, messages, tools, on_text=self.on_text, key=self.key,
                              opener=self.opener)
+            self._go_on()
             if not reply["tool_calls"]:
                 turn.append({"role": "assistant", "content": reply["content"]})
                 # The model's words stay as it wrote them; what the system adds is for the person.
@@ -425,6 +485,7 @@ class Assistant:
                  "function": {"name": str(call["name"]), "arguments": json.dumps(call["arguments"] or {})}}
                 for number, call in enumerate(reply["tool_calls"])]})
             for sent, call in zip(turn[-1]["tool_calls"], reply["tool_calls"]):
+                self._go_on()
                 turn.append({"role": "tool", "tool_call_id": sent["id"], "content": self._call(call, schemas)})
         final = "I stopped here: this took more steps than I am allowed for one question. Ask me to go on if you want."
         if self.on_text:
@@ -434,27 +495,55 @@ class Assistant:
 
     def _call(self, call: dict, schemas: dict[str, dict]) -> str:
         name, arguments = call["name"], call["arguments"]
+        told = {"number": len(self.calls), "tool": str(name), "arguments": arguments, "shown": "", "outcome": ""}
         problem = call_problem(name, arguments, schemas)
         if problem:
             self.note(f"not called: {problem}")
             self.calls.append({"tool": str(name), "arguments": arguments, "outcome": "not called"})
+            self._tell(told, outcome="not called", text=problem)
             return problem
         shown = describe_call(name, arguments)
         if name == "run_root_command":             # the person is about to be asked: say what it would do
             command = " ".join(map(str, arguments["argv"]))
             shown += "".join(f"\n  Careful: {notice}" for notice in cautions(command))
+        self._tell(told, shown=shown)
         if mcp.TOOLS[name][0] == "admin" and not self._allowed(name, arguments, shown):
             self.calls.append({"tool": name, "arguments": arguments, "outcome": "the person said no"})
+            self._tell(told, outcome="the person said no", text=SAID_NO.format(what=WHAT[name]))
             return SAID_NO.format(what=WHAT[name])
         self.note(shown)
-        result = self.connector.call(name, arguments)
+        result, stop = self._through_connector(name, arguments)
         text = "".join(part.get("text", "") for part in result.get("content") or [])
         failed = bool(result.get("isError"))
         if name == "approve_plan":
             self.plan = [] if failed else [(str(step.get("operation")), tuple(step.get("arguments") or []))
                                            for step in arguments["steps"]]
         self.calls.append({"tool": name, "arguments": arguments, "outcome": "refused or failed" if failed else "ok"})
+        # Of a call that was asked to stop, what happened (ADR-0101's three outcomes, as the connector has them).
+        how = "" if not stop.why else "still runs" if stop.how == "runs" else "stopped" if failed else "ran to its end"
+        self._tell(told, outcome=self.calls[-1]["outcome"], text=clip(text), stop=how, why=stop.why)
         return clip(text)
+
+    def _tell(self, told: dict, **more) -> None:
+        told.update(more)
+        if self.on_call:
+            self.on_call(dict(told))
+
+    def _through_connector(self, name: str, arguments: dict) -> tuple[dict, mcp.Stop]:
+        """The call's result, and its Stop. The assistant calls the connector directly, so no request of a
+        client is there to be taken back; the call is given a Stop of its own (`Connector.call`'s ``stop``),
+        and `stop()` sets it from another thread. The connector reads the person's access through the same
+        Stop every second, as for every call, and says in the result what came of a stop."""
+        stop = mcp.Stop()
+        with self._lock:
+            self._running = stop
+            if self.stopping.is_set():             # stopped in the moment before: ended as it begins
+                stop.cancelled.set()
+        try:
+            return self.connector.call(name, arguments, stop=stop), stop
+        finally:
+            with self._lock:
+                self._running = None
 
     def _allowed(self, name: str, arguments: dict, shown: str) -> bool:
         """Whether the person lets this change through. A step of the plan they approved is not asked again

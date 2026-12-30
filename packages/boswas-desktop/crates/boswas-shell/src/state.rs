@@ -57,6 +57,11 @@ pub struct Tooltip {
     pub x: f32,
     /// Top edge of that control on the output.
     pub y: f32,
+    /// Bottom edge of that control on the output.
+    pub bottom: f32,
+    /// The tool tip goes under the control (the buttons of a taskbar at
+    /// the top), not above it.
+    pub below: bool,
     /// When it appears.
     pub due: Instant,
     pub shown: bool,
@@ -97,6 +102,8 @@ pub struct State {
     pub menus: Vec<Menu>,
     pub dialog: Option<Dialog>,
     pub osd: Option<Osd>,
+    /// The on-screen keyboard (osk.rs).
+    pub osk: crate::osk::Osk,
     pub tooltip: Option<Tooltip>,
     pub preview: Option<Preview>,
     pub capture: Option<Capture>,
@@ -144,6 +151,8 @@ pub struct State {
     pub bar_focus: bool,
     /// The colour scheme last written to GSettings (gsettings.rs).
     pub gsettings: crate::gsettings::Mirror,
+    /// The files opened most recently, for Start (recent.rs).
+    pub recent: crate::recent::Recent,
 }
 
 #[cfg(test)]
@@ -208,6 +217,7 @@ impl State {
             menus: Vec::new(),
             dialog: None,
             osd: None,
+            osk: crate::osk::Osk::default(),
             tooltip: None,
             preview: None,
             capture: None,
@@ -234,6 +244,7 @@ impl State {
             projection: crate::projection::Projection::default(),
             bar_focus: false,
             gsettings: crate::gsettings::Mirror::default(),
+            recent: crate::recent::Recent::default(),
         };
         for event in crate::svc::fake::Fake::default().initial() {
             state.sys.apply(&event);
@@ -362,6 +373,13 @@ mod tests {
         crate::ui::set_text_scale(225);
         each(|f, _| taskbar::draw(f, &st), 1366.0, 48.0, "taskbar with large text");
         crate::ui::set_text_scale(100);
+        // At the top edge it draws the same strip, at every width.
+        st.desktop.taskbar.edge = crate::edge::Edge::Top;
+        for width in [1920.0, 1366.0, 800.0, 480.0] {
+            each(|f, _| taskbar::draw(f, &st), width, 48.0, "taskbar at the top");
+        }
+        st.desktop.taskbar.left = false;
+        each(|f, _| taskbar::draw(f, &st), 1366.0, 48.0, "taskbar at the top, centred");
     }
 
     #[test]
@@ -395,7 +413,7 @@ mod tests {
                     draw(&st, "start with the index of letters");
                 }
                 st.start.reset();
-                st.start.typed("fi", &apps, &usage);
+                st.start.typed("fi", &apps, &usage, &[]);
                 draw(&st, "start search");
             }
         }
@@ -807,6 +825,27 @@ mod tests {
         let (tw, th) = notify::toasts_size(&mut text, &st.notes);
         let now = Instant::now() + std::time::Duration::from_secs(1);
         each(|f, _| notify::draw_toasts(f, &st, now), tw, th, "toasts");
+        // The newest banner is nearest the taskbar: the lowest over a
+        // taskbar at the bottom, the highest under one at the top.
+        assert!(st.notes.toasts.len() >= 2, "the simulated services sent some");
+        let newest = st.notes.toasts.last().unwrap().note.id;
+        let tops = |st: &State| {
+            let (_, hits) = testing::render(tw, th, 1.0, Scheme::Dark, None, None, |f| notify::draw_toasts(f, st, now));
+            assert!(testing::hits_are_inside(&hits, tw, th));
+            let mut cards: Vec<(u32, f32, f32)> = hits.iter().filter_map(|h| if let Action::Notify(notify::Act::ToastBody(id)) = h.action { Some((id, h.rect.y, h.rect.bottom())) } else { None }).collect();
+            cards.sort_by(|a, b| a.1.total_cmp(&b.1));
+            cards
+        };
+        let over = tops(&st);
+        assert_eq!(over.last().unwrap().0, newest, "at the bottom of the stack");
+        assert_eq!(over.last().unwrap().2, th - PAD, "which ends at the surface's margin, next to the taskbar");
+        st.desktop.taskbar.edge = crate::edge::Edge::Top;
+        let under = tops(&st);
+        assert_eq!(under.first().unwrap().0, newest, "at the top of the stack");
+        assert_eq!(under.first().unwrap().1, PAD, "which begins at the surface's margin, next to the taskbar");
+        assert_eq!(under.len(), over.len());
+        assert_eq!(under.iter().map(|c| c.0).collect::<Vec<_>>(), over.iter().rev().map(|c| c.0).collect::<Vec<_>>(), "the same banners, the other way round");
+        st.desktop.taskbar.edge = crate::edge::Edge::Bottom;
         st.notes = Notes::default();
         each(|f, _| notify::draw_centre(f, &st, Rect::new(PAD, PAD, w, h)), w + 2.0 * PAD, h + 2.0 * PAD, "empty notification centre");
     }
@@ -1066,7 +1105,7 @@ mod tests {
         picture(&st, output, Scheme::Dark, "index");
         st.start.reset();
         let (apps, usage) = (st.apps.clone(), st.usage.counts.clone());
-        st.start.typed("te", &apps, &usage);
+        st.start.typed("te", &apps, &usage, &[]);
         picture(&st, output, Scheme::Light, "search");
         st.start.reset();
         st.desktop.taskbar.left = true;

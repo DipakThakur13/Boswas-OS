@@ -13,8 +13,8 @@ from __future__ import annotations
 from functools import partial
 
 import boswas_fluent as fluent
-from PySide6.QtCore import QProcess, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QFontInfo
+from PySide6.QtCore import QPoint, QProcess, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QFontInfo, QTextCursor
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QListWidget, QListWidgetItem, QScrollArea, QSizePolicy,
                                QTextBrowser, QVBoxLayout, QWidget)
 
@@ -65,19 +65,37 @@ class ArticleView(QTextBrowser):
         self.setAccessibleName(chapter.title)
         self.setAccessibleDescription("Tab goes from link to link, Enter opens one.")
         self.document().setDocumentMargin(4)
+        self._place = 0                             # the character at the top of the view: where the reader is
+        self._laid_out_for = None                   # the theme the text stands in (None: being laid out again)
         self.anchorClicked.connect(self._clicked)
         self.highlighted.connect(self._hovered)
+        self.verticalScrollBar().valueChanged.connect(self._moved)
         fluent.manager().changed.connect(self.restyle)
         self.restyle()
 
+    def _moved(self, _value: int) -> None:
+        # Where the reader is, noted while the text stands still. When the look changes (the text size, while
+        # the window is open), Qt lays the text out again before restyle() hears of it, and the scroll bar
+        # no longer says which line that was.
+        if self._laid_out_for is fluent.theme():
+            self._place = self.cursorForPosition(QPoint(0, 0)).position()
+
     def restyle(self, _theme=None) -> None:
         """Draw the chapter again in the theme's colours and text size (the place read is kept)."""
-        bar = self.verticalScrollBar()
-        share = bar.value() / bar.maximum() if bar.maximum() else 0.0
+        self._laid_out_for = None
         self.document().setDefaultStyleSheet(render.stylesheet(look(self.zoom)))
         self.setHtml(render.chapter_html(self.chapter))
-        if share:                                   # when the text has been laid out again (never after the view)
-            QTimer.singleShot(0, self, lambda: bar.setValue(round(share * bar.maximum())))
+        QTimer.singleShot(0, self, self._return)    # when the text has been laid out again (never after the view)
+
+    def _return(self) -> None:
+        """Scroll back to the line the reader was at."""
+        document = self.document()
+        cursor = QTextCursor(document)
+        cursor.setPosition(min(self._place, max(document.characterCount() - 1, 0)))
+        document.size()                             # Qt lays a long text out in steps: all of it, now
+        bar = self.verticalScrollBar()
+        bar.setValue(bar.value() + self.cursorRect(cursor).top() if self._place else 0)
+        self._laid_out_for = fluent.theme()
 
     def set_zoom(self, percent: int) -> None:
         if percent != self.zoom:

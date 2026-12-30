@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject
 
 import boswas_fluent as fluent
+from boswas_fluent import recent as shared_recent
 
 from . import session
 from . import settings as settings_store
@@ -98,6 +99,8 @@ class EditorApplication(QObject):
         self.worker.submit(settings_store.save, self.config_dir, dict(self.settings))
 
     def add_recent(self, path: str) -> None:
+        # Also on the list applications share, which Start shows (unless the person turned that off).
+        self.worker.submit(shared_recent.note_many, [path], app_name="Text Editor", program="boswas-text-editor")
         updated = settings_store.add_recent(self.recent, path)
         if updated != self.recent:
             self.recent[:] = updated

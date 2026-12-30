@@ -15,7 +15,9 @@
   same defaults as com.boswas.sysops.<operation> (Control Center's), but the
   password dialog says that an AI agent asks, and shows the command line
   (the packages, for instance). Not for operations that show or take a
-  secret (recovery-key-show, realm-join): agent-sysops refuses them as well.
+  secret (recovery-key-show, realm-join), and not for the one that holds
+  security updates back (update-pause; update-resume has an action):
+  agent-sysops refuses them as well.
   Generated from boswas_sysops/cli.py OPERATIONS; tests/test_policy_safety.py
   keeps them in step.
 -->
@@ -98,6 +100,17 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">apt-clean</annotate>
+  </action>
+  <action id="com.boswas.agent.sysops.update-resume">
+    <description>Resume automatic updates, for an AI agent</description>
+    <message>An AI agent asks to resume automatic updates: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/agent-sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">update-resume</annotate>
   </action>
   <action id="com.boswas.agent.sysops.journal-vacuum">
     <description>Reduce the size of the system journal, for an AI agent</description>

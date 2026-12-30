@@ -239,6 +239,12 @@
           "minItems": 1,
           "maxItems": 4,
           "description": "Optional. PCRs the disk's TPM protector is sealed to: 7 (Secure Boot state and keys) and any of 4, 9, 14; applied at the next sealing."
+        },
+        "max_update_pause_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 35,
+          "description": "Optional. The longest a person may pause automatic updates in Settings (boswas-sysops update-pause), in days; 0: never. Absent: the device's own 35 days. Written to managed-security.conf as MAX_UPDATE_PAUSE_DAYS; a pause that is longer ends when the policy arrives. A device agent from before this setting refuses a policy that uses it (it keeps the policy it has): use it once the fleet is updated."
         }
       }
     },

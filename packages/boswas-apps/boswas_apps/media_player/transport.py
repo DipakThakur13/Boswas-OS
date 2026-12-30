@@ -76,14 +76,13 @@ class NowPlayingBar(QWidget):
     mini_requested = Signal()
     activity = Signal()                   # the pointer is over the bar (keeps it visible in full screen)
 
-    HEIGHT = 116
+    HEIGHT = 116                          # at the normal text size
     INSET = (12, 2, 12, 12)               # the panel inside the bar's rectangle: left, top, right, bottom
 
     def __init__(self, controller: PlayerController, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.controller = controller
         self.overlay = False
-        self.setFixedHeight(self.HEIGHT)
         self.setMouseTracking(True)
         self.setAccessibleName("Now playing")
         outer = QVBoxLayout(self)
@@ -152,7 +151,7 @@ class NowPlayingBar(QWidget):
         self.rate = fluent.Button("1×", self, subtle=True)
         self.rate.setToolTip("Playback speed")
         self.rate.setAccessibleName("Playback speed")
-        self.rate.setFixedWidth(fluent.scaled(56))            # "1.25×" at any text size
+        self.fluent_text_size_changed()
         self.mute = fluent.IconButton("audio-volume-high-symbolic", "Mute (M)", self, size=36)
         self.volume = QSlider(Qt.Orientation.Horizontal, self)
         self.volume.setRange(0, 100)
@@ -193,7 +192,14 @@ class NowPlayingBar(QWidget):
         self.sync_options()
         self._state(controller.state())
 
+    def fluent_text_size_changed(self) -> None:
+        """What the bar takes from the text size: at first, and when it changes while the window is open."""
+        # The title and the line under it stand over each other in the bar: it is higher by what they grow.
+        self.setFixedHeight(fluent.grown(fluent.grown(self.HEIGHT, "body-strong"), "caption"))
+        self.rate.setFixedWidth(fluent.scaled(56))            # "1.25×" at any text size
+
     # --- what the controller says ---
+
     def _state(self, state: str) -> None:
         self.play.set_playing(state == "playing")
 

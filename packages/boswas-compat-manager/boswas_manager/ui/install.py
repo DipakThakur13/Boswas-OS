@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-                               QLineEdit, QPlainTextEdit, QProgressBar, QStackedWidget, QVBoxLayout, QWidget)
+                               QLineEdit, QPlainTextEdit, QProgressBar, QScrollArea, QStackedWidget, QVBoxLayout,
+                               QWidget)
 
 from .. import viewmodel as vm
 from ..backend import BackendRefused, BackendUnavailable
@@ -67,8 +68,11 @@ class InstallFlowWidget(QWidget):
             vm.InstallFlow.DONE: self._done_page(),
             vm.InstallFlow.FAILED: self._failed_page(),
         }
-        for page in self.pages.values():
-            self.stack.addWidget(page)
+        # A page that is higher than the window (large text) scrolls: squeezed into the window instead, its
+        # rows lost their height and lay over each other.
+        self._areas = {state: self._scrolling(page) for state, page in self.pages.items()}
+        for area in self._areas.values():
+            self.stack.addWidget(area)
         self.render()
 
     # --- pages ---
@@ -78,6 +82,14 @@ class InstallFlowWidget(QWidget):
         layout = QVBoxLayout(page)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         return page, layout
+
+    def _scrolling(self, page: QWidget) -> QScrollArea:
+        area = QScrollArea(self.stack)
+        area.setWidgetResizable(True)
+        area.setFrameShape(QScrollArea.Shape.NoFrame)
+        area.setFocusPolicy(Qt.FocusPolicy.NoFocus)           # no stop of its own for the Tab key
+        area.setWidget(page)
+        return area
 
     def _select_page(self) -> QWidget:
         page, layout = self._page()
@@ -280,7 +292,7 @@ class InstallFlowWidget(QWidget):
 
     # --- rendering ---
     def current_page(self) -> str:
-        return next(state for state, page in self.pages.items() if page is self.stack.currentWidget())
+        return next(state for state, area in self._areas.items() if area is self.stack.currentWidget())
 
     def render(self) -> None:
         flow = self.flow
@@ -325,7 +337,7 @@ class InstallFlowWidget(QWidget):
             self.failed_title.setText(flow.failed_title)
             self.failed_message.setText(flow.error_message)
             self.log_button.setVisible(flow.failed_phase == "install" and flow.application_id is not None)
-        self.stack.setCurrentWidget(self.pages[state])
+        self.stack.setCurrentWidget(self._areas[state])
 
     # --- actions ---
     def choose_file(self) -> None:

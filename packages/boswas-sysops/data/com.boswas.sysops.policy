@@ -9,7 +9,7 @@
   operations are allowed for the active local session; everything that
   changes the system needs an administrator (auth_admin_keep). Remote and
   inactive sessions get nothing. Generated from boswas_sysops/cli.py
-  OPERATIONS; tests/test_policy.py keeps both in step.
+  OPERATIONS; tests/test_policy_safety.py keeps both in step.
 -->
 <policyconfig>
   <vendor>Boswas Group</vendor>
@@ -85,6 +85,30 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">apt-clean</annotate>
+  </action>
+
+  <action id="com.boswas.sysops.update-pause">
+    <description>Pause automatic updates</description>
+    <message>Authentication is required to pause automatic updates. Security updates are not installed by themselves until the pause ends.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">update-pause</annotate>
+  </action>
+
+  <action id="com.boswas.sysops.update-resume">
+    <description>Resume automatic updates</description>
+    <message>Authentication is required to resume automatic updates.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/boswas/sysops</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">update-resume</annotate>
   </action>
 
   <action id="com.boswas.sysops.journal-vacuum">

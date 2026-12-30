@@ -128,8 +128,6 @@ class ForecastView(QWidget):
         self.hourly_area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.hourly = HourlyStrip()
         self.hourly_area.setWidget(self.hourly)
-        scroll_bar = self.hourly_area.horizontalScrollBar().sizeHint().height()
-        self.hourly_area.setFixedHeight(self.hourly.height() + scroll_bar + 4)
         self.hourly_card.add(self.hourly_area)
         layout.addWidget(self.hourly_card)
 
@@ -163,7 +161,7 @@ class ForecastView(QWidget):
 
         layout.addSpacing(8)
         self.attribution = fluent.HyperlinkButton(ATTRIBUTION, None, content)
-        self.attribution.setFont(fluent.font("caption"))
+        self.fluent_text_size_changed()
         self.attribution.setToolTip(ATTRIBUTION_URL)
         self.attribution.clicked.connect(lambda: self.link_requested.emit(ATTRIBUTION_URL))
         layout.addWidget(self.attribution, 0, Qt.AlignmentFlag.AlignLeft)
@@ -171,6 +169,13 @@ class ForecastView(QWidget):
         self.stack.addWidget(self.scroll)
 
     # --- what is shown ---
+    def fluent_text_size_changed(self) -> None:
+        """What the page takes from the text size: at first, and when it changes while the window is open."""
+        # The strip of the hours is as high as its lines of text; the area around it holds it and its scroll bar.
+        scroll_bar = self.hourly_area.horizontalScrollBar().sizeHint().height()
+        self.hourly_area.setFixedHeight(self.hourly.height() + scroll_bar + 4)
+        fluent.set_font(self.attribution, fluent.font("caption"))       # the small type of the attribution
+
     def show_state(self, shown: Shown) -> None:
         changed_place = self.shown is None or self.shown.place.key != shown.place.key
         self.shown = shown

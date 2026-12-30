@@ -231,7 +231,7 @@ fn shell_round_pictures() {
             let mut q = st.clone_for_pictures();
             q.start.reset();
             q.start.query.insert("fire");
-            q.start.results = start::search(&q.apps, &std::collections::HashMap::new(), q.start.query.text());
+            q.start.results = start::search(&q.apps, &std::collections::HashMap::new(), &[], q.start.query.text());
             shot.compose(&q, "start-search", (((w - sw) / 2.0).floor(), h - bar - sh), (sw, sh), &|f| start::draw(f, &q, Rect::new(PAD, PAD, pw, ph)));
             // The lock screen: the clock with the volume level, the sign-in
             // view with the account picture and the brightness level.

@@ -45,6 +45,9 @@ pub struct Key {
     text: u32,
     /// The applications' ids and icons, hashed.
     apps: u64,
+    /// The taskbar is at the top: the flyouts are elsewhere on the
+    /// wallpaper, and their panels are made from another part of it.
+    top: bool,
 }
 
 #[derive(Default)]
@@ -111,7 +114,7 @@ impl Shell {
             return;
         };
         let (output, scale) = (taskbar.output.clone(), taskbar.scale);
-        let size = self.output_size(&output);
+        let size = self.desk_size(&output);
         let key = Key {
             scale: scale.to_bits(),
             scheme: self.res.theme.scheme == Scheme::Light,
@@ -126,6 +129,7 @@ impl Shell {
                 }
                 hasher.finish()
             },
+            top: self.st.desktop.taskbar.edge.is_top(),
         };
         if self.prewarm.done.as_ref() == Some(&key) {
             self.prewarm.work = None;

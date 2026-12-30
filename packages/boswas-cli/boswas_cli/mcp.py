@@ -31,7 +31,8 @@ Each record says who asked: the name the client gave for itself and the program 
 (what the client says, not a proof: every program of the person can use the connector as the person). What the agent asked for and what came of it is kept for
 the person in ~/.local/state/boswas/agent-calls.jsonl (tool, arguments, outcome; never the output). Nothing
 here gives an agent a secret: boswas-sysops' `recovery-key-show` (the disk's recovery key) and `realm-join` (an
-account's password) are refused, and so is `--key-on-stdin`.
+account's password) are refused, and so is `--key-on-stdin`. Nor does an agent hold security updates back:
+`update-pause` is refused (`update-resume` is not).
 
 What comes in is not trusted (ADR-0100). A message is one line of at most 1 MiB, a batch at most 50 messages;
 what is not a JSON-RPC request gets an error and the connector goes on; a tool's arguments are checked against
@@ -72,6 +73,10 @@ GIO = "/usr/bin/gio"
 JOURNALCTL = "/usr/bin/journalctl"
 # boswas-sysops operations an agent may not ask for: they hand over or take secrets.
 SECRET_OPERATIONS = frozenset({"recovery-key-show", "realm-join"})
+# ... and the one whose whole effect is that the device gets no security updates for weeks: the person pauses
+# updates in Settings > Boswas Update, where the page says what it means. An agent may ask for update-resume.
+# agent-sysops refuses the same (AGENT_REFUSED), and neither has a polkit action for agents.
+WEAKENING_OPERATIONS = frozenset({"update-pause"})
 SECRET_ARGUMENTS = frozenset({"--key-on-stdin"})
 OUTPUT_MAX = 256 * 1024
 # What is kept of a program's output while it runs. agent-root's result is one JSON object holding up to
@@ -149,6 +154,8 @@ may do here: {level}. {root}
 - run_root_command only where it is offered (the device's policy turns commands as root off unless its
   administrator allowed them) and only when no operation does it; the person sees the whole command. It runs
   programs of the system (/usr/bin, /usr/sbin and the like), never one in a home folder under its own name.
+- Pausing automatic updates is the person's own decision (Settings > Boswas Update): update-pause is refused to
+  you. update-resume, which ends a pause, is not.
 - A result with isError says the change was refused or failed; read its text, do not assume it happened.
 - Never ask for passwords or recovery keys; never try to get root another way (sudo with a typed password, a
   setuid program). Accounts, sudo, polkit, APT's sources and keys, SSH, the boot and /etc/boswas are not yours to
@@ -233,7 +240,8 @@ TOOLS = {
                       "display, sound, power, storage, apps, updates, privacy, accounts.",
                       _schema({"page": {"type": "string", "maxLength": 40}}, ("page",))),
     "admin_operation": ("admin", "Run one of boswas-sysops' administrative operations, for example apt-refresh, "
-                        "apt-upgrade, apt-install PACKAGE..., apt-remove PACKAGE..., apt-clean, journal-vacuum, "
+                        "apt-upgrade, apt-install PACKAGE..., apt-remove PACKAGE..., apt-clean, update-resume (end a "
+                        "pause of automatic updates; pausing is the person's, in Settings), journal-vacuum, "
                         "firmware-report, flatpak-remote-enable, android-runtime-install, realm-discover, "
                         "realm-status, tpm-status; journal-read [--unit=NAME] [--since=-2h|today|2026-12-09 10:00] "
                         "[--until=...] [--priority=err] [--lines=N] [--boot] for the whole system journal; "
@@ -633,15 +641,20 @@ class Connector:
             shown.append({"name": name, "description": description, "inputSchema": schema})
         return shown
 
-    def call(self, name: object, arguments: dict) -> dict:
+    def call(self, name: object, arguments: dict, *, stop: Stop | None = None) -> dict:
         """One tool call: its result as MCP has it. isError says that it was refused or that what it started
-        failed; the person's record says which ("refused: ...", "failed: ...", or "ok")."""
+        failed; the person's record says which ("refused: ...", "failed: ...", or "ok").
+
+        ``stop`` is for a caller that calls directly and not through `handle` (Boswas AI): the Stop of this
+        call, which the caller sets from another thread to end what the call started, as a request that is
+        taken back ends it. A request that runs has its own, and that one holds."""
         started = time.monotonic()
         working = self._working(name)
         level = TOOLS[name][0] if isinstance(name, str) and name in TOOLS else "admin"
         with self._lock:
-            if self._running is None or self._stop is None:   # called directly (Boswas AI), not through handle
-                self._stop = Stop()
+            direct = self._running is None or self._stop is None    # called directly, not through handle
+            if direct:
+                self._stop = stop if isinstance(stop, Stop) else Stop()
             stop = self._stop
         stop.allowed = lambda: agents.access(self.environ, self.policy_path).at_least(level)
         try:
@@ -673,6 +686,10 @@ class Connector:
                     os.unlink(working)
                 except OSError:
                     pass
+            if direct:                                    # a direct call's Stop ends with it, as a request's does
+                with self._lock:
+                    if self._stop is stop:
+                        self._stop = None
         self._record(name, arguments, outcome, time.monotonic() - started)
         return result
 
@@ -994,6 +1011,9 @@ def _operation(args: dict) -> tuple[str, list[str]]:
         raise ToolError("not an operation name")
     if operation in SECRET_OPERATIONS:
         raise ToolError(f"{operation} hands over or takes a secret; the person does it in Settings.")
+    if operation in WEAKENING_OPERATIONS:
+        raise ToolError(f"{operation} holds security updates back; the person does it in Settings > Boswas Update. "
+                        "You may ask for update-resume.")
     arguments = args.get("arguments", [])
     if not isinstance(arguments, list) or len(arguments) > 50:
         raise ToolError("arguments is a list of at most 50 texts")

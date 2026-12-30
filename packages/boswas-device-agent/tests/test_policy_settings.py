@@ -11,6 +11,7 @@ managed files that root units and `boswas status` read: the WinCompat policy
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -56,6 +57,27 @@ class ValidationTests(unittest.TestCase):
                              (policy(updates__channels="qa"), "unknown key 'channels'")):
             problems = policydoc.validate_policy(doc)
             self.assertTrue(any(problem in p for p in problems), (problem, problems))
+
+    def test_the_longest_pause_of_updates(self):
+        # 0 (never) to 35 days; absent: the device's own limit. Written for boswas-sysops' update-pause.
+        self.assertIsNone(policydoc.max_update_pause_days(policydoc.default_policy()))
+        self.assertIsNone(policydoc.max_update_pause_days(policy(security={"required_edr": None})))
+        self.assertNotIn("MAX_UPDATE_PAUSE_DAYS", policydoc.render_security_conf(policy(security={"required_edr": None})))
+        for days in (0, 1, 7, 35):
+            doc = policy(security={"required_edr": None, "max_update_pause_days": days})
+            self.assertEqual(policydoc.validate_policy(doc), [], days)
+            self.assertEqual(policydoc.max_update_pause_days(doc), days)
+            self.assertIn(f'MAX_UPDATE_PAUSE_DAYS="{days}"\n', policydoc.render_security_conf(doc))
+        self.assertEqual(policydoc.MAX_UPDATE_PAUSE_DAYS, 35)
+        for bad in (-1, 36, 7.0, "7", True, None, [7]):
+            problems = policydoc.validate_policy(policy(security={"required_edr": None, "max_update_pause_days": bad}))
+            self.assertTrue(any("policy.security.max_update_pause_days" in p for p in problems), (bad, problems))
+        for not_a_number in (7.0, "7", True, None, [7]):
+            self.assertIsNone(policydoc.max_update_pause_days({"security": {"max_update_pause_days": not_a_number}}))
+        schema = json.loads((Path(__file__).resolve().parents[1] / "schemas" / "policy-v1.schema.json").read_text())
+        entry = schema["properties"]["security"]["properties"]["max_update_pause_days"]
+        self.assertEqual((entry["type"], entry["minimum"], entry["maximum"]), ("integer", 0, 35))
+        self.assertNotIn("max_update_pause_days", schema["properties"]["security"]["required"])
 
     def test_ai_agents(self):
         # ADR-0089: what AI agents may do, the organisation's limit.
@@ -152,7 +174,24 @@ class DeviceTests(AgentCase):
         self.apply(policy(3))
         self.assertEqual([c for c in self.run_calls if c[:2] == ["systemctl", "start"]], [],
                          "not as an unprivileged test agent")
-        self.assertEqual(daemon.POLICY_UNITS, ("boswas-apt-sources.service", "boswas-wine-policy.service"))
+        self.assertEqual(daemon.POLICY_UNITS, ("boswas-apt-sources.service", "boswas-wine-policy.service",
+                                               "boswas-update-resume.service"))
+
+    def test_the_longest_pause_of_updates_reaches_the_device_and_ends_a_pause(self):
+        self.agent.is_root = True
+        self.apply(policy(2, security={"required_edr": None, "max_update_pause_days": 7}))
+        text = self.paths.managed_security.read_text()
+        self.assertIn('MAX_UPDATE_PAUSE_DAYS="7"\n', text)
+        self.assertEqual(self.paths.managed_security.stat().st_mode & 0o777, 0o644)
+        # boswas-sysops' unit looks at once whether a pause is still allowed.
+        self.assertIn(["systemctl", "start", "--no-block", "boswas-update-resume.service"],
+                      [c for c in self.run_calls if c[:2] == ["systemctl", "start"]])
+        self.apply(policy(3, security={"required_edr": None, "max_update_pause_days": 0}))
+        self.assertIn('MAX_UPDATE_PAUSE_DAYS="0"\n', self.paths.managed_security.read_text())
+        self.apply(policy(4, security={"required_edr": None}))
+        self.assertNotIn("MAX_UPDATE_PAUSE_DAYS", self.paths.managed_security.read_text())
+        self.apply(policy(5))
+        self.assertFalse(self.paths.managed_security.exists(), "no limit of the organisation's any more")
 
 
 if __name__ == "__main__":

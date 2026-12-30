@@ -20,8 +20,10 @@ an absolute folder, fc-cache only for the user's font folder, lp only for
 CUPS's own test page, dpkg-query only to read, the flatpak permission store
 only to list and to remove one decision; passwd only without arguments on a
 pseudo-terminal, the one new way a program is started
-(commands.CommandRunner.converse); only userfiles.py writes or deletes
-files. The desktop entries are valid and there is no
+(commands.CommandRunner.converse); gsettings only for the person's own proxy
+keys, and the user manager and D-Bus activation only the proxy variables
+besides the pointer size (tests/test_proxy.py has their forms); only
+userfiles.py writes or deletes files. The desktop entries are valid and there is no
 Install Boswas OS entry (the image generates it in live sessions only). No
 teal anywhere in the data or code.
 
@@ -76,11 +78,15 @@ EXPECTED_EXECUTABLES = {
     "lpinfo": "/usr/sbin/lpinfo", "lpq": "/usr/bin/lpq", "lpoptions": "/usr/bin/lpoptions",
     "scanimage": "/usr/bin/scanimage", "boswas-scanner": "/usr/bin/boswas-scanner",
     "opensc-tool": "/usr/bin/opensc-tool", "p11-kit": "/usr/bin/p11-kit",
+    # Settings > Proxy: the person's own proxy keys of org.gnome.system.proxy, set and reset (libglib2.0-bin).
+    "gsettings": "/usr/bin/gsettings",
 }
 EXPECTED_SYSOPS = {"apt-refresh", "apt-upgrade", "apt-install", "apt-remove", "apt-install-local", "apt-clean",
                    "journal-vacuum", "firmware-report", "flatpak-remote-enable", "flatpak-remote-disable",
                    "realm-discover", "realm-status", "realm-join", "realm-leave", "realm-permit",
-                   "tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show"}
+                   "tpm-status", "tpm-enroll", "tpm-reseal", "recovery-key-rotate", "recovery-key-show",
+                   # Boswas Update > Pause updates: the day updates resume, and ending the pause.
+                   "update-pause", "update-resume"}
 # Changing files is allowed only in userfiles.py: AppImages, their menu entries, the thumbnail cache, the
 # settings files of write_config()/remove_config() (boswas/compositor.toml and its .bak, boswas/appearance.toml,
 # mimeapps.list, autostart/<id>.desktop in the user's config directory), the account picture ~/.face, the
@@ -217,6 +223,30 @@ class ProcessTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.run(commands.passwd_argv() + ["bob"], 5)
 
+    def test_the_session_bus_is_only_used_to_hand_the_input_method_its_list(self):
+        """busctl --user: one call (fcitx5's SetInputMethodGroupInfo), checked names, never starting fcitx5."""
+        command = commands.fcitx5_argv("Default", "us", [("keyboard-us", ""), ("m17n_hi_itrans", "")])
+        self.assertEqual(command[:11], ["/usr/bin/busctl", "--user", "--auto-start=no", "--timeout=5", "--", "call",
+                                        "org.fcitx.Fcitx5", "/controller", "org.fcitx.Fcitx.Controller1",
+                                        "SetInputMethodGroupInfo", "ssa(ss)"])
+        commands._check(command)
+        for bad in (("Default", "us", [("$(reboot)", "")]), ("Default", "us; x", [("keyboard-us", "")]),
+                    ("Default\x1b", "us", [("keyboard-us", "")]), ("Default", "us", [])):
+            with self.assertRaises(ValueError, msg=bad):
+                commands.fcitx5_argv(*bad)
+        # Nothing else on the session bus, and never with D-Bus activation (only the compositor starts the
+        # input method, when the person turned it on).
+        for changed in ([word for word in command if word != "--auto-start=no"],
+                        command[:9] + ["Exit"], command[:9] + ["Restart"],
+                        ["/usr/bin/busctl", "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+                         "org.freedesktop.systemd1.Manager", "StartUnit", "ss", "x.service", "replace"],
+                        ["/usr/bin/busctl", "--user", "monitor"]):
+            with self.assertRaises(ValueError, msg=changed):
+                commands._check(changed)
+        source = (PACKAGE / "boswas_control_center" / "commands.py").read_text(encoding="utf-8")
+        self.assertEqual(source.count('"--user", "--auto-start=no"'), 1)
+        self.assertNotIn("fcitx5-remote", source)                         # it would start fcitx5 through D-Bus
+
     def test_no_secret_reaches_a_command_line(self):
         """busctl carries names and numbers only: the password methods of AccountsService are not callable."""
         for method in ("SetPassword", "SetPasswordHint", "SetPasswordMode"):
@@ -338,8 +368,19 @@ class ProcessTest(unittest.TestCase):
                     ("apt-install", *[f"p{i}" for i in range(51)]), ("android-init",)):
             with self.assertRaises(ValueError, msg=bad):
                 commands.sysops_argv(*bad)
+        # Pause updates: exactly one day, written as a date that exists; resume takes nothing.
+        self.assertEqual(commands.sysops_argv("update-pause", "2027-01-12"),
+                         ["/usr/bin/pkexec", "/usr/libexec/boswas/sysops", "update-pause", "2027-01-12"])
+        self.assertEqual(commands.sysops_argv("update-resume")[2:], ["update-resume"])
+        for bad in (("update-pause",), ("update-pause", "7"), ("update-pause", "2027-02-30"),
+                    ("update-pause", "2027-01-12", "2027-01-13"), ("update-pause", "tomorrow"),
+                    ("update-pause", "2027-01-12; reboot"), ("update-pause", "--until=2027-01-12"),
+                    ("update-pause", "2027-1-12"), ("update-resume", "now"), ("update-resume", "--force")):
+            with self.assertRaises(ValueError, msg=bad):
+                commands.sysops_argv(*bad)
         runner = commands.CommandRunner({})
         for command in (["/usr/bin/pkexec", "/bin/sh"], ["/usr/bin/pkexec", commands.SYSOPS, "anything"],
+                        ["/usr/bin/pkexec", commands.SYSOPS, "update-pause", "forever"],
                         ["/usr/bin/pkexec", commands.SYSOPS, "apt-install", "--allow-unauthenticated"]):
             with self.assertRaises(ValueError):
                 commands._check(command)
@@ -554,6 +595,40 @@ class ProcessTest(unittest.TestCase):
                     ("apt-remove", "--no-recommends", "cups"), ("apt-install", "--install-suggests", "cups")):
             with self.assertRaises(ValueError, msg=bad):
                 commands.sysops_argv(*bad)
+
+    def test_gsettings_and_the_session_environment_only_for_the_persons_proxy(self):
+        """The one program added for Settings > Proxy, and the two that pass the pointer size on: fixed forms,
+        checked again by the runner, never a secret, never another schema or variable (tests/test_proxy.py)."""
+        self.assertEqual(commands.EXECUTABLES["gsettings"], "/usr/bin/gsettings")
+        self.assertEqual(set(commands.PROXY_KEYS), {"mode", "autoconfig-url", "ignore-hosts", "http.host", "http.port",
+                                                    "https.host", "https.port", "socks.host", "socks.port"})
+        for schema, key, _kind in commands.PROXY_KEYS.values():
+            self.assertTrue(schema == "org.gnome.system.proxy" or
+                            schema in {f"org.gnome.system.proxy.{part}" for part in ("http", "https", "socks")})
+            self.assertNotIn(key, ("authentication-user", "authentication-password", "use-authentication"))
+        users = [rel(path) for path in ALL if "gsettings" in path.read_text(encoding="utf-8")
+                 and rel(path) != "boswas_control_center/commands.py"]
+        self.assertEqual(users, ["boswas_control_center/proxyconfig.py"], "one module asks for gsettings")
+        source = (PACKAGE / "boswas_control_center" / "commands.py").read_text(encoding="utf-8")
+        functions = {n.name: ast.get_source_segment(source, n) for n in ast.walk(ast.parse(source))
+                     if isinstance(n, ast.FunctionDef)}
+        self.assertEqual(source.count('EXECUTABLES["gsettings"]'), 3)       # two forms in the builder, the check
+        self.assertEqual(functions["gsettings_proxy_argv"].count('EXECUTABLES["gsettings"]'), 2)
+        self.assertIn("command != _gsettings_expected(command)", functions["_check"])
+        self.assertIn("command != _proxy_environment_expected(command)", functions["_check"])
+        with self.assertRaises(ValueError):
+            commands.argv("gsettings", "list-recursively")
+        runner = commands.CommandRunner({})
+        for command in (["/usr/bin/gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", "'x'"],
+                        ["/usr/bin/gsettings", "set", "org.gnome.system.proxy.http", "authentication-password", "'x'"],
+                        ["/usr/bin/gsettings", "reset-recursively", "org.gnome.system.proxy"],
+                        ["/usr/bin/systemctl", "--user", "set-environment", "http_proxy=http://u:p@h.example:1"],
+                        ["/usr/bin/systemctl", "--user", "unset-environment", "PATH"],
+                        ["/usr/bin/dbus-update-activation-environment", "LD_PRELOAD=/tmp/x.so"]):
+            with self.assertRaises(ValueError, msg=command):
+                runner.run(command, 5)
+            with self.assertRaises(ValueError, msg=command):
+                runner.start(command)
 
     def test_operations_named_by_the_ui_are_allowed(self):
         """Every JobSpec in the code names an allowed operation (checked from the source, not at run time)."""

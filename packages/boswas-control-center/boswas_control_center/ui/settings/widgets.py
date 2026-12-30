@@ -306,11 +306,22 @@ class Busy(QWidget):
 class ElidedLabel(fluent.Label):
     """A one-line label that never asks for more width than it gets: a long text is cut in the middle."""
 
-    def __init__(self, text: str = "", parent: QWidget | None = None, *, width: int = 320):
+    def __init__(self, text: str = "", parent: QWidget | None = None, *, width: int = 320, grows: bool = False):
+        """``width``: the most it asks for; with ``grows`` at the normal text size, and in proportion more with
+        Accessibility > Text size."""
         super().__init__("", "body", parent)
         self._full = ""
-        self._width = width
+        self._design_width, self._grows = width, grows
+        self._width = fluent.scaled(width) if grows else width
         self.set_full_text(text)
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the label is open: another font, another width, another place to cut."""
+        super().fluent_text_size_changed()
+        if self._grows:
+            self._width = fluent.scaled(self._design_width)
+        self.updateGeometry()
+        self._elide()
 
     def full_text(self) -> str:
         return self._full

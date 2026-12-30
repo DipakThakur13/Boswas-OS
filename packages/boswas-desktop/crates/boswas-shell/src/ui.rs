@@ -860,13 +860,15 @@ impl Frame<'_> {
 
     /// The mark of an icon whose flyout is open (Start with Start open, the
     /// status icons with Quick settings open): the taskbar's accent line
-    /// under it, where a square showed it before (ADR-0076).
-    pub fn open_mark(&mut self, rect: Rect) {
+    /// at its edge of the screen (under the button of a taskbar at the
+    /// bottom, over it at the top), where a square showed it before
+    /// (ADR-0076).
+    pub fn open_mark(&mut self, rect: Rect, edge: crate::edge::Edge) {
         let t = tokens();
         let (w, h) = t.shell_size("taskbar-indicator-active");
         let (cx, _) = rect.center();
         let accent = self.theme().accent;
-        self.canvas.fill_rounded_rect(cx - w / 2.0, rect.bottom() - h - 1.0, w, h, h / 2.0, accent);
+        self.canvas.fill_rounded_rect(cx - w / 2.0, crate::taskbar::mark_y(rect, h, edge), w, h, h / 2.0, accent);
     }
 
     /// The keyboard focus mark: a two-pixel ring just outside the control.

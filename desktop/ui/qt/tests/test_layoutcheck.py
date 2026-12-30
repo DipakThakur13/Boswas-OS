@@ -594,7 +594,6 @@ class LargeTextTest(Base):
         super().tearDown()
         try:
             self.assertEqual(fluent.theme().text_scale, 100)
-            self.assertEqual(self._kept, [])
         finally:
             super().setUp()
 

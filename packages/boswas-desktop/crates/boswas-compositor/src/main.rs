@@ -15,6 +15,8 @@ mod focus;
 mod glass;
 mod handlers;
 mod input;
+// The input method: who starts it, where it never is, what it is told.
+mod inputmethod;
 mod ipc;
 mod keyaccess;
 mod keycapture;
@@ -328,8 +330,10 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(path) = &state.ipc.socket_path {
         let _ = std::fs::remove_file(path);
     }
-    // The screen reader belongs to this session (or login screen).
+    // The screen reader belongs to this session (or login screen), and so
+    // does the input method.
     state.set_screen_reader(false);
+    state.stop_input_method();
     if let Some(failure) = state.failure.take() {
         return Err(failure.into());
     }

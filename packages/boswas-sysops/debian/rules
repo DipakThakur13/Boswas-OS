@@ -40,12 +40,19 @@ override_dh_auto_install:
 	install -D -m 0644 data/disk-encryption.conf $(PKG)/etc/boswas/disk-encryption.conf
 	install -D -m 0644 systemd/boswas-disk-encryption.service $(UNITS)/boswas-disk-encryption.service
 	install -D -m 0644 systemd/boswas-recovery-key-rotate.service $(UNITS)/boswas-recovery-key-rotate.service
+	# Boswas Update: a pause of automatic updates ends by itself (at every start and once a day)
+	install -D -m 0755 bin/update-resume $(PKG)/usr/libexec/boswas/update-resume
+	install -D -m 0644 systemd/boswas-update-resume.service $(UNITS)/boswas-update-resume.service
+	install -D -m 0644 systemd/boswas-update-resume.timer $(UNITS)/boswas-update-resume.timer
 	# The installer's half (preseed late_command runs it from the installed system's files)
 	install -D -m 0755 $(REPO)/installer/disk-encryption/disk-protect $(PKG)/usr/lib/boswas/installer/disk-protect
 	install -D -m 0644 $(REPO)/installer/disk-encryption/disk-encryption.templates \
 		$(PKG)/usr/share/boswas/installer/disk-encryption.templates
 
-# boswas-disk-encryption.service is enabled (it runs at the next boot); neither unit is started or
-# restarted by installing or upgrading the package on a running system.
+# boswas-disk-encryption.service and boswas-update-resume.service are enabled (they run at the next boot);
+# no service is started or restarted by installing or upgrading the package on a running system. The timer
+# is enabled and started: a pause set before the device is next restarted ends on time too.
 override_dh_installsystemd:
-	dh_installsystemd --no-start --no-stop-on-upgrade
+	dh_installsystemd --no-start --no-stop-on-upgrade boswas-disk-encryption.service \
+		boswas-recovery-key-rotate.service boswas-update-resume.service
+	dh_installsystemd boswas-update-resume.timer

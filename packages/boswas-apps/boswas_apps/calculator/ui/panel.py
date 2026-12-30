@@ -63,7 +63,7 @@ class MemoryRow(QWidget):
         self.add_button = KeyButton("M+", None, SUBTLE, "Add to memory item", self, style="caption")
         self.subtract_button = KeyButton("M−", None, SUBTLE, "Subtract from memory item", self, style="caption")
         for button in (self.clear_button, self.add_button, self.subtract_button):
-            button.setFixedSize(40, 28)
+            button.set_design_size(40, 28, "caption")
             buttons.addWidget(button)
         layout.addLayout(buttons)
 

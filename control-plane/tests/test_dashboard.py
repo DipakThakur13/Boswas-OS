@@ -455,6 +455,13 @@ class AppScriptConsistencyTests(unittest.TestCase):
         self.assertEqual(re.findall(r"require_apparmor:\s*(\w+)", self.src), ["true", "true"])
         for value in policydoc.AGENT_UPDATES:
             self.assertIn(f'value: "{value}"', self.src)
+        # The longest pause of updates: the device's own limit, and choices a policy may make (0: never).
+        self.assertIn(f"const MAX_UPDATE_PAUSE_DAYS = {policydoc.MAX_UPDATE_PAUSE_DAYS};", self.src)
+        choices = [int(n) for n in re.search(r"const UPDATE_PAUSE_CHOICES = \[([0-9, ]+)\];", self.src).group(1)
+                   .split(",")]
+        self.assertIn(0, choices)
+        self.assertTrue(all(0 <= n < policydoc.MAX_UPDATE_PAUSE_DAYS for n in choices), choices)
+        self.assertIn("body.security.max_update_pause_days = toInt(pauseDays)", self.src)
 
     def test_routes_cover_the_requested_pages(self):
         for route in ("overview", "devices", "applications", "policies", "commands", "events", "enrollment",

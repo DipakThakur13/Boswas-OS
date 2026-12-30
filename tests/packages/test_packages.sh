@@ -171,6 +171,15 @@ check "Control Center recommends what its printers, scanners, security keys and 
 	bash -c "r=\$(dpkg-deb -f '$cc_deb' Recommends); for p in cups-client cups-bsd cups-pk-helper sane-utils opensc p11-kit chromium; do
 		grep -qE \"(^|[ ,])\$p([ ,(]|\$)\" <<<\"\$r\" || { echo \"\$p\"; exit 1; }; done
 		! dpkg-deb -f '$cc_deb' Depends Recommends | grep -q cups-browsed"
+# Settings > Proxy: the person's proxy reaches the session through /etc/profile (read, never run); gsettings
+# (libglib2.0-bin) writes the desktop's proxy keys.
+check "Control Center: /etc/profile.d/boswas-proxy.sh (0644, a conffile, valid sh, starts no program); gsettings is a dependency" \
+	bash -c "c=\$(mktemp -d) && dpkg-deb -R '$cc_deb' \"\$c\" &&
+		grep -qE '^-rw-r--r-- root/root .* \./etc/profile\.d/boswas-proxy\.sh$' <\"\$1\" &&
+		grep -qx /etc/profile.d/boswas-proxy.sh \"\$c/DEBIAN/conffiles\" &&
+		sh -n \"\$c/etc/profile.d/boswas-proxy.sh\" &&
+		! grep -qE 'eval|\\\$\\([^(]|\`' \"\$c/etc/profile.d/boswas-proxy.sh\" &&
+		dpkg-deb -f '$cc_deb' Depends | grep -q libglib2.0-bin; r=\$?; rm -rf \"\$c\"; exit \$r" _ "$listing_file"
 
 # boswas-os: the installer's last step, the sources it writes, the required firmware list
 check "boswas-os ships the installer's finish step, the signed Debian sources template and the required firmware list" \
@@ -510,7 +519,8 @@ check "apps: every application has its launcher (0755), desktop entry, manual pa
 			calculator:Calculator:calculator task-manager:TaskManager:task_manager photos:Photos:photos \
 			media-player:MediaPlayer:media_player camera:Camera:camera document-viewer:DocumentViewer:document_viewer \
 			archive-manager:ArchiveManager:archive_manager clock:Clock:clock calendar:Calendar:calendar \
-			snipping-tool:SnippingTool:snipping_tool weather:Weather:weather scanner:Scanner:scanner docs:Docs:docs; do
+			snipping-tool:SnippingTool:snipping_tool weather:Weather:weather scanner:Scanner:scanner docs:Docs:docs \
+			assistant:Assistant:assistant; do
 			IFS=: read -r bin id mod <<<\"\$a\"
 			grep -qE \"^-rwxr-xr-x root/root .* \\./usr/bin/boswas-\$bin\$\" <<<\"\$1\" || { echo \"launcher \$bin\"; exit 1; }
 			grep -qE \"^Exec=boswas-\$bin( |\$)\" '$extract/usr/share/applications/com.boswas.'\$id.desktop || { echo \"entry \$id\"; exit 1; }
@@ -555,6 +565,10 @@ check "apps: Scanner runs scanimage and Document Viewer hands office documents t
 	bash -c "grep -qx 'SCANIMAGE = \"/usr/bin/scanimage\"' '$extract/usr/lib/boswas/python/boswas_apps/scanner/sane.py' &&
 		grep -qx 'LIBREOFFICE = \"/usr/bin/libreoffice\"' '$extract/usr/lib/boswas/python/boswas_apps/document_viewer/handoff.py' &&
 		dpkg-deb -f '$apps_deb' Recommends | grep -q sane-utils"
+check "apps: Document Viewer writes highlights and notes with pypdf, which is recommended and not required (ADR-0103)" \
+	bash -c "dpkg-deb -f '$apps_deb' Recommends | grep -qE '(^|[ ,])python3-pypdf([ ,]|\$)' &&
+		! dpkg-deb -f '$apps_deb' Depends | grep -q python3-pypdf &&
+		test -s '$extract/usr/lib/boswas/python/boswas_apps/document_viewer/annotations.py'"
 check "branding: Firefox ESR loads p11-kit's proxy (smart cards, signing tokens); Chromium and LibreOffice defaults are installed" \
 	bash -c "b=\$(mktemp -d) && dpkg-deb -x '$debs/boswas-branding_${BOSWAS_VERSION_ID}_all.deb' \"\$b\" &&
 		python3 -c 'import json, sys; p = json.load(open(sys.argv[1]))[\"policies\"];
@@ -694,6 +708,27 @@ check_not "device encryption: no unit or script ever names a recovery key or pas
 check "device encryption: the image installs the clevis stack (boswas-disk.list.chroot)" \
 	bash -c "for p in clevis clevis-luks clevis-tpm2 clevis-initramfs tpm2-tools cryptsetup-initramfs; do
 		grep -qx \"\$p\" '$BOSWAS_REPO_ROOT/config/live-build/config/package-lists/boswas-disk.list.chroot' || exit 1; done"
+# Boswas Update's pause ends by itself: boswas-sysops' entry for the unit, the service and the timer.
+check "update pause: sysops' root entry (0755), the service and the timer that end a pause on its day" \
+	bash -c "grep -qE '^-rwxr-xr-x root/root .* \./usr/libexec/boswas/update-resume$' <\"\$1\" &&
+		grep -qE '^-rw-r--r-- root/root .* \./usr/lib/systemd/system/boswas-update-resume\.service$' <\"\$1\" &&
+		grep -qE '^-rw-r--r-- root/root .* \./usr/lib/systemd/system/boswas-update-resume\.timer$' <\"\$1\"" \
+	_ "$listing_file"
+check "update pause: the timer is enabled and started on install (daily, persistent); no service is started; the service runs before APT's" \
+	bash -c "grep -q 'boswas-update-resume.timer' '$dctl/postinst' &&
+		grep -q 'boswas-update-resume.service' '$dctl/postinst' &&
+		grep -qE \"deb-systemd-invoke .*boswas-update-resume\\.timer\" '$dctl/postinst' &&
+		! grep -qE \"deb-systemd-invoke .*boswas-(disk-encryption|recovery-key-rotate|update-resume)\\.service\" '$dctl/postinst' &&
+		grep -qx 'OnCalendar=daily' '$dex/usr/lib/systemd/system/boswas-update-resume.timer' &&
+		grep -qx 'Persistent=true' '$dex/usr/lib/systemd/system/boswas-update-resume.timer' &&
+		grep -qx 'WantedBy=multi-user.target' '$dex/usr/lib/systemd/system/boswas-update-resume.service' &&
+		grep -qx 'Before=apt-daily.service apt-daily-upgrade.service' '$dex/usr/lib/systemd/system/boswas-update-resume.service' &&
+		grep -qx 'ExecStart=/usr/libexec/boswas/update-resume' '$dex/usr/lib/systemd/system/boswas-update-resume.service'"
+check "update pause: both operations are polkit actions for an administrator; an AI agent has one for resuming only" \
+	bash -c "grep -q 'com.boswas.sysops.update-pause' '$dex/usr/share/polkit-1/actions/com.boswas.sysops.policy' &&
+		grep -q 'com.boswas.sysops.update-resume' '$dex/usr/share/polkit-1/actions/com.boswas.sysops.policy' &&
+		grep -q 'com.boswas.agent.sysops.update-resume' '$dex/usr/share/polkit-1/actions/com.boswas.agent.policy' &&
+		! grep -q 'com.boswas.agent.sysops.update-pause' '$dex/usr/share/polkit-1/actions/com.boswas.agent.policy'"
 rm -rf "$dex" "$dctl"
 rm -f "$listing_file"
 

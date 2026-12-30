@@ -22,7 +22,7 @@ from .dialogs import PrintDialog, ResizeDialog
 from .infopane import InfoPane
 from .thumbview import Filmstrip
 
-BAR_HEIGHT = 48
+BAR_HEIGHT = 48                         # the top bar at the normal text size
 CACHE_BYTES = 256 * 1024 * 1024         # decoded pictures kept for going back and forth
 PREFETCH_FILE_BYTES = 24 * 1024 * 1024  # only files up to this size are decoded ahead
 PREVIEW_FILE_BYTES = 1024 * 1024        # JPEGs above this get a quick reduced decode first
@@ -552,14 +552,30 @@ class ViewerPage(QWidget):
         for widget in (self.previous_button, self.next_button, self.spinner):
             widget.raise_()
 
+    def bar_height(self) -> int:
+        """The height of the top bar: 48 px, and what its buttons and the file name need where the text is larger."""
+        return max(BAR_HEIGHT, self.top_bar.minimumSizeHint().height())
+
+    def _place_bar(self) -> None:
+        height = self.bar_height()
+        self.top_bar.setGeometry(0, 0, self.width(), height)
+        self._layout.setContentsMargins(0, 0 if self._fullscreen else height, 0, 0)
+
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self.top_bar.setGeometry(0, 0, self.width(), BAR_HEIGHT)
+        self._place_bar()
+        self._place_overlays()
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while a picture is open: the bar is as high as its buttons and the name need."""
+        self.top_bar.layout().activate()     # they say what they need now (Qt asks them again only later)
+        self._place_bar()
         self._place_overlays()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self._update_title()
+        self._place_bar()                    # styled now: the buttons of the bar know their height
         self._place_overlays()
         self.canvas.setFocus(Qt.FocusReason.OtherFocusReason)
 
@@ -591,7 +607,7 @@ class ViewerPage(QWidget):
     def set_fullscreen(self, fullscreen: bool) -> None:
         """In full screen the picture has the whole window; the bar comes back while the pointer moves."""
         self._fullscreen = fullscreen
-        self._layout.setContentsMargins(0, 0 if fullscreen else BAR_HEIGHT, 0, 0)
+        self._place_bar()
         self.top_bar.set_fill("glass" if fullscreen else None)
         self.filmstrip.setVisible(not fullscreen and self.host.settings.filmstrip)
         self._last_pointer = None

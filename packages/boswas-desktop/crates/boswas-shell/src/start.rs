@@ -1,10 +1,10 @@
 //! Start, as Windows 11 has it since 2025: the search box over one
 //! scrolling page with the pinned applications (the first rows; "Show all"
-//! shows every pin), the recommended applications, and every application
-//! under "All" (by category, in a grid, or in a list under letter headings
-//! whose letters open an index). While something is typed the search
-//! results take the page's place. The user and the power button stay at
-//! the bottom.
+//! shows every pin), the recommended applications and the files opened
+//! most recently (recent.rs), and every application under "All" (by
+//! category, in a grid, or in a list under letter headings whose letters
+//! open an index). While something is typed the search results take the
+//! page's place. The user and the power button stay at the bottom.
 //!
 //! The page is laid out once per drawing and per key ([`page`]) in its own
 //! coordinates; it is drawn through a window that scrolls smoothly, and
@@ -28,6 +28,7 @@ use crate::{
     apps::{self, App},
     config::{AllView, SeenApps, ShellConfig, DEFAULT_START},
     glyph::Glyph,
+    recent,
     settings::{self, Folder, StartLayout},
     state::State,
     ui::{ramp, Frame, Hit, Nav, Rect, TextField},
@@ -44,6 +45,11 @@ pub enum Act {
     Recommended(usize),
     /// The same, under "All".
     All(usize),
+    /// A recently opened file under "Recommended", by its place in the
+    /// list of recent files.
+    RecentFile(usize),
+    /// "More files" or "Fewer files" under "Recommended".
+    MoreFiles,
     /// "Show all" or "Show less" of the pinned applications.
     ShowAll,
     /// How "All" lists the applications.
@@ -66,7 +72,7 @@ impl Act {
     /// The controls that scroll with the page (everything but the search
     /// box, the search results, the index and the buttons at the bottom).
     pub fn on_page(&self) -> bool {
-        matches!(self, Act::App(_) | Act::Recommended(_) | Act::All(_) | Act::ShowAll | Act::View(_) | Act::Letter(_))
+        matches!(self, Act::App(_) | Act::Recommended(_) | Act::All(_) | Act::RecentFile(_) | Act::MoreFiles | Act::ShowAll | Act::View(_) | Act::Letter(_))
     }
 
     /// The buttons at the bottom of Start.
@@ -81,6 +87,9 @@ pub enum ResultItem {
     App(usize),
     /// Index into [`SETTINGS`].
     Setting(usize),
+    /// A recently opened file, by its place in the list of recent files.
+    /// It is opened with its application, never run.
+    File(usize),
     /// Run what was typed as a command.
     Run(String),
     /// Search the web for what was typed, with DuckDuckGo in the default
@@ -156,6 +165,7 @@ const FOOTER_H: f32 = 64.0;
 /// Results of each kind shown.
 const MAX_APP_RESULTS: usize = 7;
 const MAX_SETTING_RESULTS: usize = 4;
+const MAX_FILE_RESULTS: usize = 3;
 /// Pins a new user's Start is filled up to with other installed
 /// applications when defaults are missing: two rows of eight.
 const DEFAULT_FILL: usize = 16;
@@ -227,6 +237,24 @@ pub fn recommendations(apps: &[App], usage: &HashMap<String, u32>, seen: &SeenAp
     }
     out.truncate(count);
     out
+}
+
+/// How the places of "Recommended" are shared between applications and
+/// recently opened files: the files get half of them, and each kind what
+/// the other leaves free. Returns how many of each are shown.
+pub fn share(apps: usize, files: usize, places: usize) -> (usize, usize) {
+    let for_files = files.min((places / 2).max(places.saturating_sub(apps)));
+    (apps.min(places - for_files), for_files)
+}
+
+/// What "Recommended" says while it has nothing to show, by what it is
+/// set to show.
+pub fn empty_hint(start: &settings::Start) -> &'static str {
+    match (start.recently_added || start.most_used, start.recent_files) {
+        (true, true) => "New applications, the applications you use most and the files you opened last will appear here.",
+        (false, true) => "The files you opened last will appear here.",
+        _ => "New applications and the applications you use most will appear here.",
+    }
 }
 
 /// A row of the list of all applications.
@@ -318,10 +346,27 @@ fn setting_matches(index: usize, query: &str) -> Option<u8> {
     }
 }
 
+/// How well a recently opened file's name matches (the query in lower
+/// case): it starts with it, a word of it does, or it holds it.
+fn file_matches(entry: &recent::Entry, query: &str) -> Option<u8> {
+    let name = entry.name.to_lowercase();
+    if name.starts_with(query) {
+        Some(0)
+    } else if name.split(|c: char| !c.is_alphanumeric()).any(|word| !word.is_empty() && word.starts_with(query)) {
+        Some(1)
+    } else if query.chars().count() >= 3 && name.contains(query) {
+        Some(2)
+    } else {
+        None
+    }
+}
+
 /// What a search for `query` offers: applications, then settings pages,
-/// then the web (DuckDuckGo, only when chosen), then running the text as a
-/// command. Searching is local: nothing is sent while typing.
-pub fn search(apps: &[App], usage: &HashMap<String, u32>, query: &str) -> Vec<ResultItem> {
+/// then recently opened files by their names (`files`: the list Start's
+/// "Recommended" shows from, empty while that is turned off), then the web
+/// (DuckDuckGo, only when chosen), then running the text as a command.
+/// Searching is local: nothing is sent while typing.
+pub fn search(apps: &[App], usage: &HashMap<String, u32>, files: &[recent::Entry], query: &str) -> Vec<ResultItem> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
         return Vec::new();
@@ -341,6 +386,10 @@ pub fn search(apps: &[App], usage: &HashMap<String, u32>, query: &str) -> Vec<Re
     }
     results.extend(found.into_iter().map(ResultItem::App));
     results.extend(settings.into_iter().map(|(_, i)| ResultItem::Setting(i)));
+    // The best matches, and of those the ones opened last (the list's order).
+    let mut matching: Vec<(u8, usize)> = files.iter().enumerate().filter_map(|(i, entry)| file_matches(entry, &lower).map(|rank| (rank, i))).collect();
+    matching.sort();
+    results.extend(matching.into_iter().take(MAX_FILE_RESULTS).map(|(_, i)| ResultItem::File(i)));
     if trimmed.chars().count() <= WEB_QUERY_MAX {
         results.push(ResultItem::Web(trimmed.to_owned()));
     }
@@ -366,6 +415,9 @@ pub struct Start {
     pub selected: usize,
     /// Every pin is shown ("Show all"), not only the first rows.
     pub expanded: bool,
+    /// Every recent file is shown ("More files"), not only those that
+    /// share the rows of "Recommended" with the applications.
+    pub more_files: bool,
     /// The index of letters is open over the list.
     pub index: bool,
     /// Where the page is scrolled to, in logical pixels from its top: the
@@ -388,6 +440,7 @@ impl Start {
         self.results.clear();
         self.selected = 0;
         self.expanded = false;
+        self.more_files = false;
         self.index = false;
         self.scroll = 0.0;
         self.scroll_from = 0.0;
@@ -398,16 +451,24 @@ impl Start {
         !self.query.text().trim().is_empty()
     }
 
-    fn refresh(&mut self, apps: &[App], usage: &HashMap<String, u32>) {
-        self.results = search(apps, usage, self.query.text());
+    fn refresh(&mut self, apps: &[App], usage: &HashMap<String, u32>, files: &[recent::Entry]) {
+        self.results = search(apps, usage, files, self.query.text());
         self.selected = 0;
     }
 
+    /// The list of recent files changed while Start is open: the results
+    /// name its files by their places, so a search is made again.
+    pub fn files_changed(&mut self, apps: &[App], usage: &HashMap<String, u32>, files: &[recent::Entry]) {
+        if self.searching() {
+            self.refresh(apps, usage, files);
+        }
+    }
+
     /// Typed text goes to the search box wherever the focus is.
-    pub fn typed(&mut self, text: &str, apps: &[App], usage: &HashMap<String, u32>) -> KeyOutcome {
+    pub fn typed(&mut self, text: &str, apps: &[App], usage: &HashMap<String, u32>, files: &[recent::Entry]) -> KeyOutcome {
         if self.query.insert(text) {
             self.index = false;
-            self.refresh(apps, usage);
+            self.refresh(apps, usage, files);
             KeyOutcome::Redraw
         } else {
             KeyOutcome::Ignored
@@ -416,7 +477,7 @@ impl Start {
 
     /// Handles Esc and the keys that belong to the search box and its
     /// results.
-    pub fn key(&mut self, keysym: Keysym, ctrl: bool, apps: &[App], usage: &HashMap<String, u32>) -> KeyOutcome {
+    pub fn key(&mut self, keysym: Keysym, ctrl: bool, apps: &[App], usage: &HashMap<String, u32>, files: &[recent::Entry]) -> KeyOutcome {
         match keysym {
             Keysym::Escape => {
                 if self.index {
@@ -452,7 +513,7 @@ impl Start {
                     return KeyOutcome::Ignored;
                 }
                 if before != self.query.text() {
-                    self.refresh(apps, usage);
+                    self.refresh(apps, usage, files);
                 }
                 KeyOutcome::Redraw
             }
@@ -667,6 +728,10 @@ pub enum Piece {
     /// An application in a row: icon and name, and for a recommendation
     /// why it is recommended.
     Row(usize, Option<Why>),
+    /// A recently opened file in a row of "Recommended", by its place in
+    /// the list: the icon of its type, its name, where it is and when it
+    /// was opened.
+    File(usize),
     /// A letter heading of the list.
     Letter(char),
 }
@@ -716,9 +781,19 @@ impl Page {
     }
 }
 
-/// Whether "Recommended" is shown: one of its two settings is on.
+/// Whether "Recommended" is shown: one of its three settings is on.
 pub fn shows_recommended(st: &State) -> bool {
-    st.desktop.start.recently_added || st.desktop.start.most_used
+    st.desktop.start.recently_added || st.desktop.start.most_used || st.desktop.start.recent_files
+}
+
+/// The recently opened files "Recommended" may show: none while their
+/// setting is off.
+pub fn recent_files(st: &State) -> &[recent::Entry] {
+    if st.desktop.start.recent_files {
+        &st.recent.entries
+    } else {
+        &[]
+    }
 }
 
 /// Lays the page out.
@@ -760,25 +835,40 @@ pub fn page(st: &State, geo: &Geometry, text: &mut TextEngine) -> Page {
     }
     y += 16.0;
 
-    // Recommended.
+    // Recommended: applications, then the files opened last; they share
+    // the layout's rows, and "More files" shows every recent file.
     if shows_recommended(st) && geo.recommended_rows > 0 {
+        let header = y;
         push(Rect::new(x + 8.0, y, w - 16.0, m.header_h), Piece::Title("Recommended"), None);
         y += m.header_h + 8.0;
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let list = recommendations(&st.apps, &st.usage.counts, &st.seen, &st.desktop.start, now, 2 * geo.recommended_rows);
-        if list.is_empty() {
-            let hint = "New applications and the applications you use most will appear here.";
+        let places = 2 * geo.recommended_rows;
+        let list = recommendations(&st.apps, &st.usage.counts, &st.seen, &st.desktop.start, now, places);
+        let files = recent_files(st).len();
+        let (apps_shown, files_fit) = share(list.len(), files, places);
+        let files_shown = if st.start.more_files { files } else { files_fit };
+        if apps_shown + files_shown == 0 {
+            let hint = empty_hint(&st.desktop.start);
             let lines = text.wrap(hint, &ramp("body", Rgba::WHITE), w - 16.0, 3).len().max(1);
             let h = lines as f32 * ramp("body", Rgba::WHITE).line_height();
             push(Rect::new(x + 8.0, y, w - 16.0, h), Piece::Hint(hint), None);
             y += h;
         } else {
             let column = w / 2.0;
-            for (slot, (index, why)) in list.iter().enumerate() {
-                let rect = Rect::new(x + (slot % 2) as f32 * column, y + (slot / 2) as f32 * m.rec_h, column - 8.0, m.rec_h - 4.0);
-                push(rect, Piece::Row(*index, Some(*why)), Some(Act::Recommended(*index)));
+            let place = |slot: usize| Rect::new(x + (slot % 2) as f32 * column, y + (slot / 2) as f32 * m.rec_h, column - 8.0, m.rec_h - 4.0);
+            for (slot, (index, why)) in list.iter().take(apps_shown).enumerate() {
+                push(place(slot), Piece::Row(*index, Some(*why)), Some(Act::Recommended(*index)));
             }
-            y += list.len().div_ceil(2) as f32 * m.rec_h;
+            for file in 0..files_shown {
+                push(place(apps_shown + file), Piece::File(file), Some(Act::RecentFile(file)));
+            }
+            y += (apps_shown + files_shown).div_ceil(2) as f32 * m.rec_h;
+        }
+        // After the rows in keyboard order, as "Show all" is after the pins.
+        if files > files_fit {
+            let (label, glyph) = if st.start.more_files { ("Fewer files", Glyph::ChevronUp) } else { ("More files", Glyph::ChevronDown) };
+            let bw = button_w(text, label).min(w / 2.0);
+            push(Rect::new(x + w - bw - 4.0, header, bw, m.header_h), Piece::Button(label, glyph), Some(Act::MoreFiles));
         }
         y += 16.0;
     }
@@ -1074,6 +1164,30 @@ fn draw_element(f: &mut Frame, st: &State, geo: &Geometry, element: &Element, re
                 }
             }
         }
+        Piece::File(index) => {
+            let Some(entry) = recent_files(st).get(*index) else {
+                return;
+            };
+            let touch = f.hit(rect, action.unwrap_or(Action::None));
+            let when = recent::when_text(&chrono::Local::now(), entry.at);
+            // The screen reader reads all of it; the pointer's tip is the
+            // name and the whole folder.
+            f.name(&file_reading(entry, &when));
+            f.tip(&format!("{}\n{}", entry.name, entry.path.parent().map(|folder| folder.to_string_lossy()).unwrap_or_default()));
+            f.icon_look(rect, radius, touch);
+            let place = ((element.rect.y.max(0.0) as usize) << 16) | element.rect.x.max(0.0) as usize;
+            let icon = 32.0 - if touch.pressed { 2.0 } else { 0.0 };
+            let square = Rect::new(rect.x + 10.0 + (32.0 - icon) / 2.0, rect.y + (rect.h - icon) / 2.0, icon, icon);
+            f.grow_icon(crate::magnify::Key("start-file", place), entry.kind.icons, square, rect, touch.focused, crate::magnify::Axis::Column);
+            let text_x = rect.x + 54.0;
+            let room = rect.w - 62.0;
+            let mid = rect.y + rect.h / 2.0;
+            let body = ramp("body", theme.text).line_height();
+            f.text_left(&entry.name, Rect::new(text_x, mid - body, room, body), &ramp("body", theme.text));
+            let caption = ramp("caption", theme.text_muted);
+            let line = where_and_when(&mut f.res.text, &entry.folder, &when, &caption, room);
+            f.text_left(&line, Rect::new(text_x, mid, room, m.label_h + 2.0), &caption);
+        }
         Piece::Letter(letter) => {
             let touch = f.hit(rect, action.unwrap_or(Action::None));
             f.tip("Go to a letter");
@@ -1081,6 +1195,27 @@ fn draw_element(f: &mut Frame, st: &State, geo: &Geometry, element: &Element, re
             f.text_left(&letter.to_string(), Rect::new(rect.x + 16.0, rect.y, rect.w - 16.0, rect.h), &ramp("body-strong", theme.text));
         }
     }
+}
+
+/// What the screen reader says of a recent file: its name, that it is a
+/// file, where it is and when it was opened.
+pub fn file_reading(entry: &recent::Entry, when: &str) -> String {
+    if when.is_empty() {
+        format!("{}, file in {}", entry.name, entry.folder)
+    } else {
+        format!("{}, file in {}, opened {}", entry.name, entry.folder, when.to_lowercase())
+    }
+}
+
+/// The second line of a recent file: where it is and when it was opened.
+/// In a narrow row the folder is cut short and the time stays.
+fn where_and_when(text: &mut TextEngine, folder: &str, when: &str, style: &boswas_ui::text::TextStyle, room: f32) -> String {
+    if when.is_empty() {
+        return folder.to_owned();
+    }
+    let tail = format!(" · {when}");
+    let left = (room - text.measure(&tail, style).0).max(0.0);
+    format!("{}{tail}", text.elide(folder, style, left))
 }
 
 /// The index of letters over the list: a letter with applications goes to
@@ -1116,8 +1251,9 @@ fn draw_results(f: &mut Frame, st: &State, geo: &Geometry) {
             _ if position == 0 => (1, "Best match"),
             ResultItem::App(_) => (2, "Apps"),
             ResultItem::Setting(_) => (3, "Settings"),
-            ResultItem::Web(_) => (4, "Search the web"),
-            ResultItem::Run(_) => (5, "Command"),
+            ResultItem::File(_) => (4, "Recent files"),
+            ResultItem::Web(_) => (5, "Search the web"),
+            ResultItem::Run(_) => (6, "Command"),
         };
         let height = if position == 0 { (row_h + 24.0).max(64.0) } else { row_h };
         let heading_height = if kind != last_kind { heading_h } else { 0.0 };
@@ -1148,31 +1284,39 @@ fn draw_results(f: &mut Frame, st: &State, geo: &Geometry) {
         let key = crate::magnify::Key("start-result", position);
         let text_x = icon_x + icon_size + 12.0;
         let text_w = row.right() - text_x - 12.0;
-        let (title, subtitle): (String, &str) = match result {
+        let (title, subtitle): (String, String) = match result {
             ResultItem::App(index) => {
                 let app = &st.apps[*index];
                 f.grow_icon(key, &[&app.icon, "application-x-executable"], square, row, selected, crate::magnify::Axis::Column);
-                (app.name.clone(), "App")
+                (app.name.clone(), "App".into())
             }
             ResultItem::Setting(index) => {
                 let (_, label, icon, _) = SETTINGS[*index];
                 f.grow_icon(key, &[icon, "preferences-system"], square, row, selected, crate::magnify::Axis::Column);
-                (label.to_owned(), "Settings")
+                (label.to_owned(), "Settings".into())
             }
+            ResultItem::File(index) => match st.recent.entries.get(*index) {
+                Some(entry) => {
+                    f.name(&format!("{}, recent file in {}", entry.name, entry.folder));
+                    f.grow_icon(key, entry.kind.icons, square, row, selected, crate::magnify::Axis::Column);
+                    (entry.name.clone(), format!("Recent file in {}", entry.folder))
+                }
+                None => (String::new(), String::new()),
+            },
             ResultItem::Web(query) => {
                 f.grow_icon(key, &["web-browser", "applications-internet", "system-search"], square, row, selected, crate::magnify::Axis::Column);
-                (format!("Search DuckDuckGo for “{query}”"), "Opens your browser")
+                (format!("Search DuckDuckGo for “{query}”"), "Opens your browser".into())
             }
             ResultItem::Run(command) => {
                 f.grow_icon(key, &["utilities-terminal"], square, row, selected, crate::magnify::Axis::Column);
-                (format!("Run “{command}”"), "Command")
+                (format!("Run “{command}”"), "Command".into())
             }
         };
         if position == 0 {
             let body = ramp("body-strong", theme.text).line_height();
             let mid = row.y + row.h / 2.0;
             f.text_left(&title, Rect::new(text_x, mid - body, text_w, body), &ramp("body-strong", theme.text));
-            f.text_left(subtitle, Rect::new(text_x, mid, text_w, geo.m.label_h + 2.0), &ramp("caption", theme.text_muted));
+            f.text_left(&subtitle, Rect::new(text_x, mid, text_w, geo.m.label_h + 2.0), &ramp("caption", theme.text_muted));
         } else {
             f.text_left(&title, Rect::new(text_x, row.y, text_w, row.h), &ramp("body", theme.text));
         }
@@ -1308,28 +1452,28 @@ mod tests {
     fn search_offers_apps_settings_and_a_command() {
         let apps = apps();
         let usage = HashMap::new();
-        assert!(search(&apps, &usage, "  ").is_empty());
-        let results = search(&apps, &usage, "fi");
+        assert!(search(&apps, &usage, &[], "  ").is_empty());
+        let results = search(&apps, &usage, &[], "fi");
         assert_eq!(results[0], ResultItem::App(2), "Files starts with the query");
         assert_eq!(results[1], ResultItem::App(3));
         assert_eq!(results.last(), Some(&ResultItem::Run("fi".into())));
         assert_eq!(results[results.len() - 2], ResultItem::Web("fi".into()), "the web before the command");
-        let wifi = search(&apps, &usage, "wifi");
+        let wifi = search(&apps, &usage, &[], "wifi");
         assert!(wifi.iter().any(|r| matches!(r, ResultItem::Setting(i) if SETTINGS[*i].0 == "network")), "{wifi:?}");
-        let display = search(&apps, &usage, "Disp");
+        let display = search(&apps, &usage, &[], "Disp");
         assert!(matches!(display[0], ResultItem::Setting(i) if SETTINGS[i].0 == "display"), "{display:?}");
         // An application that only mentions the word does not outrank the page.
         let mut more = apps.clone();
         let mut viewer = app("im.display", "ImageMagick", &[]);
         viewer.comment = "Display and edit images".into();
         more.push(viewer);
-        let display = search(&more, &usage, "disp");
+        let display = search(&more, &usage, &[], "disp");
         assert!(matches!(display[0], ResultItem::Setting(i) if SETTINGS[i].0 == "display"), "{display:?}");
         assert!(display.contains(&ResultItem::App(more.len() - 1)));
         assert_eq!(display.iter().filter(|r| matches!(r, ResultItem::Setting(_))).count(), 1);
-        assert_eq!(search(&apps, &usage, "xyzzy"), [ResultItem::Web("xyzzy".into()), ResultItem::Run("xyzzy".into())]);
+        assert_eq!(search(&apps, &usage, &[], "xyzzy"), [ResultItem::Web("xyzzy".into()), ResultItem::Run("xyzzy".into())]);
         let long = "x".repeat(WEB_QUERY_MAX + 1);
-        assert!(!search(&apps, &usage, &long).iter().any(|r| matches!(r, ResultItem::Web(_))), "not too long a text");
+        assert!(!search(&apps, &usage, &[], &long).iter().any(|r| matches!(r, ResultItem::Web(_))), "not too long a text");
         assert_eq!(settings_command("display"), ["boswas-control-center", "--page", "display"]);
     }
 
@@ -1348,28 +1492,28 @@ mod tests {
         let apps = apps();
         let usage = HashMap::new();
         let mut start = Start::default();
-        assert_eq!(start.key(Keysym::Down, false, &apps, &usage), KeyOutcome::Ignored, "with no query the page has the arrows");
-        assert_eq!(start.key(Keysym::Page_Down, false, &apps, &usage), KeyOutcome::Ignored, "and the page keys");
-        assert_eq!(start.key(Keysym::Escape, false, &apps, &usage), KeyOutcome::Close);
-        assert_eq!(start.typed("f", &apps, &usage), KeyOutcome::Redraw);
+        assert_eq!(start.key(Keysym::Down, false, &apps, &usage, &[]), KeyOutcome::Ignored, "with no query the page has the arrows");
+        assert_eq!(start.key(Keysym::Page_Down, false, &apps, &usage, &[]), KeyOutcome::Ignored, "and the page keys");
+        assert_eq!(start.key(Keysym::Escape, false, &apps, &usage, &[]), KeyOutcome::Close);
+        assert_eq!(start.typed("f", &apps, &usage, &[]), KeyOutcome::Redraw);
         assert!(start.searching() && start.results.len() >= 3);
-        assert_eq!(start.key(Keysym::Down, false, &apps, &usage), KeyOutcome::Redraw);
+        assert_eq!(start.key(Keysym::Down, false, &apps, &usage, &[]), KeyOutcome::Redraw);
         assert_eq!(start.selected, 1);
-        assert_eq!(start.key(Keysym::Up, false, &apps, &usage), KeyOutcome::Redraw);
-        assert_eq!(start.key(Keysym::Up, false, &apps, &usage), KeyOutcome::Redraw);
+        assert_eq!(start.key(Keysym::Up, false, &apps, &usage, &[]), KeyOutcome::Redraw);
+        assert_eq!(start.key(Keysym::Up, false, &apps, &usage, &[]), KeyOutcome::Redraw);
         assert_eq!(start.selected, start.results.len() - 1, "wraps to the command row");
-        assert!(matches!(start.key(Keysym::Return, false, &apps, &usage), KeyOutcome::Activate(ResultItem::Run(_))));
-        assert_eq!(start.key(Keysym::BackSpace, false, &apps, &usage), KeyOutcome::Redraw);
+        assert!(matches!(start.key(Keysym::Return, false, &apps, &usage, &[]), KeyOutcome::Activate(ResultItem::Run(_))));
+        assert_eq!(start.key(Keysym::BackSpace, false, &apps, &usage, &[]), KeyOutcome::Redraw);
         assert!(!start.searching() && start.results.is_empty());
-        start.typed("te", &apps, &usage);
-        assert_eq!(start.key(Keysym::Escape, false, &apps, &usage), KeyOutcome::Redraw, "Esc first clears the query");
+        start.typed("te", &apps, &usage, &[]);
+        assert_eq!(start.key(Keysym::Escape, false, &apps, &usage, &[]), KeyOutcome::Redraw, "Esc first clears the query");
         assert!(start.query.is_empty());
         start.index = true;
-        assert_eq!(start.key(Keysym::Escape, false, &apps, &usage), KeyOutcome::Redraw, "then closes the index of letters");
+        assert_eq!(start.key(Keysym::Escape, false, &apps, &usage, &[]), KeyOutcome::Redraw, "then closes the index of letters");
         assert!(!start.index);
-        assert_eq!(start.key(Keysym::Escape, false, &apps, &usage), KeyOutcome::Close, "then closes Start");
+        assert_eq!(start.key(Keysym::Escape, false, &apps, &usage, &[]), KeyOutcome::Close, "then closes Start");
         start.index = true;
-        start.typed("x", &apps, &usage);
+        start.typed("x", &apps, &usage, &[]);
         assert!(!start.index, "typing closes the index");
     }
 
@@ -1495,6 +1639,284 @@ mod tests {
         // Pins and the grid at 36 px (Windows: 32), the list at 24.
         let m = metrics();
         assert_eq!((m.icon, m.list_icon, m.cell_h), (36.0, 24.0, 88.0));
+    }
+
+    #[test]
+    fn recommended_shares_its_places_between_applications_and_files() {
+        // (applications, files, places) -> (applications shown, files shown).
+        for (given, shown) in [
+            ((4, 0, 4), (4, 0)),
+            ((4, 1, 4), (3, 1)),
+            ((4, 9, 4), (2, 2)),
+            ((1, 9, 4), (1, 3)),
+            ((0, 9, 4), (0, 4)),
+            ((0, 0, 4), (0, 0)),
+            ((2, 9, 2), (1, 1)),
+            ((0, 1, 2), (0, 1)),
+            ((6, 2, 6), (4, 2)),
+            ((6, 9, 6), (3, 3)),
+            ((2, 3, 6), (2, 3)),
+        ] {
+            assert_eq!(share(given.0, given.1, given.2), shown, "{given:?}");
+            assert!(shown.0 + shown.1 <= given.2);
+        }
+        let mut start = settings::Start::default();
+        assert!(empty_hint(&start).contains("files you opened last") && empty_hint(&start).contains("applications"));
+        start.recent_files = false;
+        assert_eq!(empty_hint(&start), "New applications and the applications you use most will appear here.");
+        start = settings::Start { recently_added: false, most_used: false, ..settings::Start::default() };
+        assert_eq!(empty_hint(&start), "The files you opened last will appear here.");
+    }
+
+    /// The pieces of "Recommended" on a page: its applications, its files
+    /// and its button.
+    fn recommended_pieces(page: &Page) -> (Vec<Rect>, Vec<(usize, Rect)>, Option<&'static str>) {
+        let apps = page.elements.iter().filter(|e| matches!(e.piece, Piece::Row(_, Some(_)))).map(|e| e.rect).collect();
+        let files = page.elements.iter().filter_map(|e| if let Piece::File(index) = e.piece { Some((index, e.rect)) } else { None }).collect();
+        let button = page.elements.iter().find(|e| e.act == Some(Act::MoreFiles)).and_then(|e| if let Piece::Button(label, _) = e.piece { Some(label) } else { None });
+        (apps, files, button)
+    }
+
+    #[test]
+    fn recent_files_are_laid_out_with_none_one_and_many_in_every_layout() {
+        let mut st = State::for_tests();
+        // Two recommended applications: Firefox is used, the long one too.
+        st.usage.counts.insert("zz.long".into(), 2);
+        let panel = Rect::new(12.0, 12.0, 832.0, 918.0);
+        let mut text = TextEngine::new();
+        for (layout, places) in [(StartLayout::Default, 4), (StartLayout::MorePins, 2), (StartLayout::MoreRecommendations, 6)] {
+            st.desktop.start.layout = layout;
+            let geo = geometry(panel, layout);
+            assert_eq!(2 * geo.recommended_rows, places);
+            st.recent.entries.clear();
+            st.start.reset();
+            let without = page(&st, &geo, &mut text);
+            let (apps, files, button) = recommended_pieces(&without);
+            assert_eq!((apps.len(), files.len(), button), (2, 0, None), "{layout:?}: no files, no button");
+            for count in [1, 12] {
+                st.recent.entries = recent::sample(count);
+                st.start.reset();
+                let collapsed = page(&st, &geo, &mut text);
+                let (apps, files, button) = recommended_pieces(&collapsed);
+                let (apps_fit, files_fit) = share(2, count, places);
+                assert_eq!((apps.len(), files.len()), (apps_fit, files_fit), "{layout:?} with {count}");
+                assert!(apps.len() + files.len() <= places, "the layout's rows hold");
+                assert_eq!(button, (count > files_fit).then_some("More files"), "{layout:?} with {count}");
+                assert_eq!(files.iter().map(|(index, _)| *index).collect::<Vec<_>>(), (0..files_fit).collect::<Vec<_>>(), "the newest first");
+                // Two to a row inside the content column, applications
+                // first, nothing on top of anything.
+                let rows: Vec<Rect> = apps.iter().copied().chain(files.iter().map(|(_, r)| *r)).collect();
+                for (slot, rect) in rows.iter().enumerate() {
+                    assert!(rect.x >= geo.x && rect.right() <= geo.x + geo.w + 0.5 && rect.w >= 200.0, "{rect:?}");
+                    assert_eq!(rect.x, geo.x + (slot % 2) as f32 * geo.w / 2.0);
+                    assert_eq!(rect.y, rows[0].y + (slot / 2) as f32 * geo.m.rec_h);
+                    assert!(rows.iter().enumerate().all(|(other, r)| other == slot || !crate::ui::overlap(rect, r)), "{rect:?} overlaps");
+                }
+                let grown = (rows.len().div_ceil(2) as f32 - 1.0) * geo.m.rec_h;
+                assert!((collapsed.height - (without.height + grown.max(0.0))).abs() < 0.01, "the page grows by whole rows only");
+                // "More files": every file, the applications as they were.
+                st.start.more_files = true;
+                let all = page(&st, &geo, &mut text);
+                let (apps_all, files_all, button) = recommended_pieces(&all);
+                assert_eq!((apps_all.len(), files_all.len()), (apps_fit, count));
+                assert_eq!(button, (count > files_fit).then_some("Fewer files"));
+                assert!(all.height >= collapsed.height);
+                // The button sits in the title's line, at the right, clear of the title.
+                if let Some(element) = all.find(&Act::MoreFiles) {
+                    let title = all.elements.iter().find(|e| e.piece == Piece::Title("Recommended")).unwrap();
+                    assert_eq!(element.rect.y, title.rect.y);
+                    assert!(element.rect.right() <= geo.x + geo.w && element.rect.x > geo.x + 200.0);
+                }
+            }
+        }
+        // Each of the three switches alone keeps the section; the files'
+        // switch off shows none of them, whatever was read before.
+        st.desktop.start.layout = StartLayout::Default;
+        let geo = geometry(panel, StartLayout::Default);
+        st.recent.entries = recent::sample(12);
+        st.start.reset();
+        st.desktop.start.recent_files = false;
+        let (apps, files, button) = recommended_pieces(&page(&st, &geo, &mut text));
+        assert_eq!((apps.len(), files.len(), button), (2, 0, None));
+        st.desktop.start.recently_added = false;
+        st.desktop.start.most_used = false;
+        let none = page(&st, &geo, &mut text);
+        assert!(!none.elements.iter().any(|e| e.piece == Piece::Title("Recommended")), "all three off: the section is gone");
+        st.desktop.start.recent_files = true;
+        let only_files = page(&st, &geo, &mut text);
+        let (apps, files, button) = recommended_pieces(&only_files);
+        assert_eq!((apps.len(), files.len(), button), (0, 4, Some("More files")), "files take the applications' places");
+        st.recent.entries.clear();
+        let empty = page(&st, &geo, &mut text);
+        assert!(empty.elements.iter().any(|e| e.piece == Piece::Hint("The files you opened last will appear here.")));
+        // A narrow Start (a small screen) still holds two to a row.
+        let small = geometry(Rect::new(12.0, 12.0, 400.0, 360.0), StartLayout::Default);
+        st.recent.entries = recent::sample(3);
+        let (_, files, _) = recommended_pieces(&page(&st, &small, &mut text));
+        assert!(files.iter().all(|(_, r)| r.x >= small.x && r.right() <= small.x + small.w + 0.5));
+    }
+
+    #[test]
+    fn the_keyboard_reaches_the_recent_files_and_their_button() {
+        let mut st = State::for_tests();
+        // Two recommended applications (Firefox, then the long one) over
+        // two files, and more files than fit.
+        st.usage.counts.insert("zz.long".into(), 2);
+        st.recent.entries = recent::sample(7);
+        let panel = Rect::new(12.0, 12.0, 640.0, 652.0);
+        let geo = geometry(panel, st.desktop.start.layout);
+        let mut text = TextEngine::new();
+        let page = page(&st, &geo, &mut text);
+        assert!(Act::RecentFile(0).on_page() && Act::MoreFiles.on_page());
+        let from = |act: Act, nav: Nav| navigate(&page, &[], Some(&Action::Start(act)), nav);
+        let (firefox, long) = (st.app_index("firefox-esr").unwrap(), st.app_index("zz.long").unwrap());
+        // The arrows: down from an application to the file under it, across
+        // the row, back up, and on down to "All".
+        assert_eq!(from(Act::Recommended(firefox), Nav::Down), Some(Action::Start(Act::RecentFile(0))));
+        assert_eq!(from(Act::Recommended(long), Nav::Down), Some(Action::Start(Act::RecentFile(1))));
+        assert_eq!(from(Act::RecentFile(0), Nav::Right), Some(Action::Start(Act::RecentFile(1))));
+        assert_eq!(from(Act::RecentFile(1), Nav::Left), Some(Action::Start(Act::RecentFile(0))));
+        assert_eq!(from(Act::RecentFile(0), Nav::Up), Some(Action::Start(Act::Recommended(firefox))));
+        assert!(matches!(from(Act::RecentFile(0), Nav::Down), Some(Action::Start(Act::All(_) | Act::View(_)))));
+        // Down from the pins comes through the section (from a pin over a row).
+        let mut focus: Option<Action> = None;
+        let mut through = false;
+        for pin in page.hits().iter().filter(|hit| matches!(hit.action, Action::Start(Act::App(_)))) {
+            focus = Some(pin.action.clone());
+            for _ in 0..8 {
+                focus = navigate(&page, &[], focus.as_ref(), Nav::Down);
+                through |= matches!(focus, Some(Action::Start(Act::RecentFile(_))));
+            }
+        }
+        assert!(through, "the arrows lead from the pins to the files: {focus:?}");
+        // Tab goes through every file, then to "More files", then on.
+        let order: Vec<Act> = page.hits().into_iter().filter_map(|hit| if let Action::Start(act) = hit.action { Some(act) } else { None }).collect();
+        let files: Vec<usize> = order.iter().filter_map(|a| if let Act::RecentFile(i) = a { Some(*i) } else { None }).collect();
+        assert_eq!(files, [0, 1], "two applications and two files in the default layout");
+        let button = order.iter().position(|a| *a == Act::MoreFiles).expect("more files than fit");
+        assert_eq!(order[button - 1], Act::RecentFile(1), "the button follows the files");
+        assert_eq!(order[button - 3], Act::Recommended(long), "which follow the applications");
+        assert_eq!(from(Act::RecentFile(1), Nav::Next), Some(Action::Start(Act::MoreFiles)));
+        assert!(matches!(from(Act::MoreFiles, Nav::Next), Some(Action::Start(Act::View(_)))));
+        assert_eq!(from(Act::MoreFiles, Nav::Previous), Some(Action::Start(Act::RecentFile(1))));
+        // Every file of the longer list too, scrolled to as the focus goes.
+        st.start.more_files = true;
+        let all = super::page(&st, &geo, &mut text);
+        let mut focus = Some(Action::Start(Act::RecentFile(0)));
+        let mut reached = vec![0];
+        for _ in 0..7 {
+            focus = navigate(&all, &[], focus.as_ref(), Nav::Next);
+            if let Some(Action::Start(Act::RecentFile(index))) = &focus {
+                reached.push(*index);
+                let element = all.find(&Act::RecentFile(*index)).unwrap();
+                st.start.reveal(element.rect, geo.view.h, all.max_scroll(geo.view.h), Instant::now(), true);
+                assert!(element.rect.y >= st.start.scroll - 0.5 && element.rect.bottom() <= st.start.scroll + geo.view.h + 0.5);
+            }
+        }
+        assert_eq!(reached, [0, 1, 2, 3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn search_finds_recent_files_by_name_and_never_runs_them() {
+        let apps = apps();
+        let usage = HashMap::new();
+        let home = std::path::Path::new("/home/asha");
+        let file = |name: &str| recent::Entry::new(home.join(name), 1, Some(home));
+        let files = vec![file("Documents/fire drill.sh"), file("Documents/Annual report.pdf"), file("Downloads/firefox-setup.exe"), file("Documents/campfire.txt"), file("Music/Fireworks.flac"), file("fi.desktop")];
+        let results = search(&apps, &usage, &files, "fire");
+        // Applications first, then the files, then the web and the command.
+        assert_eq!(results[0], ResultItem::App(3), "Firefox, the application");
+        let found: Vec<usize> = results.iter().filter_map(|r| if let ResultItem::File(i) = r { Some(*i) } else { None }).collect();
+        assert_eq!(found, [0, 2, 4], "names that start with it, the newest first, three at most");
+        let kinds: Vec<u8> = results
+            .iter()
+            .map(|r| match r {
+                ResultItem::App(_) => 0,
+                ResultItem::Setting(_) => 1,
+                ResultItem::File(_) => 2,
+                ResultItem::Web(_) => 3,
+                ResultItem::Run(_) => 4,
+            })
+            .collect();
+        assert!(kinds.windows(2).all(|pair| pair[0] <= pair[1]), "{results:?}");
+        assert_eq!(results.last(), Some(&ResultItem::Run("fire".into())), "the command is the text typed, never a file");
+        assert!(!results.iter().any(|r| matches!(r, ResultItem::Run(command) if command != "fire")));
+        // A word inside the name, and part of a word from three letters on.
+        assert!(search(&apps, &usage, &files, "report").contains(&ResultItem::File(1)));
+        assert!(search(&apps, &usage, &files, "REP").contains(&ResultItem::File(1)));
+        assert!(search(&apps, &usage, &files, "mpf").contains(&ResultItem::File(3)));
+        assert!(!search(&apps, &usage, &files, "mp").contains(&ResultItem::File(3)));
+        // Where it is does not match: only the name.
+        assert!(!search(&apps, &usage, &files, "documents").iter().any(|r| matches!(r, ResultItem::File(_))));
+        // With nothing else found a file is the best match; Enter opens it
+        // (with its application: `activate_result` goes to `open_recent`).
+        let only = search(&apps, &usage, &files, "annual");
+        assert_eq!(only, [ResultItem::File(1), ResultItem::Web("annual".into()), ResultItem::Run("annual".into())]);
+        // Without the list (the setting off) nothing changes.
+        assert_eq!(search(&apps, &usage, &[], "annual"), [ResultItem::Web("annual".into()), ResultItem::Run("annual".into())]);
+        // The results follow the list while Start is open.
+        let mut start = Start::default();
+        start.typed("annual", &apps, &usage, &files);
+        assert_eq!(start.results[0], ResultItem::File(1));
+        start.files_changed(&apps, &usage, &files[2..]);
+        assert!(!start.results.iter().any(|r| matches!(r, ResultItem::File(_))), "the file left the list");
+        let mut idle = Start::default();
+        idle.files_changed(&apps, &usage, &files);
+        assert!(idle.results.is_empty(), "nothing is searched while nothing is typed");
+    }
+
+    #[test]
+    fn recent_files_are_drawn_with_name_place_time_and_the_icon_of_their_type() {
+        use crate::ui::testing;
+        let mut st = State::for_tests();
+        st.recent.entries = recent::sample(12);
+        st.start.more_files = true;
+        for (output, text_scale) in [((1920.0, 1080.0), 100), ((1366.0, 768.0), 100), ((800.0, 600.0), 100), ((1920.0, 1080.0), 225)] {
+            crate::ui::set_text_scale(text_scale);
+            let (w, h) = panel_size(output);
+            let panel = Rect::new(12.0, 12.0, w, h);
+            let (sw, sh) = (w + 24.0, h + 24.0);
+            for scale in [1.0, 1.5, 2.0] {
+                let (canvas, hits) = testing::render(sw, sh, scale, boswas_ui::Scheme::Dark, None, None, |f| draw(f, &st, panel));
+                assert!(canvas.data().chunks_exact(4).any(|p| p[3] > 0));
+                assert!(testing::hits_are_inside(&hits, sw, sh), "{output:?} at {scale}");
+                let files: Vec<&Hit> = hits.iter().filter(|h| matches!(h.action, Action::Start(Act::RecentFile(_)))).collect();
+                assert!(!files.is_empty(), "{output:?}: some recent files are in sight");
+                assert!(files.iter().all(|h| h.focusable && h.tooltip.as_deref().is_some_and(|tip| tip.contains("\n/home/asha/"))), "the tip is the name and the whole folder");
+            }
+        }
+        crate::ui::set_text_scale(100);
+        // A row draws other pixels than the bare panel: the icon and two lines.
+        let panel = Rect::new(12.0, 12.0, 832.0, 918.0);
+        let (with, hits) = testing::render(856.0, 942.0, 1.0, boswas_ui::Scheme::Dark, None, None, |f| draw(f, &st, panel));
+        let row = hits.iter().find(|h| h.action == Action::Start(Act::RecentFile(0))).unwrap().rect;
+        st.recent.entries.clear();
+        let (bare, _) = testing::render(856.0, 942.0, 1.0, boswas_ui::Scheme::Dark, None, None, |f| draw(f, &st, panel));
+        let differing = |x0: f32, x1: f32, y0: f32, y1: f32| {
+            let mut count = 0;
+            for y in y0 as u32..y1 as u32 {
+                for x in x0 as u32..x1 as u32 {
+                    if with.pixmap().pixel(x, y) != bare.pixmap().pixel(x, y) {
+                        count += 1;
+                    }
+                }
+            }
+            count
+        };
+        let mid = row.y + row.h / 2.0;
+        assert!(differing(row.x + 10.0, row.x + 42.0, row.y, row.bottom()) > 40, "the icon (or its stand-in)");
+        assert!(differing(row.x + 54.0, row.right(), row.y, mid) > 20, "the name");
+        assert!(differing(row.x + 54.0, row.right(), mid, row.bottom()) > 20, "where and when");
+        // What the screen reader is told, and the second line when it is narrow.
+        let entry = &recent::sample(1)[0];
+        assert_eq!(file_reading(entry, "2 minutes ago"), "Annual report 2026.pdf, file in Documents/Reports, opened 2 minutes ago");
+        assert_eq!(file_reading(entry, ""), "Annual report 2026.pdf, file in Documents/Reports");
+        let mut text = TextEngine::new();
+        let style = ramp("caption", Rgba::WHITE);
+        assert_eq!(where_and_when(&mut text, "Documents/Reports", "2 minutes ago", &style, 400.0), "Documents/Reports · 2 minutes ago");
+        let narrow = where_and_when(&mut text, "Documents/Reports/A rather long folder name", "Yesterday", &style, 150.0);
+        assert!(narrow.ends_with(" · Yesterday") && narrow.contains('…') && text.measure(&narrow, &style).0 <= 152.0, "{narrow}");
+        assert_eq!(where_and_when(&mut text, "Documents", "", &style, 400.0), "Documents");
     }
 
     #[test]

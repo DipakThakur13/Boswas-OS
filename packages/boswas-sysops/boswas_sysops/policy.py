@@ -40,6 +40,14 @@ EXCLUDED = frozenset({
     "plasma-workspace", "plasma-desktop", "kde-plasma-desktop", "kwin-wayland", "kwin-x11", "sddm",
     "systemsettings",
     "plymouth", "plymouth-themes", "plymouth-label",
+    # Recommended by fcitx5 (ADR-0103). The input method is started by the compositor for a person who turned
+    # it on, and reaches programs through the compositor, which keeps password fields and the locked session
+    # from it. Its modules for the toolkits are a second way into every GTK and Qt program that the compositor
+    # does not see; its own configuration program is a second place to set it up beside Settings; Debian's
+    # input method chooser starts input methods at sign-in, whatever the person's switch says.
+    "fcitx5-frontend-all", "fcitx5-frontend-gtk2", "fcitx5-frontend-gtk3", "fcitx5-frontend-gtk4",
+    "fcitx5-frontend-qt5", "fcitx5-frontend-qt6", "fcitx5-frontend-fbterm", "fcitx5-frontend-tmux",
+    "fcitx5-config-qt", "kde-config-fcitx5", "im-config",
 })
 
 PROTECTED_EXACT = frozenset({

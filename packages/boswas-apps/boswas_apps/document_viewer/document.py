@@ -7,6 +7,11 @@ of pages is cached, because search reads it again and again.
 
 Qt PDF takes one lock around everything it asks its engine, so the calls
 made here are safe from the render and search threads too.
+
+Qt PDF cannot change a document. Highlights and notes that are not saved
+yet are shown all the same, because the document can be shown from bytes
+in memory instead of from its file (``show_bytes``): the file as it was
+opened with the changes after it, as ``annotations`` writes them.
 """
 
 from __future__ import annotations
@@ -15,7 +20,7 @@ import os
 import threading
 from dataclasses import dataclass
 
-from PySide6.QtCore import QModelIndex, QObject, QPointF
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QModelIndex, QObject, QPointF
 from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument, QPdfLinkModel
 
 READY, NEEDS_PASSWORD, WRONG_PASSWORD, FAILED = "ready", "password", "wrong-password", "error"
@@ -77,6 +82,8 @@ class PdfDocument(QObject):
         self._text_chars = 0
         self._lock = threading.Lock()
         self._bookmarks: QPdfBookmarkModel | None = None
+        self._shown: bytes | None = None                 # the bytes the document is shown from; None: its file
+        self._buffer: tuple | None = None                # what Qt PDF reads them from while it shows them
 
     # --- loading ---
     def load(self, password: str | None = None) -> str:
@@ -90,6 +97,7 @@ class PdfDocument(QObject):
             self.qt.setPassword(password)
             self.password = password
         error = self.qt.load(self.path)
+        self._shown = self._buffer = None
         if error == QPdfDocument.Error.None_:
             count = self.qt.pageCount()
             if count <= 0:
@@ -117,8 +125,46 @@ class PdfDocument(QObject):
 
     def close(self) -> None:
         self.qt.close()
+        self._shown = self._buffer = None
         self.sizes = []
         self.state = FAILED
+
+    # --- the same document with other annotations ---
+    def shown_bytes(self) -> bytes | None:
+        """The bytes the document is shown from now; None while it is shown from its file."""
+        return self._shown
+
+    def show_bytes(self, data: bytes | None) -> bool:
+        """Show the document from ``data`` (None: from its file again): the same pages, other annotations.
+
+        Nothing may be rendering or reading text meanwhile. False when Qt PDF does not open ``data`` as the
+        same document; what was shown before is shown again then.
+        """
+        if self.state != READY:
+            return False
+        before = self._shown
+        if self._swap(data):
+            return True
+        self._swap(before)
+        return False
+
+    def _swap(self, data: bytes | None) -> bool:
+        self.qt.close()                                  # forgets the password too
+        if self.password:
+            self.qt.setPassword(self.password)
+        if data is None:
+            opened = self.qt.load(self.path) == QPdfDocument.Error.None_
+            self._buffer = None
+        else:
+            content = QByteArray(data)
+            device = QBuffer(content)
+            device.open(QIODevice.OpenModeFlag.ReadOnly)
+            self.qt.load(device)                         # Qt PDF reads from the device while the document is open
+            opened = self.qt.status() == QPdfDocument.Status.Ready
+            self._buffer = (content, device)
+        self._shown = data
+        self._links.clear()
+        return opened and self.qt.pageCount() == len(self.sizes)
 
     # --- facts ---
     def label(self, page: int) -> str:

@@ -17,6 +17,7 @@ AUTOMATIC = "Automatic"                    # the language the name of the file t
 
 
 CHOICE_HEIGHT, CHOICE_PADDING = 24, 6        # a choice of the status bar: its height, the room beside its text
+UNLIMITED = 16777215                         # QWIDGETSIZE_MAX
 
 
 class _Choice(QToolButton):
@@ -27,16 +28,25 @@ class _Choice(QToolButton):
         self.setToolTip(tooltip)
         self.setAccessibleName(tooltip)
         self.setAutoRaise(True)
-        self.setFont(fluent.font("caption"))
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.fluent_text_size_changed()
+
+    def fluent_text_size_changed(self) -> None:
+        """The font and the height of the cell: at first, and when the text size changes under the open window."""
+        fluent.set_font(self, fluent.font("caption"))
         # 24 px in the 32 px bar, more with larger text. The style sheet's least size for a tool button is 32 px
         # and wins over a fixed height: the property tells it the size meant (qss.py), which also takes the
         # button's padding away, so the room beside the text is added in sizeHint.
         height = fluent.grown(CHOICE_HEIGHT, "caption")
-        if height < 32:
-            self.setProperty("fluentSize", height)
+        small = height < 32
+        if small:
             self.setFixedHeight(height)
-        # From 32 px on it is an ordinary tool button, as high as the style makes it around its text.
+        else:           # from 32 px on an ordinary tool button, as high as the style makes it around its text
+            self.setMinimumHeight(0)
+            self.setMaximumHeight(UNLIMITED)
+        if self.property("fluentSize") != (height if small else None):
+            self.setProperty("fluentSize", height if small else None)
+            fluent.repolish(self)                           # the style sheet looks at the property
 
     def sizeHint(self) -> QSize:
         hint = super().sizeHint()
@@ -60,7 +70,7 @@ class StatusBar(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setFixedHeight(fluent.grown(32, "caption"))
+        self.fluent_text_size_changed()
         layout = QHBoxLayout(self)
         layout.setContentsMargins(12, 0, 8, 0)
         layout.setSpacing(16)
@@ -86,6 +96,9 @@ class StatusBar(QWidget):
         self._language: tuple | None = None
         self.set_language(None, "")
         self.setAccessibleName("Status")
+
+    def fluent_text_size_changed(self) -> None:
+        self.setFixedHeight(fluent.grown(32, "caption"))
 
     def set_position(self, line: int, column: int) -> None:
         self.position_label.setText(f"Ln {line}, Col {column}")

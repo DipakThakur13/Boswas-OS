@@ -54,6 +54,17 @@ Devices install updates by themselves every day, as Windows Update does:
 3. everything else from Debian (point releases) reaches devices through
    the Boswas channels or a newer image.
 
+An administrator of a device can pause these automatic installs for at
+most 35 days in Settings > Boswas Update (`boswas-sysops update-pause`):
+an APT drop-in of Boswas' own,
+`/etc/apt/apt.conf.d/99boswas-update-pause`, turns step 2 off until a day
+it names, and `boswas-update-resume.timer` removes it on that day, also
+after the device was off, so updates come back without anybody opening
+Settings. Checking and installing by hand stay possible meanwhile, and
+`boswas status` reports the pause as a warning. A signed policy can
+shorten the longest pause or forbid pausing
+(`security.max_update_pause_days`).
+
 Until the server exists (`BOSWAS_REPOSITORY` is empty in this tree), the
 Boswas part matches nothing and devices get Debian's security updates
 only. Setting the server up, publishing, promoting and re-signing:

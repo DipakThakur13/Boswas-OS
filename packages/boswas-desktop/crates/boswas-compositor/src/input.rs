@@ -25,6 +25,7 @@ use smithay::{
     },
     utils::{Logical, Point, SERIAL_COUNTER},
     wayland::{
+        input_method::InputMethodKeyboardGrab,
         keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat,
         tablet_manager::{TabletDescriptor, TabletSeatTrait},
         pointer_constraints::{with_pointer_constraint, PointerConstraint},
@@ -197,6 +198,8 @@ pub enum Action {
     /// Super+Ctrl+Enter: the screen reader on or off (a11y/), also while
     /// locked and while a program has taken the other shortcuts.
     ScreenReader,
+    /// Super+Ctrl+O: the on-screen keyboard shown or hidden (the shell's).
+    OnScreenKeyboard,
     /// A combination recorded for Settings' shortcut editor
     /// (keycapture.rs).
     CapturedKeys(Combo),
@@ -821,6 +824,32 @@ impl Boswas {
         }
     }
 
+    /// A key of the shell's on-screen keyboard (its virtual keyboard,
+    /// `handlers/mod.rs`): it takes the way of a key of a real keyboard
+    /// from where sticky and filter keys have had their say (they are for
+    /// fingers on keys; the on-screen keyboard latches its own modifiers):
+    /// the screen reader, the shortcuts, the input method, the window that
+    /// has the keyboard. `keycode` is the XKB keycode.
+    pub fn shell_key(&mut self, keycode: u32, pressed: bool, time: u32) {
+        self.note_activity();
+        self.deliver_key(keycode, if pressed { KeyState::Pressed } else { KeyState::Released }, time);
+    }
+
+    /// Lets go of the keys the shell's on-screen keyboard holds down: those
+    /// of one of its virtual keyboards (it went), or all of them (the
+    /// session is being locked: a modifier latched on the on-screen
+    /// keyboard is not held on the lock screen, and not after it).
+    pub fn release_shell_keys(&mut self, of: Option<&smithay::reexports::wayland_server::backend::ObjectId>) {
+        let held: Vec<u32> = match of {
+            Some(id) => self.shell_keys.remove(id).unwrap_or_default().into_iter().collect(),
+            None => self.shell_keys.drain().flat_map(|(_, keys)| keys).collect(),
+        };
+        let time = self.start_time.elapsed().as_millis() as u32;
+        for keycode in held {
+            self.deliver_key(keycode, KeyState::Released, time);
+        }
+    }
+
     /// A key event that counts: the screen reader, shortcuts, then the
     /// focused client.
     fn deliver_key(&mut self, keycode: u32, state: KeyState, time: u32) {
@@ -831,6 +860,16 @@ impl Boswas {
             .keyboard_surface()
             .is_some_and(|focus| self.seat.keyboard_shortcuts_inhibitor_for_surface(&focus).is_some_and(|i| i.is_active()));
         let pressed = state == KeyState::Pressed;
+
+        // While the session is locked the keys are the lock screen's alone:
+        // nothing that takes the keyboard is handed one. And the input
+        // method holds the keyboard only while a text field is turned on
+        // for it (never a password field): a grab it took at another time,
+        // or kept, ends here, before the key (inputmethod.rs).
+        let input_method_grab = keyboard.with_grab(|_, grab| grab.is::<InputMethodKeyboardGrab>()).unwrap_or(false);
+        if (locked && keyboard.is_grabbed()) || (input_method_grab && !self.input_method_may_read()) {
+            keyboard.unset_grab(self);
+        }
 
         // The screen reader's modifier pressed on its own is the screen
         // reader's alone, and must not change the keyboard's state (a11y/).
@@ -971,6 +1010,7 @@ impl Boswas {
             Action::QuickLinks => event(self, "quick-links"),
             Action::Calendar => event(self, "calendar"),
             Action::SecurityOptions => event(self, "security"),
+            Action::OnScreenKeyboard => event(self, "on-screen-keyboard"),
             Action::FocusTaskbar { tray } => {
                 self.ipc_event("focus-taskbar", serde_json::json!({ "area": if tray { "tray" } else { "apps" } }));
             }

@@ -38,6 +38,7 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QSizePolicy, QSlider, QTim
 from shiboken6 import isValid
 
 from ... import compositorconfig as cc
+from ..common import ChoiceBox
 
 CONFIRM_SECONDS = 15
 SCALE_LABELS = {1.0: "100 %", 1.25: "125 %", 1.5: "150 %", 1.75: "175 %", 2.0: "200 %"}
@@ -61,11 +62,22 @@ def rate_text(rate: int, default: bool = False) -> str:
     return cc.rate_label(rate) + (" (default)" if default else "")
 
 
+class _Choice(ChoiceBox):
+    """A combo box that is at least ``width`` wide at the normal text size, and wider with Accessibility > Text
+    size, where the same choice needs more room: also when the text size changes while the window is open."""
+
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self._least = width
+        self.fluent_text_size_changed()
+
+    def fluent_text_size_changed(self) -> None:
+        self.setMinimumWidth(self._least * fluent.theme().text_scale // 100)
+
+
 def combo(items=(), width: int = CONTROL_WIDTH) -> QComboBox:
     """A combo box of (label, value) pairs; its ``activated`` signal tells a choice by the user."""
-    box = QComboBox()
-    # At least this wide; wider with Accessibility > Text size, where the same choice needs more room.
-    box.setMinimumWidth(width * fluent.theme().text_scale // 100)
+    box = _Choice(width)
     box.setMaxVisibleItems(12)
     for label, value in items:
         box.addItem(label, value)

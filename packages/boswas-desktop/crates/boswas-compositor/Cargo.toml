@@ -64,4 +64,8 @@ features = ["desktop", "wayland_frontend", "renderer_pixman", "xwayland"]
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+# The stand-in input method of the end-to-end tests speaks the input-method
+# and virtual-keyboard protocols as a client (the crate Smithay serves them
+# with; already in Cargo.lock).
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
 tempfile = "3"

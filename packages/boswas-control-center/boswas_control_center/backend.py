@@ -33,7 +33,7 @@ import time
 from boswas_agent.localapi import ApiClient, ApiError
 
 from . import (android, commands, device, filetypes, hardware, jobs, peripherals, probes, software, sysinfo,
-               userfiles)
+               updatepause, userfiles)
 from . import viewmodel as vm
 from .catalog import PAGE_KEYS, PROGRAM_IDS, PROGRAMS, Program
 from .commands import CommandRunner, android_argv, argv, sysops_argv
@@ -189,7 +189,9 @@ class Backend:
         info = vm.release_info(release)
         return {"periodic": periodic, "source": source, "stamps": probes.apt_stamps(self.root),
                 "log": probes.unattended_log(self.root), "channel": info.channel,
-                "repository": release["update"].get("REPOSITORY", "")}
+                "repository": release["update"].get("REPOSITORY", ""),
+                # Pause updates: the helper's world-readable pause file and the organisation's limit.
+                "pause": updatepause.read(self.root).to_dict()}
 
     # --- files ---------------------------------------------------------------------------------------------
     def release(self) -> dict:

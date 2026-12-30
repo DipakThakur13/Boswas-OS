@@ -103,10 +103,13 @@ fn scaled(rect: Rectangle<f64, Logical>, factor: f64) -> Rectangle<f64, Logical>
     )
 }
 
-/// The small rectangle at the taskbar a window minimizes to.
+/// The small rectangle at the taskbar a window minimizes to: on the
+/// window's side of the taskbar's middle, so standing on a taskbar below
+/// the window and hanging from one above it (a taskbar at the top).
 fn at_taskbar(rect: Rectangle<f64, Logical>, taskbar: Point<f64, Logical>) -> Rectangle<f64, Logical> {
     let size = Size::from((rect.size.w * MINIMIZED_SCALE, rect.size.h * MINIMIZED_SCALE));
-    Rectangle::new(Point::from((taskbar.x - size.w / 2.0, taskbar.y - size.h)), size)
+    let above = taskbar.y < rect.loc.y + rect.size.h / 2.0;
+    Rectangle::new(Point::from((taskbar.x - size.w / 2.0, if above { taskbar.y } else { taskbar.y - size.h })), size)
 }
 
 fn between(from: Rectangle<f64, Logical>, to: Rectangle<f64, Logical>, t: f32) -> Rectangle<f64, Logical> {
@@ -300,6 +303,17 @@ mod tests {
         let first = back.pose(frame, start).unwrap();
         assert_eq!(first.alpha, 0.0);
         assert_eq!(first.rect, at_taskbar(frame, taskbar));
+        // A taskbar at the top: the window flies up to it and ends just
+        // under its middle, on the screen.
+        let top = Point::from((960.0, 24.0));
+        let mut up = Ghost::new(MemoryRenderBuffer::default(), frame, GhostKind::Minimize { taskbar: top });
+        up.timeline = Timeline::starting_at(start, 200, Curve::Accelerate);
+        let late = up.pose(start + Duration::from_millis(199)).unwrap();
+        assert!(late.rect.loc.y >= 24.0 && late.rect.loc.y < 140.0, "its top edge heads for the taskbar: {}", late.rect.loc.y);
+        assert!(late.rect.loc.y < frame.loc.y && late.rect.size.h < frame.size.h * 0.5);
+        let small = at_taskbar(frame, top);
+        assert_eq!((small.loc.y, small.loc.x + small.size.w / 2.0), (24.0, 960.0));
+        assert_eq!(at_taskbar(frame, taskbar).loc.y + at_taskbar(frame, taskbar).size.h, 1032.0, "at the bottom it stands on the middle, as before");
     }
 
     #[test]

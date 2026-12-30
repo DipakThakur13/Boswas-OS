@@ -18,6 +18,7 @@ from test_xkb import SAMPLE  # noqa: E402
 
 from boswas_control_center import commands  # noqa: E402
 from boswas_control_center import compositorconfig as cc  # noqa: E402
+from boswas_control_center import fcitx5profile as fp  # noqa: E402
 from boswas_control_center import xkb  # noqa: E402
 from boswas_control_center.errors import CommandFailed  # noqa: E402
 
@@ -369,12 +370,302 @@ if HAVE_QT:
         def test_sections_follow_the_contract(self):
             self.assertEqual([(cls.title, cls.page) for cls in sections.SECTIONS],
                              [("Mouse", "mouse"), ("Mouse pointer", "mouse-pointer"), ("Touchpad", "touchpad"),
-                              ("Keyboard", "keyboard")])
+                              ("Keyboard", "keyboard"), ("Input methods", "keyboard")])
             for cls in sections.SECTIONS:
                 self.assertTrue(isinstance(cls.order, int) and cls.keywords)
                 section = self.keep(cls())
                 self.assertIsInstance(section.config, cc.Settings)
                 section.deactivate()
+
+
+if HAVE_QT:
+    def engine(name: str, label: str, language: str, description: str = "") -> fp.Engine:
+        own, english = fp.language_names(language)
+        return fp.Engine(name, label, language, description, search=" ".join((name, label, own, english)).lower())
+
+    # What a device with fcitx5, m17n's tables and one more engine has to add.
+    ENGINES = (engine("pinyin", "Pinyin", "zh"),
+               engine("m17n_hi_inscript", "InScript", "hi", "Hindi input method for inscript layout."),
+               engine("m17n_hi_itrans", "ITRANS (by sound)", "hi", "Hindi input method by ITRANS."),
+               engine("m17n_ta_tamil99", "Tamil 99", "ta", "Tamil input method for tamil99 layout."),
+               engine("m17n_t_unicode", "Unicode by number", "*"))
+    FOREIGN_PROFILE = ("[Groups/0]\nName=Work\nDefault Layout=de\nDefaultIM=keyboard-de\n\n[Groups/0/Items/0]\n"
+                       "Name=keyboard-de\nLayout=\n\n[Groups/1]\nName=Home\nDefault Layout=us\nDefaultIM=mozc\n\n"
+                       "[Groups/1/Items/0]\nName=keyboard-us\nLayout=\n\n[Groups/1/Items/1]\nName=mozc\nLayout=\n"
+                       "Mode=hiragana\n\n[Groups/1/Items/2]\nName=m17n_ta_tamil99\nLayout=\n\n[GroupOrder]\n0=Home\n"
+                       "1=Work\n\n[Future/Thing]\nKey=kept\n")
+
+    class Typing(shared.FakeCompositor):
+        """The model compositor, answering ``input-method`` like the real one: the input method runs when the
+        person turned it on and there is a program for it."""
+
+        def __init__(self, available: bool = True, problem: str | None = None) -> None:
+            super().__init__(shared.HEADLESS)
+            self.available, self.problem = available, problem
+
+        def request(self, command: str, **arguments) -> object:
+            self._check()
+            if command != "input-method":
+                raise cc.ControlError("failed", "unknown command")
+            enabled = bool(self.settings.snapshot().get("input_method", "enabled"))
+            return {"available": self.available, "enabled": enabled,
+                    "running": enabled and self.available and self.problem is None, "problem": self.problem}
+
+    class Fcitx:
+        """The command runner as the running fcitx5 answers it: it takes the list it accepts and writes its
+        own profile, as the real one does."""
+
+        def __init__(self, profile: Path, installed: bool = True, fails: bool = False, refuses=()) -> None:
+            self.profile, self.installed, self.fails, self.refuses = profile, installed, fails, refuses
+            self.ran: list[list[str]] = []
+
+        def available(self, path: str) -> bool:
+            return self.installed and path == commands.EXECUTABLES["busctl"]
+
+        def run(self, command, timeout):
+            commands._check(command)
+            assert timeout > 0
+            self.ran.append(list(command))
+            if self.fails:
+                return commands.Completed(1, "", "Call failed: The name is not activatable")
+            group, layout, words = command[11], command[12], command[14:]
+            items = tuple(fp.Item(name, item_layout) for name, item_layout in zip(words[0::2], words[1::2])
+                          if name not in self.refuses)
+            others = [item.name for item in items if not fp.is_keyboard(item.name)]
+            written = fp.Profile((fp.Group(group, layout, others[0] if others else items[0].name, items),), (group,))
+            self.profile.parent.mkdir(parents=True, exist_ok=True)
+            self.profile.write_text("# written by fcitx5\n" + fp.serialize(written), encoding="utf-8")
+            return commands.Completed(0, "", "")
+
+    class InputMethodsTest(InputCase):
+        def setUp(self) -> None:
+            super().setUp()
+            self.profile = Path(os.environ["XDG_CONFIG_HOME"], "fcitx5", "profile")
+            self.compositor = Typing()
+            self.settings = shared.make_settings(self.compositor)
+            self.fcitx = Fcitx(self.profile)
+
+        def methods(self, text: str = "", height: int = 640, **keywords):
+            if text:
+                self.write(text)
+            section = sections.InputMethodsSection(config=self.settings, runner=self.fcitx, environ=dict(os.environ),
+                                                   engines=keywords.pop("engines", ENGINES),
+                                                   catalog=xkb.parse(SAMPLE), **keywords)
+            return self.open(section, height)
+
+        def settle(self, section) -> None:
+            shared.settle(section)
+            testing.wait_until(lambda: not section.writing, 5)
+            shared.settle(section)
+
+        def titles(self, section) -> list[str]:
+            return [card.title() for card in section.methods.cards()]
+
+        def put_profile(self, text: str) -> None:
+            self.profile.parent.mkdir(parents=True, exist_ok=True)
+            self.profile.write_text(text, encoding="utf-8")
+
+        def pictures(self, section, name: str) -> None:
+            keep = os.environ.get("BOSWAS_TEST_GRABS")
+            section.resize(900, section.sizeHint().height())
+            testing.process(20)
+            for scheme in ("dark", "light"):
+                testing.set_scheme(scheme)
+                path = testing.grab(section, self.tmp / f"{name}-{scheme}.png")
+                if keep:
+                    os.makedirs(keep, exist_ok=True)
+                    shutil.copy(path, os.path.join(keep, path.name))
+            testing.set_scheme("dark")
+
+        def test_off_as_shipped_and_the_switch_starts_and_stops_it(self):
+            section = self.methods()
+            self.assertFalse(section.enabled.isChecked(), "off until the person asks for it")
+            self.assertTrue(section.absent.isHidden() and section.state_bar.isHidden())
+            self.assertEqual(self.titles(section), ["Keyboard (English (US))"])
+            self.assertEqual(section.methods.header.description(), "Add one to type in another language")
+            self.assertEqual(section.keys.text(), "Ctrl+Space")
+            self.assertIn("not given the keys of password fields, of the lock screen or of the sign-in screen",
+                          section.reads.text())
+            self.assertTrue(section.reads.isVisible())
+            testing.click(section.enabled)
+            self.settle(section)
+            self.assertEqual(cc._parse(self.user.read_bytes())[0], {"input_method": {"enabled": True}})
+            self.assertGreaterEqual(self.compositor.reloads, 1, "the compositor starts it at once")
+            self.assertTrue(section.enabled.isChecked() and section.state_bar.isHidden())
+            self.assertFalse(self.profile.exists(), "the switch alone writes no list")
+            testing.click(section.enabled)
+            self.settle(section)
+            self.assertFalse(self.get("input_method", "enabled"))
+            self.assertNotIn("command", self.user.read_text(), "the program is never the person's to name")
+
+        def test_a_device_without_an_input_method_says_so_and_offers_nothing(self):
+            self.compositor = Typing(available=False)
+            self.settings = shared.make_settings(self.compositor)
+            section = self.methods("[input_method]\nenabled = true\n")
+            self.assertTrue(section.absent.isVisible())
+            self.assertIn("This device has no input method", section.absent.message())
+            for widget in (section.switch_card, section.methods, section.keys_card, section.reads, section.add_button):
+                self.assertFalse(widget.isVisible(), "no control that would do nothing")
+            section.add_method("m17n_hi_itrans")                 # nothing to click; and nothing happens
+            self.settle(section)
+            self.assertFalse(self.profile.exists())
+            self.pictures(section, "input-methods-none")
+
+        def test_the_list_is_written_in_fcitx5s_form_while_it_does_not_run(self):
+            section = self.methods()
+            testing.click(section.add_button)
+            testing.process(20)
+            dialog = section.add_dialog
+            self.assertIsNotNone(dialog)
+            shown = [section.add_list.item(i).text() for i in range(section.add_list.count())]
+            self.assertEqual(shown, ["中文 · Chinese", "    Pinyin", "हिन्दी · Hindi", "    InScript",
+                                     "    ITRANS (by sound)", "தமிழ் · Tamil", "    Tamil 99", "Several languages",
+                                     "    Unicode by number"], "by language, each with its own name and the English one")
+            self.assertFalse(dialog.primary_button.isEnabled(), "a heading cannot be added")
+            testing.type_text(section.add_search, "hindi sound")
+            testing.process(20)
+            shown = [section.add_list.item(i).text() for i in range(section.add_list.count())]
+            self.assertEqual(shown, ["हिन्दी · Hindi", "    ITRANS (by sound)"])
+            self.assertTrue(dialog.primary_button.isEnabled())
+            testing.click(dialog.primary_button)
+            self.settle(section)
+            self.assertEqual(self.titles(section), ["Keyboard (English (US))", "हिन्दी · Hindi: ITRANS (by sound)"])
+            self.assertEqual(self.fcitx.ran, [], "fcitx5 does not run: nothing is asked of it")
+            text = self.profile.read_text(encoding="utf-8")
+            self.assertEqual(text, "[Groups/0]\n# Group Name\nName=Default\n# Layout\nDefault Layout=us\n"
+                             "# Default Input Method\nDefaultIM=m17n_hi_itrans\n\n[Groups/0/Items/0]\n# Name\n"
+                             "Name=keyboard-us\n# Layout\nLayout=\n\n[Groups/0/Items/1]\n# Name\n"
+                             "Name=m17n_hi_itrans\n# Layout\nLayout=\n\n[GroupOrder]\n0=Default\n\n")
+            self.assertEqual(os.stat(self.profile).st_mode & 0o777, 0o600)
+            self.assertEqual(section.methods.header.description(), "Turn input methods on to use them")
+            # A second one, then order and removal; the keyboard stays first and stays.
+            section.add_method("m17n_ta_tamil99")
+            self.settle(section)
+            rows = section.method_rows
+            self.assertFalse(rows[0].up.isEnabled() or rows[0].down.isEnabled() or rows[0].remove.isEnabled())
+            self.assertFalse(rows[1].up.isEnabled(), "nothing goes above the keyboard")
+            self.assertTrue(rows[1].down.isEnabled() and rows[2].up.isEnabled() and rows[2].remove.isEnabled())
+            testing.click(rows[2].up)
+            self.settle(section)
+            self.assertEqual(fp.read(dict(os.environ)).methods(), ["keyboard-us", "m17n_ta_tamil99", "m17n_hi_itrans"])
+            self.assertEqual(fp.read(dict(os.environ)).current().default, "m17n_hi_itrans", "the one in use stays")
+            testing.click(section.method_rows[2].remove)
+            self.settle(section)
+            self.assertEqual(fp.read(dict(os.environ)).methods(), ["keyboard-us", "m17n_ta_tamil99"])
+            self.assertEqual(self.titles(section), ["Keyboard (English (US))", "தமிழ் · Tamil: Tamil 99"])
+            self.assertEqual(self.fcitx.ran, [])
+            self.pictures(section, "input-methods")
+
+        def test_the_running_input_method_is_handed_the_list_and_writes_its_own_file(self):
+            section = self.methods("[input_method]\nenabled = true\n[keyboard]\nlayout = \"in,us\"\n"
+                                   "variant = \"eng,\"\n")
+            self.assertTrue(section.enabled.isChecked())
+            section.add_method("m17n_hi_itrans")
+            self.settle(section)
+            self.assertEqual(self.fcitx.ran, [commands.fcitx5_argv(
+                "Default", "in", [("keyboard-in-eng", ""), ("m17n_hi_itrans", "")])], "the first layout of the session")
+            self.assertIn("--auto-start=no", self.fcitx.ran[0])
+            self.assertTrue(self.profile.read_text().startswith("# written by fcitx5\n"), "Settings did not write it")
+            self.assertEqual(self.titles(section), ["Keyboard (English (India, with rupee))",
+                                                    "हिन्दी · Hindi: ITRANS (by sound)"])
+            self.assertEqual(section.methods.header.description(),
+                             "The first is plain typing; the key below switches to the others")
+            self.assertTrue(section.notice.isHidden(), section.notice.message())
+            # What fcitx5 does not accept is not in the list afterwards, and the person is told.
+            self.fcitx.refuses = ("m17n_ta_tamil99",)
+            section.add_method("m17n_ta_tamil99")
+            self.settle(section)
+            self.assertIn("did not accept m17n_ta_tamil99", section.notice.message())
+            self.assertEqual(len(self.titles(section)), 2)
+            # It does not answer: nothing is written behind its back (it would write its own list over it).
+            self.fcitx.refuses, self.fcitx.fails = (), True
+            before = self.profile.read_text()
+            section.add_method("pinyin")
+            self.settle(section)
+            self.assertIn("did not take the list", section.notice.message())
+            self.assertEqual(self.profile.read_text(), before)
+            self.assertEqual(len(self.titles(section)), 2, "the list shows what is in use")
+            self.fcitx.fails, self.fcitx.installed = False, False
+            section.add_method("pinyin")
+            self.settle(section)
+            self.assertIn("busctl is not installed", section.notice.message())
+            self.assertEqual(self.profile.read_text(), before)
+
+        def test_a_profile_somebody_else_wrote_is_shown_and_kept(self):
+            self.put_profile(FOREIGN_PROFILE)
+            section = self.methods()
+            self.assertEqual(self.titles(section), ["Keyboard (English (US))", "mozc", "தமிழ் · Tamil: Tamil 99"])
+            self.assertEqual(section.methods.cards()[1].description(),
+                             "Not installed on this device; it is kept in your list")
+            testing.click(section.method_rows[2].remove)
+            self.settle(section)
+            again = fp.read(dict(os.environ))
+            self.assertEqual(again.methods(), ["keyboard-us", "mozc"])
+            self.assertEqual([group.name for group in again.groups], ["Work", "Home"], "the other group is kept")
+            self.assertEqual(again.groups[0].items, (fp.Item("keyboard-de"),))
+            self.assertEqual(again.current().items[1].more, (("Mode", "hiragana"),))
+            self.assertEqual(again.other, (("Future/Thing", (("Key", "kept"),)),))
+            self.assertEqual(again.order, ("Home", "Work"))
+
+        def test_a_file_that_cannot_be_a_profile_is_left_alone(self):
+            self.put_profile("[Groups/0]\nName=Default\n" + "#" * (fp.MAX_BYTES + 1))
+            before = self.profile.stat().st_size
+            section = self.methods()
+            self.assertIn("larger than 256 KiB", section.state_bar.message())
+            self.assertFalse(section.add_button.isEnabled())
+            self.assertEqual(self.titles(section), [])
+            section.add_method("m17n_hi_itrans")
+            section.set_methods(["keyboard-us"])
+            self.settle(section)
+            self.assertEqual(self.profile.stat().st_size, before, "not replaced")
+            # A link: shown, and not written through.
+            self.profile.unlink()
+            target = self.tmp / "elsewhere"
+            target.write_text(FOREIGN_PROFILE, encoding="utf-8")
+            self.profile.symlink_to(target)
+            section.refresh()
+            self.settle(section)
+            self.assertEqual(len(self.titles(section)), 3)
+            section.remove_method(2)
+            self.settle(section)
+            self.assertIn("symbolic link", section.notice.message())
+            self.assertEqual(target.read_text(encoding="utf-8"), FOREIGN_PROFILE)
+            self.assertEqual(len(self.titles(section)), 3, "the list shows what is in the file")
+
+        def test_turned_on_but_not_running_says_why(self):
+            self.compositor = Typing(problem="it ended 3 times in a row right after it started")
+            self.settings = shared.make_settings(self.compositor)
+            section = self.methods("[input_method]\nenabled = true\n")
+            self.assertTrue(section.enabled.isChecked())
+            self.assertIn("turned on but does not run (it ended 3 times in a row right after it started)",
+                          section.state_bar.message())
+            self.assertIn("Turn it off and on", section.state_bar.message())
+            # Without a desktop (a text console, another session): the settings wait.
+            self.compositor.running = False
+            section.refresh()
+            self.settle(section)
+            self.assertIn("apply the next time you sign in", section.state_bar.message())
+
+        def test_no_engine_installed_leaves_nothing_to_add(self):
+            section = self.methods(engines=())
+            self.assertFalse(section.add_button.isEnabled())
+            self.assertEqual(section.methods.header.description(), "No input method is installed on this device")
+            section.open_add_dialog()
+            self.assertIsNone(section.add_dialog)
+
+        def test_search_and_the_deep_link_find_the_section(self):
+            from boswas_control_center import catalog
+            from boswas_control_center.ui import settings
+            self.assertEqual(settings.section_id(sections.InputMethodsSection), "input-methods")
+            self.assertIn(sections.InputMethodsSection, settings.sections_for("keyboard"))
+            titles = {s.title: (s.page, s.section) for s in catalog.SETTINGS}
+            self.assertEqual(titles["Input methods"], ("keyboard", "input-methods"))
+            entries = catalog.entries(settings.search_entries())
+            for query in ("input method", "type hindi", "ime", "fcitx", "chinese", "tamil", "type in another language",
+                          "transliteration"):
+                found = [e for e in entries if e.page == "keyboard" and
+                         all(word in " ".join((e.title, *e.keywords)).casefold() for word in query.split())]
+                self.assertTrue(found, query)
 
 
 SESSION = Path(__file__).resolve().parents[2] / "boswas-desktop" / "session" / "boswas-session"

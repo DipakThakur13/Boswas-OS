@@ -31,9 +31,11 @@ Trash and This device are on the desktop.
 
 ## Start and taskbar
 
-- [Start](settings:start): its layout, what is recommended, and the folders next to the power button.
+- [Start](settings:start): its layout, what is recommended (new applications, the ones you use most, the files
+  you opened last), and the folders next to the power button.
 - [Taskbar](settings:taskbar): the search box, the widgets and Task View buttons, centre or left alignment,
-  hiding the taskbar automatically, badges and seconds in the clock.
+  the taskbar at the bottom or at the top of the screen, hiding the taskbar automatically, badges and seconds
+  in the clock.
 
 ## Fonts
 

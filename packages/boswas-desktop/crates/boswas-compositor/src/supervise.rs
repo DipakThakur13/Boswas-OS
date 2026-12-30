@@ -52,6 +52,14 @@ impl Supervisor {
         }
     }
 
+    /// For a helper the session can do without (the input method): started
+    /// again like the shell, and given up after the same few failed starts
+    /// in a row as the login screen, so that a broken one neither spins nor
+    /// fills the log for the rest of the session.
+    pub fn limited() -> Self {
+        Self::new(true)
+    }
+
     /// The program was started (or the attempt was made) at `now`.
     pub fn started(&mut self, now: Instant) {
         self.started = Some(now);

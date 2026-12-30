@@ -15,7 +15,8 @@ import os
 import sys
 from dataclasses import dataclass
 
-from . import agentpolicy, android, apt, audit, files, disk, firmware, flatpak, maintenance, plans, realm, switchuser
+from . import (agentpolicy, android, apt, audit, files, disk, firmware, flatpak, maintenance, plans, realm, switchuser,
+               updatepause)
 from .context import CancelRequest, Context, stdin_secret, watch_stdin
 from .protocol import EXIT_CODES, Emitter, SysopsError
 from .rootfs import Root
@@ -45,6 +46,13 @@ OPERATIONS = {
                                    "not verified by a signed repository."),
     "apt-clean": Operation(apt.clean, False, False, "Remove downloaded software package files",
                            "Authentication is required to clean the software package cache."),
+    # Boswas Update: hold automatic updates back until a day, and let them come again. The pause ends by itself
+    # (boswas-update-resume.timer, updatepause.py).
+    "update-pause": Operation(updatepause.pause, False, False, "Pause automatic updates",
+                              "Authentication is required to pause automatic updates. Security updates are not "
+                              "installed by themselves until the pause ends."),
+    "update-resume": Operation(updatepause.resume, False, False, "Resume automatic updates",
+                               "Authentication is required to resume automatic updates."),
     "journal-vacuum": Operation(maintenance.journal_vacuum, False, False, "Reduce the size of the system journal",
                                 "Authentication is required to clean the system journal."),
     # ADR-0090: what an AI agent otherwise asked a command as root for.
@@ -101,9 +109,13 @@ OPERATIONS = {
     "switch-user": Operation(switchuser.switch_user, False, True, "Switch to another person's account",
                              "Authentication is required to show the sign-in screen for another person."),
 }
-# What an AI agent may not ask for through agent-sysops (ADR-0088), whatever it is allowed: operations that show
-# or take a secret (the disk's recovery key, an account's password). What an agent reads goes to its vendor.
-AGENT_REFUSED = frozenset({"recovery-key-show", "realm-join"})
+# What an AI agent may not ask for through agent-sysops (ADR-0088), whatever it is allowed. Operations that show
+# or take a secret (the disk's recovery key, an account's password): what an agent reads goes to its vendor.
+AGENT_SECRETS = frozenset({"recovery-key-show", "realm-join"})
+# And the operation whose whole effect is that the device gets no security updates for weeks: a person decides
+# that in Settings, where the page says what it means. An agent may ask for the opposite (update-resume).
+AGENT_WEAKENING = frozenset({"update-pause"})
+AGENT_REFUSED = AGENT_SECRETS | AGENT_WEAKENING
 # Plans (ADR-0097): only through agent-sysops. Approving asks for the password every time and shows the plan;
 # its steps then pass polkit once each (50-boswas-agent-plan.rules). Showing and cancelling need no password.
 AGENT_OPERATIONS = {
@@ -153,8 +165,11 @@ def main(argv: list[str] | None = None, *, ctx: Context | None = None, euid: int
         refusal = ""
         if not agentpolicy.agents_may_change(agents_policy or agentpolicy.POLICY_FILE):
             refusal = "This device's policy does not let AI agents change the system (/etc/boswas/agents.conf)."
-        elif argv and argv[0] in AGENT_REFUSED:
+        elif argv and argv[0] in AGENT_SECRETS:
             refusal = f"{argv[0]} shows or takes a secret; the person does it in Settings."
+        elif argv and argv[0] in AGENT_REFUSED:
+            refusal = (f"{argv[0]} holds security updates back; the person does it in Settings > Boswas Update. "
+                       "An AI agent may ask for update-resume.")
         if refusal:
             name = argv[0][:60] if argv else "-"
             emitter.result(False, "NOT_ALLOWED", refusal)

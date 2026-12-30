@@ -113,9 +113,7 @@ class PreviewPane(QWidget):
         self.text.setReadOnly(True)
         self.text.setAccessibleName("Text preview")
         self.text.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        fixed = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        fixed.setPixelSize(fluent.theme().type("caption").size)
-        self.text.setFont(fixed)
+        self.fluent_text_size_changed()
         self.note = fluent.Label("", "caption", tone="secondary", wrap=True)
         text_page = QWidget()
         text_layout = QVBoxLayout(text_page)
@@ -164,6 +162,13 @@ class PreviewPane(QWidget):
         self.message.setText(text)
         self.unlock.setVisible(unlock)
         self.stack.setCurrentIndex(0)
+
+    def fluent_text_size_changed(self) -> None:
+        """The fixed-width type of the text preview at the size of the small text: at first, and when the text
+        size changes while the window is open."""
+        fixed = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        fixed.setPixelSize(fluent.theme().type("caption").size)
+        fluent.set_font(self.text, fixed)
 
     def show_text(self, text: str, truncated: bool) -> None:
         self.kind = "text"

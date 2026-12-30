@@ -43,6 +43,7 @@ class KeyButton(QAbstractButton):
         self.kind = kind
         self.style_name = style
         self.chevron = chevron                # a key that opens a list or a flyout
+        self._design: tuple[int | None, int, str] | None = None
         self.setCheckable(checkable)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -57,27 +58,46 @@ class KeyButton(QAbstractButton):
         self.setAccessibleName(tooltip or text)
         self.update()
 
+    def set_design_size(self, width: int | None, height: int, style: str = "body") -> None:
+        """Fix the key at a size given for normal text (``width`` None: its height only). It is larger by what
+        text of ``style`` is at the desktop's text size, also when that changes while the window is open."""
+        self._design = (width, height, style)
+        self.fluent_text_size_changed()
+
+    def fluent_text_size_changed(self) -> None:
+        if self._design is not None:
+            width, height, style = self._design
+            self.setFixedHeight(fluent.grown(height, style))
+            if width is not None:
+                self.setFixedWidth(fluent.scaled(width))
+
     _CHEVRON = 20                             # room for the chevron and the gap before it
 
     def _text_width(self) -> int:
         return QFontMetrics(self._font()).horizontalAdvance(self.text()) + (self._CHEVRON if self.chevron else 0)
 
+    def _least_height(self) -> int:
+        """A key is never lower than a line of its text: 28 px, and more where the text size is large."""
+        return max(28, QFontMetrics(self._font(tall=False)).height())
+
     def sizeHint(self) -> QSize:
         if self.kind == SUBTLE:
-            return QSize(max(40, self._text_width() + 20), 32)
-        return QSize(56, 44)
+            return QSize(max(40, self._text_width() + 20), max(32, self._least_height()))
+        return QSize(56, max(44, self._least_height()))
 
     def minimumSizeHint(self) -> QSize:
         if self.kind == SUBTLE:
-            return QSize(max(32, self._text_width() + 12), 28)
-        return QSize(32, 28)
+            return QSize(max(32, self._text_width() + 12), self._least_height())
+        return QSize(32, self._least_height())
 
-    def _font(self):
+    def _font(self, tall: bool | None = None):
+        """The font of the key's text: the larger of its two where the key is high enough for it (``tall``)."""
         if self.style_name:
             return fluent.font(self.style_name)
         if self.kind == SUBTLE:
             return fluent.font("body")
-        tall = self.height() >= 40
+        if tall is None:
+            tall = self.height() >= fluent.grown(40, "subtitle")
         if self.kind == NUMBER or len(self.text()) == 1:
             # digits and the one-character operators (÷ × − + =) are the large glyphs of the keypad
             return fluent.font("subtitle" if tall else "body-strong")
@@ -161,10 +181,13 @@ class FitLabel(QWidget):
         self._tone = tone
         self._active = True
         self._strong_when_active = strong_when_active
-        height = QFontMetrics(fluent.font(largest)).height()
-        self.setMinimumHeight(height + 4)
+        self.fluent_text_size_changed()
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setAccessibleName(text)
+
+    def fluent_text_size_changed(self) -> None:
+        """The height of a line in the largest step: at first, and when the text size changes under the window."""
+        self.setMinimumHeight(QFontMetrics(fluent.font(self._steps[0])).height() + 4)
 
     def text(self) -> str:
         return self._text
@@ -251,8 +274,11 @@ class RecordRow(QAbstractButton):
     def texts(self) -> tuple[str, str]:
         return self._top, self._bottom
 
+    def _top_height(self) -> int:
+        return fluent.grown(20)                # the small line: body text
+
     def sizeHint(self) -> QSize:
-        return QSize(200, 68 if self._top else 48)
+        return QSize(200, fluent.grown(48, "subtitle") + (self._top_height() if self._top else 0))
 
     def minimumSizeHint(self) -> QSize:
         return QSize(80, self.sizeHint().height())
@@ -271,9 +297,10 @@ class RecordRow(QAbstractButton):
         box = QRectF(self.rect()).adjusted(12, 6, -12, -6)
         flags = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         if self._top:
-            fluent.paint.elided(painter, QRectF(box.left(), box.top(), box.width(), 20), self._top,
+            top = self._top_height()
+            fluent.paint.elided(painter, QRectF(box.left(), box.top(), box.width(), top), self._top,
                                 fluent.font("body"), "text-secondary", flags)
-            fluent.paint.elided(painter, QRectF(box.left(), box.top() + 22, box.width(), box.height() - 22),
+            fluent.paint.elided(painter, QRectF(box.left(), box.top() + top + 2, box.width(), box.height() - top - 2),
                                 self._bottom, fluent.font("subtitle"), "text", flags)
         else:
             fluent.paint.elided(painter, box, self._bottom, fluent.font("subtitle"), "text", flags)

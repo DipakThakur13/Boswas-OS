@@ -12,6 +12,11 @@ code with tests, added the guide the system lacked, and put two kinds of
 evidence in place that the review found missing (layouts under large text
 and small windows; pictures of the real desktop). ADR-0102 has the detail.
 
+**2026-12-30:** the open items that code could close were closed in a
+second round (ADR-0103); [the addendum](#addendum-2026-12-30-what-adr-0103-closed)
+at the end says which rows of the table below changed. The verdict does
+not change: that round ran on no device either.
+
 Three kinds of evidence, kept apart:
 
 | Kind | Where it ran |
@@ -107,3 +112,50 @@ notification centre with the calendar. The scene of quick settings runs the
 shell's simulated services; its picture is named so and was not published.
 `tests/desktop/README.md` says what such a picture is evidence of and what
 it is not.
+
+## Addendum, 2026-12-30: what ADR-0103 closed
+
+The table of the 33 subsystems above is left as it was written. These rows
+changed; "Open" is what is left of the row after ADR-0103. The kinds of
+evidence are the same as above: **nothing ran on a device, in an image or
+through a package build.**
+
+| # | Subsystem | Closed in ADR-0103 | Evidence | Open |
+|---|-----------|--------------------|----------|------|
+| 02 | Typography, spacing and adaptive layout | No known finding is left in any layout test; Document Viewer has its layout test; a change of the text size reaches open windows in the toolkit, every application, the Compatibility Manager and every page of Settings, and a test compares each with a window built at the new size | Automated | The Rust shell is not under such a check; dialogs and menus are not compared; real displays |
+| 08 | Taskbar and system tray | The taskbar at the top edge, with everything that opens from it | Automated (geometry at both edges on four screen sizes); headless desktop | The left and right edges (an upright taskbar is another layout); settings per monitor |
+| 09 | Start menu and universal search | Recent files under Recommended, from the list applications share; six Boswas applications add to it; one switch for showing and remembering | Automated (a fuzz test of the reader among them); headless desktop | A search in files (an index with consent); GTK's own writer of the list was not run against the reader |
+| 15 | Input, touch and internationalization | An input method (fcitx5 with m17n) started by the compositor for a person who turned it on, kept from the login screen, the locked session and password fields; an on-screen keyboard drawn by the shell, typing as the session's keyboard; the shell follows a finger | Automated; headless desktop with the real fcitx5 5.1.7 typing Hindi, and a count of the keys it was handed for a password field (none) | **No on-screen keyboard on the lock and login screens**; a real touch screen; GTK, Firefox, LibreOffice and Chromium with the input method (from their sources only); translation catalogues |
+| 16 | Accessibility and inclusive experience | The on-screen keyboard (above); large text reaches open windows | As above | As before, and the keyboard on the lock and login screens |
+| 18 | Network, VPN and Bluetooth settings | Editing the person's proxy, by hand or by an automatic configuration | Automated (the real `gsettings` with its keyfile backend, systemd's environment generator, a real `sh` on the session script) | Programs other than Firefox and Thunderbird follow at the next sign-in; real services; captive portals |
+| 24 | Photos, document viewer and archive manager | Highlights and notes written into PDF files as incremental updates; Document Viewer's suite runs | Automated (files read back with Qt PDF and poppler; encrypted files; a signature field) | Other readers (Acrobat, Firefox, Okular); a genuinely signed file; form fields are still not drawn |
+| 27 | Software Center, updates and app lifecycle | Pausing updates for up to five weeks, ending by itself, limited by policy, refused to AI agents | Automated (the helper against a stand-in root; the file read by `apt-config` of APT 2.8; the units through `systemd-analyze verify`) | A signed production repository; Debian 13's APT 3 and unattended-upgrades have not read the file; the pause on a booted system with APT's timers |
+| 30 | Native AI assistant and MCP permission UX | A window for Boswas AI over the same engine and connector | Automated (a stand-in model server); headless desktop | A real model on a device; a conversation is not kept |
+
+Of "Found and not fixed" above, the first item is closed: the crash was an
+icon engine that PySide6 deleted while Qt still used it, and the live
+change of the text size is covered by the test named in row 02. The other
+four stand.
+
+What this round came across and left:
+
+- Tool tips were laid out as markup wherever their text looked like
+  markup. Fixed in the toolkit for every application (ADR-0103); the same
+  has not been looked for in the Rust shell, which draws its own text and
+  has no markup.
+- A package check in `tests/packages/test_packages.sh` that looks for
+  `deb-systemd-invoke start` probably cannot fail, because debhelper
+  writes the verb as a variable. Not changed: it needs a package build to
+  confirm.
+- fcitx5's D-Bus activation file lets any program of the session start a
+  second fcitx5 behind the person's switch. It is handed no key by the
+  compositor, but it runs.
+- The audit log of `boswas-sysops` cannot be read by a desktop
+  administrator, so Settings shows who paused updates from the pause file
+  and has no history of pauses.
+- Arrow keys in Start skip the Recommended section from some columns of
+  the pins.
+- Control Center only recommends `boswas-desktop`, without a version: a
+  newer Settings writing a new key for an older compositor makes that
+  compositor refuse the person's whole file. The image ships both
+  together.

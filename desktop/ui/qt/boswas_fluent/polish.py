@@ -50,16 +50,48 @@ soon as the view took the focus: the Boswas Store's Web page.
 A widget can say where its ring goes by defining
 ``fluent_focus_rect() -> (host_widget, QRect)``; setting the dynamic
 property ``fluentFocusRing`` to False turns the ring off for it.
+
+**A tool tip is text.** Qt lays a tool tip out as markup when it looks
+like markup, and most tool tips of an application hold text that came from
+outside it: a file's name, a process's command line, the title a program
+gave its terminal tab, a track, an event, a note in a document. Such a
+text could make itself a heading, or name a picture for Qt to load. So the
+tip's label is given the plain text format when it is polished, which is
+before Qt gives it its text: every tool tip of an application on the
+toolkit shows its text as it is, with its line breaks, whoever set it and
+through whichever call (``setToolTip``, an item's ``ToolTipRole``,
+``QToolTip.showText``). No tool tip of the toolkit or of the applications
+uses markup, and none may escape its text for the tip: the escapes would
+be shown. (``fluent.Label`` shows its text as it is for the same reason.)
+
+**A change of the text size under open windows** (Accessibility > Text
+size, ``follow_text_size``): the application's font and the style sheet
+follow by themselves, tables are polished again (their rows and the
+columns nobody gave a width take the new size, in both directions), and a
+plain text box counts the lines it shows again (its scroll bar). What a
+widget took from the theme once, when it was built, it takes again in
+``fluent_text_size_changed()``: the theme manager calls that method of every
+widget that defines it, children before their parents, once for each
+change. No widget is connected to anything for it, so nothing is left behind
+when a widget is destroyed, and a widget without the method costs a look
+into a table of classes. When all were told, the widgets that are not shown
+(the pages of a stack that are not the current one) are laid out, which Qt
+does by itself only for those that are shown: a page asks for the room of
+the new size before it is opened again, and a scroll area in it gives what
+it scrolls the height of the new size.
 """
 
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen, QWheelEvent
+from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen, QResizeEvent, QWheelEvent
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox, QApplication,
-                               QComboBox, QDateTimeEdit, QDialog, QLineEdit, QMenu, QPlainTextEdit, QProxyStyle,
-                               QPushButton, QScrollBar, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTabBar,
-                               QTableView, QTextEdit, QToolButton, QTreeView, QWidget)
+                               QComboBox, QDateTimeEdit, QDialog, QLabel, QLayout, QLineEdit, QMenu,
+                               QPlainTextEdit, QProxyStyle, QPushButton, QScrollArea, QScrollBar, QStyle, QStyledItemDelegate,
+                               QStyleOptionViewItem, QTabBar, QTableView, QTextEdit, QToolButton, QTreeView, QWidget)
+from shiboken6 import isValid
 
 from . import theming as _theme
 
@@ -72,6 +104,10 @@ _NAVIGATION_KEYS = frozenset({
 _TEXT_INPUTS = (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)
 _TABLE_ROW_HEIGHT_UNITS = 9          # 36 px rows, as in a WinUI list
 _SPIN_TEXT_INSET = 8                 # with the editor's own 2 px: the 10 px inset of a text box
+TEXT_SIZE_HOOK = "fluent_text_size_changed"
+# What a class of widgets does when the text size changes, looked up once per class: (it defines the hook,
+# it is an item view, it is a plain text box).
+_follows: dict[type, tuple[bool, bool, bool]] = {}
 
 
 class FocusRing(QWidget):
@@ -415,9 +451,79 @@ class Polisher(QObject):
             self.ring.attach(widget)
 
 
+def follow_text_size(app: QApplication) -> int:
+    """Tell the widgets of ``app`` that the text size changed; returns how many were told.
+
+    Every widget that defines ``fluent_text_size_changed()`` is called once, the children of a widget
+    before the widget itself, so that one which measures its children (a bar that fits its buttons, a
+    dialog that places its card) finds them at the new size. The theme is the new one already, and so
+    are the application's font and style sheet; ``ThemeManager.changed`` is emitted afterwards. A method
+    that raises is reported (``sys.excepthook``) and the other widgets still follow. No widget has been
+    laid out again when its method is called (one that measures a layout says ``layout().activate()``
+    first); the widgets that are not shown are laid out when all have been told.
+    """
+    told = 0
+    for top in app.topLevelWidgets():
+        if top.parentWidget() is not None:
+            continue                          # a dialog or a popup of a window: reached through its parent
+        family = top.findChildren(QWidget)    # parents before their children
+        family.reverse()
+        family.append(top)
+        unseen = []
+        for widget in family:
+            kind = type(widget)
+            follows = _follows.get(kind)
+            if follows is None:
+                follows = _follows[kind] = (callable(getattr(kind, TEXT_SIZE_HOOK, None)),
+                                            issubclass(kind, QAbstractItemView), issubclass(kind, QPlainTextEdit))
+            if not widget.isVisible():
+                unseen.append(widget)
+            if follows[1]:
+                # Its rows and columns once more: when the style sheet was set, the view was polished
+                # while its headers still had the font of the old size, which held their sections up.
+                polish_widget(widget)
+            elif follows[2]:
+                # Qt lays the text out in the new font and leaves the scroll bar as it was: it counts the
+                # lines that fit, and with larger text the last lines could not be scrolled to until the
+                # box was resized. A resize to the size it has makes Qt count again (the place stays).
+                view = widget.viewport()
+                QApplication.sendEvent(view, QResizeEvent(view.size(), view.size()))
+            if not follows[0]:
+                continue
+            try:
+                getattr(widget, TEXT_SIZE_HOOK)()
+                told += 1
+            except Exception:                 # one widget's mistake does not keep the others at the old size
+                sys.excepthook(*sys.exc_info())
+        # Qt lays a visible widget out again by itself. One that is not shown (the page of a stack that is
+        # not the current one) it leaves until it is shown, and the layouts nested in it went on saying the
+        # sizes of the old text size: the page asked for that room, and its stack with it. They are laid
+        # out here, as Qt does it for the others, and after every widget was told: a label keeps the size
+        # it asked for at its first measure (QLabel counts its least width in, and does not measure again
+        # when that changes), so one measured before its row gave it the least width of the new size kept
+        # the width of the old one.
+        for widget in unseen:
+            if isValid(widget) and not widget.isVisible():
+                layout = widget.layout()
+                if isinstance(layout, QLayout):
+                    layout.invalidate()
+                    layout.activate()
+                if isinstance(widget, QScrollArea):
+                    # It gives the widget it scrolls the height that widget asks for when it is told that the
+                    # layout changed, which Qt tells only what is shown: the cards of a settings page that
+                    # was not open shared the height they had needed at the smaller text size.
+                    QApplication.sendEvent(widget, QEvent(QEvent.Type.LayoutRequest))
+    return told
+
+
 def polish_widget(widget: QWidget) -> None:
-    """The one-time adjustments of a standard widget (see the module text)."""
+    """The adjustments of a standard widget (see the module text). It is called again whenever the
+    application is styled again: every step leaves a widget that has it already as it is."""
     if isinstance(widget, QMenu) or widget.inherits("QComboBoxPrivateContainer") or widget.inherits("QTipLabel"):
+        if widget.inherits("QTipLabel") and isinstance(widget, QLabel):
+            # A tool tip is text, never markup (see the module text). Qt polishes the tip before it gives
+            # it its text, and keeps the format for every text the same tip shows afterwards.
+            widget.setTextFormat(Qt.TextFormat.PlainText)
         _round_popup(widget)
         if widget.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground) and widget.property("_fluentGlass") is None:
             widget.setProperty("_fluentGlass", "popup")
@@ -434,16 +540,23 @@ def polish_widget(widget: QWidget) -> None:
         scale = _theme.current_theme().text_scale
         columns = (widget.horizontalHeader() if isinstance(widget, QTableView)
                    else widget.header() if isinstance(widget, QTreeView) else None)
-        if columns is not None and scale > 100 and columns.property("_fluentTextScale") is None:
+        if columns is not None:
             # Qt's 100 px for a column that nobody gave a width are for text of the normal size: with
             # Accessibility > Text size the headings ("New version") and the cells need that much more.
-            columns.setProperty("_fluentTextScale", scale)
-            columns.setDefaultSectionSize(columns.defaultSectionSize() * scale // 100)
+            # The width follows a later change of the text size too, up and down: it is scaled from the
+            # size it was last scaled for (a column the program or the person gave a width keeps it).
+            scaled_for = columns.property("_fluentTextScale") or 100
+            if scale != scaled_for:
+                columns.setProperty("_fluentTextScale", scale)
+                columns.setDefaultSectionSize(columns.defaultSectionSize() * scale // scaled_for)
         if isinstance(widget, QTableView):
             rows = widget.verticalHeader()
             height = _theme.grown(_theme.current_theme().spacing(_TABLE_ROW_HEIGHT_UNITS))
-            if rows.defaultSectionSize() < height:
+            # Higher when it is too low for a line of text; lower again only from a height given here.
+            current = rows.defaultSectionSize()
+            if current < height or (current != height and current == rows.property("_fluentRowHeight")):
                 rows.setDefaultSectionSize(height)
+                rows.setProperty("_fluentRowHeight", rows.defaultSectionSize())      # the header may hold it up
             # Qt draws the header of a selected column bold; in a Fluent table the header stays quiet.
             widget.horizontalHeader().setHighlightSections(False)
         elif isinstance(widget, QTreeView) and _is_plain(widget, ("QTreeView", "QTreeWidget")):

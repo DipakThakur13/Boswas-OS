@@ -39,6 +39,7 @@ from PySide6.QtWidgets import QComboBox, QDateTimeEdit, QListWidget, QListWidget
 
 from ... import commands, defaultapps, timedate, userfiles
 from ...errors import Failed, user_message
+from ..common import ChoiceBox
 from . import context
 from .widgets import RowList, Section, set_checked
 
@@ -493,7 +494,7 @@ class DefaultAppsSection(FilesSection):
         self.boxes: dict[str, QComboBox] = {}
         self.cards: dict[str, fluent.SettingsCard] = {}
         for kind in defaultapps.KINDS:
-            box = QComboBox(self)
+            box = ChoiceBox(self)
             box.setMinimumWidth(240)
             box.setMaximumWidth(300)
             box.activated.connect(lambda _i, k=kind: self._chosen(k))

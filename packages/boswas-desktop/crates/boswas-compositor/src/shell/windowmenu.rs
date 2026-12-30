@@ -440,8 +440,15 @@ impl Boswas {
     }
 
     pub fn finish_key_adjust(&mut self) {
-        if self.key_adjust.take().is_some() {
+        if let Some(adjust) = self.key_adjust.take() {
             self.release_pointer_grab();
+            // Moved up to a taskbar at the top, the window comes to lie
+            // under it, as one that is dropped there with the pointer.
+            if let (false, Some(window)) = (adjust.resize, self.window_by_id(adjust.window)) {
+                if window.data().tile.get() == Tile::Floating {
+                    self.settle_dropped(&window);
+                }
+            }
             self.windows_changed();
         }
     }

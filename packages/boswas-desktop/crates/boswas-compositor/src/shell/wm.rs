@@ -360,7 +360,17 @@ impl Boswas {
         data.tile.set(tile);
         let target = match tile {
             Tile::Fullscreen => output_geo,
-            Tile::Floating => data.restore.take().or(Some(current)),
+            // Back where it was, but not with its title bar under a panel
+            // at the top: a window dragged to the top edge to maximize it
+            // was last there, where a taskbar at the top is.
+            Tile::Floating => data.restore.take().or(Some(current)).map(|rect| {
+                let output = self.output_for_rect(rect);
+                let geo = output.as_ref().and_then(|o| self.space.output_geometry(o));
+                match (output, geo) {
+                    (Some(output), Some(geo)) => Rectangle::new(below_panels(rect.loc, geo, self.usable_area(&output)), rect.size),
+                    _ => rect,
+                }
+            }),
             other => area.and_then(|area| other.rect(area)),
         };
         window.configure(target, tile);
@@ -417,6 +427,26 @@ impl Boswas {
         location
     }
 
+    /// A dragged window was dropped where it is. Where a panel reserves the
+    /// top of its output (a taskbar at the top), a window whose top came
+    /// to lie in that strip goes down to its lower edge: its title bar
+    /// stays in reach.
+    pub fn settle_dropped(&mut self, window: &WindowElement) {
+        let Some(rect) = self.window_rect(window) else {
+            return;
+        };
+        let Some(output) = self.output_for_rect(rect) else {
+            return;
+        };
+        let (Some(geo), area) = (self.space.output_geometry(&output), self.usable_area(&output)) else {
+            return;
+        };
+        let location = below_panels(rect.loc, geo, area);
+        if location != rect.loc {
+            self.move_window(window, location);
+        }
+    }
+
     /// The snap layout a window dropped at `pointer` would take, and the
     /// rectangle to preview.
     pub fn snap_target(&self, pointer: Point<f64, Logical>) -> Option<(Tile, Rectangle<i32, Logical>)> {
@@ -430,7 +460,7 @@ impl Boswas {
             .outputs()
             .find(|o| self.space.output_geometry(o).is_some_and(|g| g.to_f64().contains(pointer)))?;
         let geo = self.space.output_geometry(output)?.to_f64();
-        let tile = snap_tile(geo, pointer)?;
+        let tile = snap_tile(geo, self.top_edge(output), pointer)?;
         let rect = tile.rect(self.usable_area(output))?;
         Some((tile, rect))
     }
@@ -466,19 +496,30 @@ impl Boswas {
     }
 
     /// Re-fits maximized, tiled and fullscreen windows after an output or a
-    /// panel changed size.
+    /// panel changed size. When a panel now reserves the top of the output
+    /// (the taskbar was moved there), floating windows whose title bar
+    /// would lie under it come down to its lower edge.
     pub fn usable_area_changed(&mut self, output: &Output) {
         let Some(geo) = self.space.output_geometry(output) else {
             return;
         };
+        let area = self.usable_area(output);
         for window in self.windows.clone() {
             let data = window.data();
-            if data.tile.get() == Tile::Floating || !data.mapped.get() {
+            if !data.mapped.get() {
                 continue;
             }
             let rect = Rectangle::new(data.location.get(), window.frame().size);
-            if rect.overlaps(geo) {
+            if !rect.overlaps(geo) {
+                continue;
+            }
+            if data.tile.get() != Tile::Floating {
                 self.set_tile(&window, data.tile.get());
+            } else if self.output_for_rect(rect).as_ref() == Some(output) {
+                let location = below_panels(rect.loc, geo, area);
+                if location != rect.loc {
+                    self.move_window(&window, location);
+                }
             }
         }
         self.schedule_redraw();
@@ -785,11 +826,31 @@ impl Boswas {
     }
 }
 
+/// Where a window at `location` goes so that its title bar is not under a
+/// panel at the top of its output (a taskbar at the top): `output` is the
+/// output's rectangle and `area` what panels leave free on it. A window
+/// whose title bar touches the strip the panel reserves goes down to the
+/// strip's lower edge; every other window is where it was, as it is
+/// without such a panel (a window higher up than that is on the output
+/// above, or was put off the screen on purpose).
+pub fn below_panels(location: Point<i32, Logical>, output: Rectangle<i32, Logical>, area: Rectangle<i32, Logical>) -> Point<i32, Logical> {
+    let strip = (output.loc.y - TITLEBAR_HEIGHT + 1)..area.loc.y;
+    if area.loc.y > output.loc.y && strip.contains(&location.y) {
+        Point::from((location.x, area.loc.y))
+    } else {
+        location
+    }
+}
+
 /// The snap layout for a pointer position on an output, if it is at an edge.
-pub fn snap_tile(output: Rectangle<f64, Logical>, pointer: Point<f64, Logical>) -> Option<Tile> {
+/// `top_edge` is the y from which the top edge counts: the output's own
+/// top, or with a taskbar at the top the lower edge of its strip, so that
+/// dragging a window onto the taskbar or up to it maximizes it (dropped
+/// there it would lie with its title bar under the taskbar).
+pub fn snap_tile(output: Rectangle<f64, Logical>, top_edge: f64, pointer: Point<f64, Logical>) -> Option<Tile> {
     let left = pointer.x - output.loc.x < SNAP_DISTANCE;
     let right = output.loc.x + output.size.w - pointer.x <= SNAP_DISTANCE;
-    let top = pointer.y - output.loc.y < SNAP_DISTANCE;
+    let top = pointer.y - top_edge.max(output.loc.y) < SNAP_DISTANCE;
     let bottom = output.loc.y + output.size.h - pointer.y <= SNAP_DISTANCE;
     // The outer quarter of a side edge snaps to that corner.
     let quarter = output.size.h / 4.0;
@@ -817,7 +878,7 @@ mod tests {
 
     #[test]
     fn edges_snap_and_the_middle_does_not() {
-        let at = |x: f64, y: f64| snap_tile(output(), Point::from((x, y)));
+        let at = |x: f64, y: f64| snap_tile(output(), 0.0, Point::from((x, y)));
         assert_eq!(at(960.0, 540.0), None);
         assert_eq!(at(960.0, 2.0), Some(Tile::Maximized));
         assert_eq!(at(3.0, 540.0), Some(Tile::Left));
@@ -827,6 +888,68 @@ mod tests {
         assert_eq!(at(1919.0, 20.0), Some(Tile::TopRight));
         assert_eq!(at(1919.0, 1079.0), Some(Tile::BottomRight));
         assert_eq!(at(960.0, 1079.0), None, "the bottom edge belongs to the panel");
+        assert_eq!(at(960.0, 30.0), None, "under the top edge");
+    }
+
+    #[test]
+    fn a_taskbar_at_the_top_is_the_top_edge_for_a_dragged_window() {
+        // A taskbar of 48 at the top: windows use what is below it.
+        let at = |x: f64, y: f64| snap_tile(output(), 48.0, Point::from((x, y)));
+        assert_eq!(at(960.0, 0.0), Some(Tile::Maximized), "the screen's top edge, as before");
+        assert_eq!(at(960.0, 30.0), Some(Tile::Maximized), "anywhere on the taskbar");
+        assert_eq!(at(960.0, 58.0), Some(Tile::Maximized), "and just under it");
+        assert_eq!(at(960.0, 61.0), None, "further down the window is only moved");
+        assert_eq!(at(960.0, 540.0), None);
+        // The sides and their corners are as they were; so is the bottom.
+        assert_eq!(at(3.0, 540.0), Some(Tile::Left));
+        assert_eq!(at(3.0, 30.0), Some(Tile::TopLeft));
+        assert_eq!(at(1919.0, 20.0), Some(Tile::TopRight));
+        assert_eq!(at(1919.0, 1079.0), Some(Tile::BottomRight));
+        assert_eq!(at(960.0, 1079.0), None, "the bottom edge is free now, and still no edge to snap to");
+        // What a maximized or snapped window then takes is the area under
+        // the taskbar.
+        let usable = Rectangle::new(Point::from((0, 48)), Size::from((1920, 1032)));
+        assert_eq!(Tile::Maximized.rect(usable), Some(usable));
+        let top_left = Tile::TopLeft.rect(usable).unwrap();
+        assert_eq!((top_left.loc.y, top_left.size.h), (48, 516));
+        let bottom_right = Tile::BottomRight.rect(usable).unwrap();
+        assert_eq!(bottom_right.loc.y + bottom_right.size.h, 1080);
+        // An edge above the output (a panel that is not there) changes nothing.
+        assert_eq!(snap_tile(output(), -20.0, Point::from((960.0, 13.0))), None);
+    }
+
+    #[test]
+    fn a_window_never_comes_back_with_its_title_bar_under_a_taskbar_at_the_top() {
+        let at = |x: i32, y: i32| Point::<i32, Logical>::from((x, y));
+        let screen = Rectangle::new(at(0, 0), Size::from((1920, 1080)));
+        let under_taskbar = Rectangle::new(at(0, 48), Size::from((1920, 1032)));
+        // Dropped at the top edge to maximize it, a window was last at the
+        // pointer, on the taskbar: restored, it lies under the taskbar's
+        // lower edge.
+        assert_eq!(below_panels(at(820, -14), screen, under_taskbar), at(820, 48));
+        assert_eq!(below_panels(at(820, 0), screen, under_taskbar), at(820, 48));
+        assert_eq!(below_panels(at(820, 47), screen, under_taskbar), at(820, 48));
+        // The last line of its title bar in the strip is enough.
+        assert_eq!(below_panels(at(820, 1 - TITLEBAR_HEIGHT), screen, under_taskbar), at(820, 48));
+        // Under the taskbar, lower down and sideways it is where it was.
+        assert_eq!(below_panels(at(820, 48), screen, under_taskbar), at(820, 48));
+        assert_eq!(below_panels(at(-300, 500), screen, under_taskbar), at(-300, 500));
+        // Wholly above the output (on the output above it, or put away on
+        // purpose), it is not fetched.
+        assert_eq!(below_panels(at(820, -TITLEBAR_HEIGHT), screen, under_taskbar), at(820, -TITLEBAR_HEIGHT));
+        assert_eq!(below_panels(at(820, -600), screen, under_taskbar), at(820, -600));
+        // With the taskbar at the bottom nothing is reserved at the top,
+        // and every window is where it was, as before.
+        let over_taskbar = Rectangle::new(at(0, 0), Size::from((1920, 1032)));
+        for y in [-600, -14, 0, 14, 1000] {
+            assert_eq!(below_panels(at(820, y), screen, over_taskbar), at(820, y));
+        }
+        // An output below another one, with its taskbar at the top.
+        let lower = Rectangle::new(at(0, 1080), Size::from((1280, 800)));
+        let lower_area = Rectangle::new(at(0, 1128), Size::from((1280, 752)));
+        assert_eq!(below_panels(at(10, 1090), lower, lower_area), at(10, 1128));
+        assert_eq!(below_panels(at(10, 1060), lower, lower_area), at(10, 1128), "its title bar reaches into the strip");
+        assert_eq!(below_panels(at(10, 900), lower, lower_area), at(10, 900), "a window that begins on the output above");
     }
 
     #[test]
@@ -853,8 +976,8 @@ mod tests {
     #[test]
     fn snapping_follows_the_output_origin() {
         let second = Rectangle::new(Point::from((1920.0, 0.0)), Size::from((1280.0, 720.0)));
-        assert_eq!(snap_tile(second, Point::from((1922.0, 360.0))), Some(Tile::Left));
-        assert_eq!(snap_tile(second, Point::from((2500.0, 360.0))), None);
+        assert_eq!(snap_tile(second, 0.0, Point::from((1922.0, 360.0))), Some(Tile::Left));
+        assert_eq!(snap_tile(second, 0.0, Point::from((2500.0, 360.0))), None);
     }
 
     #[test]

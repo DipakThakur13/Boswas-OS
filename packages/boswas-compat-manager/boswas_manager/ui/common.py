@@ -88,14 +88,29 @@ def muted_label(text: str = "", *, wrap: bool = True, parent: QWidget | None = N
     return fluent.Label(text, "body", parent, tone="secondary", wrap=wrap)
 
 
+class _SmallHeading(fluent.Label):
+    """A heading in the body-large step of the type ramp, in the weight of strong text: a font of this program's
+    own, which it takes again when the text size changes while the window is open."""
+
+    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(text, "body-large", parent, wrap=True)
+        self._embolden()
+
+    def _embolden(self) -> None:
+        font = fluent.font("body-large")
+        font.setWeight(fluent.font("body-strong").weight())
+        fluent.set_font(self, font)
+
+    def fluent_text_size_changed(self) -> None:
+        super().fluent_text_size_changed()
+        self._embolden()
+
+
 def heading(text: str = "", scale: float = 1.35, parent: QWidget | None = None) -> QLabel:
     """A heading inside a page or dialog: the subtitle step of the type ramp (body-large below scale 1.3)."""
-    label = fluent.Label(text, "subtitle" if scale >= 1.3 else "body-large", parent, wrap=True)
     if scale < 1.3:
-        font = label.font()
-        font.setWeight(fluent.font("body-strong").weight())
-        label.setFont(font)
-    return label
+        return _SmallHeading(text, parent)
+    return fluent.Label(text, "subtitle", parent, wrap=True)
 
 
 def icon_label(qicon: QIcon, size: int = 16, parent: QWidget | None = None) -> QLabel:

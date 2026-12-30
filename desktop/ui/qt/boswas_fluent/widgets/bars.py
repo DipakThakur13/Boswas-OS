@@ -30,6 +30,9 @@ class CommandButton(QToolButton):
         self.setAccessibleName(action.text().replace("&", ""))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
+    def fluent_text_size_changed(self) -> None:
+        self.setFixedHeight(grown(32))
+
     def _spaced(self) -> bool:
         return (self.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon and not self.icon().isNull()
                 and bool(self.text()))
@@ -64,6 +67,8 @@ class CommandBar(QWidget):
         self._labels = labels
         self._primary: list[tuple[QAction | None, QWidget]] = []      # (None, separator widget) for separators
         self._secondary: list[QAction] = []
+        self._fitting = False               # _refit is at work
+        self._fit_again = False             # ... and the bar was resized meanwhile
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(4)
@@ -169,6 +174,27 @@ class CommandBar(QWidget):
         return width
 
     def _refit(self) -> None:
+        """Show the commands that fit and put the others into the "More" menu.
+
+        Showing or hiding a button can lay the bar out at once and resize it, which fits it again from
+        inside: the fitting that was at work would then go on with what it had decided for the old width
+        (a command stayed in the menu though the bar had room for it, after the text had become smaller).
+        So a fitting that comes in between is noted, and done when the one at work is through.
+        """
+        if self._fitting:
+            self._fit_again = True
+            return
+        self._fitting = True
+        try:
+            for _round in range(4):
+                self._fit_again = False
+                self._fit()
+                if not self._fit_again:
+                    break
+        finally:
+            self._fitting = False
+
+    def _fit(self) -> None:
         spacing = self._layout.spacing()
         more = self.more_button.width() + spacing
         available = self.width() - self._trailing_width()
@@ -208,6 +234,11 @@ class CommandBar(QWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        self._refit()
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the bar is open: its height, and which commands still fit."""
+        self.updateGeometry()
         self._refit()
 
     def sizeHint(self) -> QSize:

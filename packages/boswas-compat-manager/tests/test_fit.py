@@ -1,44 +1,27 @@
 """The Compatibility Manager on the smallest screen and at large text: nothing cut off, nothing out of reach.
 
 Every page of the window on the FakeBackend, at 1024 by 720 and at the size the window starts with, at 100,
-150 and 200 % text, dark and light (boswas_fluent.layoutcheck).
+150 and 200 % text, dark and light (boswas_fluent.layoutcheck). And the open window follows a change of the
+text size (layoutcheck.FollowTests): every page is then what it is in a window started at that size, and the
+page that was open and what was typed into the search of the library stay.
 
 Run: QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests
 """
 
 from __future__ import annotations
 
-import gc
 
 import test_ui
 
 # What the check finds and is left for now: {finding: (text sizes, why)}.
-CONTENT = 'MainWindow > QWidget "fluentNavigationContent" > '
-COUNTERS = ("the four counters of the Dashboard (a number over a word) are buttons of a fixed height: 50 px for two "
-            "lines that are 68 px high at 200 %")
-OPTIONS = ("Install, the options for applications that are not in the catalog: the group box is given the height of "
-           "its form with the hint on one line; at 200 % the hint wraps onto two, and the rows are 3 to 37 px short")
-BOXES = ("the same group box: its two text boxes keep the height the style sheet gives them at 200 % (text boxes "
-         "grow with the text size), so in the rows that are too low they lie 15 px over each other and over the hint")
-KNOWN: dict = {
-    **{f'text: {CONTENT}Button "{name}"': ((200,), COUNTERS)
-       for name in ("Installed", "Need attention", "Running", "Updates")},
-    **{f'text: {CONTENT}Label "{name}"': ((200,), OPTIONS)
-       for name in ("Application ID", "Display name", "Lower-case letters, digits and dashes, in parts…")},
-    **{f"overlap: {CONTENT}QLineEdit #{number}": ((200,), BOXES) for number in (1, 2)},
-}
+KNOWN: dict = {}
 
 if test_ui.PYSIDE:
-    from boswas_fluent import layoutcheck
+    from boswas_fluent import layoutcheck, testing
 
-    class FitTest(layoutcheck.FitTests, test_ui.UiTestCase):
+    class FitTest(layoutcheck.FitTests, layoutcheck.FollowTests, test_ui.UiTestCase):
         fit_sizes = (layoutcheck.SMALLEST, (1240, 760))
         fit_known = KNOWN
-
-        def tearDown(self):
-            super().tearDown()
-            self.windows.clear()
-            gc.collect()                 # the windows go while the application lives (see FluentTestCase.tearDown)
 
         def fit_window(self):
             window = self.window()
@@ -50,3 +33,20 @@ if test_ui.PYSIDE:
 
         def fit_settle(self, window):
             self.settle(window)
+
+        def follow_person(self, window):
+            window.show_page("applications")
+            library = window.library
+            library.search.setText("a")
+            # With text in it the box shows its clear button and asks for more room, which Qt does not tell
+            # the layout (a restyle does): told here, so that both windows are laid out for the text.
+            library.search.updateGeometry()
+            library.table.selectRow(0)
+            self.assertIsNotNone(library.selected_id())
+            return lambda: (window.navigation.current(), window.library is library, library.search.text(),
+                            library.table.model().rowCount(), library.selected_id())
+
+        def follow_change(self, scale):
+            # The cases of this suite have no configuration of their own to write the text size into (they
+            # are plain TestCases): the theme manager is given it directly, which is the same from there on.
+            testing.set_text_scale(scale)

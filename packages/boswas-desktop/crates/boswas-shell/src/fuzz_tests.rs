@@ -1,8 +1,9 @@
 //! Fuzz-style tests of the shell's parsers of untrusted input: the shared
 //! background file (written by the desktop, read by the lock screen),
 //! desktop entries, the emoji panel's and the clipboard history's files, the
-//! kept notification centre, the saved desktop layout, and the compositor's
-//! control messages.
+//! kept notification centre, the saved desktop layout, the compositor's
+//! control messages, and the list of recently used files that applications
+//! share.
 //!
 //! Thousands of random and mutated inputs from a small seeded generator (the
 //! same inputs on every run): no input may panic, and what is accepted must
@@ -404,5 +405,91 @@ fn the_desktop_layout_and_control_messages_survive_any_content() {
             }
         };
         let _ = crate::control::parse_message(&message);
+    }
+}
+
+// --- the list of recently used files ---------------------------------------------------------------
+
+const RECENT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xbel version=\"1.0\"\n      xmlns:bookmark=\"http://www.freedesktop.org/standards/desktop-bookmarks\"\n      xmlns:mime=\"http://www.freedesktop.org/standards/shared-mime-info\"\n>\n  <bookmark href=\"file:///home/asha/Documents/R&amp;D%20plan.odt\" added=\"2026-12-01T09:00:00.000000Z\" modified=\"2026-12-29T10:15:00.123456Z\" visited=\"2026-12-29T10:15:00.123456Z\">\n    <info>\n      <metadata owner=\"http://freedesktop.org\">\n        <mime:mime-type type=\"application/vnd.oasis.opendocument.text\"/>\n        <bookmark:applications>\n          <bookmark:application name=\"LibreOffice\" exec=\"&apos;soffice %u&apos;\" modified=\"2026-12-29T10:15:00.123456Z\" count=\"3\"/>\n        </bookmark:applications>\n      </metadata>\n    </info>\n  </bookmark>\n  <bookmark href=\"file:///home/asha/Pictures/secret.png\" visited=\"2026-12-28T08:00:00Z\">\n    <info>\n      <metadata owner=\"http://freedesktop.org\">\n        <bookmark:private/>\n      </metadata>\n    </info>\n  </bookmark>\n  <bookmark href=\"file://localhost/home/asha/notes.txt\"/>\n</xbel>\n";
+
+#[test]
+fn the_list_of_recent_files_survives_any_content() {
+    use crate::recent::{candidates, local_path, parse, MAX_BOOKMARKS, MAX_CANDIDATES};
+    use std::path::Component;
+    let good = parse(RECENT).unwrap();
+    assert_eq!((good.len(), good.iter().filter(|b| b.private).count()), (3, 1));
+    const PIECES: &[&str] = &[
+        "<", ">", "</", "/>", "<bookmark", "</bookmark>", "<xbel>", "</xbel>", "href=\"", "\"", "'", "=", "&", "&amp;", "&lt;", "&#x41;", "&#0;",
+        "&#xD800;", "&#99999999;", "&bomb;", ";", "<!--", "-->", "<![CDATA[", "]]>", "<?xml", "?>", "<!DOCTYPE xbel [", "<!ENTITY a \"&a;&a;\">", "]>",
+        "file://", "file:///", "localhost", "/../", "/./", "//", "%", "%2e%2e", "%00", "%2F", "%zz", "?", "#", "private", "<bookmark:private/>",
+        "visited=\"2026-12-29T10:15:00Z\"", "visited=\"x\"", "\u{0}", "\u{feff}", "\u{202e}", "é", "😀", " ", "\n", "\t",
+    ];
+    let mut accepted = 0;
+    for seed in 0..ROUNDS * 2 {
+        let mut rng = Rng::new(seed);
+        // The good list, changed in a few places; or pieces thrown together.
+        let text = if rng.chance(4) {
+            (0..rng.below(60)).map(|_| *rng.pick(PIECES)).collect::<String>()
+        } else {
+            let mut text = RECENT.to_owned();
+            for _ in 0..1 + rng.below(4) {
+                let mut at = rng.below(text.len() + 1);
+                while !text.is_char_boundary(at) {
+                    at -= 1;
+                }
+                match rng.below(5) {
+                    0 => text.insert_str(at, rng.pick::<&str>(PIECES)),
+                    1 => text.truncate(at),
+                    2 => {
+                        let mut end = (at + rng.below(40)).min(text.len());
+                        while !text.is_char_boundary(end) {
+                            end -= 1;
+                        }
+                        text.replace_range(at..end, "");
+                    }
+                    3 => text.insert_str(at, &rng.text(12)),
+                    _ => {
+                        let piece = rng.pick(PIECES).repeat(rng.below(200));
+                        text.insert_str(at, &piece);
+                    }
+                }
+            }
+            text
+        };
+        let Ok(bookmarks) = parse(&text) else {
+            continue;
+        };
+        accepted += 1;
+        assert!(bookmarks.len() <= MAX_BOOKMARKS, "seed {seed}");
+        let mut end = 0;
+        for bookmark in &bookmarks {
+            // Each entry is a piece of the text, after the one before it,
+            // and that piece is a `<bookmark>` from its first to its last byte.
+            assert!(bookmark.span.start >= end && bookmark.span.end <= text.len() && bookmark.span.start < bookmark.span.end, "seed {seed}");
+            let piece = &text[bookmark.span.clone()];
+            assert!(piece.starts_with("<bookmark") && piece.ends_with('>'), "seed {seed}: {piece:?}");
+            assert!(bookmark.at >= 0, "seed {seed}");
+            end = bookmark.span.end;
+        }
+        // What is taken for showing is an absolute path without `..`, a
+        // NUL or a hidden part, each once.
+        let found = candidates(&bookmarks, None, 1_798_545_600);
+        assert!(found.len() <= MAX_CANDIDATES && found.len() <= bookmarks.len(), "seed {seed}");
+        for (path, at) in &found {
+            let text = path.to_string_lossy();
+            assert!(path.is_absolute() && !text.contains('\0') && *at <= 1_798_545_600, "seed {seed}: {path:?}");
+            assert!(path.components().skip(1).all(|c| matches!(c, Component::Normal(part) if !part.to_string_lossy().starts_with('.'))), "seed {seed}: {path:?}");
+            assert_eq!(found.iter().filter(|(other, _)| other == path).count(), 1, "seed {seed}");
+        }
+    }
+    assert!(accepted > 50, "some changes leave a list: {accepted}");
+    // Addresses on their own.
+    for seed in 0..ROUNDS * 2 {
+        let mut rng = Rng::new(seed);
+        let href = format!("{}{}", rng.pick(&["file://", "file:///", "file:/", "FILE://localhost/", "file://host/", "http://", ""]), rng.text(24));
+        if let Some(path) = local_path(&href) {
+            assert!(path.is_absolute() && path.components().all(|c| matches!(c, Component::RootDir | Component::Normal(_))), "{href:?} -> {path:?}");
+            assert!(!path.to_string_lossy().contains('\0'), "{href:?}");
+        }
     }
 }

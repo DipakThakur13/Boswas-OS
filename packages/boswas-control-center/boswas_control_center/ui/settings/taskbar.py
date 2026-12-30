@@ -5,18 +5,27 @@ Page "taskbar":
                       opens Start's search, which searches apps, settings
                       and, when chosen, the web with DuckDuckGo), Widgets
                       (the weather at the left end of the taskbar, which
-                      opens the widgets board) and Task View: [taskbar]
-                      search, widgets, task_view.
-  Taskbar behaviours  alignment (centre or left), automatically hide the
-                      taskbar, badges on taskbar buttons, seconds in the
-                      clock: [taskbar] alignment, auto_hide, badges,
+                      opens the widgets board), Task View and the
+                      keyboard button (beside the notification area; it
+                      shows and hides the on-screen keyboard): [taskbar]
+                      search, widgets, task_view, keyboard_button.
+  Taskbar behaviours  alignment (centre or left), position (the bottom or
+                      the top edge of the screen; Start, quick settings,
+                      notifications, menus and previews open away from
+                      it), automatically hide the taskbar, badges on
+                      taskbar buttons, seconds in the clock: [taskbar]
+                      alignment, position, auto_hide, badges,
                       clock_seconds.
 Page "start":
   Start               layout (more pins, default, more recommendations),
-                      recently added and most used applications under
-                      "Recommended", and the folders next to the power
-                      button: [start] layout, recently_added, most_used,
-                      folders.
+                      recently added and most used applications and
+                      recently opened files under "Recommended", and the
+                      folders next to the power button: [start] layout,
+                      recently_added, most_used, recent_files, folders.
+                      The files come from the list applications share
+                      (recently-used.xbel), which Privacy & security >
+                      Activity history clears; with the switch off the
+                      shell does not read it.
 Page "themes" (after the presets):
   Desktop icons       show desktop icons, the system icons (Home, Trash,
                       This device), the icon size, auto arrange and align
@@ -36,6 +45,7 @@ from ... import compositorconfig as cc
 from .display import ConfigSection, combo, select
 
 ALIGNMENTS = (("Center", "center"), ("Left", "left"))
+POSITIONS = (("Bottom", "bottom"), ("Top", "top"))
 SEARCH = (("Search box", "box"), ("Search icon only", "icon"), ("Hidden", "hidden"))
 LAYOUTS = (("More pins", "more_pins"), ("Default", "default"), ("More recommendations", "more_recommendations"))
 # The system icons the desktop can show, in the order Settings lists them, with their words and icons.
@@ -58,7 +68,7 @@ class TaskbarItemsSection(ConfigSection):
     title = "Taskbar items"
     order = 10
     keywords = ("task view", "taskbar buttons", "taskbar items", "desktops button", "widgets", "weather", "search",
-                "search box", "search icon", "duckduckgo")
+                "search box", "search icon", "duckduckgo", "keyboard button", "on-screen keyboard", "touch keyboard")
     reports_files = True
 
     def build(self) -> None:
@@ -71,19 +81,25 @@ class TaskbarItemsSection(ConfigSection):
                                    "(Super+W opens it too)", "weather-few-clouds-symbolic", "taskbar", "widgets")
         self.task_view = self.toggle("Task view", "The button next to Start that shows every window and the desktops",
                                      "view-grid-symbolic", "taskbar", "task_view")
+        self.keyboard = self.toggle("Show the keyboard button on the taskbar", "Beside the notification area; it "
+                                    "shows and hides the on-screen keyboard. The button is always there while the "
+                                    "on-screen keyboard is turned on in Accessibility > Keyboard",
+                                    "input-keyboard-symbolic", "taskbar", "keyboard_button")
 
     def show_state(self, snapshot: cc.Snapshot) -> None:
         select(self.search, snapshot.get("taskbar", "search"))
         self.widgets.setChecked(snapshot.get("taskbar", "widgets"))
         self.task_view.setChecked(snapshot.get("taskbar", "task_view"))
+        self.keyboard.setChecked(snapshot.get("taskbar", "keyboard_button"))
 
 
 class TaskbarBehavioursSection(ConfigSection):
     page = "taskbar"
     title = "Taskbar behaviours"
     order = 20
-    keywords = ("alignment", "align left", "centre", "center", "auto hide", "automatically hide", "hide taskbar",
-                "badges", "seconds", "clock")
+    keywords = ("alignment", "align left", "centre", "center", "position", "taskbar position", "taskbar location",
+                "top", "bottom", "taskbar at the top", "move the taskbar", "auto hide", "automatically hide",
+                "hide taskbar", "badges", "seconds", "clock")
 
     def build(self) -> None:
         self.alignment = combo(ALIGNMENTS, width=160)
@@ -91,9 +107,14 @@ class TaskbarBehavioursSection(ConfigSection):
         self.card("Taskbar alignment", "Where Start and the applications sit on the taskbar",
                   "format-justify-center-symbolic", self.alignment)
         self.alignment.activated.connect(lambda _i: self.change({("taskbar", "alignment"): self.alignment.currentData()}))
+        self.position = combo(POSITIONS, width=160)
+        self.position.setAccessibleName("Taskbar position")
+        self.card("Taskbar position", "The edge of the screen the taskbar is at. Start, quick settings, notifications "
+                  "and menus open away from it, and windows use the rest", "go-up-symbolic", self.position)
+        self.position.activated.connect(lambda _i: self.change({("taskbar", "position"): self.position.currentData()}))
         self.auto_hide = self.toggle("Automatically hide the taskbar", "Windows use the whole screen; the taskbar "
-                                     "comes back when the pointer touches the bottom edge", "go-bottom-symbolic",
-                                     "taskbar", "auto_hide")
+                                     "comes back when the pointer touches its edge of the screen",
+                                     "go-bottom-symbolic", "taskbar", "auto_hide")
         self.badges = self.toggle("Show badges on taskbar apps", "The number of notifications an application has, on "
                                   "its button", "mail-unread-symbolic", "taskbar", "badges")
         self.seconds = self.toggle("Show seconds in the clock", "The taskbar's clock shows the seconds too",
@@ -101,6 +122,7 @@ class TaskbarBehavioursSection(ConfigSection):
 
     def show_state(self, snapshot: cc.Snapshot) -> None:
         select(self.alignment, snapshot.get("taskbar", "alignment"))
+        select(self.position, snapshot.get("taskbar", "position"))
         self.auto_hide.setChecked(snapshot.get("taskbar", "auto_hide"))
         self.badges.setChecked(snapshot.get("taskbar", "badges"))
         self.seconds.setChecked(snapshot.get("taskbar", "clock_seconds"))
@@ -111,7 +133,7 @@ class StartSection(ConfigSection):
     title = "Start"
     order = 10
     keywords = ("start menu", "layout", "more pins", "recommendations", "recommended", "recently added",
-                "most used", "folders", "power button")
+                "most used", "recent files", "recently opened", "recently used files", "folders", "power button")
     reports_files = True
 
     def build(self) -> None:
@@ -124,6 +146,10 @@ class StartSection(ConfigSection):
                                   "under Recommended", "list-add-symbolic", "start", "recently_added")
         self.most_used = self.toggle("Show most used apps", "The applications you start most often appear under "
                                      "Recommended", "starred-symbolic", "start", "most_used")
+        self.files = self.toggle("Show recently opened files", "The files you opened last appear under Recommended "
+                                 "and in Start's search. Off: Start does not read the list and the Boswas "
+                                 "applications add nothing to it. Privacy & security > Activity history clears it",
+                                 "document-open-recent-symbolic", "start", "recent_files")
         self.folders = self.add(fluent.SettingsExpander("Folders", "These appear on Start next to the power button",
                                                         fluent.icon("folder-symbolic"), None, self))
         self.folder_switches: dict[str, fluent.ToggleSwitch] = {}
@@ -142,6 +168,7 @@ class StartSection(ConfigSection):
         select(self.layout_box, snapshot.get("start", "layout"))
         self.recent.setChecked(snapshot.get("start", "recently_added"))
         self.most_used.setChecked(snapshot.get("start", "most_used"))
+        self.files.setChecked(snapshot.get("start", "recent_files"))
         chosen = snapshot.get("start", "folders")
         for key, switch in self.folder_switches.items():
             switch.setChecked(key in chosen)

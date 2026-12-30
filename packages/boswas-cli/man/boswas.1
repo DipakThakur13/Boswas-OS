@@ -69,7 +69,8 @@ summary.
 Device policy state.
 .TP
 .B update status
-Update channel and automatic security update state.
+Update channel and automatic security update state; while automatic updates
+are paused (Settings > Boswas Update), the day they resume.
 .TP
 .B version
 Version of the boswas tool.
@@ -153,6 +154,7 @@ other command it writes is yours to read before you run it. Its calls are
 recorded with every agent's, in
 \fI~/.local/state/boswas/agent\-calls.jsonl\fR; the words of a server it
 started are in \fI~/.local/share/boswas/ai/assistant\-server.log\fR.
+\fBboswas\-assistant\fR(1) is the same assistant in a window.
 .TP
 .B desktop start \fR[\fB\-\-size\fR \fIWxH\fR]|\fBrun \-\-\fR \fIPROGRAM\fR...|\fBwindows\fR|\fBtree\fR [\fB\-\-window\fR \fIID\fR]|\fBscreenshot\fR [\fIFILE\fR]
 A private, invisible desktop for an AI agent: a headless

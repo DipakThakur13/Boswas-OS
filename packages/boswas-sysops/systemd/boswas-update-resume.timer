@@ -1,0 +1,16 @@
+[Unit]
+Description=Boswas Update: look once a day whether a pause of automatic updates is over
+Documentation=man:boswas-sysops(8)
+# Just after midnight of the device's own time, so that on the day a pause ends APT's automatic run of that
+# morning already installs; a day missed while the device was off is made up for at its next start
+# (Persistent). Before APT's own timers, which make up for a missed run at that start too.
+Before=apt-daily.timer apt-daily-upgrade.timer
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+AccuracySec=1min
+Unit=boswas-update-resume.service
+
+[Install]
+WantedBy=timers.target

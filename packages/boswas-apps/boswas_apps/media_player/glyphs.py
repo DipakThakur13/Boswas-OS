@@ -185,12 +185,15 @@ def paint(painter: QPainter, rect: QRect | QRectF, name: str, color: str = "text
 
 
 class _GlyphEngine(QIconEngine):
+    """Paints a glyph of this module. An engine written in Python belongs to Qt alone: its icon is made with
+    ``fluent.icons.engine_icon`` and its clone is kept with ``keep_for_qt`` (both say why)."""
+
     def __init__(self, name: str, color: str) -> None:
         super().__init__()
         self._name, self._color = name, color
 
     def clone(self) -> "_GlyphEngine":
-        return _GlyphEngine(self._name, self._color)
+        return fluent.icons.keep_for_qt(_GlyphEngine(self._name, self._color))
 
     def paint(self, painter: QPainter, rect: QRect, mode: QIcon.Mode, state: QIcon.State) -> None:
         paint(painter, rect, self._name, "text-disabled" if mode == QIcon.Mode.Disabled else self._color)
@@ -222,6 +225,6 @@ def icon(name: str, color: str = "text") -> QIcon:
         result = fluent.icon(themed, color=color)
     else:
         MISSING.add(themed or name)
-        result = QIcon(_GlyphEngine(name, color))
+        result = fluent.icons.engine_icon(_GlyphEngine(name, color))
     _icons[key] = result
     return result

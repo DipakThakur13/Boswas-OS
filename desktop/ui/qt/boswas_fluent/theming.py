@@ -12,6 +12,14 @@ window and ``manager().changed`` is emitted.
 current ``Theme``. Widgets that paint themselves ask ``theme()`` each time
 they paint, so they need no code for a scheme change.
 
+A change of the text size (Accessibility > Text size) also reaches what an
+open window took from the theme once, when it was built: a font of the type
+ramp, a height or a width from ``grown`` and ``scaled``. Before ``changed``
+is emitted, every widget that defines ``fluent_text_size_changed()`` is
+called, children before their parents (``polish.follow_text_size``); the
+toolkit's widgets do, and an application's widget that fixed a size around
+text does the same.
+
 The manager also decides whether windows are drawn with Boswas glass
 (``glass.py``): on while the desktop's transparency effects are on, unless a
 high-contrast preset is applied, the token file has no glass, or the
@@ -25,7 +33,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QFileSystemWatcher, QObject, QPointF, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QIcon, QPalette
-from PySide6.QtWidgets import QApplication, QToolTip, QWidget
+from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QToolTip, QWidget
 
 from . import appearance, assets, qss
 from .tokens import SCHEMES, Theme, TokenError, default_tokens
@@ -33,6 +41,8 @@ from .tokens import SCHEMES, Theme, TokenError, default_tokens
 ICON_THEMES = {"dark": "Boswas-Prism", "light": "Boswas-Prism-Light"}
 FALLBACK_ICON_THEMES = {"dark": "breeze-dark", "light": "breeze"}
 _WEIGHTS = (100, 200, 300, 400, 500, 600, 700, 800, 900)
+# Where QStyleSheetStyle keeps the font a widget had when it was polished (see ``set_font``).
+_STYLED_FONT = "_q_styleSheetWidgetFont"
 
 
 def qcolor(name: str, theme: Theme | None = None) -> QColor:
@@ -100,6 +110,7 @@ class ThemeManager(QObject):
         self._watcher: QFileSystemWatcher | None = None
         self._debounce: QTimer | None = None
         self._polisher: QObject | None = None
+        self._text_changed = False        # the type ramp changed and open widgets have not been told yet
 
     # --- state ---
     @property
@@ -195,6 +206,8 @@ class ThemeManager(QObject):
             scheme = str(tokens.get("contrast", {}).get(contrast, {}).get("scheme", scheme))
         if (scheme != self._theme.scheme or tokens is not self._theme.tokens or accent != self._theme.accent
                 or text_scale != self._theme.text_scale or contrast != self._theme.contrast):
+            if text_scale != self._theme.text_scale or tokens is not self._theme.tokens:
+                self._text_changed = True
             self._theme = Theme(scheme, tokens, accent=accent, text_scale=text_scale, contrast=contrast)
         elif (scrollbars == self._scrollbars and self._wants_glass() == self._glass
               and self._appearance.wallpaper == self._wallpaper
@@ -245,6 +258,12 @@ class ThemeManager(QObject):
         QIcon.setFallbackThemeName(FALLBACK_ICON_THEMES[theme.scheme])
         from . import icons
         icons.clear_cache()
+        if self._text_changed:
+            # The application's font and the style sheet follow the text size by themselves. What a widget
+            # took from the theme once (a font of the ramp, a height from grown()) it is asked to take again.
+            self._text_changed = False
+            from .polish import follow_text_size
+            follow_text_size(app)
         for widget in app.allWidgets():
             # QWidget.update explicitly: on item views PySide6 6.8 resolves
             # widget.update() to QAbstractItemView.update(QModelIndex).
@@ -346,12 +365,35 @@ def font(style: str = "body") -> QFont:
     return build_font(current_theme(), style)
 
 
+def set_font(widget: QWidget, font: QFont) -> None:
+    """Give ``widget`` a font that it keeps: ``widget.setFont(font)``, also for a widget that was shown before.
+
+    Under the application's style sheet Qt notes the font a widget has when it is first shown, and puts
+    that font back whenever the application is styled again (the scheme, the accent, the text size
+    changed). A font set later with ``QWidget.setFont`` alone is therefore gone at the next such change;
+    here Qt's note is rewritten too. Before a widget is shown, ``setFont`` is enough.
+
+    A text box, a list or a scroll area that was shown does not pass its font on to its viewport any more
+    (the box draws with its own font, so it looks right; what measures with the viewport's does not): the
+    viewport gets it here.
+    """
+    widget.setFont(font)
+    if widget.property(_STYLED_FONT) is not None:
+        widget.setProperty(_STYLED_FONT, font)
+    if isinstance(widget, QAbstractScrollArea):
+        widget.viewport().setFont(font)
+
+
 def grown(pixels: int, style: str = "body") -> int:
     """``pixels``, plus what a line of ``style`` text is higher than at the normal text size.
 
     For the height of a row or a control that is fixed and holds a line of text: with Accessibility > Text
     size at 100 % it is ``pixels``; at 200 %, where a line of body text is 17 px higher, 17 px more. The
     text is not cut at the top and bottom, and the room around it stays what the design gave it.
+
+    The value is for the text size of now. A widget that keeps it (``setFixedHeight(grown(40))``) sets it
+    again in ``fluent_text_size_changed()``, which the manager calls when the text size changes while the
+    widget is open; so does one that keeps a width from ``scaled``.
     """
     theme = current_theme()
     if theme.text_scale == 100:

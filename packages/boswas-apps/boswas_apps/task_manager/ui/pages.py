@@ -498,14 +498,14 @@ class UsersPage(ProcessTablePage):
     def __init__(self, window) -> None:
         number = dict(right=True, descending_first=True)
         columns = [
-            Column("name", "User", _user_text(lambda s: s.title, lambda p: p.name), width=280,
+            Column("name", "User", _user_text(lambda s: s.title, lambda p: p.name), width=280, least=180,
                    icon=lambda row: fluent.icon("avatar-default-symbolic") if isinstance(row.data, SessionRow)
                    else fluent.icon("application-x-executable")),
             Column("id", "ID", _user_text(lambda s: s.session.id or "—", lambda p: str(p.pid)),
                    lambda row: row.data.pid if isinstance(row.data, Proc) else row.data.session.id, right=True,
                    width=64),
             Column("status", "Status", _user_text(lambda s: s.session.state_title,
-                                                  lambda p: grouping.status_text(p.state)), width=120),
+                                                  lambda p: grouping.status_text(p.state)), width=140),
             Column("place", "Seat / terminal", _user_text(lambda s: s.session.place, lambda p: procfs.tty_name(p.tty)),
                    width=140),
             Column("since", "Since", _user_text(lambda s: fmt.moment(s.session.since, self._now),

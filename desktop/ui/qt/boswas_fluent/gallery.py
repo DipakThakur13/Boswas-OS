@@ -6,7 +6,10 @@
                                                       (no display needed) and exit
 
 It is also the longest example of how to use the toolkit: each page is a
-plain function that builds widgets.
+plain function that builds widgets. What a page measures once, when it is
+built (the room of a swatch's name, the columns of a table, the size of the
+calendar), it measures again in ``fluent_text_size_changed()``, so the
+gallery follows Accessibility > Text size while it is open.
 """
 
 from __future__ import annotations
@@ -108,18 +111,15 @@ def show_state(widget: QWidget, *, hover: bool = False, down: bool = False) -> Q
 # --- pages ---------------------------------------------------------------------------------------------------
 
 def typography_page() -> QWidget:
-    theme = fluent.theme()
     ramp = QWidget()
     grid = QGridLayout(ramp)
     grid.setContentsMargins(0, 0, 0, 0)
     grid.setHorizontalSpacing(24)
     for index, name in enumerate(("title-large", "title", "subtitle", "body-large", "body-strong", "body",
                                   "caption")):
-        style = theme.type(name)
         grid.addWidget(fluent.Label(name, "caption", tone="secondary"), index, 0)
         grid.addWidget(fluent.Label("The quick brown fox", name), index, 1)
-        grid.addWidget(fluent.Label(f"{style.size}/{style.line_height} px, weight {style.weight}", "caption",
-                                    tone="muted"), index, 2)
+        grid.addWidget(RampNote(name), index, 2)
     grid.setColumnStretch(3, 1)
     tones = row(*[fluent.Label(tone, "body", tone=tone) for tone in ("secondary", "muted", "accent", "success",
                                                                     "warning", "danger", "info")],
@@ -154,16 +154,37 @@ def typography_page() -> QWidget:
                 section("Glyphs the toolkit draws itself", glyphs))
 
 
+class RampNote(fluent.Label):
+    """What a step of the type ramp measures now: "14/20 px, weight 400"."""
+
+    def __init__(self, step: str) -> None:
+        super().__init__("", "caption", tone="muted")
+        self._step = step
+        self._say()
+
+    def _say(self) -> None:
+        style = fluent.theme().type(self._step)
+        self.setText(f"{style.size}/{style.line_height} px, weight {style.weight}")
+
+    def fluent_text_size_changed(self) -> None:
+        super().fluent_text_size_changed()
+        self._say()
+
+
 class Swatch(QWidget):
     """A colour sample with its token name."""
 
     def __init__(self, name: str) -> None:
         super().__init__()
         self._name = name
-        self._label = fluent.grown(18, "caption")           # the room of the name: a line of caption text
-        self.setFixedSize(108, 46 + self._label)
+        self.fluent_text_size_changed()
         self.setToolTip(name)
         self.setAccessibleName(name)
+
+    def fluent_text_size_changed(self) -> None:
+        """A height taken from the text size is taken again when the text size changes (and here, at first)."""
+        self._label = fluent.grown(18, "caption")           # the room of the name: a line of caption text
+        self.setFixedSize(108, 46 + self._label)
 
     def paintEvent(self, _event) -> None:
         from PySide6.QtGui import QPainter
@@ -173,6 +194,27 @@ class Swatch(QWidget):
                                   self._name, "stroke-surface")
         fluent.paint.elided(painter, self.rect().adjusted(0, 46, 0, 0), self._name, fluent.font("caption"),
                             "text-secondary")
+
+
+class FittedTable(QTableWidget):
+    """A table whose columns are as wide as their headings and cells need, also after the text size changed."""
+
+    def fit(self) -> None:
+        self.resizeColumnsToContents()               # the headers are whole at any text size
+        self.setColumnWidth(0, 220)
+
+    def fluent_text_size_changed(self) -> None:
+        self.fit()
+
+
+class Calendar(QCalendarWidget):
+    """A month of a fixed size: the size its text needs, also after the text size changed."""
+
+    def fit(self) -> None:
+        self.setFixedSize(self.sizeHint().expandedTo(QSize(320, 260)))     # larger text needs a larger month
+
+    def fluent_text_size_changed(self) -> None:
+        self.fit()
 
 
 def buttons_page(states: bool) -> QWidget:
@@ -424,7 +466,7 @@ def lists_page() -> QWidget:
     tree.setCurrentItem(tree.topLevelItem(0).child(0))
     tree.setColumnWidth(0, 220)
     tree.setFixedHeight(232)
-    table = QTableWidget(4, 4)
+    table = FittedTable(4, 4)
     table.setHorizontalHeaderLabels(["Process", "CPU", "Memory", "Status"])
     for r, values in enumerate((("boswas-shell", "1.2 %", "148 MB", "Running"),
                                 ("boswas-compositor", "2.8 %", "212 MB", "Running"),
@@ -437,8 +479,7 @@ def lists_page() -> QWidget:
     table.horizontalHeader().setStretchLastSection(True)
     table.setSortingEnabled(True)
     table.selectRow(1)
-    table.resizeColumnsToContents()                  # the headers are whole at any text size
-    table.setColumnWidth(0, 220)
+    table.fit()
     table.setFixedHeight(196)
     rows = QWidget()
     stack = QVBoxLayout(rows)
@@ -629,10 +670,10 @@ def containers_page() -> QWidget:
     splitter.addWidget(left)
     splitter.addWidget(right)
     splitter.setFixedHeight(120)
-    calendar = QCalendarWidget()
+    calendar = Calendar()
     calendar.setSelectedDate(QDate(2026, 11, 15))
     calendar.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
-    calendar.setFixedSize(calendar.sizeHint().expandedTo(QSize(320, 260)))     # larger text needs a larger month
+    calendar.fit()
     empty = fluent.EmptyState("No results", "Nothing matches your search. Try another word.",
                               fluent.icon("system-search", symbolic=True), "Clear search")
     empty.setMinimumHeight(240)                      # more when larger text wraps onto more lines

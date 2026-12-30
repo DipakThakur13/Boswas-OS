@@ -33,6 +33,23 @@ upower
 power-profiles-daemon
 accountsservice
 
+# The input method: typing languages a keyboard layout alone cannot type
+# (Hindi and the other Indian languages by sound or by their own layouts,
+# and many more). fcitx5 is the program the compositor starts when a person
+# turned it on in Settings > Bluetooth & devices > Keyboard, and stops when
+# they turned it off; fcitx5-m17n gives it m17n's tables (small text
+# tables, no dictionaries). Programs reach it through the compositor's
+# text-input protocol, so none of fcitx5's toolkit modules (fcitx5-frontend-*)
+# is installed, and Settings sets it up, so its own configuration program
+# and Debian's input method chooser are not either: all three are
+# recommended by fcitx5 and pinned out in
+# config/archives/boswas-exclude.pref.chroot. The engines for Chinese,
+# Japanese and Korean (fcitx5-chinese-addons, fcitx5-mozc, fcitx5-hangul)
+# and the fonts for them (fonts-noto-cjk) are not on the image for their
+# size; Settings lists them once they are installed.
+fcitx5
+fcitx5-m17n
+
 # Qt on Wayland, and fallback icons for programs that ask for names the
 # Boswas Prism pack does not draw. The pointer cursors are Boswas's own
 # theme, Boswas-Cursors, in boswas-branding. No KDE library or widget style

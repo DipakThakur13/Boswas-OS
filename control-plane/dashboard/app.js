@@ -71,6 +71,9 @@
     "RECOVERY_KEY_ROTATED"];
   // PCRs a disk's TPM protector may be sealed to besides PCR 7 (Secure Boot), which is always included.
   const TPM_EXTRA_PCRS = [4, 9, 14];
+  // The longest pause of automatic updates a person may choose in Settings (boswas-sysops): a policy shortens it.
+  const MAX_UPDATE_PAUSE_DAYS = 35;
+  const UPDATE_PAUSE_CHOICES = [28, 21, 14, 7, 0];
   const RECOVERY_REASON_MIN = 10;
   const COMPAT_STATUSES = ["unknown", "untested", "experimental", "tested", "approved"];
   const POLICY_DEVICES = ["display", "audio", "gpu"];
@@ -403,10 +406,12 @@
     if (UPDATE_CHANNELS.includes(v.updateChannel)) body.updates.channel = v.updateChannel;
     const edr = String(v.requiredEdr || "").trim();
     const pcrs = (v.tpmPcrs || []).map(Number).filter((n) => TPM_EXTRA_PCRS.includes(n));
-    if (edr || v.requireSecureBoot || pcrs.length) {
+    const pauseDays = String(v.maxUpdatePauseDays === undefined ? "" : v.maxUpdatePauseDays).trim();
+    if (edr || v.requireSecureBoot || pcrs.length || pauseDays !== "") {
       body.security = { required_edr: edr || null };
       if (v.requireSecureBoot) body.security.require_secure_boot = true;
       if (pcrs.length) body.security.tpm_pcrs = [7].concat(pcrs).sort((a, b) => a - b);
+      if (pauseDays !== "") body.security.max_update_pause_days = toInt(pauseDays);
     }
     // AI agents (ADR-0089): sent only when the policy limits them; "" leaves each device's own setting.
     if (AI_AGENT_ACCESS.includes(v.aiAgents)) {
@@ -435,6 +440,9 @@
     }
     if (body.security && body.security.required_edr !== null && !EDR_RE.test(body.security.required_edr)) {
       problems.push("Required EDR agent: mdatp, wazuh-agent, falcon-sensor or a systemd service name.");
+    }
+    if (body.security && body.security.max_update_pause_days !== undefined) {
+      rangeCheck(body.security.max_update_pause_days, 0, MAX_UPDATE_PAUSE_DAYS, "Pausing updates (days)", problems);
     }
     return problems;
   }
@@ -2183,6 +2191,13 @@
     ]);
   }
 
+  /** What a policy's security.max_update_pause_days means, in words. */
+  function pauseText(days) {
+    if (days === undefined || days === null) return `Device default (up to ${MAX_UPDATE_PAUSE_DAYS} days)`;
+    if (days === 0) return "Not allowed";
+    return `Up to ${days} day${days === 1 ? "" : "s"}`;
+  }
+
   function agentFacts(a, u, s, ai) {
     const agent = a || {};
     const updates = u || {};
@@ -2203,6 +2218,7 @@
       ["Secure Boot", security.require_secure_boot ? "Required (devices with it off are non-compliant)"
         : "Reported only"],
       ["TPM protector sealed to", `PCR ${(security.tpm_pcrs || [7]).join(", ")}`],
+      ["Pausing updates in Settings", pauseText(security.max_update_pause_days)],
       ["AI agents", aiText],
     ]);
   }
@@ -2336,6 +2352,12 @@
       TPM_EXTRA_PCRS.map((n) => ({ value: String(n), label: { 4: "PCR 4 (boot loader)", 9: "PCR 9 (kernel and initramfs)", 14: "PCR 14 (shim's MOK list)" }[n] })),
       ((doc.security || {}).tpm_pcrs || []).filter((n) => n !== 7).map(String),
       "PCR 7 (Secure Boot state and keys) is always included. With 4 or 9, every boot loader or kernel update asks for the recovery key once, until the device seals the protector again.");
+    const pauseNow = (doc.security || {}).max_update_pause_days;
+    const pauseValues = UPDATE_PAUSE_CHOICES.includes(pauseNow) || pauseNow === undefined || pauseNow === null
+      ? UPDATE_PAUSE_CHOICES : UPDATE_PAUSE_CHOICES.concat([pauseNow]).sort((a, b) => b - a);
+    const maxUpdatePauseDays = selectEl([{ value: "", label: pauseText(undefined) }]
+      .concat(pauseValues.map((n) => ({ value: String(n), label: pauseText(n) }))),
+      pauseNow === undefined || pauseNow === null ? "" : String(pauseNow));
     const aiAgents = selectEl([
       { value: "", label: "Device default (agents.conf)" },
       { value: "allow", label: "Allow (up to admin, each change with the administrator's password)" },
@@ -2376,7 +2398,8 @@
       h("div", { class: "form-grid" },
         field("Direct Wine", directWine, "Deny keeps every Windows program in boswas-winapp's sandbox; allow is an administrators' opt-out."),
         field("Update channel", updateChannel, "The Boswas repository suite the device follows; the address and key stay the device's own."),
-        field("Required EDR agent", requiredEdr, "mdatp, wazuh-agent, falcon-sensor or a systemd service name; empty: none. Devices without it running are non-compliant.")),
+        field("Required EDR agent", requiredEdr, "mdatp, wazuh-agent, falcon-sensor or a systemd service name; empty: none. Devices without it running are non-compliant."),
+        field("Pausing updates in Settings", maxUpdatePauseDays, "The longest an administrator of a device may pause its automatic updates (Settings > Boswas Update). A pause holds security updates back; a pause that is longer than the policy allows ends when the policy arrives. A device agent from before this setting refuses a policy that uses it and keeps the one it has.")),
       h("h3", null, "Device encryption and Secure Boot"),
       requireSecureBoot.node,
       tpmPcrs.node,
@@ -2409,6 +2432,7 @@
         requiredEdr: requiredEdr.value,
         requireSecureBoot: requireSecureBoot.input.checked,
         tpmPcrs: tpmPcrs.values(),
+        maxUpdatePauseDays: maxUpdatePauseDays.value,
         aiAgents: aiAgents.value,
         aiRootCommands: aiRootCommands.value,
       });

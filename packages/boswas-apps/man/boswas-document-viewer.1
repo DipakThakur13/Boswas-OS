@@ -1,6 +1,6 @@
-.TH BOSWAS-DOCUMENT-VIEWER 1 "November 2026" "boswas-apps 3.0~alpha1" "Boswas OS"
+.TH BOSWAS-DOCUMENT-VIEWER 1 "December 2026" "boswas-apps 3.0~alpha1" "Boswas OS"
 .SH NAME
-boswas-document-viewer \- read, search and print PDF documents
+boswas-document-viewer \- read, search, highlight and print PDF documents
 .SH SYNOPSIS
 .B boswas-document-viewer
 .RB [ \-\-new\-window ]
@@ -21,8 +21,9 @@ opens a window of its own in the running instance (the desktop entry's
 \(lqNew Window\(rq action, and the taskbar's \(lqNew window\(rq). The windows
 share the list of recent documents.
 .PP
-The program runs as the desktop user and refuses to start as root. It only
-reads documents; it cannot change them, and it has no annotation tools.
+The program runs as the desktop user and refuses to start as root. It reads
+documents, and writes highlights and notes into them when it is told to
+save; it changes nothing else in a file and never writes by itself.
 .SS Reading
 Pages are shown in one continuous column, one page at a time, or two pages
 side by side (optionally with the first page alone, as in a book). Zoom
@@ -39,7 +40,8 @@ Above a size limit a page is rendered in parts: the part on screen at full
 resolution over a coarser image of the whole page.
 .PP
 The sidebar shows page thumbnails, the outline (table of contents) of the
-document, and the results of the last search.
+document, the results of the last search, and the highlights and notes of
+the document.
 .SS Searching
 Search is incremental and runs on a thread of its own. It can match upper
 and lower case exactly and whole words only. A query matches across line
@@ -58,11 +60,89 @@ Links inside the document jump to their target; Back and Forward return.
 A link to the web is never opened by the click alone: its address is shown
 with an "Open link" button, and only that button hands it to the browser.
 Only http, https and mailto addresses are opened.
+.SS Highlights and notes
+Highlight (Ctrl+Alt+H) marks the selected text with one of four markers
+(yellow, green, blue, pink; the arrow beside the button and the More menu
+name them). Without a selection it marks the search match that is the
+current one, which is how text is chosen from the keyboard; there is no
+selecting of text with the arrow keys. Add note (Ctrl+Alt+M) writes a note
+for the selected text, which is highlighted with it, or for the highlight
+that is selected; with neither, the note stands on its own, where the
+context menu was opened or near the top left of what is in view. A click on
+a highlight or note selects it, a double click on a note's icon opens it;
+Open note (F2) shows a note and lets it be changed, Delete removes the
+selected highlight or note, Ctrl+Z and Ctrl+Y undo and redo these changes
+for as long as the document is open.
+.PP
+The Notes tab of the sidebar lists every highlight and note of the
+document, also those other programs wrote, each with its page, what it is
+and its colour as a word, the highlighted text, the note, and its author
+and date if the file gives them. Enter goes to one. A highlight or note can
+be changed and removed whoever made it, unless the file locks it;
+annotations of other kinds (underline, strike\-through, text box, drawing,
+stamp, replies) are drawn and listed, and cannot be changed here.
+.PP
+The pages are drawn by Qt PDF with their annotations, also the ones that
+are not saved yet: after every change the document is shown from memory,
+from the bytes of the file as it was opened followed by the change, so what
+is on the screen is what a save writes. Qt PDF does not draw the fields of
+a form: what was filled into one is not shown.
+.PP
+Nothing is written until a save. A document with highlights or notes that
+are not saved has a dot on its tab and a star before its name in the title.
+Save (Ctrl+S) writes into the file itself; the first time for a document it
+asks, naming what will be written and where. Save a copy (Ctrl+Shift+S)
+writes the document as it is shown into another file and leaves the
+original as it is. Closing a tab, or the window, with highlights or notes
+that are not saved asks (Save, Don't save, Cancel), once for the window
+however many tabs it concerns.
+.PP
+A save writes an incremental update: the file as it was, byte for byte, and
+after it the annotations and the annotation lists of the pages that changed.
+Page content, forms, the outline, metadata and other programs' annotations
+are not rewritten. Highlights are standard
+.B /Highlight
+annotations with quad points and notes standard
+.B /Text
+annotations, each with its text, a date, a name and an appearance stream,
+so that other PDF readers show them. The person's name is written only when
+\(lqPut my name on new highlights and notes\(rq is turned on (More,
+Highlights and notes); it is off at first. The bytes go to a temporary file
+in the folder of the target, are flushed to the disk, read again and
+compared (the number of pages, and every highlight and note), and only then
+renamed over the target, which keeps its mode. A symbolic link is not
+written through. When any of this fails the file is as it was, and the
+window says why.
+.PP
+Not written into: a file that another program changed since it was opened
+(the window asks: overwrite, save a copy, or cancel); a signed document
+(a copy is offered, because a change to the file would break or qualify the
+signature); an encrypted document whose permissions do not allow annotating,
+unless it was opened with its owner password; a document encrypted with AES
+where neither python3\-cryptography nor python3\-pycryptodome is installed;
+a file larger than 128 MB; and a file whose structure cannot be read
+reliably (a damaged index, more than 5,000 annotations, a page laid out in
+a way Qt PDF and the writer do not agree on). Such documents are read as
+before, and the commands say why they are disabled.
+.PP
+Highlights and notes are read and written with pypdf (the package
+python3\-pypdf). Without it the viewer reads documents as before, and the
+commands are disabled and say what to install. A file is read for its
+annotations on a thread of its own, for at most 20 seconds and 1 GB of
+memory, and compressed parts of its structure are unpacked to at most
+64 MB; every text taken from a file is shown as plain text, cut to 4,000
+characters, without control characters.
+.PP
+An annotation that was saved and removed later is no longer shown, and
+remains in the earlier bytes of the file, as with every incremental update,
+until another program rewrites the file.
 .SS Protected, damaged and changed files
 A document with a password shows a password page in its tab until the right
 password is given. A file that is not a PDF document or is damaged shows an
 error page. When an open file changes on disk, the application offers to
-reload it and keeps the place in the document.
+reload it and keeps the place in the document; with highlights or notes
+that are not saved it says that reloading loses them, and asks again before
+it does.
 .SS Printing and presenting
 Printing uses the system print dialog (printer, page range, copies, duplex
 as the printer offers). Each page is rendered at the resolution of the
@@ -75,35 +155,114 @@ Presentation mode shows one page at a time on a black screen. Right, Down,
 Space, Page Down, Enter or a click go on; Left, Up, Backspace, Page Up or a
 right click go back; Home and End jump; Escape ends it.
 .SS Keyboard
-.TS
-tab(|);
-l l.
-Ctrl+O|Open
-Ctrl+S|Save a copy
-Ctrl+P|Print
-Ctrl+W|Close the tab
-Ctrl+Tab, Ctrl+Shift+Tab|Next, previous tab
-Arrow keys|Scroll
-Page Down, Space|One screen down
-Page Up, Shift+Space, Backspace|One screen up
-Home, End|First, last page
-Ctrl+G|Go to page
-Alt+Left, Alt+Right|Back, forward
-Ctrl++, Ctrl+\-, Ctrl+wheel, pinch|Zoom
-Ctrl+0|Fit page
-Ctrl+1|Actual size
-Ctrl+2|Fit width
-Ctrl+[, Ctrl+]|Rotate left, right
-Ctrl+F|Find
-F3, Shift+F3|Next, previous match
-Ctrl+C|Copy the selection
-Ctrl+A|Select all text of the page
-F4|Sidebar
-F11|Full screen
-F5|Presentation
-Alt+Enter|Document properties
-Esc|Leave full screen, close the find bar, drop the selection
-.TE
+.PD 0
+.TP 34n
+Ctrl+O
+Open
+.TP
+Ctrl+S
+Save highlights and notes into the file
+.TP
+Ctrl+Shift+S
+Save a copy
+.TP
+Ctrl+P
+Print
+.TP
+Ctrl+W
+Close the tab
+.TP
+Ctrl+Tab, Ctrl+Shift+Tab
+Next, previous tab
+.TP
+Arrow keys
+Scroll
+.TP
+Page Down, Space
+One screen down
+.TP
+Page Up, Shift+Space, Backspace
+One screen up
+.TP
+Home, End
+First, last page
+.TP
+Ctrl+G
+Go to page
+.TP
+Alt+Left, Alt+Right
+Back, forward
+.TP
+Ctrl++, Ctrl+\-, Ctrl+wheel, pinch
+Zoom
+.TP
+Ctrl+0
+Fit page
+.TP
+Ctrl+1
+Actual size
+.TP
+Ctrl+2
+Fit width
+.TP
+Ctrl+[, Ctrl+]
+Rotate left, right
+.TP
+Ctrl+F
+Find
+.TP
+F3, Shift+F3
+Next, previous match
+.TP
+Ctrl+C
+Copy the selection
+.TP
+Ctrl+A
+Select all text of the page
+.TP
+Ctrl+Alt+H
+Highlight the selection or the current match
+.TP
+Ctrl+Alt+M
+Add a note
+.TP
+F2
+Open the note of the selected highlight or note
+.TP
+Delete
+Remove the selected highlight or note
+.TP
+Ctrl+Z, Ctrl+Y
+Undo, redo a change to highlights and notes
+.TP
+F4
+Sidebar
+.TP
+F11
+Full screen
+.TP
+F5
+Presentation
+.TP
+Alt+Enter
+Document properties
+.TP
+Esc
+Leave full screen, close the find bar, drop the selection
+.PD
+.PP
+In the Notes list:
+.PD 0
+.TP 34n
+Up, Down
+Move through the highlights and notes
+.TP
+Enter
+Go to the one that is selected
+.TP
+F2, Delete
+Open its note, remove it
+.PD
 .PP
 Office documents (Word, Excel and PowerPoint files, OpenDocument and RTF
 files, by their extension unless the content is a PDF) are not shown here:
@@ -127,7 +286,8 @@ Show the version and exit.
 .TP
 .I $XDG_STATE_HOME/com.boswas.DocumentViewer/documents.json
 Recent documents (at most 24) and the last page, zoom and page arrangement
-of each document (at most 200).
+of each document (at most 200); the marker colour that was chosen last, and
+whether the person's name is put on new highlights and notes.
 .TP
 .I $XDG_STATE_HOME/com.boswas.DocumentViewer/window.ini
 Size of the window.

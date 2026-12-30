@@ -2313,9 +2313,10 @@ single set of rules.
   - Photos: XMP and IPTC data are lost when a picture is saved (the
     window says so); an edited picture above 48 megapixels is saved
     reduced; AVIF, HEIF and JPEG XL need `kimageformat6-plugins`.
-  - Document Viewer: PDF only; no annotations (Qt PDF cannot write); no
-    selection across pages. *(Since ADR-0067 it hands Word, Excel,
-    PowerPoint and OpenDocument files to `libreoffice --view`.)*
+  - Document Viewer: PDF only; no selection across pages. *(Since
+    ADR-0067 it hands Word, Excel, PowerPoint and OpenDocument files to
+    `libreoffice --view`. "No annotations (Qt PDF cannot write)" was on
+    this list until ADR-0103.)*
   - Archive Manager: no encrypted archives are created, nothing is
     renamed inside an archive; 7z and RAR need the `7zip` package.
   - Media Player: no tags for Matroska, AVI, WMA and AIFF files; the mini
@@ -11078,3 +11079,430 @@ the guide's links and Start's Uninstall on the installed paths; a
 notification with a button across a real restart of the shell; the
 pictures taken again on a graphics chip. And when a Boswas application is
 added or a page of Settings renamed: the guide's tests say what to write.
+
+## ADR-0103 The open items of the maturity round: layouts without known findings, text size that reaches open windows, a proxy, a pause for updates, recent files, a taskbar at the top, a window for Boswas AI, notes in PDF files, an input method and an on-screen keyboard
+
+**Status:** accepted (round 10, after ADR-0102).
+
+**Problem.** ADR-0102 ended with a list of what was still wrong and what
+had not been started, and the report of that round
+(`docs/reports/2026-12-29-gui-maturity.md`) carried it as "Still open":
+
+- Known findings stood in the layout tests of seven suites, each with a
+  reason, and Document Viewer had no layout test because its suite could
+  not run in the development container.
+- A change of the text size reached open windows only in part, and
+  restyling from 150 % back to 100 % could end a program with a crash at
+  exit whose cause was not known.
+- Seven things were not there at all: a taskbar at another edge, recent
+  files in Start, an input method and an on-screen keyboard, a way to set
+  a proxy, a way to pause updates, notes in PDF files, and a window for
+  Boswas AI.
+
+None of these needs a device to build. All of them need one to be called
+finished; what this round could and could not show is said at the end.
+
+**Decision.**
+
+- **Layouts: no known finding is left.** The lists of known findings in
+  Task Manager, Calendar, Calculator, Clock, Media Player, Photos and the
+  Compatibility Manager are empty, and a list that is not empty fails as
+  before. The fixes are of four kinds: a row, a bar or a key whose height
+  was a number of pixels takes it from the text (`grown`, `scaled`, or
+  what its layout needs); two things side by side go under each other
+  where the page is too narrow for both (Clock's focus cards, Task
+  Manager's figures and facts, the editor's tools in Photos, History
+  beside Calculator's keypad); a window's least size is what its layout
+  needs at the text size in use; and where the text is the person's data
+  and cannot fit (an event in a narrow day, a command line in a column),
+  it is shortened on purpose and whole in a tool tip. Each application
+  was rendered at 100 % before and after these fixes, in every state its
+  layout test shows, and the pictures were compared pixel by pixel: they
+  were the same.
+- **Document Viewer has its layout test.** Its suite could not run in
+  the development container for want of Qt's PDF module (the builder
+  image has it as a package); the module was unpacked beside PySide6
+  there for this round, and the suite ran. The test found the toolbar and
+  the thumbnails cut at 150 and 200 %; both follow the text now.
+- **Every tool tip is plain text.** Qt lays a tool tip out as markup
+  when it looks like markup, and most tool tips hold text from outside
+  the program: a file's name in Files, a process's command line, the
+  title a program gave its terminal tab, a track, an event, a note in a
+  PDF. Such a text could make itself a heading, or name a picture for Qt
+  to load from the disk. The toolkit gives the tip's label the plain text
+  format when Qt polishes it, which is before Qt gives it its text
+  (`polish.py`), so the rule holds for every tool tip of every
+  application on the toolkit, however it was set. The first fix escaped
+  the text in the three applications where a layout fix had added tool
+  tips; reading the other call sites showed the same in Files, Photos,
+  Media Player, Terminal, Archive Manager and Settings, and one place is
+  better than a rule to remember in each.
+- **The crash at exit had a cause: an icon engine deleted while Qt still
+  used it.** `QIcon(engine)` with an engine written in Python makes the
+  engine a child of that one `QIcon` object in PySide6 6.8, while Qt
+  shares the engine among all copies of the icon. When Python's collector
+  freed the first object, the copies in buttons and models pointed at
+  freed memory; a restyle made many such copies, which is why a text-size
+  change brought it out. `fluent.icons.engine_icon(engine)` is now the one
+  way an engine becomes an icon: it hands the engine to Qt for good
+  (`keep_for_qt`). The applications that built engines themselves (Media
+  Player, Files, Camera, Photos) use it, and the workaround in the tests
+  (collecting garbage before a test ends) is gone.
+- **A change of the text size reaches open windows.** After the font and
+  the style sheet are set, the theme manager calls
+  `fluent_text_size_changed()` on every widget whose class defines it,
+  children before parents; there are no connections to forget. The
+  toolkit's own widgets define it where they keep a size worked out from
+  the text. Under a style sheet Qt keeps the font a widget had when it
+  was first polished and puts it back at every restyle, so
+  `fluent.set_font(widget, font)` rewrites that too.
+  - Every application, the Compatibility Manager and every page of
+    Settings follow now, and a test holds them to it
+    (`layoutcheck.FollowTests`): it builds a window, changes the text
+    size under it (100 to 150, 100 to 200, 200 to 100, and a sequence of
+    three) and compares it, widget by widget, with a window built at the
+    new size: place, size, font, rows, columns, scroll ranges, the text
+    widgets paint themselves, and what the layout check finds.
+  - The comparison runs before anything styles the application a second
+    time. A second styling repaired some of what the first had left
+    wrong, and until the order was changed the check passed over real
+    defects in Calculator, Files, Terminal, Archive Manager and Settings.
+  - Widgets that are not shown (the pages of a stack that are not open)
+    are laid out when all have been told; Qt does that only for what is
+    shown, so a page asked for the room of the old text size until it
+    was opened.
+  - Three things differ at a fixed text size, each because a new window
+    and a window restyled once had differed: Files' New, Sort and View
+    buttons are 4 px narrower in a new window, the message box of Boswas
+    AI no longer grows 12 px at the first change of scheme, and a choice
+    box of Settings that a page fills after it is shown no longer widens
+    at the first change of scheme.
+- **A proxy of the person's own** (Settings > Network & internet >
+  Proxy): off, by hand (HTTP; HTTPS the same or its own; SOCKS 5; the
+  hosts reached directly) or an automatic configuration by its address.
+  No administrator is asked: it is the person's setting, one file of
+  theirs, `~/.config/environment.d/90-boswas-proxy.conf`, written in one
+  form and read back strictly. The user manager reads it at sign-in;
+  `/etc/profile.d/boswas-proxy.sh` reads it into the session and into
+  login shells, as text, never as a script. The same values go to the
+  desktop's proxy settings (GSettings `org.gnome.system.proxy`) through
+  `gsettings set` and `reset` in fixed forms. An address with a user name
+  or a password is refused, with the reason: both places can be read by
+  every program of the person. What the page promises was decided by the
+  programs' sources: on this desktop Firefox and Thunderbird read those
+  settings and follow at once; Chromium, GLib and libproxy take the
+  environment, so every other program follows at the next sign-in; system
+  services and the package manager never do. The page says all three.
+- **Updates can be paused until a day, at most five weeks away.**
+  `boswas-sysops` has `update-pause YYYY-MM-DD` and `update-resume`, for
+  an administrator. A pause is one APT file of Boswas' own
+  (`/etc/apt/apt.conf.d/99boswas-update-pause`) that turns the automatic
+  installation off and says until when, since when and for whom: what
+  holds the updates back and what says until when are the same file,
+  which everyone can read. The lists are still refreshed and installing
+  by hand is unchanged. It ends by itself (`boswas-update-resume.service`
+  at every start and a daily timer), and the safe side is updates on: a
+  file that is not root's plain file with exactly its four settings, a
+  day that is no date, a pause of more than 35 days or one that begins in
+  the future is removed. A signed policy can shorten the longest pause or
+  forbid pausing (`security.max_update_pause_days`). **An AI agent cannot
+  pause updates** (no action in the agents' polkit policy, refused by the
+  connector, by `agent-sysops` and in plans): it is the one operation
+  whose whole effect is weeks without security updates, and an
+  administrator's password is consent, not judgement (ADR-0100). An agent
+  can ask for `update-resume`. `boswas status` reports a pause as a
+  warning with its day.
+- **Start shows the files opened most recently**, under Recommended, from
+  the list applications already share (`recently-used.xbel` in the
+  person's data folder), which is the list Settings > Privacy & security >
+  Activity history clears. The shell reads it as untrusted input with a
+  small strict reader of its own (bounded in size, entries and depth; no
+  document type; only `file://` addresses of this computer), off the
+  drawing thread, and leaves out private entries, hidden folders, the
+  Trash and files that are gone. A file opens with its default
+  application by the rule the desktop's icons follow, so a launcher is
+  never run by accident. "Remove from list" rewrites the list atomically
+  and leaves every other entry byte for byte.
+  - **The Boswas applications add to that list**
+    (`boswas_fluent.recent`): Files, Text Editor, Document Viewer, Photos,
+    Media Player and Archive Manager. Without this the section would have
+    shown only what GTK programs opened. The writer has no Qt and no XML
+    library: it changes the list only when it is the person's own regular
+    file in GLib's form, keeps every other entry as it is, never adds a
+    hidden file, a file in the Trash or a temporary file, and replaces
+    the file atomically only if nobody changed it meanwhile.
+  - **One switch** (`[start] recent_files`, on as shipped): off, Start
+    does not read the list and the applications add nothing to it.
+- **The taskbar can be at the top** (`[taskbar] position`, Settings >
+  Personalization > Taskbar). The shell keeps the edge in one place
+  (`edge.rs`), and everything that opens from the taskbar asks it where
+  to go: Start, quick settings, the notification centre, widgets, hidden
+  icons, menus, tool tips, previews, the volume display, banners and Run
+  open away from the taskbar and stay on the screen. With the taskbar at
+  the top a window dragged onto it is maximised and the snap layouts open
+  under it. The left and right edges are not offered: an upright taskbar
+  is another layout, not this one turned.
+- **Boswas AI has a window** (`boswas-assistant`, in `boswas-apps`): a
+  face, not a second assistant. The conversation is the engine of
+  `boswas ai chat`, every tool call goes through the connector, and the
+  access is read, never written, by the window. Above every page stand
+  the model (not set up, starting, running, stopped, failed) and what
+  agents may do on this device, with the way to Settings. Each tool call
+  has a receipt in the connector's words, never the model's; a change to
+  the system waits in its receipt for Allow, each time, and then for the
+  password dialog. What the model writes is shown as plain text. The
+  model is asked on 127.0.0.1 only. A conversation lives in memory and
+  ends with the window.
+  - The connector gained a public way to stop a direct call
+    (`Connector.call(..., stop=)`), which the window's Stop uses.
+  - A reply that ends before its end is an error, in the window and in
+    `boswas ai chat`: a stream the server cut off had been taken for the
+    whole answer.
+- **Document Viewer writes highlights and notes into PDF files.** Qt PDF
+  still shows the document and still cannot write. The file is read a
+  second time with pypdf (Debian 13's `python3-pypdf`, recommended by
+  `boswas-apps`) and written as an incremental update: the bytes of the
+  file as they were, then the new and changed annotations. Nothing else
+  in the file is rewritten, so a linearised file, object streams and
+  whatever pypdf does not model stay as they were. Nothing is written
+  before Save, which asks once per document and names what it writes, or
+  Save a copy. The write goes to a temporary file beside the target, is
+  read again and compared, and renamed. A signed file is saved only as a
+  copy; a file whose permissions exclude annotating, that changed on
+  disk, is larger than 128 MB or has a damaged index is not written
+  into, and says so. The file is read on a thread within limits of time,
+  memory and unpacked size, and its strings are shown as plain, bounded
+  text. Without pypdf the viewer reads as before and says what to install.
+- **An input method: fcitx5 with m17n's tables, started by the
+  compositor.** The system's files name the program
+  (`[input_method] command`); the person turns it on
+  (`[input_method] enabled`, off as shipped, Settings > Bluetooth &
+  devices > Keyboard > Input methods), because an input method reads what
+  is typed. A reload starts or stops it in the running session.
+  - The input-method protocol is offered only to the programs the
+    compositor starts itself (the shell and the input method), so a copy
+    started from a terminal or over D-Bus is an ordinary program that is
+    handed no key. The input method gets no control connection.
+  - It is never started on the login screen. While the session is locked
+    it is told that it is off, gets no key, and what it types is dropped.
+  - A text field that says its text is hidden, or that it is for a
+    password or a PIN, is not passed on to it: it learns nothing of the
+    field, and the keys go to the program as they do without an input
+    method.
+  - It holds the keyboard only while a text field of the focused window
+    is turned on for it; a grab kept or taken at another time ends before
+    the next key. None of this depends on the input method's manners.
+  - One that ends is started again, and given up after three quick ends
+    in a row, until the person turns it off and on or signs in again.
+  - Settings shows the switch and the person's list, which is fcitx5's
+    own profile: written atomically while fcitx5 does not run, handed to
+    the running one over the session bus otherwise (`busctl` with
+    `--auto-start=no`, so that the call never starts it). fcitx5's own
+    entries are not in Start, and its "Configure" opens Settings.
+  - fcitx5's toolkit modules, its own configuration program and Debian's
+    input method chooser are pinned out of the image: each is a way
+    around the compositor (`boswas-exclude.pref.chroot`).
+- **An on-screen keyboard, drawn by the shell** along the bottom edge: a
+  layer surface that never has the keyboard focus, with the keys of a
+  real keyboard in its rows, labelled from the session's keymap for Shift
+  and AltGr. Shown from sign-in on by a setting (Settings > Accessibility
+  > Keyboard), and at any time by Super+Ctrl+O, a taskbar button and its
+  own key; a dialog of the shell that asks for text brings it for someone
+  who uses it.
+  - It types through the compositor's virtual keyboard, and the
+    compositor treats a key from the shell as a key of the session's
+    keyboard: shortcuts, the input method and the focused window see what
+    a real key would give them. (As the protocol sends them, such keys go
+    straight to the focused window: no Alt+Tab, no Super, no input
+    method.)
+  - Shift, Ctrl, Alt, AltGr and Super are held for one key by a tap and
+    kept by a second. A held key repeats in the program that receives it.
+  - Maximised windows end above it; a taskbar at the bottom stands on it
+    with everything that opens from it; a floating window is not moved.
+  - Nothing but the pointer or a finger on its surface makes it type:
+    there is no message for it, its keys cannot be pressed over the
+    accessibility bus, and no program is offered a virtual pointer. It
+    keeps nothing and suggests nothing.
+  - It is not on a locked screen: what it held is let go as the lock
+    begins, and what a virtual keyboard sends while locked arrives
+    nowhere. **The lock and login screens have no on-screen keyboard
+    yet.**
+  - The shell had no touch handling at all; the first finger now acts as
+    the pointer on every surface of the shell.
+
+**Alternatives.**
+
+- *Leaving known findings in the tests with reasons.* That was ADR-0102's
+  state. A list of excuses grows; an empty list is a rule.
+- *Collecting garbage before exit in the product*, as the tests did. It
+  hid the crash in the order one machine happened to have.
+- *Signals from the theme manager to every widget* for the text size.
+  Thousands of connections to make and to forget; the pass costs about
+  1 % of a restyle and a widget without the hook costs nothing.
+- *The proxy through GSettings alone* (reaches Firefox and Thunderbird
+  only, here); *`/etc/environment` through sysops* (a person's proxy is
+  not the device's, and would need an administrator); *keeping a proxy's
+  password* (a leak by design).
+- *Pausing by masking APT's timer* (state no date is tied to, which an
+  upgrade of apt can undo); *a state file beside the APT file* (two files
+  that can disagree); *ending the pause when Settings next opens* (a
+  pause that never ends on a device nobody opens Settings on); *letting
+  an agent pause with the administrator's password*.
+- *A list of the shell's own for recent files* (misses everything opened
+  inside applications, and is a second history to clear); *an XML
+  library* in the shell or the toolkit (more code facing a file other
+  programs write).
+- *All four edges for the taskbar*; *each caller computing its own place*
+  (that is how "above the taskbar" came to be written in fifteen places).
+- *A tool loop of the window's own for Boswas AI* (two assistants to keep
+  equal); *rendering the answer as Markdown or in a web view* (a model's
+  output is text from outside); *"Always allow"* (a second permission
+  model beside `boswas agents`); *a history on disk* (the first place the
+  desktop would keep what a person asked).
+- *Rewriting the PDF whole* (gives up the bytes of the original, and an
+  encrypted file would need its owner password); *PyMuPDF* (AGPL, and a
+  second PDF engine); *pikepdf* (qpdf, and no help for appearances);
+  *notes in a file beside the document* (they would not travel with it).
+- *IBus* (its Wayland path goes through GNOME's own protocol or the
+  toolkits' modules, not through the compositor); *fcitx5's toolkit
+  modules* (they work without the compositor, which is the reason not to
+  take them: it could then neither keep a password field from the input
+  method nor stop it at the lock); *always on* (a program that reads
+  every text field's keys is not for someone who never asked for it).
+- *wvkbd or squeekboard* (another program with the virtual keyboard's
+  privilege, its own look and layouts, and keys that go past shortcuts
+  and the input method); *a keyboard as an application window* (it would
+  take the keyboard focus from the window being typed into).
+
+**Reviewed.** Each part was written by a worker of its own, in
+directories of its own, and was read before this commit; every suite was
+run again on the merged tree. Read line by line: what runs as root
+(`updatepause.py`, its two units, and both polkit policies: the agents'
+has no action for `update-pause`); the command builders through which
+Settings runs `gsettings`, `busctl` and the proxy's environment; the
+compositor's key path (the text-input and virtual-keyboard handlers,
+`deliver_key`, and who is offered which protocol); the shell's reader of
+the recent-files list; the PDF writer's limits. What the reading changed:
+
+- Tool tips (above): escaped in three applications at first, then made
+  plain text in the toolkit for all of them.
+- The window of Boswas AI stopped a tool call by reaching into the
+  connector's private state; the connector got `stop=` instead.
+- A cut-off reply was an error in the window only; it is one in the
+  engine now, so `boswas ai chat` has it too.
+- The shell's worker found that no Boswas application wrote the list
+  Start now reads; `boswas_fluent.recent` and its six callers were added.
+- The garbage collection that three tests and the Compatibility
+  Manager's suite still did before ending was removed: the cause is
+  fixed, and the suites pass without it.
+- Records that named things that no longer exist (a test file in the
+  polkit policy's header, "an application event filter" in the toolkit's
+  README) were corrected.
+
+**Tests.** On the merged tree, in the development container (Ubuntu
+24.04, as root; Python 3.13 with PySide6-Essentials 6.8.3 on Qt's
+offscreen platform; Rust 1.97 for the tests):
+
+- Rust, the desktop workspace (`cargo test --locked --workspace` with
+  the text, icon and image features): 902 tests pass, 14 ignored. The
+  compositor 224 unit tests and 49 on the headless back end (12 of them
+  in `tests/input_method.rs`, one with the real fcitx5); the shell 373
+  unit tests and 15 end to end (five for the keyboard, four for the
+  taskbar's edge, one for recent files); `boswas-services` 80 and 100,
+  its bridge 7, `boswas-ui` 54. The workspace type-checks with Rust
+  1.85.1.
+- The toolkit 319 (236 after ADR-0102): the text size under open windows
+  (`test_text_size.py`, `test_follow.py`), the icon engines, the list of
+  recent files, tool tips.
+- Control Center 981 (891); the Compatibility Manager 119 (115).
+- `boswas-apps`, 2,897 in 18 suites: Terminal 349, Task Manager 273,
+  Archive Manager 271, Files 244, Photos 231, Text Editor 220, Document
+  Viewer 179 (it did not run before; 68 of them for highlights and
+  notes), Calculator 171, Media Player 148, Weather 137, Snipping Tool
+  129, Calendar 127, Boswas AI 117 (new), the reminders service 103,
+  Clock 67, Boswas Docs 59, Camera 51, Scanner 21.
+- boswas-sysops 273 (244), boswas-cli 266 (244), the device agent 130
+  (128), the Control Plane 123, the icon pack 52.
+- The static checks: 99. Every changed manual page through groff.
+- Pictures of the headless desktop (`tests/desktop/screens.py`, 28
+  scenes now): the keyboard at both edges, at 3840 by 2160 and at 1024 by
+  720 with 200 % text; the input method typing Hindi; its candidate
+  window at a screen corner; recent files in Start; the taskbar at the
+  top with Start, a window, Task View and a menu; the new pages of
+  Settings; the window of Boswas AI.
+- The boot screen's suite and the package builds were not run: nothing
+  of the boot screen changed, and the container cannot build packages.
+
+**Not tested, and what is still wrong.**
+
+- **Nothing ran on a device, in an image or through a package build.**
+  The container has no debhelper: `debian/rules`, the image's package
+  list and its pins were never built, lintian did not run, and
+  `./test.sh --packages-only` did not run. No real polkit dialog was
+  answered: `update-pause` ran against a stand-in root.
+- **The lock and login screens have no on-screen keyboard.** A device
+  without a keyboard cannot sign in or unlock with what this round
+  built. It needs a second way for the keys (a keysym and text instead
+  of a wire event, and a repeat timer), keys drawn inside the lock
+  surface, and tests with a PAM stand-in; no end-to-end test can unlock
+  with a password today.
+- The on-screen keyboard was driven by injected pointer and touch
+  events, never by a touch screen. It is on the primary monitor only,
+  does not open by itself when a text field is touched, and does not
+  move a floating window out from under it.
+- The input method ran as fcitx5 5.1.7 (Debian 13 has 5.1.12) with Qt 6.8
+  text fields only. That GTK 3 and 4, Firefox, Thunderbird, LibreOffice
+  and Chromium reach it through the compositor is read from their
+  sources. Not reached: X11 programs, the shell's own fields.
+- A field whose program does not say that it holds a password is handed
+  to the input method like any text field: `sudo` in a terminal, a GTK 3
+  entry that is only invisible, Qt's `PasswordEchoOnEdit`. Settings says
+  so beside the switch.
+- fcitx5's D-Bus activation file lets any program of the session start a
+  second fcitx5 behind the switch. The compositor hands it no key, but it
+  runs. Its candidate window stays light in the dark scheme (no portal
+  tells it the scheme here), and m17n's tray icons are hard to see on
+  the dark taskbar.
+- The proxy reaches programs other than Firefox and Thunderbird at the
+  next sign-in; giving the variables to what the shell starts, as it
+  does for the pointer size, would make that "from now on" and is left.
+  The exact `gsettings` commands ran with GLib's keyfile back end, not
+  with dconf.
+- The pause file was read by `apt-config` of APT 2.8, and the units went
+  through `systemd-analyze verify`; Debian 13's APT 3,
+  unattended-upgrades and the timers on a booted system have not seen
+  them. `sysops.log` cannot be read by a desktop administrator, so
+  Settings shows who paused from the pause file and has no history.
+- The reader of the recent-files list was tested with lists written by
+  the toolkit's module, by its own tests and by a fuzz; GTK's own writer
+  was not run against it.
+- Control Center only recommends `boswas-desktop`, without a version: a
+  newer Settings writing `[taskbar] position` or `[input_method] enabled`
+  for an older compositor makes that compositor refuse the person's
+  whole file. The image ships both together.
+- Boswas AI's window ran against a stand-in for the model's server, not
+  a model. A window that is killed leaves the server it started running.
+- What Document Viewer writes was read back by Qt PDF and by poppler
+  only, from files the tests and pypdf made: no file from Acrobat,
+  LibreOffice or a scanner, no linearised file, no genuinely signed
+  file. A highlight uses a blend mode, so a PDF/A-1 file is no longer
+  one afterwards. A note that was saved and then removed stays in the
+  earlier bytes of the file, as with every incremental update; the guide
+  says so. Qt PDF still does not draw the fields of a form.
+- The text-size check does not compare dialogs, menus or anything no
+  state of a test shows; Media Player's table of songs is left out of it
+  with its reason; in Files a column the person resized keeps its width.
+  Restyling Settings with every page built takes six to eight seconds
+  in the container.
+- Tool tips: the Rust shell draws its own text and has no markup; GTK
+  programs are not covered by the toolkit's rule.
+- The layout check is as ADR-0102 left it: Qt's offscreen platform, the
+  container's fonts, English, the states a test shows.
+
+**Revisit when** the image is built with these packages: the pins against
+what fcitx5 recommends, the input method in GTK programs and browsers,
+the pause with APT 3 and its timers, the proxy with dconf, pypdf's
+package. When a device with a touch screen is at hand: the keyboard on
+it, and the lock and login screens first. When a signed PDF from another
+program is at hand. And when the shell starts programs with a changed
+environment: the proxy "from now on".

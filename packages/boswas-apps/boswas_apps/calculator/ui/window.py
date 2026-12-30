@@ -6,8 +6,8 @@ import copy
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtCore import QLocale, QSize, Qt
+from PySide6.QtWidgets import QHBoxLayout, QLayout, QStackedWidget, QVBoxLayout, QWidget
 
 import boswas_fluent as fluent
 
@@ -24,6 +24,7 @@ from .widgets import SUBTLE, KeyButton
 TITLES = {STANDARD: "Standard", SCIENTIFIC: "Scientific", PROGRAMMER: "Programmer", state.DATE: "Date calculation"}
 SHORTCUT_PAGES = (STANDARD, SCIENTIFIC, PROGRAMMER, state.DATE)       # Alt+1 ... Alt+4
 WIDE = 640                    # from this width on History and Memory stand beside the keypad
+MINIMUM = (320, 500)          # the smallest window at the normal text size
 PANEL_WIDTH = 300
 HISTORY_ICON = "document-open-recent-symbolic"
 
@@ -44,7 +45,7 @@ class CalculatorWindow(fluent.FluentWindow):
     def __init__(self, arguments: list[str] | None = None, *, state_directory: str | Path | None = None,
                  today: date | None = None) -> None:
         super().__init__(APP_ID, DISPLAY_NAME, icon="accessories-calculator", size=(360, 600),
-                         minimum_size=(320, 500))
+                         minimum_size=MINIMUM)
         self._state_directory = Path(state_directory) if state_directory else None
         self.state = state.load(self._directory()) if self._directory() is not None else state.defaults()
         for argument in arguments or []:
@@ -71,7 +72,7 @@ class CalculatorWindow(fluent.FluentWindow):
         else:
             self.history_button = KeyButton("History", "history", SUBTLE, "History (Ctrl+H)", central)
             self.history_button.setSizePolicy(self.menu_button.sizePolicy())
-            self.history_button.setFixedHeight(36)
+            self.history_button.set_design_size(None, 36)
         self.history_button.clicked.connect(self.toggle_history)
         header.addWidget(self.history_button)
         outer.addLayout(header)
@@ -116,6 +117,8 @@ class CalculatorWindow(fluent.FluentWindow):
         self.add_shortcut("Ctrl+Shift+D", self.clear_history)
         self.page = ""
         self.set_page(self.state["page"], save=False)
+        self._hold_minimum()
+        fluent.manager().changed.connect(self._hold_minimum)
 
     # --- pages ---
     def _directory(self) -> Path | None:
@@ -168,7 +171,28 @@ class CalculatorWindow(fluent.FluentWindow):
         self.save_state()
 
     def is_wide(self) -> bool:
-        return self.width() >= WIDE
+        return self.width() >= max(WIDE, self.minimumWidth() + PANEL_WIDTH)
+
+    def _hold_minimum(self, *_theme) -> None:
+        """At a larger text size the window is never smaller than its display, rows and keys need (the Programmer
+        page most of all): no key is lower than its text. At the normal size the minimum is the design's."""
+        need = QSize(0, 0)
+        if fluent.theme().text_scale > 100:
+            need = self.minimumSizeHint()
+            if not self.panel.isHidden():          # without History and Memory beside the keypad
+                need.setWidth(need.width() - PANEL_WIDTH)
+        self.setMinimumSize(max(MINIMUM[0], need.width()), max(MINIMUM[1], need.height()))
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the window is open: its least size from what it needs now. Qt lays the
+        widgets out one after another as it gets to them, and until then the window asks for the room of the
+        old size; they are laid out here, the inner ones first."""
+        for widget in reversed(self.findChildren(QWidget)):
+            layout = widget.layout()
+            if isinstance(layout, QLayout):
+                layout.activate()
+        self.layout().activate()
+        self._hold_minimum()
 
     def _sync_layout(self) -> None:
         calculator = self.page in MODES

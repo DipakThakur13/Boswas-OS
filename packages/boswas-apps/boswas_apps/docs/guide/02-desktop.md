@@ -5,7 +5,8 @@ icon: user-desktop
 summary: The background with your icons, the taskbar, the tray and their right-click menus.
 keywords: desktop icons, taskbar, tray, pin, trash, background, right-click, context menu, clock, hidden icons
 ---
-The desktop is the background with your icons, and the taskbar along the bottom edge of every screen.
+The desktop is the background with your icons, and the taskbar along the bottom edge of every screen (or along
+the top edge, if you [move it there](#changing-the-taskbar)).
 
 ## Desktop icons
 
@@ -60,9 +61,15 @@ place; with `Shift` they open another window of it.
 
 ## Changing the taskbar
 
-In [Personalization > Taskbar](settings:taskbar) you can move the group to the left edge, hide the taskbar
-automatically, show a search box, a search button or nothing, turn the widgets and Task View buttons off, show
-seconds in the clock, and show the number of notifications on an application's button.
+In [Personalization > Taskbar](settings:taskbar) you can move the group to the left edge, put the taskbar at
+the top of the screen, hide the taskbar automatically, show a search box, a search button or nothing, turn the
+widgets and Task View buttons off, show seconds in the clock, and show the number of notifications on an
+application's button.
+
+With **Taskbar position** set to Top, the taskbar is along the top edge of every screen. Start, quick settings,
+notifications, menus and window previews then open downwards from it, your desktop icons begin under it, and
+maximised windows use the room below it. Dragging a window up onto the taskbar maximises it, as dragging it to
+the top edge does. The clipboard history and the emoji panel stay at the bottom of the screen.
 
 > Tip: While a program may capture the screen, a red mark sits in front of the tray. A click on it stops the
 > capture.

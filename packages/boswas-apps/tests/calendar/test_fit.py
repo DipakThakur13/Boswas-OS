@@ -1,51 +1,30 @@
 """Calendar's window on the smallest screen and at large text: nothing cut off, nothing out of reach.
 
 Every view (month, week, work week, day, agenda) with a few events, at 1024 by 720 and at the size the window
-starts with, at 100, 150 and 200 % text, dark and light (boswas_fluent.layoutcheck).
+starts with, at 100, 150 and 200 % text, dark and light (boswas_fluent.layoutcheck). And the open window follows
+a change of the text size (layoutcheck.FollowTests): every view is then what it is in a window started at that
+size, and the week stays at the hour the person had scrolled to, with the half hour that was chosen.
 """
+
+import datetime as dt
+
+import re
 
 import test_ui
 
-from boswas_fluent import layoutcheck  # noqa: E402
+from boswas_fluent import layoutcheck, testing  # noqa: E402
+
+from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QHelpEvent  # noqa: E402
+from PySide6.QtWidgets import QApplication, QToolTip  # noqa: E402
 
 from boswas_apps.calendar.settings import VIEWS  # noqa: E402
 
 # What the check finds and is left for now: {finding: (text sizes, why)}. A * stands for any text.
-KNOWN: dict = {
-    'painted: CalendarWindow > MonthView "Month" > "*"':
-        ((100, 150, 200),
-         "an event in a day's cell of the month view is cut where the cell is narrower than its time and "
-         "title: data that no cell can always hold (the event's dialog and the Agenda view say it whole); not "
-         'marked fluentElides, because at 150 % and more the same view also cuts its own headings'),
-    'painted: CalendarWindow > MonthView "Month"':
-        ((200,),
-         'the month view paints the numbers of its days and the lines of its events into rows of fixed '
-         'heights, lower than their text at 200 %'),
-    'painted: CalendarWindow > WeekView "*" > _WeekGrid #1 > "*"':
-        ((100, 150, 200),
-         "an event's title and times in its column of the week, work week and day views are cut where the "
-         'column is narrower (data, as in the month view); at 150 % and more also the hours of the time scale,'
-         ' whose column has a fixed width'),
-    'painted: CalendarWindow > WeekView "*" > _WeekGrid #1':
-        ((150, 200),
-         'the hours of the time scale and the lines of an event are painted into rows of a fixed 18 px, lower '
-         'than caption text at 150 % and more'),
-    'painted: CalendarWindow > WeekView "*" > _WeekHeader #1':
-        ((150, 200),
-         'the day numbers above the columns are painted into a fixed 26 px, lower than the subtitle font at '
-         '150 % and more'),
-    'painted: CalendarWindow > QWidget "fluentNavigationPane" > MiniMonth "Pick a date" > "*"':
-        ((150, 200),
-         'the small month of the pane has cells of a fixed 32 px: its heading (the month and the year) is '
-         'wider than its 154 px at 150 % and more'),
-    'minimum: CalendarWindow':
-        ((200,),
-         'at 200 % the layout of the window needs 1057 px of width, 33 more than the smallest screen: the pane'
-         ' with the small month and the header with the search box and the views do not shrink further'),
-}
+KNOWN: dict = {}
 
 
-class FitTest(layoutcheck.FitTests, test_ui.CalendarCase):
+class FitTest(layoutcheck.FitTests, layoutcheck.FollowTests, test_ui.CalendarCase):
     fit_sizes = (layoutcheck.SMALLEST, (1180, 760))
     fit_known = KNOWN
 
@@ -57,3 +36,68 @@ class FitTest(layoutcheck.FitTests, test_ui.CalendarCase):
 
     def fit_states(self, window):
         return {key: (lambda key=key: window.set_view(key)) for key in VIEWS}
+
+    def follow_person(self, window):
+        window.set_view("week")
+        testing.process(20)
+        week = window.week
+        week.set_slot(dt.datetime(2026, 11, 18, 15, 30))
+        week.scroll_to_hour(11.5)
+        bar = week.scroll.verticalScrollBar()
+        return lambda: (window.current_view() is week, week.slot, round(bar.value() * 24 / week.grid.height(), 1))
+
+
+class WholeEventTest(test_ui.CalendarCase):
+    """What a narrow day cuts of an event is offered whole (the views are marked ``fluentElides`` for that)."""
+
+    def test_the_tool_tip_over_an_event_says_it_whole(self):
+        window = self.open(test_ui.ev("review", "2026-11-18T14:00:00", "2026-11-18T15:30:00", location="Room <b>4</b>",
+                                      summary="Quarterly review with the whole team"),
+                           test_ui.ev("fair", "2026-11-19", "2026-11-21", summary="Trade fair"))
+        whole = "Quarterly review with the whole team\nWed 18 Nov 2026, 14:00 – 15:30\nRoom <b>4</b>"
+        review, fair = (next(occ for occ in window.month.occurrences() if occ.event.uid == uid)
+                        for uid in ("review", "fair"))
+        month = window.month
+        self.assertEqual(month.tip_at(month.rect_of(review).center()), whole)
+        self.assertEqual(month.tip_at(QPointF(3, 3)), "")                     # the names of the days: no event
+        place = month.rect_of(review).center().toPoint()
+        QApplication.sendEvent(month, QHelpEvent(QEvent.Type.ToolTip, place, month.mapToGlobal(place)))
+        self.assertTrue(QToolTip.isVisible())
+        shown = testing.tool_tip()
+        self.assertEqual(shown.text(), whole)
+        self.assertEqual(shown.textFormat(), Qt.TextFormat.PlainText)         # a place from a file is text, not markup
+        QToolTip.hideText()
+        window.set_view("week")
+        testing.process(30)
+        week = window.week
+        self.assertEqual(week.grid.tip_at(week.grid.rect_of(review).center()), whole)
+        self.assertEqual(week.grid.tip_at(QPointF(week.grid.width() - 3, 3)), "")
+        strip = next(rect for rect, target in week.header._hits if target is not None and not isinstance(target, tuple)
+                     and target.event.uid == "fair")
+        self.assertEqual(week.header.tip_at(strip.center()), "Trade fair\n" + window.context.span_text(fair))
+        for view in (month, week.grid, week.header):
+            self.assertIs(view.property(layoutcheck.ELIDES), True)
+
+    def test_the_marks_cover_nothing_but_the_events(self):
+        """Without the marks the check finds the texts of events cut, and nothing else: no heading, no hour, no
+        number of a day hides behind them."""
+        events = {"Stand-up", "Quarterly review with the whole team", "Lunch"}
+        times = re.compile(r"\d\d:\d\d – \d\d:\d\d")
+        for scale in layoutcheck.TEXT_SCALES:
+            with self.subTest(scale=scale):
+                testing.set_text_scale(scale)
+                window = FitTest.fit_window(self)
+                for view in (window.month, window.week.grid, window.week.header):
+                    view.setProperty(layoutcheck.ELIDES, False)
+                for size in (layoutcheck.SMALLEST, (1180, 760)):
+                    window.resize(*size)
+                    for key in VIEWS:
+                        window.set_view(key)
+                        testing.process(20)
+                        for finding in layoutcheck.check(window):
+                            text = finding.widget.rsplit(' > "', 1)[-1].rstrip('"')
+                            self.assertEqual((finding.kind, finding.detail), ("painted", "is cut with an ellipsis"),
+                                             f"{scale} % {size} {key}: {finding}")
+                            self.assertTrue(times.fullmatch(text) or any(title in text for title in events),
+                                            f"{scale} % {size} {key}: {finding}")
+                window.close()

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Boswas AI
+GenericName=Assistant
+Comment=Ask the assistant that runs on this computer; nothing leaves it
+Exec=boswas-assistant
+Icon=boswas-assistant
+Terminal=false
+StartupNotify=true
+StartupWMClass=com.boswas.Assistant
+Categories=Utility;Qt;
+Keywords=ai;assistant;chat;ask;language model;llm;local;agent;help;

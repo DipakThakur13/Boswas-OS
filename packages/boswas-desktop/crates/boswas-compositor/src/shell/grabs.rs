@@ -210,8 +210,11 @@ impl PointerGrab<Boswas> for MoveGrab {
         if !handle.current_pressed().contains(&BTN_LEFT) {
             let pos = handle.current_location();
             let zone = data.drag_snap_flyout(self.window.id(), pos);
-            if let Some((tile, _)) = zone.or_else(|| data.snap_target(pos)) {
-                data.set_tile(&self.window, tile);
+            match zone.or_else(|| data.snap_target(pos)) {
+                Some((tile, _)) => data.set_tile(&self.window, tile),
+                // Dropped where it is: not with its title bar under a
+                // taskbar at the top.
+                None => data.settle_dropped(&self.window),
             }
             data.end_drag_snap_flyout();
             data.snap_preview = None;

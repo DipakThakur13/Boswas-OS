@@ -59,6 +59,15 @@ impl Shell {
                 if role == Role::Toasts {
                     self.st.notes.hover(true, Instant::now());
                 }
+                // The pointer went off the on-screen keyboard with its
+                // button down (the compositor keeps telling the surface
+                // the button went down on): its key is let go.
+                if role == Role::Keyboard {
+                    let surface = &self.surfaces[index];
+                    if !ui::Rect::new(0.0, 0.0, surface.width as f32, surface.height as f32).contains(position) {
+                        self.osk_up(crate::osk::Source::Pointer);
+                    }
+                }
                 if self.surfaces[index].pressed {
                     self.drag(index, position);
                 }
@@ -71,6 +80,8 @@ impl Shell {
                 surface.pointer_moved(from, None);
                 self.hide_tooltip();
                 match role {
+                    // The key the pointer held is let go.
+                    Role::Keyboard => self.osk_up(crate::osk::Source::Pointer),
                     Role::Toasts => self.st.notes.hover(false, Instant::now()),
                     Role::Taskbar | Role::Preview => {
                         if let Some(preview) = self.st.preview.as_mut() {
@@ -78,6 +89,24 @@ impl Shell {
                         }
                     }
                     _ => {}
+                }
+            }
+            // A key of the on-screen keyboard is down while the button is:
+            // pressed here, let go where the button goes up or the
+            // pointer leaves the keyboard.
+            PointerEventKind::Press { button, serial, .. } if role == Role::Keyboard => {
+                self.serial = serial;
+                let surface = &mut self.surfaces[index];
+                surface.pointer = Some(position);
+                let hit = ui::hit_at(&surface.hits, position).map(|h| surface.hits[h].action.clone());
+                if let (BTN_LEFT, Some(Action::Osk(act))) = (button, hit) {
+                    self.osk_down(crate::osk::Source::Pointer, act);
+                }
+            }
+            PointerEventKind::Release { button, serial, .. } if role == Role::Keyboard => {
+                self.serial = serial;
+                if button == BTN_LEFT {
+                    self.osk_up(crate::osk::Source::Pointer);
                 }
             }
             PointerEventKind::Press { button, serial, .. } => {
@@ -291,6 +320,14 @@ impl Shell {
         (origin.0 + position.0, origin.1 + position.1)
     }
 
+    /// Where a menu opened from the taskbar surface `index` starts and
+    /// whether it grows upwards: away from the taskbar, whichever edge of
+    /// the screen it is at.
+    pub(crate) fn bar_menu_edge(&self, index: usize) -> (f32, bool) {
+        let surface = &self.surfaces[index];
+        self.st.desktop.taskbar.edge.menu_from_bar(surface.origin.1, surface.height as f32)
+    }
+
     /// The rectangle of a control of a surface, in output coordinates.
     fn control_rect(&self, index: usize, action: &Action) -> Option<ui::Rect> {
         let surface = self.surfaces.get(index)?;
@@ -312,17 +349,24 @@ impl Shell {
                 if let (Some(entry), Some(rect)) = (list.get(task), self.control_rect(index, &Action::Taskbar(taskbar::Act::Task(task)))) {
                     let items = self.task_menu(entry);
                     self.close_flyout();
-                    self.open_menu(items, rect.x, rect.y - 8.0, true, &output);
+                    let (y, upward) = self.bar_menu_edge(index);
+                    self.open_menu(items, rect.x, y, upward, &output);
                 }
             }
             Action::Taskbar(taskbar::Act::Tray(key)) => {
                 // The menu opens when the item's program has sent it.
                 self.close_menus();
-                self.tray_menu = Some((key.clone(), at.0, self.surfaces[index].origin.1 - 4.0, output));
+                let (y, upward) = self.bar_menu_edge(index);
+                self.tray_menu = Some((key.clone(), at.0, y, upward, output));
                 self.service(Command::TrayMenu { key });
             }
             Action::Start(start::Act::App(app) | start::Act::Recommended(app) | start::Act::All(app)) => {
                 let items = self.app_menu(app);
+                self.open_menu(items, at.0, at.1, false, &output);
+            }
+            // A recent file: open, its folder, remove from the list.
+            Action::Start(start::Act::RecentFile(file)) => {
+                let items = self.recent_menu(file);
                 self.open_menu(items, at.0, at.1, false, &output);
             }
             // A search result: the application's menu, or open / run.
@@ -345,8 +389,8 @@ impl Shell {
                     _ => taskbar_menu(&installed),
                 };
                 self.close_transients();
-                let top = self.surfaces[index].origin.1 - 4.0;
-                self.open_menu(items, at.0, top, true, &output);
+                let (y, upward) = self.bar_menu_edge(index);
+                self.open_menu(items, at.0, y, upward, &output);
             }
             Action::Desktop => {
                 self.close_transients();
@@ -357,8 +401,8 @@ impl Shell {
             Action::None if self.surfaces[index].role == Role::Taskbar => {
                 self.close_transients();
                 let items = self.taskbar_menu();
-                let top = self.surfaces[index].origin.1 - 4.0;
-                self.open_menu(items, at.0, top, true, &output);
+                let (y, upward) = self.bar_menu_edge(index);
+                self.open_menu(items, at.0, y, upward, &output);
             }
             _ => {}
         }
@@ -459,6 +503,11 @@ impl Shell {
             Action::Widgets(act) => self.widgets_action(act, Some(index)),
             Action::Desk(_) => {}
             Action::Security(act) => self.security_action(act, index),
+            // A key of the on-screen keyboard is typed where the pointer's
+            // button or a finger goes down on it (`pointer_event`, the
+            // touch handler), never from here: neither the keyboard's
+            // focus nor a screen reader's request presses one.
+            Action::Osk(_) => {}
             Action::Projection(act) => self.projection_action(act),
         }
     }
@@ -480,6 +529,7 @@ impl Shell {
             Act::Clock => self.toggle_flyout(Flyout::Notifications, output),
             Act::TrayOverflow => self.toggle_flyout(Flyout::TrayOverflow, output),
             Act::Widgets => self.toggle_flyout(Flyout::Widgets, output),
+            Act::Keyboard => self.osk_toggle(),
             Act::TaskView => {
                 self.close_transients();
                 self.send_control("overview");
@@ -528,6 +578,11 @@ impl Shell {
                 self.st.start.index = false;
             }
             Act::App(app) | Act::Recommended(app) | Act::All(app) => return self.launch_app(app),
+            Act::RecentFile(file) => return self.open_recent(file),
+            Act::MoreFiles => {
+                self.st.start.more_files = !self.st.start.more_files;
+                self.clamp_start();
+            }
             Act::ShowAll => {
                 self.st.start.expanded = !self.st.start.expanded;
                 self.clamp_start();
@@ -942,7 +997,7 @@ impl Shell {
     }
 
     /// Keeps Start's page within its end after it became shorter.
-    fn clamp_start(&mut self) {
+    pub(crate) fn clamp_start(&mut self) {
         if let Some((geo, page)) = self.start_page() {
             self.st.start.clamp(page.max_scroll(geo.view.h));
         }
@@ -982,6 +1037,22 @@ impl Shell {
         self.mark(Role::Flyout);
     }
 
+    /// Opens the menu of the control of Start that has the keyboard, at
+    /// the control (in the middle of Start when it is scrolled out of
+    /// sight).
+    fn start_keyboard_menu(&mut self) {
+        let (Some(action), Some(index)) = (self.st.focus.clone(), self.surfaces.iter().position(|s| s.role == Role::Flyout)) else {
+            return;
+        };
+        let surface = &self.surfaces[index];
+        let position = surface.hits.iter().rev().find(|hit| hit.action == action).map_or((surface.width as f32 / 2.0, surface.height as f32 / 2.0), |hit| hit.rect.center());
+        self.context(action, index, position);
+        // From the keyboard the first entry is chosen.
+        if let Some(menu) = self.st.menus.first_mut() {
+            menu.selected = menu.items.iter().position(|item| item.enabled && !item.separator);
+        }
+    }
+
     /// Page Up and Page Down scroll Start's page by a window's height,
     /// Home and End go to its ends.
     fn start_page_key(&mut self, keysym: Keysym) {
@@ -1003,7 +1074,7 @@ impl Shell {
 
     fn start_key(&mut self, event: &KeyEvent, typed: Option<&str>) {
         let shift = self.modifiers.shift;
-        let outcome = self.st.start.key(event.keysym, self.modifiers.ctrl, &self.st.apps, &self.st.usage.counts);
+        let outcome = self.st.start.key(event.keysym, self.modifiers.ctrl, &self.st.apps, &self.st.usage.counts, &self.st.recent.entries);
         match outcome {
             KeyOutcome::Close => return self.close_flyout(),
             KeyOutcome::Activate(result) => return self.activate_result(result),
@@ -1026,11 +1097,21 @@ impl Shell {
             Keysym::Page_Up | Keysym::Page_Down | Keysym::KP_Page_Up | Keysym::KP_Page_Down | Keysym::Home | Keysym::End | Keysym::KP_Home | Keysym::KP_End => {
                 self.start_page_key(event.keysym);
             }
+            // Delete takes the focused recent file out of the list (as it
+            // clears the focused notification in the centre).
+            Keysym::Delete | Keysym::KP_Delete => {
+                if let Some(Action::Start(start::Act::RecentFile(file))) = self.st.focus.clone() {
+                    self.forget_recent(file);
+                }
+            }
+            // The Menu key or Shift+F10: the menu of the focused application
+            // or file, as the secondary button opens it.
+            Keysym::Menu | Keysym::F10 if event.keysym == Keysym::Menu || shift => self.start_keyboard_menu(),
             keysym => {
                 if let Some(nav) = Self::nav_key(keysym, shift) {
                     self.start_navigate(nav);
                 } else if let Some(text) = typed {
-                    if self.st.start.typed(text, &self.st.apps, &self.st.usage.counts) == KeyOutcome::Redraw {
+                    if self.st.start.typed(text, &self.st.apps, &self.st.usage.counts, &self.st.recent.entries) == KeyOutcome::Redraw {
                         self.st.focus = None;
                         self.mark(Role::Flyout);
                     }

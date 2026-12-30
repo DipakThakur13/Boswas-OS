@@ -48,7 +48,9 @@ Recommends: bluez,
             xdg-desktop-portal-gtk,
             xdg-desktop-portal-wlr,
             xwayland
-Suggests: libxkbcommon-x11-0
+Suggests: fcitx5,
+          fcitx5-m17n,
+          libxkbcommon-x11-0
 Description: Boswas OS desktop: compositor, shell and session
  The native Boswas OS desktop, written in Rust. It takes the place of KWin,
  the Plasma shell and the Plasma session; applications keep working because

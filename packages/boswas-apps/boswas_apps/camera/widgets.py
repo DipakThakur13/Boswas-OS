@@ -62,12 +62,15 @@ _DRAW = {"mirror": _mirror, "flash": _flash, "torch": _torch}
 
 
 class _GlyphEngine(QIconEngine):
+    """Paints one of the three glyphs. An engine written in Python belongs to Qt alone: its icon is made with
+    ``fluent.icons.engine_icon`` and its clone is kept with ``keep_for_qt`` (both say why)."""
+
     def __init__(self, name: str) -> None:
         super().__init__()
         self._name = name
 
     def clone(self) -> "_GlyphEngine":
-        return _GlyphEngine(self._name)
+        return fluent.icons.keep_for_qt(_GlyphEngine(self._name))
 
     def paint(self, painter: QPainter, rect: QRect, mode: QIcon.Mode, state: QIcon.State) -> None:
         side = min(rect.width(), rect.height())
@@ -102,7 +105,7 @@ def icon(name: str) -> QIcon:
             break
     if result.isNull():
         MISSING.add(NAMES[name][0])
-        result = QIcon(_GlyphEngine(name)) if name in _DRAW else fluent.icon(NAMES[name][-1])
+        result = fluent.icons.engine_icon(_GlyphEngine(name)) if name in _DRAW else fluent.icon(NAMES[name][-1])
     _icons[name] = result
     return result
 

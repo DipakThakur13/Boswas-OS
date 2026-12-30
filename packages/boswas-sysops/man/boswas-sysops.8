@@ -36,8 +36,9 @@ defaults, whose password dialog says that an AI agent asks and shows the
 command line. agent-sysops refuses every operation when
 .I /etc/boswas/agents.conf
 does not say AGENTS="allow", and always refuses recovery-key-show and
-realm-join, which show or take a secret; it reads no secret on standard
-input.
+realm-join, which show or take a secret, and update-pause, which holds
+security updates back (update-resume is allowed); it reads no secret on
+standard input.
 .PP
 The policy file says what is allowed, and what it does not say is not
 (ADR-0100). Without the file, without the setting, or where the file cannot
@@ -75,8 +76,8 @@ and polkitd's) for N minutes (default 30, at most 60). The rule
 each step through without the password once, when
 \fI/usr/libexec/boswas/agent\-plan\-check\fR (run by polkit as polkitd)
 finds its exact command line unused in the caller's plan. Up to 20 steps;
-no argument may contain a space or ';'; no plan operation, recovery\-key\-show
-or realm\-join may be a step. For an install\-file or apt\-install\-local
+no argument may contain a space or ';'; no plan operation, recovery\-key\-show,
+realm\-join or update\-pause may be a step. For an install\-file or apt\-install\-local
 step the plan keeps the SHA\-256 of the file as it was when the plan was
 approved, and the step installs only that: a file changed since is refused.
 The check is given the process polkit asks about as a third argument and
@@ -123,6 +124,24 @@ signed repository; the device policy can turn this off.
 .TP
 .B apt-clean
 Remove downloaded package files.
+.TP
+.BI "update-pause " YYYY-MM-DD
+Pause automatic updates until that day of the device's own time zone:
+tomorrow at the earliest and 35 days from today at the most. APT's periodic
+run then installs nothing by itself (unattended-upgrades); the package lists
+are still refreshed, and updates can be installed by hand (apt-upgrade) at
+any time. The pause is the file
+.IR /etc/apt/apt.conf.d/99boswas\-update\-pause .
+While a pause holds, a new day replaces the old one, and the pause still
+counts from the day it began. Where an organisation manages the device, its
+signed policy can shorten the longest pause or forbid pausing
+(MAX_UPDATE_PAUSE_DAYS in
+.IR /var/lib/boswas/agent/managed\-security.conf ;
+a policy file that cannot be relied on allows none). Needs an administrator;
+refused to AI agents.
+.TP
+.B update-resume
+End the pause now: automatic updates install again.
 .TP
 .B journal-vacuum
 Reduce the system journal to at most 200 MB.
@@ -216,6 +235,20 @@ logind's session in front of seat0 is the caller's own local graphical
 session and is locked (its LockedHint, which the compositor sets once the lock
 is in force); otherwise nothing is started. Allowed for the active local
 session without a password.
+.SH A PAUSE ENDS BY ITSELF
+.B /usr/libexec/boswas/update\-resume
+(root, no arguments, the same JSON Lines) is started by
+.B boswas\-update\-resume.service
+at every start of the device and once a day, just after midnight
+.RB ( boswas\-update\-resume.timer ,
+which makes up for a day the device was off). It removes the pause file
+when its day has come, and whenever the file cannot be relied on, so that
+the safe side is updates on: a file that is a link, that is not root's or
+that others may write; a file that holds anything but the four settings
+update-pause writes and comments; a day that is no date; a pause longer
+than 35 days or than the organisation's policy now allows; a pause that
+begins more than a day after today (the clock was changed). A pause it
+ended is a line in the log (update\-resume\-due, without a user).
 .SH OUTPUT
 JSON Lines on standard output: one
 .B start
@@ -260,6 +293,12 @@ Device policy: local packages, Flatpak remotes, Android runtime.
 .I /var/log/boswas/sysops.log
 One line per invocation: time, requesting user ID, \fBby=agent\fR when started
 as agent-sysops, operation, arguments, result code.
+.TP
+.I /etc/apt/apt.conf.d/99boswas\-update\-pause
+While automatic updates are paused, readable by everyone:
+Boswas::Update\-Pause::Until and ::Since (days), ::By (the user ID that
+asked) and APT::Periodic::Unattended\-Upgrade "0", read by APT after
+Boswas' and Debian's own settings.
 .TP
 .I /usr/share/boswas/sysops/flatpak-remotes/
 Flatpak remotes approved by Boswas.

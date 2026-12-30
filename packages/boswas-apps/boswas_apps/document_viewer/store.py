@@ -3,6 +3,11 @@
 One JSON file in the state directory. It is bounded (a fixed number of
 recent files and of remembered documents, the oldest go first) and
 everything read from it is checked, because it is a file like any other.
+
+It also keeps the two choices about highlights and notes: the colour of
+the marker, and whether the person's name is written into the files with
+new highlights and notes. That one is off until they turn it on: a name in
+a document travels with the document.
 """
 
 from __future__ import annotations
@@ -12,10 +17,14 @@ import os
 import tempfile
 import time
 
+from boswas_fluent import recent as shared_recent
+
 MAX_RECENT = 24
 MAX_DOCUMENTS = 200
 _MAX_FILE = 2 * 1024 * 1024
 _MODES = ("fit-width", "fit-page", "custom")
+SIDEBAR_TABS = ("thumbnails", "outline", "results", "notes")
+MARKERS = ("yellow", "green", "blue", "pink")       # the keys of annotations.COLOURS
 
 
 def _clean_view(raw: object) -> dict | None:
@@ -52,6 +61,8 @@ class Store:
         self.views: dict[str, dict] = {}        # path → view (insertion order: oldest first)
         self.sidebar = True
         self.sidebar_tab = "thumbnails"
+        self.highlight_colour = MARKERS[0]
+        self.sign_notes = False                 # the person's name on new highlights and notes: only if they say so
         self.load()
 
     def load(self) -> None:
@@ -90,14 +101,19 @@ class Store:
                     self.views[path] = view
         if isinstance(data.get("sidebar"), bool):
             self.sidebar = data["sidebar"]
-        if data.get("sidebar_tab") in ("thumbnails", "outline", "results"):
+        if data.get("sidebar_tab") in SIDEBAR_TABS:
             self.sidebar_tab = data["sidebar_tab"]
+        if data.get("highlight_colour") in MARKERS:
+            self.highlight_colour = data["highlight_colour"]
+        if data.get("sign_notes") is True:
+            self.sign_notes = True
 
     def save(self) -> None:
         if self.path is None:
             return
         data = {"recent": self.recent[:MAX_RECENT], "views": self.views, "sidebar": self.sidebar,
-                "sidebar_tab": self.sidebar_tab}
+                "sidebar_tab": self.sidebar_tab, "highlight_colour": self.highlight_colour,
+                "sign_notes": self.sign_notes}
         try:
             descriptor, temporary = tempfile.mkstemp(prefix=".documents-", dir=os.path.dirname(self.path))
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
@@ -111,6 +127,8 @@ class Store:
         self.recent = [entry for entry in self.recent if entry["path"] != path]
         self.recent.insert(0, {"path": path, "title": title[:300], "pages": int(pages), "opened": time.time()})
         del self.recent[MAX_RECENT:]
+        # Also on the list applications share, which Start shows (unless the person turned that off).
+        shared_recent.note(path, app_name="Document Viewer", program="boswas-document-viewer", mime="application/pdf")
 
     def forget(self, path: str) -> None:
         self.recent = [entry for entry in self.recent if entry["path"] != path]

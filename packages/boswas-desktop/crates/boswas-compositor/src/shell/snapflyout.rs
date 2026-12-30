@@ -118,18 +118,20 @@ const DRAG_TRIGGER_DEPTH: f64 = 24.0;
 const DRAG_TRIGGER_SHARE: f64 = 0.4;
 
 /// Whether a dragged window's pointer is where the snap layouts open: near
-/// the middle of an output's top edge.
-pub fn drag_trigger(output: Rectangle<i32, Logical>, pointer: Point<f64, Logical>) -> bool {
+/// the middle of an output's top edge. `top_edge` is the y from which that
+/// edge counts (the output's own top, or the lower edge of a taskbar at
+/// the top): the pointer is near it, or above it on the taskbar.
+pub fn drag_trigger(output: Rectangle<i32, Logical>, top_edge: f64, pointer: Point<f64, Logical>) -> bool {
     let geo = output.to_f64();
-    let from_top = pointer.y - geo.loc.y;
     let centre = geo.loc.x + geo.size.w / 2.0;
-    (0.0..DRAG_TRIGGER_DEPTH).contains(&from_top) && (pointer.x - centre).abs() <= geo.size.w * DRAG_TRIGGER_SHARE / 2.0
+    pointer.y >= geo.loc.y && pointer.y - top_edge.max(geo.loc.y) < DRAG_TRIGGER_DEPTH && (pointer.x - centre).abs() <= geo.size.w * DRAG_TRIGGER_SHARE / 2.0
 }
 
-/// Where the snap layouts of a drag go: centred at the top of the output.
-pub fn place_at_top(output: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+/// Where the snap layouts of a drag go: centred at the top of the output,
+/// under what a panel reserved there (`top_edge`: a taskbar at the top).
+pub fn place_at_top(output: Rectangle<i32, Logical>, top_edge: i32) -> Rectangle<i32, Logical> {
     let size = size();
-    Rectangle::new(Point::from((output.loc.x + (output.size.w - size.w) / 2, output.loc.y + 8)), size)
+    Rectangle::new(Point::from((output.loc.x + (output.size.w - size.w) / 2, top_edge.max(output.loc.y) + 8)), size)
 }
 
 impl Boswas {
@@ -197,14 +199,15 @@ impl Boswas {
             self.end_drag_snap_flyout();
             return None;
         };
+        let top_edge = self.top_edge(&output);
         let on_flyout = self.snap_flyout.as_ref().is_some_and(|f| f.dragged && f.rect.to_f64().contains(pointer));
-        if !on_flyout && !drag_trigger(geo, pointer) {
+        if !on_flyout && !drag_trigger(geo, top_edge, pointer) {
             self.end_drag_snap_flyout();
             return None;
         }
         let open_here = self.snap_flyout.as_ref().is_some_and(|f| f.dragged && geo.contains(f.rect.loc));
         if !open_here {
-            let rect = place_at_top(geo);
+            let rect = place_at_top(geo, top_edge as i32);
             self.snap_flyout = Some(SnapFlyout {
                 window,
                 rect,
@@ -432,17 +435,47 @@ mod tests {
     fn dragging_to_the_middle_of_the_top_edge_opens_the_layouts_there() {
         let screen = rect(1920, 0, 1280, 800);
         let at = |x: f64, y: f64| Point::from((x, y));
-        assert!(drag_trigger(screen, at(2560.0, 0.0)), "the middle of the top edge");
-        assert!(drag_trigger(screen, at(2560.0 + 200.0, 20.0)));
-        assert!(!drag_trigger(screen, at(2560.0, 30.0)), "too far down");
-        assert!(!drag_trigger(screen, at(1925.0, 2.0)), "a top corner maximizes as before");
-        assert!(!drag_trigger(screen, at(100.0, 2.0)), "another output");
-        let placed = place_at_top(screen);
+        assert!(drag_trigger(screen, 0.0, at(2560.0, 0.0)), "the middle of the top edge");
+        assert!(drag_trigger(screen, 0.0, at(2560.0 + 200.0, 20.0)));
+        assert!(!drag_trigger(screen, 0.0, at(2560.0, 30.0)), "too far down");
+        assert!(!drag_trigger(screen, 0.0, at(1925.0, 2.0)), "a top corner maximizes as before");
+        assert!(!drag_trigger(screen, 0.0, at(100.0, 2.0)), "another output");
+        let placed = place_at_top(screen, 0);
         assert_eq!(placed.loc.y, 8);
         assert!((placed.loc.x + placed.size.w / 2 - 2560).abs() <= 1, "{placed:?}");
         assert!(screen.contains_rect(placed));
         // The flyout reaches up into the trigger, so the pointer can move
         // from the edge onto the zones without leaving both.
         assert!(placed.loc.y < DRAG_TRIGGER_DEPTH as i32);
+    }
+
+    #[test]
+    fn with_a_taskbar_at_the_top_the_layouts_open_under_it() {
+        // An output below another one, with a taskbar of 48 at its top.
+        let screen = rect(0, 1080, 1920, 1080);
+        let top_edge = 1080 + 48;
+        let at = |x: f64, y: f64| Point::from((x, y));
+        let trigger = |x: f64, y: f64| drag_trigger(screen, f64::from(top_edge), at(x, y));
+        assert!(trigger(960.0, 1080.0), "the screen's top edge");
+        assert!(trigger(960.0, 1100.0), "on the taskbar");
+        assert!(trigger(960.0, 1128.0 + 20.0), "and just under it");
+        assert!(!trigger(960.0, 1128.0 + 30.0), "too far down");
+        assert!(!trigger(960.0, 1079.0), "the output above");
+        assert!(!trigger(5.0, 1100.0), "a top corner maximizes as before");
+        let placed = place_at_top(screen, top_edge);
+        assert_eq!(placed.loc.y, top_edge + 8, "clear of the taskbar");
+        assert!(screen.contains_rect(placed));
+        assert!((placed.loc.x + placed.size.w / 2 - 960).abs() <= 1);
+        // From the screen's edge down onto the zones the pointer leaves
+        // neither the trigger nor the flyout: the flyout begins inside it.
+        assert!(f64::from(placed.loc.y) < f64::from(top_edge) + DRAG_TRIGGER_DEPTH);
+        for y in 1080..placed.loc.y + placed.size.h {
+            let point = at(960.0, f64::from(y));
+            assert!(trigger(960.0, f64::from(y)) || placed.to_f64().contains(point), "a gap at {y}");
+        }
+        // Every zone lies under the taskbar.
+        assert!(zones().iter().all(|(zone, _)| zone.loc.y + placed.loc.y >= top_edge));
+        // A panel that reserves nothing at the top: as without one.
+        assert_eq!(place_at_top(screen, 1080), place_at_top(screen, 0));
     }
 }

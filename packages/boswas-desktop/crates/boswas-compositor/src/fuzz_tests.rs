@@ -75,13 +75,13 @@ const TABLES: &[(&str, &[&str])] = &[
     ("lock", &["idle_seconds", "command", "show_weather"]),
     ("policy", &["lock_idle_max_seconds", "privileged_protocols"]),
     ("shell", &["command"]),
-    ("input_method", &["command"]),
+    ("input_method", &["command", "enabled"]),
     ("xwayland", &["enabled"]),
     ("appearance", &["scheme", "accent"]),
-    ("taskbar", &["alignment"]),
+    ("taskbar", &["alignment", "position", "keyboard_button"]),
     ("start", &["layout", "folders"]),
     ("desktop", &["icon_size", "system_icons"]),
-    ("accessibility", &["text_scale"]),
+    ("accessibility", &["text_scale", "on_screen_keyboard"]),
     ("magnifier", &["zoom", "step"]),
     ("notifications", &["do_not_disturb_from", "do_not_disturb_to", "banners_off", "toast_seconds"]),
     ("clipboard", &["cleared_at"]),
@@ -91,7 +91,7 @@ const TABLES: &[(&str, &[&str])] = &[
 /// A value of the type the key takes, with hostile magnitudes and contents.
 fn typed(rng: &mut Rng, key: &str) -> String {
     const FLOATS: &[&str] = &["accel_speed", "scale"];
-    const BOOLS: &[&str] = &["enabled", "show_weather", "tap_to_click", "natural_scroll"];
+    const BOOLS: &[&str] = &["enabled", "show_weather", "tap_to_click", "natural_scroll", "keyboard_button", "on_screen_keyboard"];
     const LISTS: &[&str] = &["command", "folders", "system_icons", "banners_off"];
     if FLOATS.contains(&key) {
         return (*rng.pick(&["nan", "inf", "-inf", "1e308", "-3.5", "0.0", "1.0", "1.25", "1.33", "2.0"])).into();

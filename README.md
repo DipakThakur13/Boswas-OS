@@ -250,6 +250,70 @@ Settings. The notification centre keeps what it held when the desktop shell rest
 shell and apps of this tree on the compositor's headless back end, without a graphics chip and
 without system services. They show the layout and the drawing, not a device.</sub>
 
+## ⌨️ Type in your language, with or without a keyboard
+
+**An input method** types the languages a keyboard layout alone can't: Hindi and the other Indian
+languages by sound, and many more (fcitx5 with m17n's tables). You turn it on in Settings >
+Bluetooth & devices > Keyboard, and Ctrl+Space switches to it and back. The desktop itself starts
+it and keeps it away from where it has no business: it isn't started on the sign-in screen, gets
+no key while the session is locked, and isn't turned on for a password field.
+
+**An on-screen keyboard** is part of the desktop, for a pointer or a touch screen: turn it on in
+Settings > Accessibility > Keyboard, or press Super+Ctrl+O. Its keys are those of your keyboard
+layout, and shortcuts work from it. It isn't on the lock and sign-in screens yet.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/on-screen-keyboard.png" alt="The on-screen keyboard under a maximised Text Editor"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/input-method-hindi.png" alt="Hindi typed by sound into Text Editor"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · The on-screen keyboard: the taskbar stands on it, windows end above it</sub></td>
+    <td><sub><b>3.0~alpha1</b> · "namaste duniya" typed on a US keyboard arrives as Hindi</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/settings-input-methods.png" alt="Settings: Keyboard, Input methods"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/input-method-candidates.png" alt="The input method's candidate window under the text cursor"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · Settings › Keyboard › Input methods: off until you turn it on</sub></td>
+    <td><sub><b>3.0~alpha1</b> · The choices for what was typed, under the text cursor</sub></td>
+  </tr>
+</table>
+
+## 🗂️ Recent files, the taskbar on top, a proxy, a pause for updates
+
+Start shows the files you opened last, and Files, Text Editor, Document Viewer, Photos, Media
+Player and Archive Manager add to that list; one switch turns the showing and the remembering
+off. The taskbar can sit at the top of the screen. Settings sets a proxy for your own programs
+without an administrator, and pauses updates for up to five weeks: the pause ends by itself, and
+an AI agent can end one but never start one. Boswas AI has a window beside `boswas ai chat`.
+Document Viewer writes highlights and notes into PDF files.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/start-recent-files.png" alt="Start with recently opened files under Recommended"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/taskbar-top.png" alt="The taskbar at the top, Files maximised under it"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · Start: the files opened last, under Recommended</sub></td>
+    <td><sub><b>3.0~alpha1</b> · The taskbar at the top edge</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/settings-proxy.png" alt="Settings: Network and internet, Proxy"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/boswas-ai-window.png" alt="Boswas AI's window where no model is set up yet"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · Network & internet › Proxy: your own setting</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Boswas AI's window before a model is set up: it says what to run and starts nothing</sub></td>
+  </tr>
+</table>
+
+<sub>These eight pictures were taken the same way, on the headless back end. The input method in them
+is fcitx5 5.1.7 of the development container, not Debian 13's. None of this has run on a device, in
+an image or through a package build yet
+(<a href="docs/reports/2026-12-29-gui-maturity.md">what was shown and what was not</a>).</sub>
+
 ## 🧩 Windows and Android apps
 
 **Windows programs** (64-bit and 32-bit) run under Wine 10, each in its own sandbox with its own
@@ -355,17 +419,17 @@ sources for quick test builds that stay with you. Details:
 | Design | NEW ERA: the Boswas mark (gear, arc and prompt), boot black and terminal green, rounded glass, Inter and Orbitron, the Boswas Prism icons and cursors, all from one token file |
 
 Every decision, from the base to the last fix, is recorded in
-[docs/architecture/decisions.md](docs/architecture/decisions.md) (ADR-0001 to ADR-0085).
+[docs/architecture/decisions.md](docs/architecture/decisions.md) (ADR-0001 to ADR-0103).
 
 ## 🧭 Status
 
 **Works today:** the image builds from Debian 13's own mirrors. It has started in QEMU with
 Secure Boot and a TPM, and installed there encrypted. Its Live USB has run on a Dell G15 5520
 with Secure Boot on. The desktop, the apps and Settings pass thousands of automated tests: the
-compositor 249, the shell 331, the boot screen 202, Control Center 891, the Qt toolkit 236, the
-apps 2,497 (the Document Viewer's need Qt PDF, missing where these ran), and others. Since the
-GUI maturity review of 29 December 2026 the apps and Settings are also checked for layouts that
-hold on the smallest screen and at 200 % text
+compositor 273, the shell 388, the boot screen 202, Control Center 981, the Qt toolkit 319, the
+apps 2,897 in 18 suites, and others. Since the GUI maturity review of 29 December 2026 the apps
+and Settings are also checked for layouts that hold on the smallest screen and at 200 % text, and
+for windows that follow a change of the text size while they are open
 ([where each of its 33 subsystems stands](docs/reports/2026-12-29-gui-maturity.md)).
 
 **Still open:**
@@ -374,6 +438,11 @@ hold on the smallest screen and at 200 % text
   external monitors, sleep and battery on real hardware are not tried yet. The NEW ERA look,
   Boswas Store and the fixes since that run need a rebuilt image, and haven't been seen on the
   laptop yet.
+- **Since the last image:** the input method, the on-screen keyboard, recent files in Start, the
+  taskbar at the top, the proxy, the pause for updates, Boswas AI's window and notes in PDF files
+  have run in tests and on a headless desktop only; no package and no image has been built with
+  them. The on-screen keyboard isn't on the lock and sign-in screens, so a device without a
+  keyboard can't sign in with it yet.
 - **Releases:** the signing key ceremony and the update server are the owner's next steps.
 - **Reviews:** no external security review or penetration test yet (an internal one was
   done); no CIS certification.

@@ -310,6 +310,7 @@ pub const TABLE: &[Entry] = &[
     entry("zoom_out", Action::Magnify(Zoom::Out), &["Super+Minus", "Super+KeypadMinus"]),
     entry("zoom_off", Action::Magnify(Zoom::Off), &["Super+Esc"]),
     entry("color_filter", Action::ToggleColorFilter, &["Super+Ctrl+C"]),
+    entry("on_screen_keyboard", Action::OnScreenKeyboard, &["Super+Ctrl+O"]),
 ];
 
 /// The index of an action in [`TABLE`].
@@ -568,6 +569,25 @@ mod tests {
         assert!(!b.is("screen_reader", &mods(true, true, false, true), keysyms::KEY_Return));
         assert_eq!(b.of("files"), [Combo { mods: SUPER, key: keysyms::KEY_e }]);
         assert_eq!(b.of("nonsense"), []);
+    }
+
+    #[test]
+    fn the_on_screen_keyboard_has_a_shortcut_no_other_action_has() {
+        let b = Bindings::default();
+        let combo = mods(true, true, false, false);
+        assert_eq!(b.action(&combo, keysyms::KEY_o), Some(Action::OnScreenKeyboard));
+        assert!(b.is("on_screen_keyboard", &combo, keysyms::KEY_o));
+        // Super+O and Ctrl+O are not taken from the applications.
+        assert_eq!(b.action(&mods(true, false, false, false), keysyms::KEY_o), None);
+        assert_eq!(b.action(&mods(false, true, false, false), keysyms::KEY_o), None);
+        // No other default uses it: nothing lost a shortcut to it.
+        let owners: Vec<&str> = TABLE.iter().filter(|entry| entry.defaults.contains(&"Super+Ctrl+O")).map(|entry| entry.id).collect();
+        assert_eq!(owners, ["on_screen_keyboard"]);
+        // It can be changed and turned off like any other.
+        let mut warnings = Vec::new();
+        let changed = Bindings::resolve(&shortcuts("on_screen_keyboard = []\n"), &BTreeMap::new(), &mut warnings);
+        assert_eq!(changed.action(&combo, keysyms::KEY_o), None);
+        assert!(warnings.is_empty(), "{warnings:?}");
     }
 
     #[test]

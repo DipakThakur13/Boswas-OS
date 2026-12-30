@@ -195,6 +195,16 @@ impl Layout {
     }
 }
 
+/// Where a minimized window comes from into Task View: a quarter of its
+/// frame at the taskbar's middle, standing on a taskbar below the window's
+/// place and hanging from one above it (a taskbar at the top), so that it
+/// comes out of the taskbar and not from beyond the screen's edge.
+fn minimized_from(frame: Rectangle<f64, Logical>, taskbar: Point<f64, Logical>) -> Rectangle<f64, Logical> {
+    let size = Size::from((frame.size.w / 4.0, frame.size.h / 4.0));
+    let above = taskbar.y < frame.loc.y + frame.size.h / 2.0;
+    Rectangle::new(Point::from((taskbar.x - size.w / 2.0, if above { taskbar.y } else { taskbar.y - size.h })), size)
+}
+
 /// Lays out Task View in an area of `area` size: the previews of windows
 /// with the given frame sizes in rows that are as tall as fits, and the
 /// strip of `desktops` desktops below.
@@ -602,11 +612,7 @@ impl Boswas {
             let mut from = real.to_f64();
             from.loc -= output_geo.loc.to_f64();
             if data.minimized.get() {
-                let taskbar = self.taskbar_point(real) - output_geo.loc.to_f64();
-                from = Rectangle::new(
-                    Point::from((taskbar.x - from.size.w / 8.0, taskbar.y - from.size.h / 4.0)),
-                    Size::from((from.size.w / 4.0, from.size.h / 4.0)),
-                );
+                from = minimized_from(from, self.taskbar_point(real) - output_geo.loc.to_f64());
             }
             let mut to = preview.to_f64();
             to.loc += area_offset.to_f64();
@@ -883,6 +889,20 @@ mod tests {
 
     fn size(w: i32, h: i32) -> Size<i32, Logical> {
         Size::from((w, h))
+    }
+
+    #[test]
+    fn a_minimized_window_comes_out_of_the_taskbar_at_either_edge() {
+        let frame = Rectangle::new(Point::from((400.0, 300.0)), Size::from((800.0, 600.0)));
+        // The taskbar at the bottom (its middle at y 1056 of 1080): the
+        // small picture stands on that point, as it always did.
+        let bottom = minimized_from(frame, Point::from((960.0, 1056.0)));
+        assert_eq!((bottom.loc.x, bottom.loc.y, bottom.size.w, bottom.size.h), (860.0, 906.0, 200.0, 150.0));
+        // At the top (its middle at y 24): it hangs from the point, on the
+        // screen, not above its edge.
+        let top = minimized_from(frame, Point::from((960.0, 24.0)));
+        assert_eq!((top.loc.x, top.loc.y, top.size.w, top.size.h), (860.0, 24.0, 200.0, 150.0));
+        assert!(top.loc.y >= 0.0 && bottom.loc.y + bottom.size.h <= 1080.0);
     }
 
     fn inside(outer: Rectangle<i32, Logical>, inner: Rectangle<i32, Logical>) -> bool {

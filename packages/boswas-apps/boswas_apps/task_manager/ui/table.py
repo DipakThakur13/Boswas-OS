@@ -15,10 +15,10 @@ from __future__ import annotations
 import time
 from typing import Callable
 
-from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QKeySequence, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHeaderView, QStyle, QStyledItemDelegate,
-                               QStyleOptionViewItem, QTreeView, QWidget)
+                               QStyleOptionViewItem, QToolTip, QTreeView, QWidget)
 
 import boswas_fluent as fluent
 from boswas_fluent import paint
@@ -28,8 +28,8 @@ METRIC_ROLE = Qt.ItemDataRole.UserRole + 21
 LEFT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 _RANGE_THRESHOLD = 24            # more changed cells than this in one update: one dataChanged for everything
-HEADER_HEIGHT = 48
-ROW_HEIGHT = 34
+HEADER_HEIGHT = 48               # at the normal text size, as ROW_HEIGHT and the widths of the columns:
+ROW_HEIGHT = 34                  # header_lines(), row_height() and fluent.scaled() give them at the current one
 _ROW_FLAGS = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
 _HEADER_FLAGS = Qt.ItemFlag.ItemIsEnabled
 _NO_FLAGS = Qt.ItemFlag.NoItemFlags
@@ -39,19 +39,37 @@ _HOVERED = QStyle.StateFlag.State_MouseOver.value
 _HEAT_STEPS = 48
 
 
+QT_COLUMN_WIDTH = 100          # QHeaderView's default section size at the normal text size
+
+
+def row_height() -> int:
+    return fluent.grown(ROW_HEIGHT)
+
+
+def header_lines() -> tuple[int, int, int]:
+    """The heights of a header's figure, of its title and of the header: 20, 18 and HEADER_HEIGHT px, and higher
+    with the text."""
+    figure, title = fluent.grown(20, "body-strong"), fluent.grown(18, "caption")
+    return figure, title, HEADER_HEIGHT + figure - 20 + title - 18
+
+
 class Column:
-    """One column: how a row shows in it and how rows are ordered by it."""
+    """One column: how a row shows in it and how rows are ordered by it. ``width`` is the width it starts
+    with at the normal text size; the view makes it wider in proportion to the text size."""
 
     def __init__(self, key: str, title: str, text: Callable[["Row"], str],
                  sort: Callable[["Row"], object] | None = None, *, right: bool = False, width: int = 100,
                  heat: Callable[["Row"], float | None] | None = None,
                  icon: Callable[["Row"], QIcon | None] | None = None, descending_first: bool = False,
-                 tooltip: bool = False) -> None:
+                 tooltip: bool = False, least: int = 0) -> None:
         self.key, self.title, self.text = key, title, text
         self.sort = sort or (lambda row: text(row).casefold())
         self.right, self.width, self.heat, self.icon = right, width, heat, icon
         self.descending_first = descending_first      # numbers: the first click on the header shows the largest
-        self.tooltip = tooltip                        # cells of this column show their whole text as a tool tip
+        self.tooltip = tooltip                        # its cells always show their whole text as a tool tip (the
+        #                                               cells of the others only where the column cuts them)
+        self.least = least                            # where it takes the spare width: what it keeps at least
+        #                                               (0: its heading), before the table scrolls sideways
 
 
 class Row:
@@ -351,9 +369,9 @@ class TreeModel(QAbstractItemModel):
         if role == Qt.ItemDataRole.FontRole:
             return fluent.font("body-strong") if node.row.header else None
         if role == Qt.ItemDataRole.ToolTipRole:
-            if self.columns[column].tooltip and not node.row.header:
-                return self.data(index, Qt.ItemDataRole.DisplayRole)
-            return None
+            # The whole text of the cell. The view shows it where the cell is cut (TableView.viewportEvent),
+            # and always in a column made for long texts.
+            return self.data(index, Qt.ItemDataRole.DisplayRole) or None
         if role == Qt.ItemDataRole.AccessibleTextRole:
             return f"{self.columns[column].title}: {self.data(index, Qt.ItemDataRole.DisplayRole)}"
         return None
@@ -424,7 +442,7 @@ class RowDelegate(QStyledItemDelegate):
     """Gives the rows their height. The cells are painted by ``TableView.drawRow``."""
 
     def sizeHint(self, option, index) -> QSize:
-        return QSize(40, ROW_HEIGHT)
+        return QSize(40, row_height())
 
 
 class MetricHeader(QHeaderView):
@@ -435,10 +453,35 @@ class MetricHeader(QHeaderView):
         self.setSectionsClickable(True)
         self.setHighlightSections(False)
         self.setDefaultAlignment(LEFT)
-        self.setMinimumSectionSize(56)
-        self.setFixedHeight(HEADER_HEIGHT)
+        self.setMinimumSectionSize(fluent.scaled(56))
+        self.fluent_text_size_changed()
         self.setSectionsMovable(False)
         self.setAccessibleName("Columns")
+
+    def fluent_text_size_changed(self) -> None:
+        """The height of the two lines: at first, and when the text size changes while the window is open (the
+        view gives the columns their widths then, and their least width with them)."""
+        self.setFixedHeight(header_lines()[2])
+
+    def _texts(self, logical: int) -> tuple[str, str]:
+        model = self.model()
+        return (model.headerData(logical, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole) or "",
+                model.headerData(logical, Qt.Orientation.Horizontal, METRIC_ROLE) or "")
+
+    def viewportEvent(self, event) -> bool:
+        # A column the person made narrower than its heading cuts it: the heading whole is its tool tip then.
+        if event.type() == QEvent.Type.ToolTip and self.model() is not None:
+            logical = self.logicalIndexAt(event.pos())
+            title, figure = self._texts(logical) if logical >= 0 else ("", "")
+            room = self.sectionSize(logical) - 16 if logical >= 0 else 0
+            if (QFontMetrics(fluent.font("caption")).horizontalAdvance(title) > room
+                    or QFontMetrics(fluent.font("body-strong")).horizontalAdvance(figure) > room):
+                QToolTip.showText(event.globalPos(), f"{title}: {figure}" if figure else title, self)
+            else:
+                QToolTip.hideText()
+                event.ignore()
+            return True
+        return super().viewportEvent(event)
 
     def paintSection(self, painter: QPainter, rect: QRect, logical: int) -> None:
         model = self.model()
@@ -446,8 +489,8 @@ class MetricHeader(QHeaderView):
             return
         painter.save()
         painter.setClipRect(rect)
-        title = model.headerData(logical, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole) or ""
-        metric = model.headerData(logical, Qt.Orientation.Horizontal, METRIC_ROLE)
+        title, metric = self._texts(logical)
+        figure_line, title_line, _height = header_lines()
         align = model.headerData(logical, Qt.Orientation.Horizontal, Qt.ItemDataRole.TextAlignmentRole)
         right = bool(int(align or 0) & int(Qt.AlignmentFlag.AlignRight))
         flags = (Qt.AlignmentFlag.AlignRight if right else Qt.AlignmentFlag.AlignLeft) | Qt.AlignmentFlag.AlignVCenter
@@ -458,20 +501,20 @@ class MetricHeader(QHeaderView):
                              fluent.qcolor("stroke-divider"))
         sorted_here = self.isSortIndicatorShown() and self.sortIndicatorSection() == logical
         if metric:
-            paint.elided(painter, QRectF(box.left(), rect.top() + 6, box.width(), 20), metric,
+            paint.elided(painter, QRectF(box.left(), rect.top() + 6, box.width(), figure_line), metric,
                          fluent.font("body-strong"), "text", flags)
-        paint.elided(painter, QRectF(box.left(), rect.bottom() - 22, box.width(), 18), title, fluent.font("caption"),
-                     "text" if sorted_here else "text-secondary", flags)
+        paint.elided(painter, QRectF(box.left(), rect.bottom() - 4 - title_line, box.width(), title_line), title,
+                     fluent.font("caption"), "text" if sorted_here else "text-secondary", flags)
         if sorted_here:
             glyph = "chevron-down" if self.sortIndicatorOrder() == Qt.SortOrder.DescendingOrder else "chevron-up"
             paint.glyph(painter, QRectF(rect.center().x() - 6, rect.top() + 1, 12, 8), glyph, "text-secondary", 8)
         painter.restore()
 
     def sizeHint(self) -> QSize:
-        return QSize(240, HEADER_HEIGHT)
+        return QSize(240, header_lines()[2])
 
     def sectionSizeFromContents(self, logical: int) -> QSize:
-        return QSize(72, HEADER_HEIGHT)        # the columns have the widths the pages give them
+        return QSize(fluent.scaled(72), header_lines()[2])       # the columns have the widths the pages give them
 
 
 class TableView(QTreeView):
@@ -492,6 +535,13 @@ class TableView(QTreeView):
         self._tree = tree
         self._hover_id = 0
         self._theme = None
+        self._holding = False                   # _hold_stretch is changing the header
+        self._hold_later = QTimer(self)         # ... and is called once the header is through with its own work
+        self._hold_later.setSingleShot(True)
+        self._hold_later.setInterval(0)
+        self._hold_later.timeout.connect(self._hold_stretch)
+        self._widths_for = fluent.theme().text_scale        # the text size the columns have their widths for
+        self._row_height = row_height()                     # ... and the rows their height
         self.setHeader(MetricHeader(self))
         self.setItemDelegate(RowDelegate(self))
         self.setModel(model)
@@ -516,6 +566,8 @@ class TableView(QTreeView):
         model.metric_changed.connect(header.updateSection)
         model.modelReset.connect(self._apply_widths)
         model.rowsInserted.connect(self._span_headers)
+        # Not at once: the header says this while it resizes its sections, and a resize mode changed then is lost.
+        header.sectionResized.connect(self._section_resized)
         self._apply_widths()
         self._show_sort()
 
@@ -523,17 +575,82 @@ class TableView(QTreeView):
         self._stretch = key
         self._apply_widths()
 
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the window is open: a column that has the width it started with takes
+        the one of the new size, as in a window opened now; one the person made wider or narrower keeps its
+        share of it."""
+        before, self._widths_for = self._widths_for, fluent.theme().text_scale
+        stretch = self._model.column_index(self._stretch) if self._stretch else -1
+        header = self.header()
+        widths = [header.sectionSize(section) for section in range(header.count())]
+        least = header.minimumSectionSize()                 # of the text size before: no column was narrower
+        header.setMinimumSectionSize(fluent.scaled(56))     # after the widths were read: it changes them
+        for section, column in enumerate(self._model.columns):
+            if section == stretch:
+                continue
+            wanted = fluent.scaled(column.width)
+            started = {max(least, round(column.width * before / 100))}
+            if column.width == QT_COLUMN_WIDTH:
+                # A column of Qt's own default width the toolkit has resized already, as it does in every
+                # table: it has the default of the new text size (not less than the least width was).
+                started |= {header.defaultSectionSize(), max(least, header.defaultSectionSize())}
+            if widths[section] not in started:              # the person's width: it keeps its share
+                wanted = round(widths[section] * self._widths_for / before)
+            self.setColumnWidth(section, wanted)
+        self._hold_stretch()
+        # The rows are higher or lower now: the row at the top stays the one the person had scrolled to.
+        bar = self.verticalScrollBar()
+        rows, self._row_height = bar.value() / self._row_height, row_height()
+        if rows:                                            # once the rows have been laid out again
+            QTimer.singleShot(0, self, lambda: bar.setValue(round(rows * self._row_height)))
+
     def _apply_widths(self) -> None:
         header = self.header()
+        self._widths_for = fluent.theme().text_scale
         stretch = self._model.column_index(self._stretch) if self._stretch else -1
         header.setStretchLastSection(stretch < 0)
         for section, column in enumerate(self._model.columns):
             header.setSectionResizeMode(section, QHeaderView.ResizeMode.Stretch if section == stretch
                                         else QHeaderView.ResizeMode.Interactive)
             if section != stretch:
-                self.setColumnWidth(section, column.width)
+                self.setColumnWidth(section, fluent.scaled(column.width))      # wider with larger text
+        self._hold_stretch()
         self._span_headers(QModelIndex(), 0, self._model.rowCount() - 1)
         self._show_sort()
+
+    def _hold_stretch(self) -> None:
+        """The column that takes the spare width gives way to the others, but never further than its heading
+        needs, and by no more than the width it starts with at the normal text size (with larger text, where
+        every other column is wider, the names would be the ones to go). Where the window leaves it less, it
+        keeps that width and the table scrolls sideways."""
+        header = self.header()
+        section = self._model.column_index(self._stretch) if self._stretch else -1
+        if self._holding or section < 0:
+            return                             # (a last column that takes the spare width keeps its own)
+        column = self._model.columns[section]
+        least = max(header.minimumSectionSize(), fluent.scaled(column.least),
+                    fluent.scaled(column.width) - column.width,
+                    QFontMetrics(fluent.font("caption")).horizontalAdvance(column.title) + 20)
+        others = sum(header.sectionSize(other) for other in range(header.count()) if other != section)
+        squeezed = self.viewport().width() - others < least
+        mode = QHeaderView.ResizeMode.Interactive if squeezed else QHeaderView.ResizeMode.Stretch
+        self._holding = True
+        try:
+            if header.sectionResizeMode(section) != mode:
+                header.setSectionResizeMode(section, mode)
+            if squeezed and header.sectionSize(section) != least:
+                header.resizeSection(section, least)
+            elif not squeezed and header.length() < self.viewport().width():
+                header.resizeSections()                # the column stretches again: it takes the spare width
+        finally:
+            self._holding = False
+
+    def _section_resized(self, _section: int, _old: int, _new: int) -> None:
+        self._hold_later.start()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._hold_stretch()
 
     def _span_headers(self, parent: QModelIndex, first: int, last: int) -> None:
         if parent.isValid():
@@ -648,8 +765,56 @@ class TableView(QTreeView):
     def drawBranches(self, painter: QPainter, rect: QRect, index: QModelIndex) -> None:
         pass                                   # drawRow draws the chevrons
 
+    def _cell_room(self, index: QModelIndex) -> int:
+        """The width the text of a cell has, as drawRow lays the row out."""
+        node = self._model.node_at(index)
+        header = self.header()
+        if node is None:
+            return 0
+        indent = 0
+        if self._tree:
+            parent = node.parent
+            indent = self.indentation()
+            while parent is not None and parent.row is not None:
+                indent += self.indentation()
+                parent = parent.parent
+        if node.row.header:
+            return header.length() - 17 - indent
+        column = self._model.columns[index.column()]
+        room = header.sectionSize(index.column()) - 16
+        if index.column() == 0:
+            room -= indent
+            icon = column.icon(node.row) if column.icon is not None else None
+            if icon is not None and not icon.isNull():
+                room -= 24
+        return room
+
+    def is_cut(self, index: QModelIndex) -> bool:
+        """Whether the cell at ``index`` shows less than its whole text (its column is too narrow for it)."""
+        node = self._model.node_at(index)
+        if node is None:
+            return False
+        if self._theme is not fluent.theme():
+            self._prepare()
+        column = 0 if node.row.header else index.column()
+        metrics = self._strong_metrics if node.row.header else self._metrics
+        return metrics.horizontalAdvance(self._model.cell_text(node, column)) > self._cell_room(index)
+
     def viewportEvent(self, event) -> bool:
         kind = event.type()
+        if kind == QEvent.Type.ToolTip:
+            # A cell says its whole text as a tool tip where it is cut, and always in a column of long texts
+            # (command lines): not where the tool tip would only repeat what the cell shows.
+            index = self.indexAt(event.pos())
+            node = self._model.node_at(index)
+            text = index.data(Qt.ItemDataRole.ToolTipRole) if node is not None else None
+            if not text or (not self.is_cut(index) and not (
+                    self._model.columns[index.column()].tooltip and not node.row.header)):
+                QToolTip.hideText()
+                event.ignore()
+            else:
+                QToolTip.showText(event.globalPos(), text, self.viewport(), self.visualRect(index))
+            return True
         if kind in (QEvent.Type.HoverMove, QEvent.Type.HoverEnter, QEvent.Type.HoverLeave, QEvent.Type.Leave):
             node = None
             if kind in (QEvent.Type.HoverMove, QEvent.Type.HoverEnter):

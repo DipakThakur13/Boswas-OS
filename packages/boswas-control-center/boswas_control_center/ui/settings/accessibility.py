@@ -39,6 +39,12 @@ Page "narrator":
 Page "accessibility-keyboard":
   Sticky keys       [keyboard] sticky_keys, sticky_keys_lock.
   Filter keys       [keyboard] filter_keys, slow_keys_ms, bounce_keys_ms.
+  On-screen keyboard
+                    the shell's keyboard at the bottom of the screen, shown
+                    now and from sign-in on: [accessibility]
+                    on_screen_keyboard. Super+Ctrl+O, the keyboard's own key
+                    and the taskbar's keyboard button (Personalization >
+                    Taskbar) show and hide it in between.
 """
 
 from __future__ import annotations
@@ -472,5 +478,33 @@ class KeyboardAccessSection(ConfigSection):
             self.filter_row.set_expanded(filtering, animate=False)
 
 
+class OnScreenKeyboardSection(ConfigSection):
+    """The shell's on-screen keyboard: a keyboard at the bottom of the screen that is typed on with the pointer or
+    with fingers ([accessibility] on_screen_keyboard). The switch shows it now and from sign-in on; Super+Ctrl+O,
+    its own key and the taskbar's keyboard button show and hide it in between, which the switch does not follow."""
+
+    page = "accessibility-keyboard"
+    title = "On-screen keyboard"
+    order = 20
+    keywords = ("on-screen keyboard", "onscreen keyboard", "screen keyboard", "virtual keyboard", "touch keyboard",
+                "touch screen", "tablet", "type with the mouse", "type with the pointer", "osk", "keyboard button")
+    reports_files = True
+
+    def build(self) -> None:
+        self.keyboard = self.toggle(
+            "On-screen keyboard", "A keyboard at the bottom of the screen, for typing with the pointer or on a touch "
+            "screen. It is there when you sign in; Super+Ctrl+O and the keyboard button on the taskbar hide it and "
+            "bring it back", "input-keyboard-symbolic", "accessibility", "on_screen_keyboard")
+        self.note = self.add(fluent.Label(
+            "The keyboard types what your keyboard layout types and works with shortcuts. It shows no text and keeps "
+            "nothing you type. It is not on the lock screen or the sign-in screen: a keyboard is needed there.",
+            "caption", tone="secondary"))
+        self.note.setWordWrap(True)
+        self.note.setContentsMargins(4, 6, 4, 2)
+
+    def show_state(self, snapshot: cc.Snapshot) -> None:
+        self.keyboard.setChecked(snapshot.get("accessibility", "on_screen_keyboard"))
+
+
 SECTIONS = (TextSizeSection, VisualEffectsSection, ColourFiltersSection, MagnifierSection, ContrastThemesSection,
-            NarratorSection, KeyboardAccessSection)
+            NarratorSection, KeyboardAccessSection, OnScreenKeyboardSection)

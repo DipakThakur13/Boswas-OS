@@ -130,6 +130,8 @@ its text (ADR-0070).
 | `apt-remove` | `PKG...` (1–50) | auth_admin_keep | simulated first; refused if it would remove a protected package (`boswas-*`, essential/required, kernel, bootloader, desktop core, security baseline) |
 | `apt-install-local` | `/abs/path/file.deb` | auth_admin_keep | policy `LOCAL_DEB` in `/etc/boswas/apps.conf` (`allow` default, `deny`); copied to a root-only directory before inspection; result says it was not verified by a signed repository |
 | `apt-clean` | – | auth_admin_keep | `apt-get clean`; `data.freed_bytes` |
+| `update-pause` | `YYYY-MM-DD` | auth_admin_keep | Automatic updates install nothing until that day of the device's own time zone: tomorrow at the earliest, 35 days from today at the most, fewer where the signed policy says so (`MAX_UPDATE_PAUSE_DAYS` in `managed-security.conf`; 0, a value that is no number from 0 to 35, or a policy file that cannot be relied on: `NOT_ALLOWED`). Writes the pause file (below). While a pause holds, a new day replaces the old one and the pause still counts from the day it began. `data`: `paused`, `until`, `since`, `by` (the requesting UID), `max_days`. Not for AI agents: agent-sysops refuses it and it has no agent action |
+| `update-resume` | – | auth_admin_keep | Removes the pause file, whatever it holds; `data`: `paused` (false), `was_paused`, `max_days` |
 | `journal-vacuum` | – | auth_admin_keep | `journalctl --vacuum-size=200M`; `data.freed_bytes` |
 | `journal-read` | `[--unit=NAME] [--since=WHEN] [--until=WHEN] [--priority=LEVEL] [--lines=N] [--boot]` | auth_admin_keep | The system journal through `journalctl --output=short-iso`, at most 2000 lines and 256 KiB, the newest kept; `data.lines`, `data.truncated` (ADR-0090) |
 | `install-file` | `SOURCE DESTINATION [--mode=0644\|0640\|0600\|0755\|0750\|0700]` | auth_admin | Copies a regular file of the requesting user (at most 16 MiB, not a link) to DESTINATION under /etc, /usr/local or /opt as root:root; never accounts, sign-in, sudo, polkit, APT, /etc/boswas, SSH or the boot; every directory on the way must exist and be root's; every change is recorded in /var/backups/boswas-sysops/ID (the replaced file, or that there was none); `data.destination`, `data.sha256`, `data.replaced_sha256`, `data.undo` (ID) (ADR-0090, ADR-0091) |
@@ -174,6 +176,31 @@ typed name to `realm join`. `/etc/boswas/identity.conf` (a conffile of
 `boswas-identity`, read when a device joins) holds
 `OFFLINE_SIGN_IN_DAYS="30"`; an invalid value means 30, with a warning in
 the operation's log.
+
+**A pause of automatic updates.** `update-pause` writes one file and
+`update-resume` removes it; the same file is what holds the updates back
+and what says until when:
+
+| File | Mode | Content |
+|------|------|---------|
+| `/etc/apt/apt.conf.d/99boswas-update-pause` | 0644, root | An APT configuration drop-in, read after Debian's and Boswas' own (`21boswas-periodic`): `Boswas::Update-Pause::Until "YYYY-MM-DD";`, `Boswas::Update-Pause::Since "YYYY-MM-DD";` (days of the device's own time zone), `Boswas::Update-Pause::By "UID";` and `APT::Periodic::Unattended-Upgrade "0";`, each once, and `//` comments. APT's periodic run then starts no unattended-upgrade; `Update-Package-Lists` is not changed, so the lists are still refreshed. Read without a password by Control Center (Boswas Update) and `boswas status` |
+
+`/usr/libexec/boswas/update-resume` (root, no arguments, no pkexec; the
+same JSON Lines) is started by `boswas-update-resume.service` at every
+start of the device (`WantedBy=multi-user.target`) and once a day
+(`boswas-update-resume.timer`: `OnCalendar=daily`, `Persistent=true`,
+enabled and started when the package is installed), before APT's own
+daily units, and only while something is at the file's place. It removes
+the file when its day has come, and whenever the file cannot be relied
+on, so that the safe side is updates on: a link; a file that is not
+root's or that others may write; anything but the four settings and
+comments; a day that is no date; a pause of more than 35 days or of more
+than the signed policy now allows (`MAX_UPDATE_PAUSE_DAYS`; with 0 or a
+policy file that cannot be relied on, any pause); a pause that begins
+more than a day after today (the clock was changed). A pause it ended is
+a line in `sysops.log` (`op=update-resume-due`, `uid=-`). The device
+agent starts the service after it applied a policy, so a limit that
+became shorter ends a longer pause at once.
 
 **Device encryption** (ADR-0070). Files of `boswas-sysops`; none of the
 world-readable ones holds a key:
@@ -327,7 +354,11 @@ state, escrow and policy files of section 1 and section 5, and change
 protectors only through sysops `tpm-enroll`, `tpm-reseal`,
 `recovery-key-rotate` and `recovery-key-show`; a typed passphrase or
 recovery key goes to the helper's standard input (`--key-on-stdin`), never
-to a command line (ADR-0070).
+to a command line (ADR-0070). Boswas Update reads the pause file and the
+organisation's limit of section 1 without a password and pauses and
+resumes only through sysops `update-pause` and `update-resume`. The Proxy
+page writes the person's own proxy as section 4 says ("Environment of a
+session", "Files other components read"): no helper and no administrator.
 The colour mode and the wallpaper go to `appearance.toml`; every other
 key, the accent colour included, goes to the user's `compositor.toml`,
 because `boswas-preset` replaces `appearance.toml` as a whole.
@@ -360,19 +391,19 @@ layers (the login screen uses `/usr/share/boswas/compositor/greeter.toml`).
 | `[power]` | `screen_off_seconds` (0: never; otherwise 30 to 21600) |
 | `[lock]` | `idle_seconds` (0: never, if the policy allows); `command` (the lock screen program; system files only); `show_weather` (default `true`: the lock screen shows the weather card of ADR-0051; the user's setting, not lock policy, so a user's file may set it) |
 | `[shell]` | `command` (the shell program; system files only) |
-| `[input_method]` | `command` (the input method program, started as a trusted client; empty for none; system files only) |
+| `[input_method]` | `enabled` (default `false`: the person turned the input method on; a user's file may set it; `reload-config` starts and stops the program in the running session); `command` (the input method program with its arguments, started as the one client offered the input-method protocol; empty for none; system files only; the shipped defaults: `/usr/bin/fcitx5 -r --disable clipboard,xcb,xim,fcitx4frontend,ibusfrontend,kimpanel,virtualkeyboard --verbose *=3`). Never started on the login screen; handed no key while the session is locked, for a password field, or while no text field of the focused window is turned on for it (ADR-0103) |
 | `[xwayland]` | `enabled` (default `true`; when a system file sets `false`, a user's file cannot turn it on), `scaling` (`"native"`, the default: X11 applications get the largest monitor scale, at most 4, through Smithay's client scale, and are told it through XSETTINGS and the root window's `RESOURCE_MANAGER`, so they draw sharp; `"enlarge"`: scale 1 and 96 DPI, enlarged by the compositor; an unknown value is reported and means `"native"`; ADR-0071) |
 | `[graphics]` | `primary` (ADR-0071): the graphics device that draws every frame, `"card1"`, `"/dev/dri/card1"` or a PCI slot (`"0000:01:00.0"`, also without the domain); empty, the default, means the device the firmware booted with, else the first that works. Monitors on other devices show copies of its frames. Read when the compositor chooses its primary device (at start, and when the primary went away); a value with other characters than letters, digits and `/:._-`, or longer than 128, is reported and means empty |
 | `[switch_user]` | `command` (system files only; default `["/usr/bin/pkexec", "/usr/libexec/boswas/sysops", "switch-user"]`; empty turns Switch user off): what the compositor runs after the session is locked for Switch user (ADR-0071). The shell offers Switch user only when the command's program is a file and the session is not the login screen |
-| `[shortcuts]` | ADR-0071: one key per action, its value a combination (`"Super+E"`) or a list of up to four (`[]`: none). The 47 actions and their defaults are `TABLE` of `crates/boswas-compositor/src/shortcuts.rs` and are written out in the shipped file; key names as in `boswas-compositor(1)`. `lock` (`Super+L`) and `security_options` (`Ctrl+Alt+Delete`, `Ctrl+Alt+KeypadDelete`) cannot be changed and their combinations cannot be given to another action; Super alone, Super+1 to 9 with and without Shift, Alt+Tab and Alt+Shift+Tab and Ctrl+Alt+F1 to F12 are fixed and cannot be taken. A combination needs Super, Ctrl or Alt, except F1 to F24, Print, Pause and Scroll Lock. When two actions name one combination, the action set in the more specific file keeps it (the user's file, then `/etc`, then the shipped file, then the built-in defaults; within one file the table's order), the other loses it with a warning. An unknown action or a value of the wrong type makes the whole file ignored; a combination that cannot be read, is reserved or is taken is dropped with a warning. `[screen_reader] shortcut` and `[color_filter] shortcut` stay the switches of those two shortcuts; `screen_reader` and `color_filter` here choose their keys |
+| `[shortcuts]` | ADR-0071: one key per action, its value a combination (`"Super+E"`) or a list of up to four (`[]`: none). The 48 actions and their defaults are `TABLE` of `crates/boswas-compositor/src/shortcuts.rs` and are written out in the shipped file; key names as in `boswas-compositor(1)`. `lock` (`Super+L`) and `security_options` (`Ctrl+Alt+Delete`, `Ctrl+Alt+KeypadDelete`) cannot be changed and their combinations cannot be given to another action; Super alone, Super+1 to 9 with and without Shift, Alt+Tab and Alt+Shift+Tab and Ctrl+Alt+F1 to F12 are fixed and cannot be taken. A combination needs Super, Ctrl or Alt, except F1 to F24, Print, Pause and Scroll Lock. When two actions name one combination, the action set in the more specific file keeps it (the user's file, then `/etc`, then the shipped file, then the built-in defaults; within one file the table's order), the other loses it with a warning. An unknown action or a value of the wrong type makes the whole file ignored; a combination that cannot be read, is reserved or is taken is dropped with a warning. `[screen_reader] shortcut` and `[color_filter] shortcut` stay the switches of those two shortcuts; `screen_reader` and `color_filter` here choose their keys |
 | `[apps]` | `terminal`, `files`, `settings`, `task_manager` (argument lists for Ctrl+Alt+T, Super+E, Super+I and Ctrl+Shift+Esc) |
 | `[appearance]` | `scheme` (`"dark"` or `"light"`), `reduced_motion`, `wallpaper` (PNG or JPEG file; also the picture behind Boswas glass in the Qt applications, ADR-0057), `accent` (a hue of the palette: `"iris"`, the default, `"azure"`, `"sky"`, `"mint"`, `"sun"`, `"coral"`, `"orchid"`, `"slate"`), `transparency` (default `true`; `false` turns Boswas glass off everywhere: the shell's and the compositor's surfaces and the Qt applications are their opaque tints, no blur is offered and title bars lose their `mica` backdrop; a high-contrast preset recorded in `boswasrc` does the same, ADR-0057, ADR-0063) |
-| `[accessibility]` | `text_scale` (percent of the type ramp, 100–225: the shell, the title bars and the Qt applications draw their text larger and nothing else), `always_show_scrollbars` (Qt applications show full scroll bars), `contrast_theme` (`"none"`, the default, or `"lagoon"`, `"dune"`, `"dusk"`, `"starlight"`: the theme's system colours of `tokens.json` replace the scheme in the shell, the compositor's own surfaces and the Qt applications, and glass is off; an unknown name is reported and means `"none"`; ADR-0068) |
+| `[accessibility]` | `text_scale` (percent of the type ramp, 100–225: the shell, the title bars and the Qt applications draw their text larger and nothing else), `always_show_scrollbars` (Qt applications show full scroll bars), `contrast_theme` (`"none"`, the default, or `"lagoon"`, `"dune"`, `"dusk"`, `"starlight"`: the theme's system colours of `tokens.json` replace the scheme in the shell, the compositor's own surfaces and the Qt applications, and glass is off; an unknown name is reported and means `"none"`; ADR-0068), `on_screen_keyboard` (default `false`: the shell shows its on-screen keyboard from sign-in on and when the setting changes; ADR-0103) |
 | `[screen_reader]` | `enabled` (the screen reader starts with the session; default `false`), `shortcut` (Super+Ctrl+Enter starts and stops it; default `true`), `command` (default `["/usr/bin/orca"]`; system files only: it is the one program allowed to use the keyboard monitor, see [Keyboard monitor for the screen reader](#keyboard-monitor-for-the-screen-reader); ADR-0068). `greeter.toml` has the same table, so the shortcut works on the login screen |
 | `[color_filter]` | `enabled`; `filter`: `"grayscale"` (default), `"inverted"`, `"grayscale_inverted"`, `"deuteranopia"`, `"protanopia"`, `"tritanopia"`; `shortcut` (Super+Ctrl+C switches the filter; default `false`). Drawn with OpenGL ES in a shader, and since ADR-0068 with pixman on the processor (the frame drawn into memory and every pixel filtered, whenever the output's picture changes) |
 | `[magnifier]` | `enabled`; `zoom` (percent, 100–1600, default 200); `step` (what Super+Plus and Super+Minus change: 25, 50, 100, the default, 150, 200 or 400) |
-| `[taskbar]` | Read by the shell: `alignment` (`"center"`, the default, or `"left"`), `auto_hide`, `task_view` (default `true`), `clock_seconds`, `badges` (default `true`), `widgets` (default `true`: the widgets button, ADR-0059), `search` (`"box"`, the default, `"icon"` or `"hidden"`: search beside Start, ADR-0077) |
-| `[start]` | Read by the shell: `layout` (`"default"`, `"more_pins"`, `"more_recommendations"`), `recently_added` and `most_used` (default `true`), `folders` (from `"settings"`, `"files"`, `"documents"`, `"downloads"`, `"music"`, `"pictures"`, `"videos"`; default `["settings", "files"]`) |
+| `[taskbar]` | Read by the shell: `alignment` (`"center"`, the default, or `"left"`), `position` (`"bottom"`, the default, or `"top"`: the edge of the screen the taskbar is at; the compositor reads it too, for where a minimized window flies to), `auto_hide`, `task_view` (default `true`), `clock_seconds`, `badges` (default `true`), `widgets` (default `true`: the widgets button, ADR-0059), `search` (`"box"`, the default, `"icon"` or `"hidden"`: search beside Start, ADR-0077), `keyboard_button` (default `false`: a button beside the notification area that shows and hides the on-screen keyboard; the shell also shows it while `[accessibility] on_screen_keyboard` is on; ADR-0103) |
+| `[start]` | Read by the shell: `layout` (`"default"`, `"more_pins"`, `"more_recommendations"`), `recently_added`, `most_used` and `recent_files` (default `true`; with `recent_files` false the shell does not read `recently-used.xbel` and the Boswas applications add nothing to it: the toolkit's `boswas_fluent.recent` reads the same key from the same three files, ADR-0103), `folders` (from `"settings"`, `"files"`, `"documents"`, `"downloads"`, `"music"`, `"pictures"`, `"videos"`; default `["settings", "files"]`) |
 | `[multitasking]` | `snap_windows`, `snap_layouts_on_maximize`, `snap_layouts_on_drag` (all default `true`; the last two need the first), `taskbar_windows` and `alt_tab_windows` (`"desktop"`, the default, or `"all"`) |
 | `[desktop]` | Read by the shell (ADR-0060): `icons` (default `true`: the desktop folder's files as icons), `system_icons` (from `"home"`, `"trash"`, `"computer"`, shown in this order; default `["trash"]`; an unknown name is reported and left out), `icon_size` (`"small"`, `"medium"`, the default, `"large"`: 32, 48 or 96 px; an unknown size means medium), `auto_arrange` (default `false`), `align_to_grid` (default `true`). The desktop's View menu edits `icons`, `icon_size`, `auto_arrange` and `align_to_grid` in the user's file |
 | `[notifications]` | Read by the shell: `do_not_disturb`, `do_not_disturb_scheduled` with `do_not_disturb_from` and `do_not_disturb_to` (`"HH:MM"`; defaults 22:00 and 07:00), `banners_off` (names applications send, at most 256), `toast_seconds` (5, the default, 7, 15, 30, 60 or 300) |
@@ -398,9 +429,12 @@ session's projection choice (Super+P) over the new output settings
 (ADR-0062, ADR-0063), and passes a changed `[accessibility]
 contrast_theme` on in the `config` event (ADR-0068). It applies
 `[shortcuts]` and `[xwayland] scaling` too (ADR-0071; X11 windows keep
-their place and size on the desktop when the scale changes). The shell
+their place and size on the desktop when the scale changes). `[accessibility] on_screen_keyboard` and `[taskbar] keyboard_button`
+reach the shell in the `config` event, and the shell shows or hides its
+on-screen keyboard when the first changed (ADR-0103). The shell
 command, the input method command and `privileged_protocols` are fixed
-for the session, and `[graphics] primary` is read when a primary device
+for the session (`[input_method] enabled` is not: a reload starts or
+stops the input method), and `[graphics] primary` is read when a primary device
 is chosen; `[screen_reader] enabled` is read when the session starts. `[night_light] enabled`, `[magnifier] enabled`,
 `[color_filter] enabled` and `[notifications] do_not_disturb` are what a
 session starts with and take effect again when they change; in between,
@@ -432,9 +466,9 @@ connections.
 
 - **public**: any connection to the socket file;
 - **trusted**: the descriptor the compositor passes to a program it starts
-  itself (`BOSWAS_COMPOSITOR_FD`: the shell, the lock screen, the greeter,
-  a configured input method). With `privileged_protocols = "all"` public
-  connections are trusted too.
+  itself (`BOSWAS_COMPOSITOR_FD`: the shell, the lock screen, the
+  greeter; the input method gets none, ADR-0103). With
+  `privileged_protocols = "all"` public connections are trusted too.
 
 Commands of every connection (the static test stage pins this set):
 
@@ -485,13 +519,14 @@ Events after `subscribe`, as `{"event": NAME, "data": ...}`:
 | `workspace` | `{active, count}` | desktops changed |
 | `outputs` | as the `outputs` reply | monitors changed |
 | `lock` | `{locked}` | the session was locked or unlocked |
-| `config` | `scheme`, `wallpaper`, `reduced_motion`, `accent`, `transparency`, `high_contrast` (the user's preset is a high-contrast one, or a contrast theme is chosen: glass is off, ADR-0063, ADR-0068), `contrast` (`[accessibility] contrast_theme`, ADR-0068), `text_scale`, `cursor_size` (for the programs the shell starts, ADR-0062), `switch_user` (the Ctrl+Alt+Del screen and Start's account menu offer Switch user, ADR-0071); `taskbar` (`alignment`, `auto_hide`, `task_view`, `clock_seconds`, `badges`, `widgets`, `search`, and `windows` from `[multitasking] taskbar_windows`); `desktop` (`icons`, `system_icons`, `icon_size`, `auto_arrange`, `align_to_grid`); `start` (`layout`, `recently_added`, `most_used`, `folders`); `notifications` (`do_not_disturb`, `scheduled`, `from`, `to`, `banners_off`, `toast_seconds`); `lock` (`show_weather`, for the lock screen, which subscribes as a trusted client too); `clipboard` (`history`, `cleared_at`). The same object is `appearance` in the reply to `subscribe` | after a reload |
+| `config` | `scheme`, `wallpaper`, `reduced_motion`, `accent`, `transparency`, `high_contrast` (the user's preset is a high-contrast one, or a contrast theme is chosen: glass is off, ADR-0063, ADR-0068), `contrast` (`[accessibility] contrast_theme`, ADR-0068), `text_scale`, `cursor_size` (for the programs the shell starts, ADR-0062), `switch_user` (the Ctrl+Alt+Del screen and Start's account menu offer Switch user, ADR-0071); `on_screen_keyboard` (ADR-0103); `taskbar` (`alignment`, `position`, `auto_hide`, `task_view`, `clock_seconds`, `badges`, `widgets`, `search`, `keyboard_button`, and `windows` from `[multitasking] taskbar_windows`); `desktop` (`icons`, `system_icons`, `icon_size`, `auto_arrange`, `align_to_grid`); `start` (`layout`, `recently_added`, `most_used`, `recent_files`, `folders`); `notifications` (`do_not_disturb`, `scheduled`, `from`, `to`, `banners_off`, `toast_seconds`); `lock` (`show_weather`, for the lock screen, which subscribes as a trusted client too); `clipboard` (`history`, `cleared_at`). The same object is `appearance` in the reply to `subscribe` | after a reload |
 | `night-light` | `{enabled, temperature, active, override, available}`, as the command's reply | `active`: the screens are tinted now. Sent on a change, also when the schedule changes the tint |
 | `layout` | `{layouts, codes, active}` | the keyboard layouts or the active one changed |
 | `overview`, `show-desktop` | `{active}` | Task View or show desktop was toggled |
 | `launcher`, `quick-settings`, `notifications`, `run` | `{}` | Super, Super+A, Super+N, Super+R |
 | `widgets`, `clipboard`, `emoji` | `{}` | Super+W, Super+V, Super+. or Super+; |
 | `search`, `quick-links`, `calendar`, `security` | `{}` | Super+S, Super+X, Super+Alt+D, Ctrl+Alt+Del (ADR-0062) |
+| `on-screen-keyboard` | `{}` | Super+Ctrl+O (`[shortcuts] on_screen_keyboard`): the shell shows or hides its on-screen keyboard (ADR-0103) |
 | `focus-taskbar` | `{area}`: `"apps"` or `"tray"` | Super+T, Super+B |
 | `projection` | `{outputs, mode}`, as the `projection` reply | Super+P |
 | `capture` | `{mode}` | Print, Super+Shift+S or the public `capture` command |
@@ -503,6 +538,25 @@ Events after `subscribe`, as `{"event": NAME, "data": ...}`:
 | `capturing` | `{programs}` | which programs may capture now |
 | `announce` | `{text}` | what the window switcher, Task View or the window menu selected ("Files, 1 of 3"), sent only while the screen reader runs; the shell puts it in its accessibility tree as a live region (ADR-0068) |
 | `switch-user` | `{ok, message}` | `[switch_user] command` finished: `ok` and the helper's message, or why it failed (the lock screen shows a failure) (ADR-0071) |
+
+**The on-screen keyboard and the virtual keyboard** (ADR-0103,
+`crates/boswas-shell/src/osk.rs`, `crates/boswas-compositor/src/handlers/mod.rs`).
+The shell's on-screen keyboard is a layer surface (namespace
+`boswas-keyboard`, overlay layer, bottom edge, no keyboard interactivity)
+that types through `zwp_virtual_keyboard_v1`, which the compositor offers
+to the programs it starts itself (the shell, the input method) and, with
+the developer's `privileged_protocols = "all"`, to every program. A key
+from a client with the shell's trust is an evdev code read with the
+session's keymap and takes the way of a real key (screen reader,
+shortcuts, input method, focused window); `modifiers` requests from it are
+ignored, since its modifiers are keys it holds. A key from any other
+client goes to the focused window with that client's keymap, as the
+protocol says, and runs no shortcut. While the session is locked every
+`key` and `modifiers` request is dropped; what the shell holds down is
+released when the lock begins and when its virtual keyboard is destroyed.
+With `--test-input`, the trusted commands `pointer`, `button`, `key`,
+`scroll` and `touch` (`id`, `phase`: `connect`, `down`, `motion`, `up`,
+`x`, `y`) inject input.
 
 **The lock and logind** (ADR-0071, `crates/boswas-compositor/src/logind.rs`).
 When the session locks (once applications are neither drawn nor given
@@ -792,6 +846,27 @@ never inherit `WAYLAND_SOCKET` or `BOSWAS_COMPOSITOR_FD`, and get
 so a size changed in Settings reaches them at once (ADR-0062). Components
 detect the native desktop by `Boswas` in `XDG_CURRENT_DESKTOP`.
 
+A proxy the person set in Settings > Network & internet > Proxy is kept
+as `NAME=value` lines in `$XDG_CONFIG_HOME/environment.d/90-boswas-proxy.conf`
+(default `~/.config/`, mode 0600): `http_proxy` and `https_proxy`
+(`http://HOST:PORT`), `all_proxy` (`socks5://HOST:PORT`), `no_proxy`
+(hosts, domains with a leading dot, addresses and networks, separated by
+commas), each also in upper case, or `auto_proxy` alone (the `http` or
+`https` address of a PAC file, which Chromium reads). No value holds a
+user name, a password, a space, a quote, `$`, a backslash or a backquote.
+systemd's user manager reads the file when the person signs in
+(environment.d(5)); `/etc/profile.d/boswas-proxy.sh` (package
+`boswas-control-center`), sourced by `/etc/profile` and so by
+`boswas-session` and by login shells, exports the same lines: only those
+nine names, only values of the characters above, the first 64 lines, the
+file read and never run, and nothing set or removed without the file.
+When the setting changes, Control Center also gives the variables to the
+user manager and to D-Bus activation (`systemctl --user
+set-environment`, `unset-environment`, `dbus-update-activation-environment`,
+where a name is cleared with an empty value). The programs the shell
+starts inherit the session's environment as it was at sign-in: a changed
+proxy reaches them at the next sign-in.
+
 For screen readers (ADR-0068) `boswas-session` exports
 `QT_ACCESSIBILITY=1` and `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1` (every Qt
 program puts its accessibility tree on the AT-SPI bus, whether or not a
@@ -834,6 +909,7 @@ the other shortcuts) are not given it (ADR-0064).
 | `/var/lib/AccountsService/icons/LOGIN`, `~/.face` (and `~/.face.icon`) | AccountsService (from Control Center's `SetIconFile`), Control Center | boswas-shell: the desktop and the lock screen the newest of the three for the user, the login screen AccountsService's copies only | The account picture (ADR-0062): a PNG or JPEG file, used only when it is a regular file of at most 8 MB and at most 8192 pixels on a side; cropped to its centred square and drawn round; its time and size are checked again when Start opens |
 | GSettings `org.gnome.desktop.interface`: `color-scheme`, `accent-color` (the user's dconf database) | boswas-shell (the desktop session; with `gsettings`, only when a value differs) | `xdg-desktop-portal-gtk`, which answers GTK programs and Firefox through the settings portal; GTK programs directly | `prefer-dark` or `default`; the nearest of GNOME's accents (`purple` for iris, `blue` azure, `teal` sky, `green` mint, `yellow` sun, `red` coral, `pink` orchid, `slate` slate); `accent-color` only where the installed schemas have it (ADR-0062) |
 | GSettings `org.gnome.desktop.wm.preferences`: `button-layout` (the user's dconf database; the default from `/usr/share/glib-2.0/schemas/90_boswas-desktop.gschema.override`) | `boswas-desktop` (the default), boswas-shell (the desktop session, with the colour scheme; only when the value differs) | The programs that draw their own title bar: Chromium and its web apps, Firefox, Thunderbird, LibreOffice, Electron and GTK programs (through the settings portal or GSettings) | `:minimize,maximize,close`, the compositor's own caption buttons; Debian 13's default `appmenu:close` shows a close button only |
+| GSettings `org.gnome.system.proxy`: `mode` (`manual`, `auto`; reset for none), `autoconfig-url`, `ignore-hosts`, and `host` and `port` of `.http`, `.https` and `.socks` (the user's dconf database) | Control Center (Settings > Network & internet > Proxy; with `gsettings set` and `reset`, every key each time, the mode last) | Firefox and Thunderbird ("Use system proxy settings"), which read these keys while they run whenever the schema is installed. Chromium and GLib's own resolver read them only on desktops they know by name; on this one they take the environment variables above | The person's own proxy; an IPv6 address in brackets; `ignore-hosts` with `*.example.org` for a domain; never `authentication-user` or `authentication-password` |
 | `$XDG_DATA_HOME/boswas/web-app-icons/ID.png` or `ID.svg` (default `~/.local/share/`), named by `Icon=` (an absolute path) in `$XDG_DATA_HOME/applications/com.boswas.WebApp.ID.desktop` | Control Center (Apps > Web apps), when the user installs a web app: the icon its website publishes (ADR-0074), mode 0644, never through a link; removed with the web app | boswas-shell (Start, the taskbar), Control Center's list | PNG of 32 to 1024 pixels on the longer side, or SVG without script or outside references; without one `Icon=boswas-web-app` |
 | `$XDG_STATE_HOME/com.boswas.TextEditor/recent.json`, `com.boswas.DocumentViewer/documents.json`, `com.boswas.MediaPlayer/recent.json` and `resume.json`, `com.boswas.ArchiveManager/state.json` | the applications | the applications; Control Center empties their recent lists (Activity history, ADR-0061) | Each in its application's format; Control Center rewrites only the recent list (and Document Viewer's remembered views, Media Player's resume points), keeping the other keys, and never through a link |
 | `$XDG_STATE_HOME/boswas/notification-senders.json` (default `~/.local/state/boswas/`) | boswas-shell, when a notification arrives (atomically) | Control Center (System > Notifications), read only | A JSON list, most recent first, at most 100: `{"name", "icon", "desktop_entry", "last"}` per application that sent notifications; `name` is the `app_name` it sends, which `[notifications] banners_off` names; `last` is seconds since the epoch. No notification content |
@@ -1255,8 +1331,8 @@ anything does not verify.
   (`CHANNEL="dev|qa|stable"`, read by `boswas-apt-sources`) and
   `/var/lib/boswas/agent/managed-security.conf` (`REQUIRED_EDR="..."`, and
   since ADR-0070 `REQUIRE_SECURE_BOOT="yes|no"` and, when the policy sets
-  it, `TPM_PCRS="7 ..."`; read by `boswas status`, Control Center and
-  `boswas-sysops`); and, as before, `/var/lib/boswas/compat/policy.conf`,
+  them, `TPM_PCRS="7 ..."` and `MAX_UPDATE_PAUSE_DAYS="0..35"`; read by
+  `boswas status`, Control Center and `boswas-sysops`); and, as before, `/var/lib/boswas/compat/policy.conf`,
   now with `DIRECT_WINE`.
 - **Escrow** (ADR-0070): outgoing message `boswas-recovery-key-escrow/1`
   (schema `packages/boswas-device-agent/schemas/recovery-key-escrow-v1.schema.json`;
@@ -1277,8 +1353,8 @@ anything does not verify.
   (0644, `boswas-recovery-key-rotation-request/1`: `key_id`,
   `requested_at`, `reason`) and starts `boswas-recovery-key-rotate.service`;
   the file goes once the disk has another key. Unenrolling removes both. After applying a new policy, and after
-  unenrolling, the agent starts `boswas-apt-sources.service` and
-  `boswas-wine-policy.service`.
+  unenrolling, the agent starts `boswas-apt-sources.service`,
+  `boswas-wine-policy.service` and `boswas-update-resume.service`.
 
 ### Signed policy settings (optional)
 
@@ -1293,6 +1369,7 @@ uses them and keeps its current one (ADR-0069).
 | `security.required_edr` | `mdatp`, `wazuh-agent`, `falcon-sensor`, a systemd service name (`^[A-Za-z0-9][A-Za-z0-9@_.-]{0,63}$`), or `null` | `REQUIRED_EDR` in `managed-security.conf` |
 | `security.require_secure_boot` | `true`, `false` (ADR-0070) | `REQUIRE_SECURE_BOOT="yes"` or `"no"` in `managed-security.conf`: with `yes` the `secure-boot` check FAILs on an installed system whose Secure Boot is off, that booted in legacy mode or whose variable cannot be read, and the desktop shows a resident notice |
 | `security.tpm_pcrs` | a list holding 7 and any of 4, 9, 14, each once (ADR-0070) | `TPM_PCRS` in `managed-security.conf`; used at the next sealing (`tpm-enroll`, `tpm-reseal`, the first boot), over `/etc/boswas/disk-encryption.conf` |
+| `security.max_update_pause_days` | a whole number from 0 to 35; 0: never | `MAX_UPDATE_PAUSE_DAYS` in `managed-security.conf`: the longest a person may pause automatic updates in Settings (`boswas-sysops update-pause`; without the setting 35 days). The agent then starts `boswas-update-resume.service`, which ends a pause that is longer. A value that is no such number, or a policy file that cannot be relied on, allows no pause |
 
 The local equivalents on an unmanaged device: `DIRECT_WINE` in
 `/etc/boswas/compat/policy.conf` (`deny` when missing or invalid),
@@ -1347,8 +1424,11 @@ each reports is in `docs/administration/cli.md` and
 `secure-boot` keep their IDs and report device encryption: `tpm` PASS
 only when a TPM protector unlocks the system disk; `disk-encryption` WARN
 without a recovery key or, on an enrolled device, without escrow;
-`secure-boot` FAIL when the signed policy requires it. Only the status
-reaches the Control Plane, never the detail text.
+`secure-boot` FAIL when the signed policy requires it. `updates` is WARN,
+never PASS, while automatic updates are paused, and its detail names the
+day they resume (`automatic security updates paused until YYYY-MM-DD`);
+`boswas --json update status` has `paused` and `paused_until`. Only the
+status reaches the Control Plane, never the detail text.
 
 ### Other files the review changed (round 8)
 

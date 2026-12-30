@@ -75,6 +75,13 @@ override_dh_auto_install:
 	install -D -m 0644 session/boswas-nvidia-drm.conf $(PKG)/usr/lib/modprobe.d/boswas-nvidia-drm.conf
 	# Lock before suspend and hibernate
 	install -D -m 0755 session/boswas-lock-on-sleep $(PKG)/usr/lib/systemd/system-sleep/boswas-lock
+	# The input method (fcitx5, started by the compositor when the person
+	# turned it on): what its "Configure" opens, first on its PATH, and
+	# Boswas' defaults for its own surfaces (fcitx5 reads /etc/xdg/fcitx5
+	# under the person's own files; no file of fcitx5's packages is touched)
+	install -D -m 0755 session/input-method/fcitx5-config-qt $(LIBEXEC)/input-method/fcitx5-config-qt
+	install -D -m 0644 session/input-method/classicui.conf $(PKG)/etc/xdg/fcitx5/conf/classicui.conf
+	install -D -m 0644 session/input-method/keyboard.conf $(PKG)/etc/xdg/fcitx5/conf/keyboard.conf
 	# Compositor defaults (/etc/boswas/compositor.toml and the user's file
 	# override them)
 	install -D -m 0644 config/compositor.toml $(SHARE)/boswas/compositor/compositor.toml

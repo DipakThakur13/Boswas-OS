@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import datetime as dt
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QListWidget, QListWidgetItem, QScrollArea, QSizePolicy,
-                               QVBoxLayout, QWidget)
+                               QToolTip, QVBoxLayout, QWidget)
 
 import boswas_fluent as fluent
 
@@ -31,6 +31,33 @@ GUTTER = 58              # the width of the hour labels
 SNAP = 15                # minutes a dragged event snaps to
 EDGE = 7                 # pixels at the lower edge of an event that resize it
 OCC_ROLE = Qt.ItemDataRole.UserRole + 1
+ELIDES = "fluentElides"  # a view with this property cuts the texts of its events on purpose (layoutcheck)
+
+
+# ROW, HOUR and GUTTER are the measures at the normal text size. What is painted takes them from here: with
+# Accessibility > Text size they grow with the caption text they hold.
+def row_height() -> int:
+    return fluent.grown(ROW, "caption")
+
+
+def hour_height() -> int:
+    return fluent.grown(HOUR, "caption")
+
+
+def gutter_width() -> int:
+    return fluent.scaled(GUTTER)
+
+
+def _show_tip(widget: QWidget, event, text: str) -> bool:
+    """Answer a tool tip event of a view with ``text``: an event whole (a bar or a block in a narrow day cuts its
+    title and its times). The text is data from calendar files; the toolkit shows every tool tip as text, never
+    as markup."""
+    if text:
+        QToolTip.showText(event.globalPos(), text, widget)
+    else:
+        QToolTip.hideText()
+        event.ignore()
+    return True
 
 
 def _paint_bar(painter: QPainter, rect: QRectF, occurrence: model.Occurrence, text: str, context: Context, *,
@@ -145,6 +172,13 @@ class EventView(QWidget):
             return True
         return super().focusNextPrevChild(forward)
 
+    def tip_of(self, occurrence: model.Occurrence) -> str:
+        """An event whole, as lines: its title, when it is, where it is."""
+        lines = [occurrence.event.title(), self.context.span_text(occurrence)]
+        if occurrence.event.location:
+            lines.append(occurrence.event.location)
+        return "\n".join(lines)
+
     def _event_key(self, event) -> bool:
         """Keys that mean the same in every view; True when the key was used."""
         chosen = self.selected()
@@ -165,16 +199,25 @@ class EventView(QWidget):
 # --- month -------------------------------------------------------------------------------------------------
 
 class MonthView(EventView):
-    HEADER = 30
-    DAY_LINE = 26
+    HEADER = 30              # the names of the days, at the normal text size
+    DAY_LINE = 26            # the line of a cell with the number of its day, at the normal text size
 
     def __init__(self, context: Context, parent: QWidget | None = None) -> None:
         super().__init__(context, parent)
         self.setMinimumSize(420, 320)
         self.setAccessibleName("Month")
         self.setAccessibleDescription("Arrow keys choose a day, Enter makes an event, Tab goes through the events")
+        # An event's line is cut where its day is narrower than its time and title: no cell can always hold
+        # them. The whole event is the tool tip over it (tip_at), its dialog (Enter) and its line in Agenda.
+        self.setProperty(ELIDES, True)
         self._hits: list[tuple[QRectF, object]] = []     # (rectangle, Occurrence or ("more", date))
         self._drag: dict | None = None
+
+    def _header(self) -> int:
+        return fluent.grown(self.HEADER, "caption")
+
+    def _day_line(self) -> int:
+        return fluent.grown(self.DAY_LINE, "caption")
 
     def weeks(self) -> list[list[dt.date]]:
         return layout.month_weeks(self.anchor.year, self.anchor.month, self.context.first_weekday())
@@ -194,22 +237,23 @@ class MonthView(EventView):
 
     # --- geometry ---
     def _cell(self) -> tuple[float, float]:
-        return self.width() / 7, max(1.0, (self.height() - self.HEADER) / 6)
+        return self.width() / 7, max(1.0, (self.height() - self._header()) / 6)
 
     def cell_rect(self, week: int, column: int) -> QRectF:
         width, height = self._cell()
-        return QRectF(column * width, self.HEADER + week * height, width, height)
+        return QRectF(column * width, self._header() + week * height, width, height)
 
     def day_at(self, position: QPointF | QPoint) -> dt.date | None:
         width, height = self._cell()
-        if position.y() < self.HEADER or not 0 <= position.x() < self.width():
+        header = self._header()
+        if position.y() < header or not 0 <= position.x() < self.width():
             return None
-        week, column = int((position.y() - self.HEADER) // height), int(position.x() // width)
+        week, column = int((position.y() - header) // height), int(position.x() // width)
         weeks = self.weeks()
         return weeks[week][column] if 0 <= week < 6 and 0 <= column < 7 else None
 
     def rows_fit(self) -> int:
-        return max(0, int((self._cell()[1] - self.DAY_LINE - 2) // ROW))
+        return max(0, int((self._cell()[1] - self._day_line() - 2) // row_height()))
 
     def hit(self, position: QPointF | QPoint):
         point = QPointF(position)
@@ -226,6 +270,16 @@ class MonthView(EventView):
                 return rect
         return None
 
+    def tip_at(self, position: QPointF | QPoint) -> str:
+        """The tool tip at a point: the event there, whole."""
+        target = self.hit(position)
+        return self.tip_of(target) if isinstance(target, model.Occurrence) else ""
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.ToolTip:
+            return _show_tip(self, event, self.tip_at(event.pos()))
+        return super().event(event)
+
     # --- painting ---
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -236,21 +290,23 @@ class MonthView(EventView):
         context = self.context
         weeks = self.weeks()
         today = context.today()
-        width, height = area.width() / 7, max(1.0, (area.height() - self.HEADER) / 6)
-        rows = max(0, int((height - self.DAY_LINE - 2) // ROW))
+        header, day_line, row = self._header(), self._day_line(), row_height()
+        width, height = area.width() / 7, max(1.0, (area.height() - header) / 6)
+        rows = max(0, int((height - day_line - 2) // row))
         occurrences = self.occurrences()
         caption = fluent.font("caption")
+        metrics = QFontMetricsF(caption)
         hits: list[tuple[QRectF, object]] = []
         painter.setFont(caption)
         for column, day in enumerate(weeks[0]):
             painter.setPen(fluent.qcolor("text-secondary"))
-            painter.drawText(QRectF(area.left() + column * width + 8, area.top(), width - 12, self.HEADER),
+            painter.drawText(QRectF(area.left() + column * width + 8, area.top(), width - 12, header),
                              int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
                              textfmt.WEEKDAYS_SHORT[day.weekday()])
         drag_days = self._drag_range() if interactive else None
         radius = fluent.theme().radius("control")
         for week, days in enumerate(weeks):
-            top = area.top() + self.HEADER + week * height
+            top = area.top() + header + week * height
             for column, day in enumerate(days):
                 cell = QRectF(area.left() + column * width, top, width, height)
                 tile = _tile(cell)
@@ -264,10 +320,10 @@ class MonthView(EventView):
                 if interactive and day == self.anchor:
                     fluent.paint.rounded_rect(painter, tile, radius, None, "accent", 1.5)
                 number = str(day.day) if day.day != 1 else f"{day.day} {textfmt.MONTHS_SHORT[day.month - 1]}"
-                number_rect = QRectF(cell.left() + 6, cell.top() + 4, max(22.0, QFontMetricsF(caption)
-                                     .horizontalAdvance(number) + 10), 20)
+                number_rect = QRectF(cell.left() + 6, cell.top() + 4,
+                                     max(22.0, metrics.horizontalAdvance(number) + 10), day_line - 6)
                 if day == today:
-                    fluent.paint.rounded_rect(painter, number_rect, 10, "accent")
+                    fluent.paint.rounded_rect(painter, number_rect, number_rect.height() / 2, "accent")
                     painter.setPen(fluent.qcolor("on-accent"))
                 else:
                     painter.setPen(fluent.qcolor("text" if day.month == self.anchor.month else "text-muted"))
@@ -276,8 +332,8 @@ class MonthView(EventView):
             bars, more = layout.week_bars(occurrences, days, rows)
             for bar in bars:
                 occurrence = bar.occurrence
-                rect = QRectF(area.left() + bar.first * width + 5, top + self.DAY_LINE + bar.row * ROW,
-                              (bar.last - bar.first + 1) * width - 10, ROW - 2)
+                rect = QRectF(area.left() + bar.first * width + 5, top + day_line + bar.row * row,
+                              (bar.last - bar.first + 1) * width - 10, row - 2)
                 text = occurrence.event.title()
                 if not occurrence.all_day and not bar.starts_before:
                     text = f"{context.time_text(occurrence.start)} {text}"
@@ -286,12 +342,15 @@ class MonthView(EventView):
                            open_left=bar.starts_before, open_right=bar.ends_after)
                 hits.append((rect, occurrence))
             for column, count in more.items():
-                rect = QRectF(area.left() + column * width + 5, top + self.DAY_LINE + max(0, rows - 1) * ROW,
-                              width - 10, ROW - 2)
+                rect = QRectF(area.left() + column * width + 5, top + day_line + max(0, rows - 1) * row,
+                              width - 10, row - 2)
+                text = f"+{count} more"
+                if rows == 0 or metrics.horizontalAdvance(text) > rect.width() - 6:
+                    text = f"+{count}"               # no line for it, or a day too narrow for the words
                 if rows == 0:
-                    rect = QRectF(area.left() + column * width + width - 44, top + 3, 40, 20)
-                fluent.paint.elided(painter, rect.adjusted(6, 0, 0, 0), f"+{count} more" if rows else f"+{count}",
-                                    caption, "accent-text")
+                    room = max(40.0, metrics.horizontalAdvance(text) + 12)
+                    rect = QRectF(area.left() + column * width + width - room - 4, top + 3, room, day_line - 6)
+                fluent.paint.elided(painter, rect.adjusted(6, 0, 0, 0), text, caption, "accent-text")
                 hits.append((rect, ("more", days[column])))
         if interactive:
             self._hits = hits
@@ -393,7 +452,7 @@ class MonthView(EventView):
 class _WeekHeader(QWidget):
     """The names of the days and, under them, the strip of all-day events."""
 
-    NAMES = 44
+    NAMES = 44               # the name of a day over its number, at the normal text size
 
     def __init__(self, view: "WeekView") -> None:
         super().__init__(view)
@@ -401,9 +460,25 @@ class _WeekHeader(QWidget):
         self._hits: list[tuple[QRectF, object]] = []
         self.rows = 0
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setProperty(ELIDES, True)         # the all-day events, as in the month view: see tip_at
+
+    @staticmethod
+    def _names() -> tuple[int, int, int]:
+        """The heights of a day's name, of its number and of both (NAMES): higher with the text."""
+        name, number = fluent.grown(16, "caption"), fluent.grown(26, "subtitle")
+        return name, number, name + number + 2
+
+    def _height(self) -> int:
+        return self._names()[2] + self.rows * row_height() + 6
 
     def sizeHint(self) -> QSize:
-        return QSize(400, self.NAMES + self.rows * ROW + 6)
+        return QSize(400, self._height())
+
+    def fluent_text_size_changed(self) -> None:
+        """The names of the days and the rows of events are higher or lower at another text size."""
+        if self.minimumHeight() == self.maximumHeight():       # the height refresh() gave it
+            self.setFixedHeight(self._height())
+        self.updateGeometry()
 
     def refresh(self) -> None:
         days = self.view.shown_days()
@@ -412,13 +487,14 @@ class _WeekHeader(QWidget):
         rows = min(4, max((bar.row for bar in bars), default=-1) + 1)
         if rows != self.rows:
             self.rows = rows
-            self.setFixedHeight(self.NAMES + rows * ROW + 6)
+            self.setFixedHeight(self._height())
         self.update()
 
     def column_at(self, x: float) -> int | None:
         days = self.view.shown_days()
-        width = (self.width() - GUTTER) / len(days)
-        column = int((x - GUTTER) // width) if x >= GUTTER else -1
+        gutter = gutter_width()
+        width = (self.width() - gutter) / len(days)
+        column = int((x - gutter) // width) if x >= gutter else -1
         return column if 0 <= column < len(days) else None
 
     def paintEvent(self, _event) -> None:
@@ -429,16 +505,18 @@ class _WeekHeader(QWidget):
         view, context = self.view, self.view.context
         days = view.shown_days()
         today = context.today()
-        width = (area.width() - GUTTER) / len(days)
+        gutter, row = gutter_width(), row_height()
+        name_line, number_line, names = self._names()
+        width = (area.width() - gutter) / len(days)
         hits: list[tuple[QRectF, object]] = []
         for column, day in enumerate(days):
-            left = area.left() + GUTTER + column * width
+            left = area.left() + gutter + column * width
             painter.setFont(fluent.font("caption"))
             painter.setPen(fluent.qcolor("accent-text" if day == today else "text-secondary"))
-            painter.drawText(QRectF(left + 8, area.top() + 2, width - 10, 16), int(Qt.AlignmentFlag.AlignLeft),
+            painter.drawText(QRectF(left + 8, area.top() + 2, width - 10, name_line), int(Qt.AlignmentFlag.AlignLeft),
                              textfmt.WEEKDAYS_SHORT[day.weekday()] if len(days) > 1 else textfmt.WEEKDAYS[day.weekday()])
             painter.setFont(fluent.font("subtitle"))
-            number = QRectF(left + 8, area.top() + 16, width - 10, 26)
+            number = QRectF(left + 8, area.top() + name_line, width - 10, number_line)
             if day == today:
                 # today's date in an accent pill, as in the month view and the small month
                 pill = QRectF(left + 3, number.top(), max(32.0, QFontMetricsF(painter.font()).horizontalAdvance(
@@ -450,24 +528,26 @@ class _WeekHeader(QWidget):
                 painter.setPen(fluent.qcolor("text"))
                 painter.drawText(number, int(Qt.AlignmentFlag.AlignLeft), str(day.day))
             painter.setPen(QPen(fluent.qcolor("stroke-divider"), 1))
-            painter.drawLine(QPointF(left, area.top() + self.NAMES), QPointF(left, area.bottom()))
+            painter.drawLine(QPointF(left, area.top() + names), QPointF(left, area.bottom()))
         strip = layout.all_day_part(view.occurrences())
         bars, more = layout.week_bars(strip, days, 4 if len(strip) > 4 else 99)
         for bar in bars:
             if bar.row >= 4:
                 continue
-            rect = QRectF(area.left() + GUTTER + bar.first * width + 2, area.top() + self.NAMES + bar.row * ROW,
-                          (bar.last - bar.first + 1) * width - 4, ROW - 2)
+            rect = QRectF(area.left() + gutter + bar.first * width + 2, area.top() + names + bar.row * row,
+                          (bar.last - bar.first + 1) * width - 4, row - 2)
             occurrence = bar.occurrence
             _paint_bar(painter, rect, occurrence, occurrence.event.title(), context, filled=True,
                        selected=interactive and view.key_of(occurrence) == view.selected_key,
                        open_left=bar.starts_before, open_right=bar.ends_after)
             hits.append((rect, occurrence))
+        caption = fluent.font("caption")
         for column, count in more.items():
-            rect = QRectF(area.left() + GUTTER + column * width + 2, area.top() + self.NAMES + 3 * ROW, width - 4,
-                          ROW - 2)
-            fluent.paint.elided(painter, rect.adjusted(6, 0, 0, 0), f"+{count} more", fluent.font("caption"),
-                                "accent-text")
+            rect = QRectF(area.left() + gutter + column * width + 2, area.top() + names + 3 * row, width - 4, row - 2)
+            text = f"+{count} more"
+            if QFontMetricsF(caption).horizontalAdvance(text) > rect.width() - 6:
+                text = f"+{count}"                   # a day too narrow for the words
+            fluent.paint.elided(painter, rect.adjusted(6, 0, 0, 0), text, caption, "accent-text")
             hits.append((rect, ("more", days[column])))
         painter.setPen(QPen(fluent.qcolor("stroke-divider"), 1))
         painter.drawLine(QPointF(area.left(), area.bottom() - 0.5), QPointF(area.right(), area.bottom() - 0.5))
@@ -479,6 +559,15 @@ class _WeekHeader(QWidget):
             if rect.contains(QPointF(position)):
                 return target
         return None
+
+    def tip_at(self, position) -> str:
+        target = self.hit(position)
+        return self.view.tip_of(target) if isinstance(target, model.Occurrence) else ""
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.ToolTip:
+            return _show_tip(self, event, self.tip_at(event.pos()))
+        return super().event(event)
 
     def mousePressEvent(self, event) -> None:
         self.view.setFocus(Qt.FocusReason.MouseFocusReason)
@@ -514,21 +603,30 @@ class _WeekGrid(QWidget):
         self.view = view
         self._hits: list[tuple[QRectF, model.Occurrence]] = []
         self._drag: dict | None = None
-        self.setFixedHeight(24 * HOUR)
+        self.setFixedHeight(24 * hour_height())
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        # An event's title and times are cut where its column is narrower than they are (data, as in the month
+        # view). The whole event is the tool tip over it (tip_at), its dialog (Enter) and its line in Agenda.
+        self.setProperty(ELIDES, True)
 
     # --- geometry ---
     def column_width(self) -> float:
-        return (self.width() - GUTTER) / len(self.view.shown_days())
+        return (self.width() - gutter_width()) / len(self.view.shown_days())
+
+    @staticmethod
+    def _least_block() -> float:
+        """The least height of an event's block, however short the event: a line of its text."""
+        return float(fluent.grown(18, "caption"))
 
     def moment_at(self, position, snap: int = SNAP) -> dt.datetime | None:
         """The wall time under a point, snapped to ``snap`` minutes."""
         days = self.view.shown_days()
-        column = int((position.x() - GUTTER) // self.column_width()) if position.x() >= GUTTER else -1
+        gutter = gutter_width()
+        column = int((position.x() - gutter) // self.column_width()) if position.x() >= gutter else -1
         if not 0 <= column < len(days):
             return None
-        minutes = max(0, min(24 * 60, int(position.y() / HOUR * 60)))
+        minutes = max(0, min(24 * 60, int(position.y() / hour_height() * 60)))
         minutes = min(24 * 60 - snap, minutes // snap * snap)
         day = days[column]
         return dt.datetime(day.year, day.month, day.day) + dt.timedelta(minutes=minutes)
@@ -536,9 +634,10 @@ class _WeekGrid(QWidget):
     def block_rect(self, block: layout.Block, column: int, left: float = 0.0, width: float | None = None) -> QRectF:
         column_width = self.column_width() if width is None else width
         room = column_width - 10
-        x = left + GUTTER + column * column_width + 2 + block.column * room / block.columns
-        return QRectF(x, block.start / 60 * HOUR + 1, room / block.columns - 2,
-                      max(18.0, (block.end - block.start) / 60 * HOUR - 2))
+        hour = hour_height()
+        x = left + gutter_width() + column * column_width + 2 + block.column * room / block.columns
+        return QRectF(x, block.start / 60 * hour + 1, room / block.columns - 2,
+                      max(self._least_block(), (block.end - block.start) / 60 * hour - 2))
 
     def rect_of(self, occurrence: model.Occurrence) -> QRectF | None:
         key = self.view.key_of(occurrence)
@@ -553,6 +652,15 @@ class _WeekGrid(QWidget):
                 return target
         return None
 
+    def tip_at(self, position) -> str:
+        target = self.hit(position)
+        return self.view.tip_of(target) if target is not None else ""
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.ToolTip:
+            return _show_tip(self, event, self.tip_at(event.pos()))
+        return super().event(event)
+
     # --- painting ---
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -565,17 +673,21 @@ class _WeekGrid(QWidget):
         settings = context.store.settings
         days = view.shown_days()
         hour = area.height() / (last_hour - first_hour)
-        scale = hour / HOUR
-        width = (area.width() - GUTTER) / len(days)
+        scale = hour / hour_height()
+        gutter = gutter_width()
+        least = self._least_block()
+        width = (area.width() - gutter) / len(days)
         today = context.today()
         occurrences = [occ for occ in view.occurrences() if not (occ.all_day or occ.end - occ.start >= DAY)]
-        painter.setFont(fluent.font("caption"))
+        caption = fluent.font("caption")
+        label = max(9.0, QFontMetricsF(caption).height() / 2)       # half the height of an hour's label
+        painter.setFont(caption)
 
         def y_of(minutes: float) -> float:
             return area.top() + (minutes / 60 - first_hour) * hour
 
         for column, day in enumerate(days):
-            left = area.left() + GUTTER + column * width
+            left = area.left() + gutter + column * width
             working = day.weekday() in settings.work_days
             start = max(first_hour, settings.work_start) if working else last_hour
             end = min(last_hour, settings.work_end) if working else last_hour
@@ -586,17 +698,17 @@ class _WeekGrid(QWidget):
         for number in range(first_hour, last_hour):
             y = y_of(number * 60)
             painter.setPen(QPen(fluent.qcolor("stroke-divider"), 1))
-            painter.drawLine(QPointF(area.left() + GUTTER - 6, y), QPointF(area.right(), y))
+            painter.drawLine(QPointF(area.left() + gutter - 6, y), QPointF(area.right(), y))
             if number > first_hour:
                 painter.setPen(fluent.qcolor("text-secondary"))
-                painter.drawText(QRectF(area.left(), y - 9, GUTTER - 10, 18),
+                painter.drawText(QRectF(area.left(), y - label, gutter - 10, 2 * label),
                                  int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
                                  context.hour_text(number))
         slot = view.slot if interactive else None
         if slot is not None and slot.date() in days and view.selected_key is None:
             column = days.index(slot.date())
             minutes = slot.hour * 60 + slot.minute
-            fluent.paint.rounded_rect(painter, QRectF(area.left() + GUTTER + column * width + 2, y_of(minutes) + 1,
+            fluent.paint.rounded_rect(painter, QRectF(area.left() + gutter + column * width + 2, y_of(minutes) + 1,
                                                       width - 4, hour / 2 - 2), fluent.theme().radius("control"),
                                       "accent-subtle", "accent", 1.5)
         drag = self._drag if interactive else None
@@ -606,7 +718,7 @@ class _WeekGrid(QWidget):
                 column = days.index(begin.date())
                 top = y_of(begin.hour * 60 + begin.minute)
                 bottom = y_of((finish - dt.datetime.combine(begin.date(), dt.time())).total_seconds() / 60)
-                fluent.paint.rounded_rect(painter, QRectF(area.left() + GUTTER + column * width + 2, top,
+                fluent.paint.rounded_rect(painter, QRectF(area.left() + gutter + column * width + 2, top,
                                                           width - 4, max(4.0, bottom - top)),
                                           fluent.theme().radius("control"), "accent-subtle", "accent", 1.5)
         hits: list[tuple[QRectF, model.Occurrence]] = []
@@ -618,9 +730,9 @@ class _WeekGrid(QWidget):
                         and view.key_of(drag["occurrence"]) == view.key_of(occurrence):
                     continue                        # painted below, where it is being dragged to
                 room = width - 10
-                rect = QRectF(area.left() + GUTTER + column * width + 2 + shown.column * room / shown.columns,
+                rect = QRectF(area.left() + gutter + column * width + 2 + shown.column * room / shown.columns,
                               y_of(shown.start) + 1, room / shown.columns - 2,
-                              max(18.0 * scale, (shown.end - shown.start) / 60 * hour - 2))
+                              max(least * scale, (shown.end - shown.start) / 60 * hour - 2))
                 if rect.bottom() < area.top() or rect.top() > area.bottom():
                     continue
                 self._paint_block(painter, rect, occurrence, interactive)
@@ -631,15 +743,15 @@ class _WeekGrid(QWidget):
                 column = days.index(start.date())
                 minutes = start.hour * 60 + start.minute
                 length = max(SNAP, (end - start).total_seconds() / 60)
-                rect = QRectF(area.left() + GUTTER + column * width + 2, y_of(minutes) + 1, width - 12,
-                              max(18.0, min(length, 24 * 60 - minutes) / 60 * hour - 2))
+                rect = QRectF(area.left() + gutter + column * width + 2, y_of(minutes) + 1, width - 12,
+                              max(least, min(length, 24 * 60 - minutes) / 60 * hour - 2))
                 self._paint_block(painter, rect, drag["occurrence"], True, label=(
                     f"{context.time_text(start)} – {context.time_text(end)}"))
         if today in days:
             now = context.now_local()
             y = y_of(now.hour * 60 + now.minute + now.second / 60)
             if area.top() <= y <= area.bottom():
-                left = area.left() + GUTTER + days.index(today) * width
+                left = area.left() + gutter + days.index(today) * width
                 painter.setRenderHint(QPainter.RenderHint.Antialiasing)
                 painter.setPen(QPen(fluent.qcolor("accent"), 2))
                 painter.drawLine(QPointF(left, y), QPointF(left + width, y))
@@ -788,6 +900,7 @@ class WeekView(EventView):
         outer.addLayout(header_row)
         outer.addWidget(self.scroll, 1)
         self._scrolled = False
+        self._kept_hour: float | None = None             # the hour to scroll back to after the text size changed
         self._minute = QTimer(self)                      # moves the line of the current time
         self._minute.setSingleShot(True)
         self._minute.timeout.connect(self._minute_passed)
@@ -845,7 +958,21 @@ class WeekView(EventView):
         self.update()
 
     def scroll_to_hour(self, hour: float) -> None:
-        self.scroll.verticalScrollBar().setValue(int(hour * HOUR))
+        self.scroll.verticalScrollBar().setValue(int(hour * hour_height()))
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the window is open: an hour is higher or lower now. The hour at the top
+        stays the one the person had scrolled to."""
+        if self._scrolled and self._kept_hour is None:
+            self._kept_hour = self.scroll.verticalScrollBar().value() * 24 / max(self.grid.maximumHeight(), 1)
+        self.grid.setFixedHeight(24 * hour_height())
+        if self.isVisible():
+            QTimer.singleShot(0, self, self._keep_hour)  # once the scroll area knows the new height
+
+    def _keep_hour(self) -> None:
+        if self._kept_hour is not None:
+            self.scroll_to_hour(self._kept_hour)
+            self._kept_hour = None
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -853,6 +980,8 @@ class WeekView(EventView):
         if not self._scrolled:
             self._scrolled = True
             QTimer.singleShot(0, self, lambda: self.scroll_to_hour(max(0, self.context.store.settings.work_start - 1)))
+        elif self._kept_hour is not None:
+            QTimer.singleShot(0, self, self._keep_hour)
         self._minute_passed()
 
     def hideEvent(self, event) -> None:
@@ -911,7 +1040,8 @@ class WeekView(EventView):
             return
         self.select(None)
         self.set_slot(slot)
-        self.scroll.ensureVisible(0, int((slot.hour + slot.minute / 60) * HOUR), 0, HOUR)
+        hour = hour_height()
+        self.scroll.ensureVisible(0, int((slot.hour + slot.minute / 60) * hour), 0, hour)
 
 
 # --- agenda ------------------------------------------------------------------------------------------------
@@ -982,6 +1112,14 @@ class AgendaView(QWidget):
                     if occ.master.calendar in visible]
         first, last = self.shown_days()
         return self.context.occurrences(first, last)
+
+    def fluent_text_size_changed(self) -> None:
+        """A list item keeps the font it was given: the headings of the days take theirs again."""
+        strong = fluent.font("body-strong")
+        for row in range(self.list.count()):
+            item = self.list.item(row)
+            if item.data(OCC_ROLE) is None:
+                item.setFont(strong)
 
     def refresh(self) -> None:
         chosen = self.selected()
@@ -1070,8 +1208,8 @@ class MiniMonth(QWidget):
     """A month to pick a day from, with the numbers of the weeks."""
 
     date_selected = Signal(object)
-    CELL = 32
-    HEAD = 36
+    CELL = 32                # the width of a day (its row is 4 px lower), at the normal text size
+    HEAD = 36                # the line with the month and the year, at the normal text size
 
     def __init__(self, context: Context, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1088,13 +1226,21 @@ class MiniMonth(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         context.store.settings_changed.connect(self.update)
 
+    def _cell(self) -> int:
+        return fluent.grown(self.CELL, "caption")           # two figures of a larger text are wider, and higher
+
+    def _head(self) -> int:
+        return fluent.grown(self.HEAD, "body-strong")
+
     def sizeHint(self) -> QSize:
-        return QSize(8 * self.CELL, self.HEAD + 7 * (self.CELL - 4) + 4)
+        cell = self._cell()
+        return QSize(8 * cell, self._head() + 7 * (cell - 4) + 4)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self.next_button.move(self.width() - 30, 4)
-        self.previous_button.move(self.width() - 60, 4)
+        top = (self._head() - self.next_button.height()) // 2
+        self.next_button.move(self.width() - 30, top)
+        self.previous_button.move(self.width() - 60, top)
 
     def show_month(self, month: dt.date) -> None:
         self.month = month.replace(day=1)
@@ -1112,8 +1258,9 @@ class MiniMonth(QWidget):
         return layout.month_weeks(self.month.year, self.month.month, self.context.first_weekday())
 
     def _rect(self, week: int, column: int) -> QRectF:
-        row = self.CELL - 4
-        return QRectF((column + 1) * self.CELL, self.HEAD + (week + 1) * row, self.CELL, row)
+        cell = self._cell()
+        row = cell - 4
+        return QRectF((column + 1) * cell, self._head() + (week + 1) * row, cell, row)
 
     def day_at(self, position) -> dt.date | None:
         for week, days in enumerate(self.weeks()):
@@ -1145,27 +1292,32 @@ class MiniMonth(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         caption = fluent.font("caption")
         today = self.context.today()
-        painter.setFont(fluent.font("body-strong"))
+        cell, head = self._cell(), self._head()
+        strong = fluent.font("body-strong")
+        painter.setFont(strong)
         painter.setPen(fluent.qcolor("text"))
-        painter.drawText(QRectF(self.CELL + 6, 0, self.width() - self.CELL - 70, self.HEAD),
-                         int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
-                         f"{textfmt.MONTHS[self.month.month - 1]} {self.month.year}")
+        heading = QRectF(cell + 6, 0, self.width() - cell - 70, head)
+        title = f"{textfmt.MONTHS[self.month.month - 1]} {self.month.year}"
+        if QFontMetricsF(strong).horizontalAdvance(title) > heading.width():       # a long name in large text
+            title = f"{textfmt.MONTHS_SHORT[self.month.month - 1]} {self.month.year}"
+        painter.drawText(heading, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), title)
         painter.setFont(caption)
         weeks = self.weeks()
-        row = self.CELL - 4
+        row = cell - 4
         for column, day in enumerate(weeks[0]):
             painter.setPen(fluent.qcolor("text-secondary"))
-            painter.drawText(QRectF((column + 1) * self.CELL, self.HEAD, self.CELL, row),
+            painter.drawText(QRectF((column + 1) * cell, head, cell, row),
                              int(Qt.AlignmentFlag.AlignCenter), textfmt.WEEKDAYS_SHORT[day.weekday()][:2])
         for band in self.shown_bands():
             fluent.paint.rounded_rect(painter, band, min(band.height() / 2, 14.0), "fill-subtle-hover")
         for week, days in enumerate(weeks):
             painter.setPen(fluent.qcolor("text-muted"))
-            painter.drawText(QRectF(0, self.HEAD + (week + 1) * row, self.CELL, row), int(Qt.AlignmentFlag.AlignCenter),
+            painter.drawText(QRectF(0, head + (week + 1) * row, cell, row), int(Qt.AlignmentFlag.AlignCenter),
                              str(layout.week_number(days[0], self.context.first_weekday())))
             for column, day in enumerate(days):
                 rect = self._rect(week, column)
-                circle = QRectF(rect.center().x() - 13, rect.center().y() - 13, 26, 26)
+                radius = row / 2 - 1                    # the circle around a day: 26 px at the normal text size
+                circle = QRectF(rect.center().x() - radius, rect.center().y() - radius, 2 * radius, 2 * radius)
                 if day == today:
                     painter.setPen(Qt.PenStyle.NoPen)
                     painter.setBrush(fluent.qcolor("accent"))

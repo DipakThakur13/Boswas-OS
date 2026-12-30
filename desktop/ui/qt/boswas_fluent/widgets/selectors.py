@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLayout, QMenu, QSiz
 
 from .. import icons, paint
 from ..animation import Animation
-from ..theming import current_theme, duration, easing, font, grown, qcolor
+from ..theming import current_theme, duration, easing, font, grown, qcolor, set_font
 from .basic import to_icon
 
 
@@ -116,6 +116,18 @@ class _Selector(QWidget):
 
     def _item_font(self):
         return font("body")
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the control is open: its items take the font of the new size."""
+        for item in self._items.values():
+            set_font(item, self._item_font())
+            item.updateGeometry()
+        if self._animation is not None:
+            self._animation.stop()
+            self._animation = None
+        self._indicator = None                 # painted where the current item is once it is laid out
+        self.updateGeometry()
+        self.update()
 
     def keys(self) -> list[str]:
         return list(self._items)
@@ -345,8 +357,12 @@ class _Crumb(QAbstractButton):
 class _Chevron(QWidget):
     def __init__(self, parent: QWidget, size: int) -> None:
         super().__init__(parent)
+        self.set_size(size)
+
+    def set_size(self, size: int) -> None:
         self._size = size
         self.setFixedSize(size + 8, size + 8)
+        self.update()
 
     def paintEvent(self, _event) -> None:
         paint.glyph(QPainter(self), self.rect(), "chevron-right", "text-secondary", self._size)
@@ -397,6 +413,17 @@ class BreadcrumbBar(QWidget):
 
     def _chevron_size(self) -> int:
         return max(10, round(current_theme().type(self._style).size * 0.6))
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the bar is open: the crumbs and the marks between them follow, and
+        the path is fitted again."""
+        for crumb in self._crumbs:
+            set_font(crumb, self.font_())
+            crumb.updateGeometry()
+        for chevron in (*self._chevrons, self._overflow_chevron):
+            chevron.set_size(self._chevron_size())
+        self.updateGeometry()
+        self._fit()
 
     def items(self) -> list[str]:
         return list(self._texts)

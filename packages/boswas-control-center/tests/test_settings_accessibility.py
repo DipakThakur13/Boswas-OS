@@ -140,6 +140,23 @@ if shared.HAVE_QT:
             self.assertTrue(section.lock.isEnabled() and section.lock.isChecked())
             self.pictures(section, "keyboard")
 
+        def test_the_on_screen_keyboard_is_turned_on_for_now_and_for_sign_in(self):
+            section = self.open(accessibility.OnScreenKeyboardSection(config=self.settings), 640)
+            self.assertFalse(section.keyboard.isChecked(), "off unless someone turns it on")
+            testing.click(section.keyboard)
+            shared.settle(section)
+            self.assertTrue(self.get("accessibility", "on_screen_keyboard"))
+            self.assertEqual(self.written(), {"accessibility": {"on_screen_keyboard": True}})
+            self.assertGreaterEqual(self.compositor.reloads, 1, "the running desktop shows it at once")
+            # What it is and where it is not, said on the page.
+            words = " ".join(label.text() for label in section.findChildren(fluent.Label))
+            for said in ("Super+Ctrl+O", "keeps nothing you type", "not on the lock screen or the sign-in screen"):
+                self.assertIn(said, words)
+            self.pictures(section, "on-screen-keyboard")
+            testing.click(section.keyboard)
+            shared.settle(section)
+            self.assertFalse(self.get("accessibility", "on_screen_keyboard"))
+
         def test_a_time_from_a_hand_written_file_is_shown(self):
             self.settings.apply({("keyboard", "slow_keys_ms"): 750})
             section = self.open(accessibility.KeyboardAccessSection(config=self.settings))

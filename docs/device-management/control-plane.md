@@ -327,7 +327,13 @@ written straight into the database.
     device with Secure Boot off fails its `secure-boot` check, is
     `NON_COMPLIANT` and its desktop says so) and `security.tpm_pcrs` (the
     PCRs a device seals its disk's TPM protector to: 7, plus any of 4, 9
-    and 14; applied at the next sealing). They are left out unless set, so
+    and 14; applied at the next sealing); and
+    `security.max_update_pause_days` (0 to 35: the longest an
+    administrator of a device may pause its automatic updates in Settings
+    > Boswas Update; 0 means never; without it the device's own 35 days.
+    In the policy editor: "Pausing updates in Settings". A pause that is
+    longer ends when the device applies the policy; a paused device shows
+    its `updates` check as a warning). They are left out unless set, so
     older agents keep accepting policies without them; an older agent
     refuses a policy that uses them.
 - **Validation:** `require_apparmor` must be true; invalid policies are

@@ -95,3 +95,17 @@ Explanation: Boswas: replaced by the Boswas boot screen (boswas-bootsplash)
 Package: plymouth:any plymouth-themes:any plymouth-label:any
 Pin: release *
 Pin-Priority: -1
+
+# The input method (fcitx5) is started by the compositor for a person who
+# turned it on, reaches programs through the compositor's text-input
+# protocol and is set up in Settings (boswas-desktop.list.chroot). fcitx5
+# recommends three things that would go around that: its modules for the
+# toolkits (a second way into every GTK and Qt program, with Qt 5 and its
+# libraries behind them), its own configuration program (a second place to
+# set it up, with KDE's framework libraries behind it), and Debian's input
+# method chooser, whose autostart entry and login profile start input
+# methods outside the compositor, whatever the person's switch says.
+Explanation: Boswas: the input method is started by the compositor and set up in Settings
+Package: fcitx5-frontend-all:any fcitx5-frontend-gtk2:any fcitx5-frontend-gtk3:any fcitx5-frontend-gtk4:any fcitx5-frontend-qt5:any fcitx5-frontend-qt6:any fcitx5-frontend-fbterm:any fcitx5-frontend-tmux:any fcitx5-config-qt:any kde-config-fcitx5:any im-config:any
+Pin: release *
+Pin-Priority: -1

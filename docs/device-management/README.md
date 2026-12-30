@@ -197,7 +197,8 @@ sent only when `INVENTORY_POLICY` is not `off`, and only when it changes
   Since ADR-0069 a verified policy may also leave `managed-update.conf`
   (`CHANNEL`, for `boswas-apt-sources`) and `managed-security.conf`
   (`REQUIRED_EDR`, for `boswas status`; since ADR-0070 also
-  `REQUIRE_SECURE_BOOT` and `TPM_PCRS`) and, since ADR-0089,
+  `REQUIRE_SECURE_BOOT` and `TPM_PCRS`; `MAX_UPDATE_PAUSE_DAYS`, the
+  longest pause of automatic updates, for `boswas-sysops`) and, since ADR-0089,
   `managed-agents.conf` (`AGENTS` `allow`, `interact`, `read` or `deny`,
   and `ROOT_COMMANDS`: what AI agents may do,
   never looser than `/etc/boswas/agents.conf`: it can forbid commands as
@@ -205,7 +206,9 @@ sent only when `INVENTORY_POLICY` is not `off`, and only when it changes
   with `ROOT_COMMANDS="deny"`, does not allow them; ADR-0100) there; after applying a policy,
   and after unenrolling, the agent asks systemd to start
   `boswas-apt-sources.service` and `boswas-wine-policy.service`, which
-  apply the channel and direct Wine as root. Since ADR-0070 it also keeps
+  apply the channel and direct Wine as root, and
+  `boswas-update-resume.service`, which ends a pause of automatic updates
+  that the policy no longer allows. Since ADR-0070 it also keeps
   `recovery-key-escrow.json` (which recovery key the Control Plane holds;
   no key) and, when the Control Plane asks for a retrieved key to be
   replaced, `recovery-key-rotation.json`, and starts

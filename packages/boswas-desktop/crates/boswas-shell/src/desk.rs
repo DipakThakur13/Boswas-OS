@@ -22,6 +22,7 @@ use crate::{
     capture::{self, Capture},
     control::ControlEvent,
     dialogs::{self, AuthDialog, Dialog, Leave, RunDialog},
+    edge::{self, Across, Edge, Placement},
     menu::{self, Cmd, Item, Menu},
     notify, osd,
     quick::{self, Page},
@@ -39,8 +40,9 @@ pub const SLIDER_INTERVAL: Duration = Duration::from_millis(40);
 /// How long an auto-hiding taskbar stays after the pointer left it.
 pub const TASKBAR_HIDE_DELAY: Duration = Duration::from_millis(400);
 
-/// How far an auto-hiding taskbar moves down: all but a two-pixel sliver
-/// stays below the screen's edge, where the pointer brings it back.
+/// How far an auto-hiding taskbar moves out of the screen: all but a
+/// two-pixel sliver stays beyond the edge it is at, where the pointer
+/// brings it back.
 pub fn taskbar_hidden_offset() -> i32 {
     tokens().shell("taskbar-height") as i32 - 2
 }
@@ -48,9 +50,86 @@ pub fn taskbar_hidden_offset() -> i32 {
 /// Largest screenshot or thumbnail file read back from the compositor.
 const MAX_PICTURE_BYTES: u64 = 256 * 1024 * 1024;
 
-/// Where a layer surface goes: size, margins (top, right, bottom, left)
-/// and the position of its top-left corner on the output.
-type Placement = ((u32, u32), (i32, i32, i32, i32), (f32, f32));
+/// Where a flyout whose surface (the panel with its shadow room) is
+/// `surface` large goes on an output of size `output`. What opens from the
+/// taskbar is beside it, at its edge of the screen: Start in the middle,
+/// or at the left when the taskbar's group is there; the widgets board at
+/// the left; the hidden icons at their chevron (`chevron`: its centre on
+/// the output); quick settings, the notification centre and the projection
+/// choices at the right. The clipboard history and the emoji panel open
+/// from the keyboard and stay at the bottom, in the middle, where the text
+/// being typed usually is not hidden: above a taskbar at the bottom, at
+/// the edge of the screen when the taskbar is at the top.
+pub fn flyout_place(kind: Flyout, surface: (f32, f32), output: (f32, f32), taskbar: &crate::settings::Taskbar, chevron: Option<f32>) -> (Anchor, Placement) {
+    let bar = tokens().shell("taskbar-height");
+    let edge = taskbar.edge;
+    match kind {
+        Flyout::Start if taskbar.left => edge.beside(Across::Left, surface, output, bar),
+        Flyout::Start => edge.beside(Across::Centre, surface, output, bar),
+        Flyout::Clipboard | Flyout::Emoji => Edge::Bottom.beside(Across::Centre, surface, output, if edge.is_top() { 0.0 } else { bar }),
+        Flyout::Widgets => edge.beside(Across::Left, surface, output, bar),
+        Flyout::TrayOverflow => {
+            let centre = chevron.unwrap_or(output.0 - 200.0);
+            let right = (output.0 - (centre + surface.0 / 2.0)).max(0.0).round();
+            edge.beside(Across::FromRight(right), surface, output, bar)
+        }
+        Flyout::Quick | Flyout::Notifications | Flyout::Projection => edge.beside(Across::Right, surface, output, bar),
+    }
+}
+
+/// The size of a flyout's panel on an output of size `output`.
+pub fn flyout_panel(st: &crate::state::State, kind: Flyout, output: (f32, f32)) -> (f32, f32) {
+    let t = tokens();
+    let bar = t.shell("taskbar-height");
+    let (w, h) = output;
+    match kind {
+        Flyout::Start => start::panel_size(output),
+        Flyout::Quick => quick::panel_size(st, output),
+        Flyout::Notifications => (t.shell("notification-width").min(w - 2.0 * PAD), (h - bar - 2.0 * PAD).max(200.0)),
+        Flyout::TrayOverflow => taskbar::overflow_size(st),
+        Flyout::Clipboard => crate::clipview::panel_size(output),
+        Flyout::Emoji => crate::emoji::panel_size(output),
+        Flyout::Widgets => crate::widgets::panel_size(output),
+        Flyout::Projection => crate::projection::panel_size(st),
+    }
+}
+
+/// Size (with shadow room), anchor, margins and origin of a flyout, as
+/// the desktop's settings and what it holds make them.
+pub fn flyout_layout(st: &crate::state::State, kind: Flyout, output: (f32, f32)) -> (Anchor, Placement) {
+    let (pw, ph) = flyout_panel(st, kind, output);
+    // Never higher than what the desktop has beside the taskbar: a small
+    // screen with large text and the on-screen keyboard leaves little, and
+    // a panel that does not fit loses its end, not its beginning.
+    let ph = ph.min((output.1 - tokens().shell("taskbar-height") - 2.0 * PAD).max(120.0));
+    // The hidden icons open at their chevron.
+    let chevron = (kind == Flyout::TrayOverflow).then(|| {
+        let (inline, hidden) = taskbar::split_tray(&st.sys.tray);
+        let status_icons = if st.sys.power.battery.is_some() { 3 } else { 2 };
+        let lay = taskbar::layout(
+            output.0,
+            0,
+            inline.len() + taskbar::capture_marks(st),
+            !hidden.is_empty(),
+            st.keyboard_layout().is_some(),
+            status_icons,
+            80.0,
+            taskbar::Arrangement::of(st),
+        );
+        lay.overflow.map(|r| r.center().0)
+    });
+    flyout_place(kind, (pw + 2.0 * PAD, ph + 2.0 * PAD), output, &st.desktop.taskbar, chevron.flatten())
+}
+
+/// Where the window previews of a taskbar button go: centred on the
+/// button (`centre`: its middle on the output), a little into the
+/// taskbar's strip so that the pointer crosses no gap on its way to them.
+pub fn preview_place(taskbar_edge: Edge, panel: (f32, f32), centre: f32, output: (f32, f32)) -> (Anchor, Placement) {
+    let bar = tokens().shell("taskbar-height");
+    let (sw, sh) = (panel.0.min(output.0 - 2.0 * PAD) + 2.0 * PAD, panel.1 + 2.0 * PAD);
+    let left = (centre - sw / 2.0).clamp(0.0, (output.0 - sw).max(0.0)).round();
+    taskbar_edge.beside(Across::FromLeft(left), (sw, sh), output, bar - PAD + 8.0)
+}
 
 /// Size of a tooltip's box for its text.
 fn tooltip_size(res: &mut Resources, text: &str) -> (f32, f32) {
@@ -158,6 +237,20 @@ impl Shell {
                     self.open_path(&path);
                 }
             }
+        }
+    }
+
+    /// Opens a file as a double-click on its desktop icon does: a launcher
+    /// (`.desktop`) by the desktop's rule (started only when it is the
+    /// person's own regular file that is allowed to run, else opened as
+    /// text with a notice that says why), anything else with its default
+    /// application. Nothing is run because of its name alone.
+    pub fn open_file(&mut self, path: &std::path::Path) {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if crate::desktop_files::file_type(&name, false, false).mime == "application/x-desktop" {
+            self.desk_launch(path, &name);
+        } else {
+            self.open_path(path);
         }
     }
 
@@ -307,8 +400,13 @@ impl Shell {
             ControlEvent::Clipboard => self.toggle_flyout(Flyout::Clipboard, None),
             ControlEvent::Emoji => self.toggle_flyout(Flyout::Emoji, None),
             ControlEvent::Widgets => self.toggle_flyout(Flyout::Widgets, None),
+            ControlEvent::OnScreenKeyboard => self.osk_toggle(),
             ControlEvent::Lock(locked) => {
                 self.st.locked = locked;
+                if !locked {
+                    // The on-screen keyboard that was there is back.
+                    self.osk_locked(false);
+                }
                 if locked {
                     // Nothing of the desktop may stay over the lock screen,
                     // and no dialog may wait behind it.
@@ -318,6 +416,8 @@ impl Shell {
                     }
                     self.connect_lock();
                     self.drop_overlays();
+                    // The on-screen keyboard is not on the lock screen.
+                    self.osk_locked(true);
                     self.st.notes.hide_toasts();
                     self.sync_toasts();
                 }
@@ -460,9 +560,9 @@ impl Shell {
                 self.mark(Role::Taskbar);
             }
             Event::TrayMenu { key, entries } => {
-                if let Some((wanted, x, y, output)) = self.tray_menu.take() {
+                if let Some((wanted, x, y, upward, output)) = self.tray_menu.take() {
                     if wanted == key && !entries.is_empty() {
-                        self.open_menu(menu::from_tray(&key, &entries, 0), x, y, true, &output);
+                        self.open_menu(menu::from_tray(&key, &entries, 0), x, y, upward, &output);
                     }
                 }
             }
@@ -598,17 +698,42 @@ impl Shell {
             if first || old.notifications.scheduled != new.notifications.scheduled || old.notifications.from != new.notifications.from || old.notifications.to != new.notifications.to {
                 self.st.dnd_schedule = None;
             }
-            if new.taskbar.auto_hide != self.taskbar_auto_hide {
+            let remade = new.taskbar.auto_hide != self.taskbar_auto_hide || new.taskbar.edge != self.taskbar_edge;
+            if remade {
+                let moved = new.taskbar.edge != self.taskbar_edge;
                 self.recreate_taskbars();
+                if moved {
+                    // What stands by the taskbar goes to its new edge: the
+                    // banners now (the surface is made again), the level
+                    // display the next time it shows.
+                    self.remove(Role::Toasts);
+                    self.remove(Role::Osd);
+                    self.st.osd = None;
+                }
             }
             // The flyouts' places and sizes may have changed with the text
             // size or the taskbar's arrangement.
             if old.taskbar != new.taskbar || old.text_scale != new.text_scale || old.start != new.start {
                 self.close_transients();
             }
+            // The on-screen keyboard: its height follows the text size, and
+            // it is made again after the taskbars (osk.rs); the setting
+            // shows it from sign-in on, and shows or hides it when it
+            // changes.
+            if remade || old.text_scale != new.text_scale {
+                self.osk_refit();
+            }
+            if first || old.on_screen_keyboard != new.on_screen_keyboard {
+                self.osk_set(new.on_screen_keyboard);
+            }
             // The toasts' heights follow the text size.
             self.sync_toasts();
             self.desk_settings_changed();
+            // Start's recent files: read once the setting is known to be
+            // on, forgotten when it is turned off.
+            if first || old.start.recent_files != new.start.recent_files {
+                self.recent_refresh();
+            }
         }
         self.mark_all();
     }
@@ -631,9 +756,9 @@ impl Shell {
         }
     }
 
-    /// Makes the taskbars again after "Automatically hide the taskbar"
-    /// changed: whether they reserve room for themselves is fixed when they
-    /// are made.
+    /// Makes the taskbars again after "Automatically hide the taskbar" or
+    /// "Taskbar position" changed: whether they reserve room for
+    /// themselves, and at which edge, is fixed when they are made.
     fn recreate_taskbars(&mut self) {
         let outputs: Vec<WlOutput> = self.surfaces.iter().filter(|s| s.role == Role::Wallpaper).map(|s| s.output.clone()).collect();
         self.remove(Role::Taskbar);
@@ -652,24 +777,51 @@ impl Shell {
             || self.st.preview.is_some()
     }
 
-    /// Shows or hides the auto-hiding taskbars.
+    /// Shows or hides the auto-hiding taskbars: out of the screen at the
+    /// edge they are at, but for the sliver.
     fn set_taskbar_hidden(&mut self, hidden: bool) {
         if self.taskbar_hidden == hidden {
             return;
         }
         self.taskbar_hidden = hidden;
-        let offset = if hidden { -taskbar_hidden_offset() } else { 0 };
-        for surface in self.surfaces.iter_mut().filter(|s| s.role == Role::Taskbar) {
+        self.place_taskbars();
+    }
+
+    /// How far a taskbar is from its edge of an output: out of the screen
+    /// but for its sliver while it hides, and, at the bottom, above the
+    /// on-screen keyboard, which it stands on (osk.rs).
+    pub fn taskbar_gap(&self, output: &WlOutput) -> i32 {
+        let hidden = if self.taskbar_hidden { -taskbar_hidden_offset() } else { 0 };
+        let lift = if self.taskbar_edge == Edge::Bottom { self.osk_inset(output) as i32 } else { 0 };
+        hidden + lift
+    }
+
+    /// Where a taskbar's surface of `height` is on its output: the y of
+    /// its top when it is in sight.
+    pub fn taskbar_top(&self, output: &WlOutput, height: f32) -> f32 {
+        let lift = if self.taskbar_edge == Edge::Bottom { self.osk_inset(output) } else { 0.0 };
+        self.taskbar_edge.top_of(self.output_size(output).1, height, lift)
+    }
+
+    /// Puts the taskbars where they belong now: after one hid or came
+    /// back, and after the on-screen keyboard came or went.
+    pub fn place_taskbars(&mut self) {
+        let bars: Vec<(usize, WlOutput)> = self.surfaces.iter().enumerate().filter(|(_, s)| s.role == Role::Taskbar).map(|(index, s)| (index, s.output.clone())).collect();
+        for (index, output) in bars {
+            let margin = self.taskbar_edge.margins(self.taskbar_gap(&output), 0, 0);
+            let top = self.taskbar_top(&output, self.surfaces[index].height as f32);
+            let surface = &mut self.surfaces[index];
             if let crate::Handle::Layer(layer) = &surface.handle {
-                layer.set_margin(0, 0, offset, 0);
+                layer.set_margin(margin.0, margin.1, margin.2, margin.3);
                 layer.commit();
             }
+            surface.origin = (0.0, top);
             surface.touch();
         }
     }
 
-    /// Lets an auto-hiding taskbar come when the pointer reaches the bottom
-    /// edge, and go a moment after nothing needs it any more.
+    /// Lets an auto-hiding taskbar come when the pointer reaches its edge
+    /// of the screen, and go a moment after nothing needs it any more.
     fn auto_hide_taskbar(&mut self, now: Instant) {
         if !self.taskbar_auto_hide {
             self.taskbar_hide_at = None;
@@ -755,55 +907,7 @@ impl Shell {
 
     /// Size (with shadow room), anchor, margins and origin of a flyout.
     pub(crate) fn flyout_geometry(&mut self, kind: Flyout, output: (f32, f32)) -> (Anchor, Placement) {
-        let t = tokens();
-        let bar = t.shell("taskbar-height");
-        let (w, h) = output;
-        let (pw, ph) = match kind {
-            Flyout::Start => start::panel_size(output),
-            Flyout::Quick => quick::panel_size(&self.st, output),
-            Flyout::Notifications => (t.shell("notification-width").min(w - 2.0 * PAD), (h - bar - 2.0 * PAD).max(200.0)),
-            Flyout::TrayOverflow => taskbar::overflow_size(&self.st),
-            Flyout::Clipboard => crate::clipview::panel_size(output),
-            Flyout::Emoji => crate::emoji::panel_size(output),
-            Flyout::Widgets => crate::widgets::panel_size(output),
-            Flyout::Projection => crate::projection::panel_size(&self.st),
-        };
-        let (sw, sh) = (pw + 2.0 * PAD, ph + 2.0 * PAD);
-        let top = h - bar - sh;
-        match kind {
-            // Start opens above its button: in the middle, or at the left
-            // edge when the taskbar's group is there.
-            Flyout::Start if self.st.desktop.taskbar.left => {
-                (Anchor::BOTTOM | Anchor::LEFT, ((sw as u32, sh as u32), (0, 0, bar as i32, 0), (0.0, top)))
-            }
-            Flyout::Start => (Anchor::BOTTOM, ((sw as u32, sh as u32), (0, 0, bar as i32, 0), (((w - sw) / 2.0).floor(), top))),
-            // The clipboard history and the emoji panel: at the bottom, in
-            // the middle (where the text being typed usually is not hidden).
-            Flyout::Clipboard | Flyout::Emoji => {
-                (Anchor::BOTTOM, ((sw as u32, sh as u32), (0, 0, bar as i32, 0), (((w - sw) / 2.0).floor(), top)))
-            }
-            // The widgets board comes from the left edge.
-            Flyout::Widgets => (Anchor::BOTTOM | Anchor::LEFT, ((sw as u32, sh as u32), (0, 0, bar as i32, 0), (0.0, top))),
-            Flyout::TrayOverflow => {
-                // Above the chevron.
-                let (inline, hidden) = taskbar::split_tray(&self.st.sys.tray);
-                let status_icons = if self.st.sys.power.battery.is_some() { 3 } else { 2 };
-                let lay = taskbar::layout(
-                    w,
-                    0,
-                    inline.len() + taskbar::capture_marks(&self.st),
-                    !hidden.is_empty(),
-                    self.st.keyboard_layout().is_some(),
-                    status_icons,
-                    80.0,
-                    taskbar::Arrangement::of(&self.st),
-                );
-                let centre = lay.overflow.map_or(w - 200.0, |r| r.center().0);
-                let right = (w - (centre + sw / 2.0)).max(0.0).round();
-                (Anchor::BOTTOM | Anchor::RIGHT, ((sw as u32, sh as u32), (0, right as i32, bar as i32, 0), (w - right - sw, top)))
-            }
-            _ => (Anchor::BOTTOM | Anchor::RIGHT, ((sw as u32, sh as u32), (0, 0, bar as i32, 0), (w - sw, top))),
-        }
+        flyout_layout(&self.st, kind, output)
     }
 
     pub fn toggle_flyout(&mut self, kind: Flyout, output: Option<WlOutput>) {
@@ -838,6 +942,9 @@ impl Shell {
                 // The account picture may have changed in Settings (a stat).
                 let user = self.st.user.clone();
                 self.st.pictures.refresh(&user, crate::accounts::own_home().as_deref());
+                // The recent files: what was read last shows at once, and
+                // a worker looks whether each is still there (recent.rs).
+                self.recent_refresh();
             }
             Flyout::Quick => {
                 self.st.quick.reset();
@@ -856,7 +963,7 @@ impl Shell {
         }
         self.st.flyout = Some(kind);
         self.st.focus = None;
-        let size = self.output_size(&output);
+        let size = self.desk_size(&output);
         let (anchor, (surface_size, margin, origin)) = self.flyout_geometry(kind, size);
         self.ensure_dismiss(&output);
         self.create_layer(
@@ -883,7 +990,7 @@ impl Shell {
         let (Some(kind), Some(output)) = (self.st.flyout, self.surfaces.iter().find(|s| s.role == Role::Flyout).map(|s| s.output.clone())) else {
             return;
         };
-        let size = self.output_size(&output);
+        let size = self.desk_size(&output);
         let (_, (surface_size, margin, origin)) = self.flyout_geometry(kind, size);
         self.reshape(Role::Flyout, surface_size, margin, origin);
     }
@@ -1006,7 +1113,7 @@ impl Shell {
             return;
         }
         let mut menu = Menu::new(items, x, y, upward);
-        let size = self.output_size(output);
+        let size = self.desk_size(output);
         let rect = menu.place(&mut self.res.text, size);
         self.st.menus.push(menu);
         self.ensure_dismiss(output);
@@ -1021,7 +1128,7 @@ impl Shell {
         let (output, origin) = output;
         self.st.menus.truncate(level + 1);
         self.surfaces.retain(|s| !matches!(s.role, Role::Menu(l) if l > level));
-        let size = self.output_size(&output);
+        let size = self.desk_size(&output);
         let Some(parent) = self.st.menus.get_mut(level) else {
             return;
         };
@@ -1105,6 +1212,7 @@ impl Shell {
                 }
             }
             Cmd::Shell(cmd) => self.shell_command(cmd),
+            Cmd::Recent(cmd) => self.recent_command(cmd),
             Cmd::Submenu | Cmd::Nothing => {}
         }
     }
@@ -1258,24 +1366,51 @@ impl Shell {
         if self.st.flyout.is_some() {
             self.forget_flyout();
         }
+        let mut dialog = dialog;
+        let asks_for_text = dialog.field().is_some();
+        self.st.dialog = Some(dialog);
+        self.st.focus = None;
+        // A dialog that asks for text brings the on-screen keyboard to
+        // someone who uses it: the dialog covers the taskbar's button.
+        if asks_for_text {
+            self.osk_for_dialog();
+        }
+        self.show_dialog();
+    }
+
+    /// Puts the open dialog on the screen, and again after the room for
+    /// it changed (the on-screen keyboard came or went): in the middle of
+    /// what the desktop has, or, Run, at the taskbar's left end.
+    pub fn show_dialog(&mut self) {
         self.remove(Role::Dialog);
         self.remove(Role::Smoke);
-        let Some(output) = self.primary_output() else {
+        let (Some(output), Some(dialog)) = (self.primary_output(), self.st.dialog.as_ref()) else {
             return;
         };
-        let (w, h) = self.output_size(&output);
+        let (w, h) = self.desk_size(&output);
+        let keyboard = self.osk_inset(&output);
         let (dw, dh) = dialog.size();
         let (dw, dh) = (dw.min(w - 2.0 * PAD), dh.min(h - 2.0 * PAD));
         let corner = dialog.at_corner();
         let bar = tokens().shell("taskbar-height");
-        self.st.dialog = Some(dialog);
-        self.st.focus = None;
-        self.create_layer(Role::Smoke, &output, Self::full_screen(Layer::Overlay, "boswas-smoke", KeyboardInteractivity::None, -1));
+        let edge = self.st.desktop.taskbar.edge;
+        // The desktop is dimmed, not the on-screen keyboard, which is
+        // typed on while the dialog is open.
+        let mut smoke = Self::full_screen(Layer::Overlay, "boswas-smoke", KeyboardInteractivity::None, -1);
+        smoke.margin.2 = keyboard as i32;
+        self.create_layer(Role::Smoke, &output, smoke);
         let size = ((dw + 2.0 * PAD) as u32, (dh + 2.0 * PAD) as u32);
+        let middle = (((w - dw) / 2.0 - PAD).floor(), ((h - dh) / 2.0 - PAD).floor());
         let (anchor, margin, origin) = if corner {
-            (Anchor::BOTTOM | Anchor::LEFT, (0, 0, bar as i32, 0), (0.0, h - bar - dh - 2.0 * PAD))
+            // Run: at the left end of the taskbar, on its side of the screen.
+            let (anchor, (_, margin, origin)) = edge.beside(Across::Left, (dw + 2.0 * PAD, dh + 2.0 * PAD), (w, h), bar);
+            (anchor, margin, origin)
+        } else if keyboard > 0.0 {
+            // In the middle of what is above the keyboard: held from the
+            // bottom, which `create_layer` keeps above the keyboard.
+            (Anchor::BOTTOM, (0, 0, (h - middle.1 - size.1 as f32) as i32, 0), middle)
         } else {
-            (Anchor::empty(), (0, 0, 0, 0), (((w - dw) / 2.0 - PAD).floor(), ((h - dh) / 2.0 - PAD).floor()))
+            (Anchor::empty(), (0, 0, 0, 0), middle)
         };
         self.create_layer(
             Role::Dialog,
@@ -1300,6 +1435,8 @@ impl Shell {
         self.st.focus = None;
         self.remove(Role::Dialog);
         self.remove(Role::Smoke);
+        // The on-screen keyboard that came with the dialog goes with it.
+        self.osk_dialog_closed();
     }
 
     pub fn dialog_cancel(&mut self) {
@@ -1451,6 +1588,9 @@ impl Shell {
             text,
             x: s.origin.0 + hit.rect.center().0,
             y: s.origin.1 + hit.rect.y,
+            bottom: s.origin.1 + hit.rect.bottom(),
+            // A taskbar at the top has its tool tips under it.
+            below: s.role == Role::Taskbar && self.st.desktop.taskbar.edge.is_top(),
             due: Instant::now() + Duration::from_millis(tokens().shell("tooltip-delay-ms") as u64),
             shown: false,
             task,
@@ -1463,6 +1603,7 @@ impl Shell {
         };
         tooltip.shown = true;
         let (text, x, y, task) = (tooltip.text.clone(), tooltip.x, tooltip.y, tooltip.task);
+        let (bottom, below) = (tooltip.bottom, tooltip.below);
         let Some(output) = self.primary_output() else {
             return;
         };
@@ -1477,14 +1618,14 @@ impl Shell {
                 }
             }
         }
-        let (w, h) = self.output_size(&output);
+        let (w, h) = self.desk_size(&output);
         let (tw, th) = tooltip_size(&mut self.res, &text);
         let margin = PAD;
         let (sw, sh) = (tw + 2.0 * margin, th + 2.0 * margin);
         let left = (x - sw / 2.0).clamp(0.0, (w - sw).max(0.0)).round();
-        // Above the control; below it when there is no room above.
-        let above = y - 4.0 - sh + margin;
-        let top = if above >= 0.0 { above } else { (y + 40.0).min(h - sh) }.round();
+        // Above the control; below it when there is no room above, and
+        // for the buttons of a taskbar at the top.
+        let top = edge::tooltip_top(y, bottom, sh, margin, h, below);
         self.create_layer(
             Role::Tooltip,
             &output,
@@ -1503,13 +1644,8 @@ impl Shell {
         );
     }
 
-    fn preview_spec(&self, preview: &Preview, output: (f32, f32)) -> Placement {
-        let bar = tokens().shell("taskbar-height");
-        let (pw, ph) = preview.size();
-        let (sw, sh) = (pw.min(output.0 - 2.0 * PAD) + 2.0 * PAD, ph + 2.0 * PAD);
-        let left = (preview.x - sw / 2.0).clamp(0.0, (output.0 - sw).max(0.0)).round();
-        let bottom = bar - PAD + 8.0;
-        ((sw as u32, sh as u32), (0, 0, bottom as i32, left as i32), (left, output.1 - bottom - sh))
+    fn preview_spec(&self, preview: &Preview, output: (f32, f32)) -> (Anchor, Placement) {
+        preview_place(self.st.desktop.taskbar.edge, preview.size(), preview.x, output)
     }
 
     fn open_preview(&mut self, task: usize, windows: Vec<u64>, x: f32, output: &WlOutput) {
@@ -1520,7 +1656,7 @@ impl Shell {
             x,
             left_at: None,
         };
-        let (size, margin, origin) = self.preview_spec(&preview, self.output_size(output));
+        let (anchor, (size, margin, origin)) = self.preview_spec(&preview, self.desk_size(output));
         // Ask the compositor for pictures of the windows.
         if !self.thumbnails_unsupported {
             if let Some(dir) = runtime_dir() {
@@ -1539,7 +1675,7 @@ impl Shell {
             Spec {
                 layer: Layer::Overlay,
                 namespace: "boswas-preview",
-                anchor: Anchor::BOTTOM | Anchor::LEFT,
+                anchor,
                 size,
                 margin,
                 exclusive: -1,
@@ -1555,7 +1691,7 @@ impl Shell {
         let (Some(preview), Some(output)) = (self.st.preview.as_ref(), self.surfaces.iter().find(|s| s.role == Role::Preview).map(|s| s.output.clone())) else {
             return;
         };
-        let (size, margin, origin) = self.preview_spec(preview, self.output_size(&output));
+        let (_, (size, margin, origin)) = self.preview_spec(preview, self.desk_size(&output));
         self.reshape(Role::Preview, size, margin, origin);
     }
 
@@ -1573,13 +1709,13 @@ impl Shell {
         let Some(output) = self.primary_output() else {
             return;
         };
-        let (w, h) = self.output_size(&output);
+        let (w, h) = self.desk_size(&output);
         let bar = tokens().shell("taskbar-height");
         let (sw, sh) = notify::toasts_size(&mut self.res.text, &self.st.notes);
         let sh = sh.min(h - bar);
-        let size = (sw as u32, sh as u32);
-        let margin = (0, 0, bar as i32, 0);
-        let origin = (w - sw, h - bar - sh);
+        // By the taskbar, at the right: above one at the bottom, under one
+        // at the top (the newest nearest to it).
+        let (anchor, (size, margin, origin)) = self.st.desktop.taskbar.edge.beside(Across::Right, (sw, sh), (w, h), bar);
         if self.has(Role::Toasts) {
             return self.reshape(Role::Toasts, size, margin, origin);
         }
@@ -1589,7 +1725,7 @@ impl Shell {
             Spec {
                 layer: Layer::Overlay,
                 namespace: "boswas-toasts",
-                anchor: Anchor::BOTTOM | Anchor::RIGHT,
+                anchor,
                 size,
                 margin,
                 exclusive: -1,
@@ -1614,22 +1750,23 @@ impl Shell {
         let Some(output) = self.primary_output() else {
             return;
         };
-        let (w, h) = self.output_size(&output);
+        let (w, h) = self.desk_size(&output);
         let bar = tokens().shell("taskbar-height");
-        let (sw, sh) = (osd::SIZE.0 + 2.0 * PAD, osd::SIZE.1 + 2.0 * PAD);
+        // By the taskbar, in the middle.
+        let (anchor, (size, margin, origin)) = self.st.desktop.taskbar.edge.beside(Across::Centre, (osd::SIZE.0 + 2.0 * PAD, osd::SIZE.1 + 2.0 * PAD), (w, h), bar);
         self.create_layer(
             Role::Osd,
             &output,
             Spec {
                 layer: Layer::Overlay,
                 namespace: "boswas-osd",
-                anchor: Anchor::BOTTOM,
-                size: (sw as u32, sh as u32),
-                margin: (0, 0, bar as i32, 0),
+                anchor,
+                size,
+                margin,
                 exclusive: -1,
                 keyboard: KeyboardInteractivity::None,
                 input: false,
-                origin: (((w - sw) / 2.0).floor(), h - bar - sh),
+                origin,
                 animate: true,
             },
         );
@@ -1862,6 +1999,9 @@ impl Shell {
                 self.spawn(&start::settings_command(start::SETTINGS[index].0));
                 self.close_transients();
             }
+            // With its default application, as a click on it under
+            // "Recommended": never as a command.
+            ResultItem::File(index) => self.open_recent(index),
             ResultItem::Web(query) => {
                 // The default browser (xdg-open; Firefox ESR unless the person
                 // chose another) on DuckDuckGo's results.
@@ -1879,6 +2019,151 @@ impl Shell {
                     self.notice("The command could not be started", &command, None);
                 }
                 self.close_transients();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::State;
+
+    const KINDS: [Flyout; 8] = [
+        Flyout::Start,
+        Flyout::Quick,
+        Flyout::Notifications,
+        Flyout::TrayOverflow,
+        Flyout::Clipboard,
+        Flyout::Emoji,
+        Flyout::Widgets,
+        Flyout::Projection,
+    ];
+    /// The smallest screen the desktop is made for, a common laptop, full
+    /// HD and a large monitor at 100 %.
+    const OUTPUTS: [(f32, f32); 4] = [(1024.0, 720.0), (1366.0, 768.0), (1920.0, 1080.0), (3840.0, 2160.0)];
+
+    /// Where the compositor puts a layer surface of `size` with this
+    /// anchor and these margins on an output (the layer-shell rules).
+    fn layer_position(anchor: Anchor, margin: (i32, i32, i32, i32), size: (u32, u32), output: (f32, f32)) -> (f32, f32) {
+        let (top, right, bottom, left) = margin;
+        let (w, h) = (output.0 as i32, output.1 as i32);
+        let (sw, sh) = (size.0 as i32, size.1 as i32);
+        let x = match (anchor.contains(Anchor::LEFT), anchor.contains(Anchor::RIGHT)) {
+            (true, false) => left,
+            (false, true) => w - sw - right,
+            _ => (w - sw) / 2 + left - right,
+        };
+        let y = match (anchor.contains(Anchor::TOP), anchor.contains(Anchor::BOTTOM)) {
+            (true, false) => top,
+            (false, true) => h - sh - bottom,
+            _ => (h - sh) / 2 + top - bottom,
+        };
+        (x as f32, y as f32)
+    }
+
+    #[test]
+    fn every_flyout_opens_away_from_the_taskbar_at_either_edge_and_stays_on_the_screen() {
+        let bar = tokens().shell("taskbar-height");
+        let mut st = State::for_tests();
+        for output in OUTPUTS {
+            let (w, h) = output;
+            for left in [false, true] {
+                for edge in [Edge::Bottom, Edge::Top] {
+                    st.desktop.taskbar.left = left;
+                    st.desktop.taskbar.edge = edge;
+                    for kind in KINDS {
+                        let what = format!("{kind:?} with the taskbar at the {edge:?} (group at the left: {left}) on {w} x {h}");
+                        let (anchor, (size, margin, (x, y))) = flyout_layout(&st, kind, output);
+                        let (sw, sh) = (size.0 as f32, size.1 as f32);
+                        assert!(x >= 0.0 && y >= 0.0 && x + sw <= w && y + sh <= h, "{what}: off the screen at {x}, {y}, {sw} x {sh}");
+                        // What the shell takes as its place is where the
+                        // compositor puts it.
+                        assert_eq!(layer_position(anchor, margin, size, output), (x, y), "{what}");
+                        // Never over the taskbar's strip.
+                        let (strip_top, strip_bottom) = if edge.is_top() { (0.0, bar) } else { (h - bar, h) };
+                        assert!(y + sh <= strip_top || y >= strip_bottom, "{what}: over the taskbar ({y} to {})", y + sh);
+                        // Its panel keeps the margin from the sides.
+                        let (panel_w, panel_h) = flyout_panel(&st, kind, output);
+                        assert_eq!((sw, sh), ((panel_w + 2.0 * PAD).floor(), (panel_h + 2.0 * PAD).floor()), "{what}");
+                        if matches!(kind, Flyout::Clipboard | Flyout::Emoji) {
+                            // Opened from the keyboard: at the bottom, in the
+                            // middle, whatever edge the taskbar is at.
+                            assert!(anchor.contains(Anchor::BOTTOM) && !anchor.contains(Anchor::TOP), "{what}");
+                            assert_eq!(y + sh, if edge.is_top() { h } else { h - bar }, "{what}");
+                            assert!((x + sw / 2.0 - w / 2.0).abs() <= 1.0, "{what}");
+                            continue;
+                        }
+                        // Opened from the taskbar: it begins at the taskbar
+                        // and goes away from it, up or down.
+                        assert!(anchor.contains(edge.anchor()), "{what}");
+                        match edge {
+                            Edge::Bottom => assert_eq!(y + sh, h - bar, "{what}: it ends at the taskbar"),
+                            Edge::Top => assert_eq!(y, bar, "{what}: it begins under the taskbar"),
+                        }
+                        match kind {
+                            Flyout::Start if left => assert_eq!(x, 0.0, "{what}: at the left, where its button is"),
+                            Flyout::Start => assert!((x + sw / 2.0 - w / 2.0).abs() <= 1.0, "{what}: in the middle"),
+                            Flyout::Widgets => assert_eq!(x, 0.0, "{what}: from the left edge"),
+                            Flyout::Quick | Flyout::Notifications | Flyout::Projection => assert_eq!(x + sw, w, "{what}: at the right"),
+                            Flyout::TrayOverflow => assert!(x + sw <= w && x > w / 2.0, "{what}: at the tray"),
+                            Flyout::Clipboard | Flyout::Emoji => unreachable!(),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_two_edges_mirror_each_other() {
+        let mut st = State::for_tests();
+        for output in OUTPUTS {
+            for kind in [Flyout::Start, Flyout::Quick, Flyout::Notifications, Flyout::TrayOverflow, Flyout::Widgets, Flyout::Projection] {
+                st.desktop.taskbar.edge = Edge::Bottom;
+                let (_, (size, _, (x, above))) = flyout_layout(&st, kind, output);
+                st.desktop.taskbar.edge = Edge::Top;
+                let (_, (same, _, (x_top, below))) = flyout_layout(&st, kind, output);
+                assert_eq!((size, x), (same, x_top), "{kind:?}: the same size at the same place across");
+                assert_eq!(below, output.1 - (above + size.1 as f32), "{kind:?}: as far from the top as it was from the bottom");
+            }
+        }
+        // The hidden icons open at their chevron at both edges.
+        let bar = tokens().shell("taskbar-height");
+        let surface = (228.0, 72.0);
+        for edge in [Edge::Bottom, Edge::Top] {
+            let taskbar = crate::settings::Taskbar { edge, ..Default::default() };
+            let (_, (_, _, (x, y))) = flyout_place(Flyout::TrayOverflow, surface, (1920.0, 1080.0), &taskbar, Some(1700.0));
+            assert_eq!(x + surface.0 / 2.0, 1700.0, "centred on the chevron");
+            assert_eq!(y, if edge.is_top() { bar } else { 1080.0 - bar - surface.1 });
+            // A chevron at the very right: kept on the screen.
+            let (_, (_, _, (x, _))) = flyout_place(Flyout::TrayOverflow, surface, (1920.0, 1080.0), &taskbar, Some(1900.0));
+            assert_eq!(x + surface.0, 1920.0);
+        }
+    }
+
+    #[test]
+    fn window_previews_stand_by_their_button_at_either_edge() {
+        let bar = tokens().shell("taskbar-height");
+        for output in OUTPUTS {
+            for (panel, centre) in [((216.0, 164.0), output.0 / 2.0), ((632.0, 164.0), 40.0), ((1256.0, 164.0), output.0 - 30.0)] {
+                for edge in [Edge::Bottom, Edge::Top] {
+                    let (anchor, (size, margin, (x, y))) = preview_place(edge, panel, centre, output);
+                    let (sw, sh) = (size.0 as f32, size.1 as f32);
+                    assert!(x >= 0.0 && x + sw <= output.0 && y >= 0.0 && y + sh <= output.1, "{edge:?} {panel:?} at {centre} on {output:?}");
+                    assert_eq!(layer_position(anchor, margin, size, output), (x, y));
+                    // The panel is eight pixels from the taskbar's strip, on
+                    // the screen's side of it.
+                    let (panel_top, panel_bottom) = (y + PAD, y + sh - PAD);
+                    match edge {
+                        Edge::Bottom => assert_eq!(panel_bottom, output.1 - bar - 8.0),
+                        Edge::Top => assert_eq!(panel_top, bar + 8.0),
+                    }
+                    // Centred on the button where there is room.
+                    if centre - sw / 2.0 >= 0.0 && centre + sw / 2.0 <= output.0 {
+                        assert!((x + sw / 2.0 - centre).abs() <= 1.0);
+                    }
+                }
             }
         }
     }

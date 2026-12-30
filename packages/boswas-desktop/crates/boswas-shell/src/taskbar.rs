@@ -4,10 +4,14 @@
 //! the left).
 //!
 //! NEW ERA: the bar floats. Its surface is the whole strip of
-//! `taskbar-height` at the bottom of the output (what windows leave free),
-//! and the bar is a rounded glass slab inside it, [`INSET_X`] from the
-//! output's sides and [`INSET_Y`] from the strip's top and bottom, with a
-//! soft shadow under it: the wallpaper shows around it.
+//! `taskbar-height` at the bottom of the output, or at its top
+//! (`[taskbar] position`, edge.rs): what windows leave free. The bar is a
+//! rounded glass slab inside it, [`INSET_X`] from the output's sides and
+//! [`INSET_Y`] from the strip's top and bottom, with a soft shadow under
+//! it: the wallpaper shows around it. The strip is the same at both edges;
+//! only the marks of running applications and open flyouts (at the
+//! screen's edge) and the chevron of the hidden icons (it points to where
+//! they open) know which edge it is.
 
 use boswas_services::{TrayItem, TrayStatus};
 use boswas_ui::tokens::tokens;
@@ -43,6 +47,17 @@ pub fn bar_rect(width: f32, height: f32) -> Rect {
     Rect::new(INSET_X, INSET_Y, (width - 2.0 * INSET_X).max(0.0), (height - 2.0 * INSET_Y).max(0.0))
 }
 
+/// Where the line that marks a running application or an open flyout
+/// goes in its button, for a line `height` thick: at the button's edge
+/// that is nearest the screen's edge.
+pub fn mark_y(button: Rect, height: f32, edge: crate::edge::Edge) -> f32 {
+    if edge.is_top() {
+        button.y + 1.0
+    } else {
+        button.bottom() - height - 1.0
+    }
+}
+
 /// The corner radius of the floating bar.
 pub fn bar_radius(bar: Rect) -> f32 {
     tokens().shell("taskbar-radius").clamp(0.0, bar.h / 2.0)
@@ -70,6 +85,8 @@ pub enum Act {
     ShowDesktop,
     /// The widgets button: opens the widgets board.
     Widgets,
+    /// The keyboard button: shows and hides the on-screen keyboard.
+    Keyboard,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -192,6 +209,9 @@ pub struct Layout {
     pub tasks: Vec<Rect>,
     pub overflow: Option<Rect>,
     pub tray: Vec<Rect>,
+    /// The keyboard button, when there is one: between the tray's icons
+    /// and the layout indicator.
+    pub keyboard: Option<Rect>,
     pub layout: Option<Rect>,
     pub status: Rect,
     pub clock: Rect,
@@ -230,6 +250,8 @@ pub struct Arrangement {
     pub task_view: bool,
     pub widgets: WidgetsButton,
     pub search: crate::settings::SearchButton,
+    /// The button that shows and hides the on-screen keyboard.
+    pub keyboard: bool,
 }
 
 impl Arrangement {
@@ -239,6 +261,7 @@ impl Arrangement {
             task_view: st.desktop.taskbar.task_view,
             widgets: crate::widgets::button_kind(st),
             search: st.desktop.taskbar.search,
+            keyboard: keyboard_button(st),
         }
     }
 }
@@ -272,6 +295,11 @@ pub fn layout(
     let layout = has_layout.then(|| {
         let rect = Rect::new(x - 40.0, y, 40.0, button);
         x = rect.x - GAP;
+        rect
+    });
+    let keyboard = arrangement.keyboard.then(|| {
+        let rect = Rect::new(x - TRAY_SLOT, y, TRAY_SLOT, button);
+        x = rect.x;
         rect
     });
     let mut tray = Vec::new();
@@ -337,12 +365,21 @@ pub fn layout(
         tasks,
         overflow,
         tray,
+        keyboard,
         layout,
         status,
         clock,
         show_desktop,
         widgets,
     }
+}
+
+/// Whether the taskbar has the keyboard button: when the person asked for
+/// it (Personalization > Taskbar), and always while the on-screen keyboard
+/// is turned on in Settings, so that a keyboard that was hidden can be
+/// brought back without one.
+pub fn keyboard_button(st: &State) -> bool {
+    st.mode == crate::state::Mode::Desktop && (st.desktop.taskbar.keyboard_button || st.desktop.on_screen_keyboard)
 }
 
 /// Tray places taken by the marks before the tray's items: the capture
@@ -480,8 +517,9 @@ pub fn draw(f: &mut Frame, st: &State) {
     // The taskbar's buttons are icons: no square under the pointer, the icon
     // grows; an open flyout is the accent line under its button (ADR-0076).
     f.icon_look(lay.start, radius, touch);
+    let edge = st.desktop.taskbar.edge;
     if st.flyout == Some(Flyout::Start) {
-        f.open_mark(lay.start);
+        f.open_mark(lay.start, edge);
     }
     // The simplified Boswas OS mark (47 pixels and less): white with the
     // cursor in terminal green on dark glass, boot black with deep green on
@@ -554,13 +592,17 @@ pub fn draw(f: &mut Frame, st: &State) {
         let size = if touch.pressed { icon_size - 4.0 } else { icon_size };
         let (cx, cy) = rect.center();
         let generic = if task.app.is_some() { "application-x-executable" } else { "" };
-        let square = Rect::new(cx - size / 2.0, cy - size / 2.0 - 1.0, size, size);
+        // The icon keeps a pixel clear of its mark, which is at the
+        // screen's edge of the button.
+        let away = if edge.is_top() { 1.0 } else { -1.0 };
+        let square = Rect::new(cx - size / 2.0, cy - size / 2.0 + away, size, size);
         f.grow_icon(crate::magnify::Key("taskbar-task", index), &[&task.icon, generic], square, *rect, touch.focused, crate::magnify::Axis::Row);
+        let mark = mark_y(*rect, idle_h, edge);
         if task.attention {
-            f.canvas.fill_rounded_rect(cx - active_w / 2.0, rect.bottom() - idle_h - 1.0, active_w, idle_h, idle_h / 2.0, theme.warning);
+            f.canvas.fill_rounded_rect(cx - active_w / 2.0, mark, active_w, idle_h, idle_h / 2.0, theme.warning);
         } else if !task.windows.is_empty() {
             let (pw, color) = if task.active { (active_w, theme.accent) } else { (idle_w, theme.text_muted) };
-            f.canvas.fill_rounded_rect(cx - pw / 2.0, rect.bottom() - idle_h - 1.0, pw, idle_h, idle_h / 2.0, color);
+            f.canvas.fill_rounded_rect(cx - pw / 2.0, mark, pw, idle_h, idle_h / 2.0, color);
         }
         let count = if st.desktop.taskbar.badges { badge_count(st, task) } else { 0 };
         if count > 0 {
@@ -582,12 +624,14 @@ pub fn draw(f: &mut Frame, st: &State) {
         f.expanded(st.flyout == Some(Flyout::TrayOverflow));
         f.icon_look(rect, radius, touch);
         if st.flyout == Some(Flyout::TrayOverflow) {
-            f.open_mark(rect);
+            f.open_mark(rect, edge);
         }
         let (cx, cy) = rect.center();
         let (factor, _, _) = f.growth(crate::magnify::Key("taskbar-overflow", 0), Rect::new(cx - 6.0, cy - 6.0, 12.0, 12.0), rect, touch.focused, crate::magnify::Axis::Row);
         let side = 12.0 * factor;
-        f.glyph(Glyph::ChevronUp, Rect::new(cx - side / 2.0, cy - side / 2.0, side, side), theme.text);
+        // It points to where the hidden icons open.
+        let chevron = if edge.opens_upwards() { Glyph::ChevronUp } else { Glyph::ChevronDown };
+        f.glyph(chevron, Rect::new(cx - side / 2.0, cy - side / 2.0, side, side), theme.text);
     }
     let capture_mark = usize::from(!st.capturing.is_empty());
     if let Some(rect) = lay.tray.get(capture_mark).filter(|_| st.agent.active()) {
@@ -623,6 +667,25 @@ pub fn draw(f: &mut Frame, st: &State) {
         }
     }
 
+    // The on-screen keyboard's button.
+    if let Some(rect) = lay.keyboard {
+        let touch = f.hit(rect, Action::Taskbar(Act::Keyboard));
+        f.name("On-screen keyboard");
+        f.tip(if st.osk.shown { "Hide the on-screen keyboard" } else { "Show the on-screen keyboard" });
+        f.kind(crate::a11y::Kind::Toggle);
+        f.checked(st.osk.shown);
+        f.icon_look(rect, radius, touch);
+        let (cx, cy) = rect.center();
+        let (factor, _, _) = f.growth(crate::magnify::Key("taskbar-keyboard", 0), Rect::new(cx - 8.0, cy - 8.0, 16.0, 16.0), rect, touch.focused, crate::magnify::Axis::Row);
+        let side = 16.0 * factor;
+        if !f.icon_tinted("input-keyboard-symbolic", cx - side / 2.0, cy - side / 2.0, side, theme.text) {
+            f.glyph(Glyph::KeyboardHide, Rect::new(cx - side / 2.0, cy - side / 2.0, side, side), theme.text);
+        }
+        if st.osk.shown {
+            f.open_mark(rect, edge);
+        }
+    }
+
     // Keyboard layout.
     if let (Some(rect), Some(name)) = (lay.layout, st.keyboard_layout()) {
         let touch = f.hit(rect, Action::Taskbar(Act::Layout));
@@ -644,7 +707,7 @@ pub fn draw(f: &mut Frame, st: &State) {
     f.tip(&tip);
     f.icon_look(lay.status, radius, touch);
     if st.flyout == Some(Flyout::Quick) {
-        f.open_mark(lay.status);
+        f.open_mark(lay.status, edge);
     }
     // One button: its icons grow together, each within its 24 pixels.
     let cy = lay.status.y + lay.status.h / 2.0;
@@ -724,7 +787,8 @@ pub fn draw_overflow(f: &mut Frame, st: &State, panel: Rect) {
     }
 }
 
-/// The window previews of one task, shown above its button.
+/// The window previews of one task, shown beside its button: above a
+/// taskbar at the bottom, under one at the top.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Preview {
     /// Index of the task in [`tasks`].
@@ -796,6 +860,54 @@ pub fn draw_preview(f: &mut Frame, st: &State, preview: &Preview, panel: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keyboard_button_is_beside_the_notification_area_for_who_uses_the_keyboard() {
+        let mut st = State::for_tests();
+        // Not there unless asked for.
+        assert!(!keyboard_button(&st));
+        let (canvas_w, canvas_h) = (1280.0, 48.0);
+        let hits_of = |st: &State| crate::ui::testing::render(canvas_w, canvas_h, 1.0, boswas_ui::Scheme::Dark, None, None, |f| draw(f, st)).1;
+        let button = |hits: &[crate::ui::Hit]| hits.iter().find(|hit| hit.action == Action::Taskbar(Act::Keyboard)).map(|hit| hit.rect);
+        assert_eq!(button(&hits_of(&st)), None);
+        // Asked for on the taskbar's page; or the on-screen keyboard is
+        // turned on, and must be brought back after it was hidden.
+        st.desktop.taskbar.keyboard_button = true;
+        assert!(keyboard_button(&st));
+        let hits = hits_of(&st);
+        let rect = button(&hits).expect("the keyboard button");
+        st.desktop.taskbar.keyboard_button = false;
+        st.desktop.on_screen_keyboard = true;
+        assert_eq!(button(&hits_of(&st)), Some(rect), "the same place for the same button");
+        // It lies on the bar, right of the applications and left of the
+        // status icons, on nothing else.
+        assert!(crate::ui::testing::hits_are_inside(&hits, canvas_w, canvas_h));
+        let status = hits.iter().find(|hit| hit.action == Action::Taskbar(Act::Status)).unwrap().rect;
+        assert!(rect.right() <= status.x && rect.x > canvas_w / 2.0, "{rect:?} and the status icons at {status:?}");
+        for hit in hits.iter().filter(|hit| !matches!(hit.action, Action::None | Action::Taskbar(Act::Keyboard))) {
+            let apart = hit.rect.right() <= rect.x || rect.right() <= hit.rect.x;
+            assert!(apart, "{:?} lies on the keyboard button", hit.action);
+        }
+        // With the tray's icons, the layout indicator and little room, it
+        // still has a place of its own; the applications give way.
+        for width in [1024.0, 1366.0, 3840.0] {
+            for left in [false, true] {
+                let arrangement = Arrangement { left, task_view: true, widgets: WidgetsButton::Weather, search: crate::settings::SearchButton::Box, keyboard: true };
+                let lay = layout(width, 12, 4, true, true, 3, 96.0, arrangement);
+                let keyboard = lay.keyboard.expect("the button");
+                let layout_indicator = lay.layout.unwrap();
+                assert!(keyboard.right() <= layout_indicator.x, "left of the layout indicator at {width}");
+                assert!(lay.tray.iter().all(|tray| tray.right() <= keyboard.x), "right of the tray's icons at {width}");
+                assert!(lay.tasks.iter().all(|task| task.right() <= keyboard.x), "the applications end before it at {width}");
+                let without = layout(width, 12, 4, true, true, 3, 96.0, Arrangement { keyboard: false, ..arrangement });
+                assert_eq!(without.keyboard, None);
+                assert_eq!((without.clock, without.status, without.layout), (lay.clock, lay.status, lay.layout), "nothing right of it moves");
+            }
+        }
+        // Not on the lock screen or the login screen, whatever is set.
+        st.mode = crate::state::Mode::Lock;
+        assert!(!keyboard_button(&st));
+    }
 
     /// A hover on the glass taskbar draws its button again, not the glass:
     /// the filled backdrop is kept and the glow is shaded only near it.
@@ -889,6 +1001,74 @@ mod tests {
             assert!(changed(&hovered) > changed(&plain), "the icon grows under the pointer on {rect:?}");
         }
         crate::magnify::set_enabled(false);
+    }
+
+    /// At the top edge (`[taskbar] position = "top"`) the taskbar has the
+    /// same buttons at the same places; the marks of running applications
+    /// and of an open flyout are at the screen's edge of their buttons, and
+    /// the chevron of the hidden icons points down, where they open.
+    #[test]
+    fn at_the_top_the_marks_are_at_the_screens_edge_and_the_chevron_points_down() {
+        use crate::edge::Edge;
+        let mut st = State::for_tests();
+        st.apps = vec![app("firefox-esr", "Firefox"), app("org.kde.konsole", "Terminal")];
+        st.windows = vec![window(1, "firefox-esr", true, st.workspace), window(2, "org.kde.konsole", false, st.workspace)];
+        st.flyout = Some(Flyout::Start);
+        // Enough tray items for some to be hidden behind the chevron.
+        let first = st.sys.tray.first().cloned().expect("the simulated services have tray items");
+        for n in 0..4 {
+            st.sys.tray.push(TrayItem { key: format!("more{n}"), id: format!("more{n}"), status: TrayStatus::Active, ..first.clone() });
+        }
+        let (w, h) = (1280.0, 48.0);
+        let render = |st: &State| crate::ui::testing::render(w, h, 1.0, boswas_ui::Scheme::Dark, None, None, |f| draw(f, st));
+        let (bottom, hits_bottom) = render(&st);
+        st.desktop.taskbar.edge = Edge::Top;
+        let (top, hits_top) = render(&st);
+        assert_eq!(hits_bottom, hits_top, "the same controls at the same places in the strip");
+        assert!(testing_inside(&hits_top, w, h));
+        let pixel = |canvas: &boswas_ui::Canvas, x: f32, y: f32| {
+            let px = canvas.pixmap().pixel(x as u32, y as u32).unwrap();
+            [px.red(), px.green(), px.blue(), px.alpha()]
+        };
+        let rect_of = |wanted: Act| hits_top.iter().find(|hit| hit.action == Action::Taskbar(wanted.clone())).map(|hit| hit.rect).unwrap_or_else(|| panic!("{wanted:?} is on the taskbar"));
+        let (_, mark_h) = tokens().shell_size("taskbar-indicator");
+        // The active application, the other running one, and Start (open).
+        for act in [Act::Task(0), Act::Task(1), Act::Start] {
+            let rect = rect_of(act.clone());
+            let cx = rect.center().0;
+            let low = mark_y(rect, mark_h, Edge::Bottom) + mark_h / 2.0;
+            let high = mark_y(rect, mark_h, Edge::Top) + mark_h / 2.0;
+            assert!(high < rect.y + 5.0 && low > rect.bottom() - 5.0, "{act:?}: {high} and {low} in {rect:?}");
+            assert_eq!(pixel(&top, cx, high), pixel(&bottom, cx, low), "{act:?}: the same mark, at the other edge of the button");
+            assert_ne!(pixel(&top, cx, high), pixel(&bottom, cx, high), "{act:?}: no mark at the top with the taskbar at the bottom");
+            assert_ne!(pixel(&top, cx, low), pixel(&bottom, cx, low), "{act:?}: no mark at the bottom with the taskbar at the top");
+        }
+        // The chevron: the same strokes, upside down.
+        let chevron = rect_of(Act::TrayOverflow);
+        let (cx, cy) = chevron.center();
+        // Whole rows above and below the middle: row `cy - n` mirrors row `cy + n - 1`.
+        let column = |canvas: &boswas_ui::Canvas, dx: f32| (-7..7).map(|dy| pixel(canvas, cx + dx, cy + dy as f32)).collect::<Vec<_>>();
+        let mut differs = false;
+        for dx in [-4.0, -2.0, 0.0, 2.0, 4.0] {
+            let (up, down) = (column(&bottom, dx), column(&top, dx));
+            differs |= up != down;
+            let mirrored: Vec<[u8; 4]> = down.iter().rev().copied().collect();
+            let near = |a: &[u8; 4], b: &[u8; 4]| a.iter().zip(b).all(|(x, y)| x.abs_diff(*y) <= 24);
+            assert!(up.iter().zip(&mirrored).all(|(a, b)| near(a, b)), "the chevron is turned over (column {dx})");
+        }
+        assert!(differs, "it points the other way");
+    }
+
+    #[test]
+    fn the_mark_of_a_button_is_at_the_screens_edge() {
+        use crate::edge::Edge;
+        let button = Rect::new(100.0, 4.0, 40.0, 40.0);
+        assert_eq!(mark_y(button, 3.0, Edge::Bottom), 40.0, "under the icon: the last pixels of the button but one");
+        assert_eq!(mark_y(button, 3.0, Edge::Top), 5.0, "over the icon: the first pixels of the button but one");
+        for edge in [Edge::Bottom, Edge::Top] {
+            let y = mark_y(button, 3.0, edge);
+            assert!(y >= button.y && y + 3.0 <= button.bottom());
+        }
     }
 
     fn app(id: &str, name: &str) -> App {

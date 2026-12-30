@@ -202,6 +202,40 @@ class CheckTests(CliTestCase):
         self.assertEqual(result.status, checks.INFO)                     # live session: boot medium pool
         self.assertFalse(result.scored)
 
+    def test_updates_on_and_fresh(self):
+        self.fs.write("/var/lib/apt/periodic/update-success-stamp", "")
+        result = checks.updates()
+        self.assertEqual((result.status, result.detail),
+                         (checks.PASS, "automatic security updates enabled; package lists 0 day(s) old"))
+        self.assertEqual(checks.update_pause(), (False, None))
+
+    def test_paused_updates_are_a_warning_that_names_the_day(self):
+        """Settings > Boswas Update > Pause updates (boswas-sysops update-pause): never a pass while it holds."""
+        self.fs.write("/var/lib/apt/periodic/update-success-stamp", "")
+        pause = ("// Boswas OS: automatic updates are paused until the day below.\n"
+                 'Boswas::Update-Pause::Until "2027-01-12";\nBoswas::Update-Pause::Since "2026-12-29";\n'
+                 'Boswas::Update-Pause::By "1000";\nAPT::Periodic::Unattended-Upgrade "0";\n')
+        self.fs.write(checks.UPDATE_PAUSE_FILE, pause)
+        self.assertEqual(checks.UPDATE_PAUSE_FILE, "/etc/apt/apt.conf.d/99boswas-update-pause")
+        result = checks.updates()
+        self.assertEqual(result.status, checks.WARN)
+        self.assertEqual(result.detail, "automatic security updates paused until 2027-01-12; resume them in "
+                                        "Settings > Boswas Update; package lists 0 day(s) old")
+        self.assertTrue(result.scored)
+        self.assertEqual(checks.compliance([result])["state"], "COMPLIANT_WITH_WARNINGS")
+        self.assertEqual(checks.update_pause(), (True, "2027-01-12"))
+        # A file that does not say a day still holds the updates back until the unit removes it: said, not hidden.
+        for odd in ('APT::Periodic::Unattended-Upgrade "0";\n', pause.replace("2027-01-12", "2027-13-45"), "",
+                    pause.replace("Until", "until")):
+            self.fs.write(checks.UPDATE_PAUSE_FILE, odd)
+            result = checks.updates()
+            self.assertEqual(result.status, checks.WARN, odd)
+            self.assertIn("paused (the day cannot be read: the pause ends at the next start of the device or within "
+                          "a day)", result.detail)
+            self.assertEqual(checks.update_pause(), (True, None))
+        (self.fs.root / checks.UPDATE_PAUSE_FILE.lstrip("/")).unlink()
+        self.assertEqual(checks.updates().status, checks.PASS)
+
     def test_compliance_states(self):
         mk = lambda s, scored=True: checks.Check("x", "security", "x", s, "", scored)  # noqa: E731
         self.assertEqual(checks.compliance([mk("PASS")])["state"], "COMPLIANT")
@@ -265,6 +299,22 @@ class CommandTests(CliTestCase):
         code, out, _ = self.run_cli("--json", "status")
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(out)["compliance"]["state"], "NON_COMPLIANT")
+
+    def test_update_status_says_when_updates_are_paused(self):
+        code, out, _ = self.run_cli("--json", "update", "status")
+        self.assertEqual(code, 0)
+        update = json.loads(out)["update"]
+        self.assertEqual((update["paused"], update["paused_until"], update["automatic_security_updates"]),
+                         (False, None, True))
+        self.fs.write(checks.UPDATE_PAUSE_FILE, 'Boswas::Update-Pause::Until "2027-01-12";\n'
+                                                'APT::Periodic::Unattended-Upgrade "0";\n')
+        code, out, _ = self.run_cli("--json", "update", "status")
+        update = json.loads(out)["update"]
+        self.assertEqual((update["paused"], update["paused_until"], update["status"]), (True, "2027-01-12", "WARN"))
+        code, out, _ = self.run_cli("update", "status")
+        self.assertIn("WARN - automatic security updates paused until 2027-01-12", out)
+        code, out, _ = self.run_cli("status")
+        self.assertIn("automatic security updates paused until 2027-01-12", out)
 
     def test_device_status_never_shows_unknown_keys(self):
         self.fs.write("/etc/boswas/device.conf",

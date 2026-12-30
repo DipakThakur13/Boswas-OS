@@ -51,6 +51,24 @@ show_weather = true
 [shell]
 command = ["/usr/libexec/boswas/boswas-shell"]
 
+[input_method]
+# Typing in languages a keyboard layout alone cannot type (Hindi and the
+# other Indian languages by sound, Chinese, Japanese, Korean ...): fcitx5,
+# which the compositor starts itself when enabled is true and stops when it
+# is false. A person turns it on in Settings > Bluetooth & devices >
+# Keyboard > Input methods (a user's file may set enabled); only the system
+# files may name the program, because an input method reads what is typed.
+# It is never started on the login screen, gets no key while the session is
+# locked and is not turned on for a password field. command = [] takes it
+# away from the device.
+#   -r         it takes the place of a copy started outside the compositor
+#   --disable  what it does not need here: its own clipboard history, its
+#              connection to the X server (XIM), other input methods'
+#              D-Bus interfaces, its own on-screen keyboard
+#   --verbose  warnings and errors only
+enabled = false
+command = ["/usr/bin/fcitx5", "-r", "--disable", "clipboard,xcb,xim,fcitx4frontend,ibusfrontend,kimpanel,virtualkeyboard", "--verbose", "*=3"]
+
 [xwayland]
 # X11 applications run through Xwayland. "native": they draw at the
 # monitors' own resolution and are told the scale (Xft.dpi, XSETTINGS), so
@@ -99,6 +117,11 @@ always_show_scrollbars = false
 # the desktop and the applications with their own (text at 7:1 or more,
 # no glass); none keeps the scheme's.
 contrast_theme = "none"
+# The on-screen keyboard of the shell, for typing with the pointer or a
+# touch screen: shown from sign-in on (Settings > Accessibility > Keyboard).
+# Super+Ctrl+O, its own close key and the taskbar's keyboard button show
+# and hide it for the session.
+on_screen_keyboard = false
 
 [screen_reader]
 # The screen reader (Orca). Super+Ctrl+Enter starts and stops it when
@@ -131,11 +154,19 @@ badges = true
 widgets = true
 # Search beside Start: "box", "icon" or "hidden" (Super+S searches all the same).
 search = "box"
+# The edge of the screen the taskbar is at: "bottom" or "top".
+position = "bottom"
+# A button beside the notification area that shows and hides the on-screen
+# keyboard.
+keyboard_button = false
 
 [start]
 layout = "default"
 recently_added = true
 most_used = true
+# The files opened most recently, from the list applications share
+# (~/.local/share/recently-used.xbel); off, the shell does not read it.
+recent_files = true
 folders = ["settings", "files"]
 
 [multitasking]
@@ -225,6 +256,7 @@ zoom_in = ["Super+Plus", "Super+Equal", "Super+KeypadPlus", "Super+Shift+Equal"]
 zoom_out = ["Super+Minus", "Super+KeypadMinus"]
 zoom_off = ["Super+Esc"]
 color_filter = ["Super+Ctrl+C"]
+on_screen_keyboard = ["Super+Ctrl+O"]
 
 [policy]
 # Users may shorten the lock timeout but not lengthen or disable it.

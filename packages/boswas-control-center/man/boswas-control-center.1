@@ -39,7 +39,10 @@ Install Boswas OS. Bluetooth &
 devices: Bluetooth, Printers, Cameras, Mouse, Touchpad, Keyboard, USB,
 Hardware & Drivers. Network & internet: Wi\-Fi, Ethernet, VPN, Airplane
 mode, Proxy, Advanced network settings. Personalization: Background,
-Colours, Themes (the Boswas presets), Start, Taskbar, Fonts. Apps: Installed
+Colours, Themes (the Boswas presets), Start (its layout, what it recommends,
+the recently opened files, its folders), Taskbar (what it shows, its
+alignment, its position at the bottom or the top of the screen, hiding it),
+Fonts. Apps: Installed
 apps, Software
 Center, Default apps, Startup, Optional features, Windows Compatibility,
 Android. Accounts: Your info & other users, Access work or school. Time &
@@ -126,7 +129,15 @@ The Update Center shows whether automatic security updates are enabled and
 when they last ran, and lists the pending updates (an APT simulation from the
 package lists on the device, marking security updates). Check for Updates
 refreshes the package lists and Install Updates upgrades the packages (never
-removing any); both are administrator operations.
+removing any); both are administrator operations. Pause Updates holds
+automatic updates back for one to five weeks, until a day the page names
+before the click; Resume Updates ends the pause. While paused, the device
+installs nothing by itself, security updates included, and the page says
+until when and who paused; checking and installing by hand stay possible.
+The pause ends by itself on its day
+.RB ( boswas\-sysops (8)).
+An organisation that manages the device can shorten the longest pause or
+forbid pausing, and the page then says so.
 .PP
 The Software Center lists the installed applications (Boswas, Windows and
 the other desktop applications) and opens native applications with
@@ -225,7 +236,25 @@ speed, addresses, gateways, DNS servers, MAC); changes are made with
 .I UUID
 and validated properties, then
 .B nmcli connection up
-when the connection is active. Display and Power & battery both show the
+when the connection is active. Proxy holds the person's own proxy, without
+administrator rights: off, manual (a proxy for HTTP, the same or another for
+HTTPS, optionally a SOCKS proxy, and the hosts that are reached directly) or
+an automatic configuration (the http or https address of a PAC file). What
+is typed is checked, and an address with a user name or password is refused:
+the setting is kept where every program of the person can read it, in
+.I ~/.config/environment.d/90\-boswas\-proxy.conf
+(http_proxy, https_proxy, all_proxy, no_proxy, their upper\-case forms,
+auto_proxy) and in the desktop's settings
+.RB ( "gsettings set" " and " "reset"
+on org.gnome.system.proxy). Firefox and Thunderbird follow at once; the user
+manager and D\-Bus activation get the variables for what they start from
+then on; every other program takes them from the session when it starts,
+which gets them at the next sign\-in
+.RI ( /etc/profile.d/boswas\-proxy.sh ).
+System services and the package manager are not reached: an administrator
+sets their proxy. The proxy variables the session started with, from an
+administrator's /etc/environment for example, are shown and not changed.
+Display and Power & battery both show the
 screen brightness. When the pointer size changes (Mouse, Accessibility >
 Mouse pointer), the user manager and D\-Bus activation get the new
 XCURSOR_SIZE
@@ -242,6 +271,35 @@ Super+Ctrl+Enter does), starts it at sign-in and switches its shortcut
 (\fB[screen_reader]\fR), and opens its own settings window (voice, speed,
 pitch, what it reads while typing) by having the compositor start it again
 with it, so that it stays the screen reader allowed to use the keyboard.
+Keyboard (Accessibility) also holds the on-screen keyboard: a switch
+(\fB[accessibility] on_screen_keyboard\fR) that has the shell show its
+keyboard at the bottom of the screen now and from sign-in on; Super+Ctrl+O
+and the taskbar's keyboard button, which Taskbar (Personalization) offers
+(\fB[taskbar] keyboard_button\fR), show and hide it in between. The page
+says that it keeps nothing that is typed and that it is not on the lock
+screen or the sign-in screen. See
+.BR boswas\-shell (1),
+ON-SCREEN KEYBOARD.
+Keyboard (Bluetooth & devices) also holds the input methods, for languages a
+keyboard layout alone cannot type: a switch (\fB[input_method] enabled\fR),
+with which the compositor starts and stops the input method (fcitx5) at
+once, and the person's list of input methods with add, remove and order.
+The list is fcitx5's own profile, \fI~/.config/fcitx5/profile\fR, read
+leniently and kept whole (other groups, keys this program does not know and
+entries that are not installed stay). While fcitx5 runs, a change is handed
+to it on the session bus (\fBbusctl \-\-user \-\-auto\-start=no\fR ...
+\fBcall org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1
+SetInputMethodGroupInfo\fR; never starting fcitx5, which only the
+compositor does) and fcitx5 writes the file; while it does not run, the
+file is written here, atomically and never through a symbolic link. What
+can be added is read from m17n's tables (\fI/usr/share/m17n/*.mim\fR, with
+the rules of \fI/usr/share/fcitx5/m17n/default\fR) and from the engines
+other packages install (\fI/usr/share/fcitx5/inputmethod/*.conf\fR). The
+compositor's \fBinput\-method\fR command says whether the device has an
+input method program at all; where it has none, the section says so and
+offers nothing. See
+.BR boswas\-compositor (1),
+INPUT METHOD.
 Keyboard shortcuts (Accessibility) lists every shortcut of the desktop
 (\fB[shortcuts]\fR of
 .BR boswas\-compositor (1))
@@ -299,8 +357,11 @@ only), flatpak, nmcli (queries, and the connection and adapter changes
 above), ip (queries only), lsblk, timedatectl, localectl, hostnamectl (the
 static host name only), locale \-a, busctl (calls to the AccountsService
 and two read\-only questions to logind), passwd (without arguments),
-systemctl (restarting, whether Bluetooth runs, and XCURSOR_SIZE for the
-user manager), dbus\-update\-activation\-environment (XCURSOR_SIZE only),
+systemctl (restarting, whether Bluetooth runs, and XCURSOR_SIZE and the
+person's proxy variables for the user manager),
+dbus\-update\-activation\-environment (XCURSOR_SIZE and those proxy
+variables only), gsettings (set and reset of the proxy keys of
+org.gnome.system.proxy only),
 udisksctl (unmount, lock and power\-off of a block device), fc\-list,
 fc\-cache (the user's font folder), lpstat, lp (CUPS's test page only), and the polkit
 authorization tool), each with a validated argument list and a
@@ -442,7 +503,9 @@ AccountsService.
 .TP
 .I ~/.local/share/recently\-used.xbel
 The shared list of recently used files, emptied by "Clear" on Privacy &
-security > Activity history.
+security > Activity history. Start shows its newest files under Recommended
+while Personalization > Start > "Show recently opened files" is on, and
+shows none of them once the list is cleared.
 .TP
 .I ~/.local/state/com.boswas.TextEditor/recent.json
 .TQ
@@ -471,6 +534,18 @@ emptied, picked downloads are moved to the Trash (Storage).
 .TP
 .I ~/.local/share/fonts
 Fonts the user installed on the Fonts page.
+.TP
+.I ~/.config/environment.d/90\-boswas\-proxy.conf
+The proxy the person set on the Proxy page, as environment variables; removed
+when the proxy is turned off. Never a user name or password.
+.TP
+.I /etc/profile.d/boswas\-proxy.sh
+Exports that file's proxy variables into the session and login shells. It
+reads the file and never runs it.
+.TP
+.I /etc/apt/apt.conf.d/99boswas\-update\-pause
+Written by the system helper while automatic updates are paused; read for
+the Boswas Update page (until when, since when, by whom).
 .TP
 .I $XDG_RUNTIME_DIR/boswas\-fluent/com.boswas.ControlCenter.sock
 Where the running window listens for a second start of the program.

@@ -1,0 +1,182 @@
+.TH BOSWAS-ASSISTANT 1 "December 2026" "boswas-apps 3.0~alpha1" "Boswas OS"
+.SH NAME
+boswas-assistant \- Boswas AI, the assistant that runs on this computer, in a window
+.SH SYNOPSIS
+.B boswas-assistant
+.RB [ \-\-model
+.IR name ]
+.RB [ \-\-port
+.IR n ]
+.br
+.B boswas-assistant
+.BR \-\-version " | " \-\-help
+.SH DESCRIPTION
+.B boswas-assistant
+is the window of Boswas AI. The assistant itself is the one
+.B boswas ai chat
+runs in a terminal: a language model served on this computer by llama.cpp
+answers, and it reaches the system through the Boswas Agent Connector with
+the access the person chose for AI agents. What the assistant in the
+terminal refuses, the window refuses. Nothing that is typed and nothing the
+assistant reads leaves the computer: the model is asked on 127.0.0.1 and
+nowhere else.
+.PP
+Above every page are two lines that are always there.
+.TP
+.B The model
+Its name and its state. Where llama.cpp is not built or no model is
+downloaded, the window says what to run, in the words of
+.BR "boswas ai doctor" ,
+and offers to open Terminal with nothing typed; it never downloads or
+builds anything itself. Where a server already answers on the port
+.RB ( "boswas ai serve" ),
+the window uses it and leaves it running. Otherwise it starts the model's
+server as
+.B boswas ai chat
+does, bound to 127.0.0.1 and with a key made for this run, and ends that
+server when the window closes or when
+.B Stop the model
+is chosen. A server that could not be started is shown with the reason; one
+that was there and no longer answers is shown as offline.
+.TP
+.B The access
+What AI agents may do on this device: off, read, interact or admin, with
+the time the choice ends if it has one, and what the device's policy
+limits. The window follows a change while it is open and never makes one:
+.B Open Settings
+goes to Privacy & security > AI agents
+.RB ( "boswas-control-center \-\-page ai-agents" ).
+.PP
+The pages:
+.TP
+.B Conversation
+The messages and the answers as they are written. Everything the model
+writes and everything a tool returns is shown as plain text: nothing in it
+is a link and nothing in it is opened. Every tool the model calls has a
+receipt in the conversation, before it runs and after: the call as
+.B boswas ai chat
+words it, and what came of it in the connector's own words:
+.BR Done ,
+.B Failed
+(with the program's own message),
+.B Refused
+(with the reason),
+.BR Stopped ,
+.B Ran to its end
+(it was asked to stop and had finished), or
+.B Still runs
+(it could not be stopped at that point). A receipt never repeats what the
+model says about a call. A change to the system waits in its receipt until
+.B Allow
+or
+.B "Don't allow"
+is chosen, each time (the steps of a plan that was approved are not asked
+again); then the desktop asks for the administrator's password in its own
+dialog, which names what will run. Nothing can be allowed for more than one
+call. Where an answer holds a command that destroys data or switches a
+protection off, the notice of
+.B boswas ai chat
+stands under it.
+.TP
+.B What it may do
+The access in words, and every tool of the connector with whether the
+assistant is offered it now, and why not where it is not.
+.TP
+.B What it was told
+The instructions and the tools exactly as they are sent to the model with
+the next message, and the conversation as the model has it.
+.PP
+.B Stop
+(Escape) ends the answer: the request to the model is ended, and a tool
+that runs is stopped as the connector stops one. What is said afterwards is
+what happened. A question that was stopped, or that the model's server
+failed on, is forgotten by the assistant; what the window shows of it
+stays.
+.PP
+A conversation is kept in memory only. It is gone when the window closes
+or a new conversation is started, and nothing of it is written to a disk.
+The record of tool calls that every agent leaves
+.RI ( ~/.local/state/boswas/agent-calls.jsonl :
+the tool, its arguments and the outcome, never the output) is written by
+the connector as always.
+.PP
+Only one Boswas AI window runs per session; starting it again brings the
+window forward.
+.SH OPTIONS
+.TP
+.BI \-\-model " name"
+Use this model, a name of
+.BR "boswas ai models" ,
+instead of the one Boswas AI chooses (its own model when that is
+downloaded, else a chat model of the catalogue).
+.TP
+.BI \-\-port " n"
+The port of the model's server on 127.0.0.1, from 1024 to 65535 (default
+8080).
+.TP
+.B \-\-new\-window
+Accepted, and the same as a start without it: Boswas AI has one window,
+which comes forward.
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.BR \-h ", " \-\-help
+Print a short help and exit.
+.SH KEYBOARD
+.TP
+.B Enter
+Send the message.
+.B Shift+Enter
+starts a new line.
+.TP
+.B Escape
+Stop the answer and the tool that runs.
+.TP
+.B Ctrl+N
+A new conversation: the assistant forgets this one.
+.TP
+.B Ctrl+L
+The message box.
+.TP
+.BR Tab ", " Shift+Tab
+Through the window. Shift+Tab from the message box goes into the
+conversation: every message and every receipt can be read and selected
+with the keyboard, and Page Up and Page Down scroll it.
+.TP
+.B Ctrl+,
+Settings at Privacy & security > AI agents.
+.TP
+.B F1
+The guide's chapter about AI agents and Boswas AI.
+.TP
+.BR Ctrl+W ", " Ctrl+Q
+Close.
+.SH EXIT STATUS
+0; 2 for a wrong command line; 4 when run as root.
+.SH FILES
+.TP
+.I ~/.local/share/boswas/ai/
+llama.cpp as
+.B boswas ai setup
+built it, and the models of
+.BR "boswas ai pull" .
+.I assistant-server.log
+there holds the messages of a server the window started.
+.TP
+.I ~/.config/boswas/agents.json
+The person's choice of what AI agents may do. Read, never written.
+.TP
+.I /etc/boswas/agents.conf
+The device's policy for AI agents. Read.
+.SH NOTES
+The window needs the package
+.B boswas-cli
+(the engine); where that is missing or too old it says so and answers
+nothing. A model of this size can be wrong about a command; a command it
+only writes down is not checked by anything, so read it before you run it.
+.SH SEE ALSO
+.BR boswas (1),
+.BR boswas-control-center (1),
+.BR boswas-docs (1),
+.BR boswas-terminal (1)

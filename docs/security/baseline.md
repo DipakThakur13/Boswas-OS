@@ -25,7 +25,7 @@ Results are a **local self-assessment**, not remote attestation.
 | Boot screen and disk passphrase prompt | `boswas-bootsplash` (ADR-0029): root-only control socket with peer check; after start-up `no_new_privs`, a Landlock domain and three capabilities; the passphrase is wiped after use and never logged. Falls back to the text console. When the TPM did not unlock the disk it asks for the recovery key (digits only, its key ID shown) and wipes it the same way (ADR-0070) | test suite | (none) |
 | Kernel hardening | kptr/dmesg restrict, no unprivileged BPF, ptrace scope 1, no kexec, restricted SysRq, no ICMP redirects, no core dumps of set-user-ID programs. **User namespaces stay enabled** (Flatpak and browser sandboxes) | `kernel-hardening`, `core-dumps` | WARN on any difference (ADR-0069) |
 | Time | systemd-timesyncd | `time-sync` | WARN if no time service runs (ADR-0069) |
-| Updates | unattended-upgrades: daily, Debian-Security origin only, no automatic reboot | `updates` | WARN if disabled or lists >7 days old |
+| Updates | unattended-upgrades: daily, Debian-Security origin only, no automatic reboot. An administrator can pause the automatic run for at most 35 days in Settings > Boswas Update (`boswas-sysops update-pause`); it resumes by itself on its day, and a signed policy can shorten the longest pause or forbid pausing (`security.max_update_pause_days`) | `updates` | WARN if disabled, paused (with the day it ends) or lists >7 days old |
 | Repository trust | Only Debian archive sources signed by the Debian archive keyring. live-build's unsigned boot-medium source is removed by the installer (`preseed/late_command`). The Boswas repository, once its key and server exist, only through `/etc/apt/sources.list.d/boswas.sources`, `Signed-By` the Boswas archive key and HTTPS, written by `boswas-apt-sources` (ADR-0069; until then no Boswas source is written) | `apt-trust` | **FAIL** for any `trusted=yes` source on an installed system; INFO for the boot medium in the live session |
 | Logging | Persistent journal, 1 GB / 90 days maximum | (none) | (none) |
 | Removable media | Policy file and reporting only (`MODE=allow`) | `usb-policy` | INFO, not enforced |
@@ -231,6 +231,10 @@ to NetworkManager, BlueZ, UPower, logind and the sound server.
 - **GSettings** (ADR-0062): the desktop shell sets two keys of the user's
   settings (`color-scheme`, `accent-color`) by running `gsettings` with
   fixed arguments, never through a shell, and only when a value differs.
+  Settings writes the person's own proxy there when they set one
+  (`org.gnome.system.proxy`: mode, hosts and ports, the hosts reached
+  directly, a configuration address), with checked values and never a
+  user name or password.
 - **Settings** gets the same backends through
   `boswas-services-bridge`, which runs as the user and offers no power
   actions, notifications or authentication.

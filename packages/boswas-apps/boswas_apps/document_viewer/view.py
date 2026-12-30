@@ -9,12 +9,18 @@ that is on the screen is rendered at full resolution on top.
 
 Images are kept within a memory budget; the pages furthest from the one
 being read are dropped first.
+
+Highlights and notes are part of the page images: Qt PDF draws every
+annotation of the document, the ones that are not saved yet included,
+because the document is shown from bytes that hold them (``refresh`` after
+they changed). The view itself draws the ring around the one that is
+selected, and knows where they are only through ``mark_at``.
 """
 
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPen
+from PySide6.QtGui import QColor, QContextMenuEvent, QCursor, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QFrame
 
 import boswas_fluent as fluent
@@ -46,6 +52,9 @@ class PdfView(QAbstractScrollArea):
     selection_changed = Signal()
     context_requested = Signal(QPoint)       # global position
     view_changed = Signal()                  # zoom, rotation or arrangement changed
+    mark_clicked = Signal(int)               # the key of the highlight or note that was clicked; -1: beside all
+    mark_activated = Signal(int)             # ... that was double-clicked
+    mark_hovered = Signal(object)            # the highlight or note under the pointer, or None
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -83,7 +92,15 @@ class PdfView(QAbstractScrollArea):
         self._press_link: Link | None = None
         self._press_page = -1
         self._press_point = (0.0, 0.0)
+        self._press_mark = None
+        self._moved = False
         self._panning = False
+        self.mark_at = None                              # (page, x, y) → the highlight or note there, or None
+        self.context_point = (-1, 0.0, 0.0)              # page and point of the last context menu
+        self.epoch = 0                                   # counts the times the pages changed their look
+        self._stale_details: set[int] = set()
+        self._current_mark: tuple[int, list] | None = None
+        self._hover_mark = None
         self._clicks = 0
         self._click_timer = QTimer(self)
         self._click_timer.setSingleShot(True)
@@ -106,8 +123,12 @@ class PdfView(QAbstractScrollArea):
         self.renderer = renderer
         self._pages.clear()
         self._details.clear()
+        self._stale_details.clear()
+        self.epoch += 1
         self.clear_selection()
         self._current_hit = None
+        self._current_mark = None
+        self._hover_mark = None
         self._page = -1
         self._row = 0
         self.history.clear()
@@ -116,6 +137,31 @@ class PdfView(QAbstractScrollArea):
         self._relayout()
         self.verticalScrollBar().setValue(0)
         self._update_page()
+        self.viewport().update()
+
+    def refresh(self, renderer: Renderer | None, pages=None) -> None:
+        """The pages look different now (annotations changed) and are rendered by ``renderer``.
+
+        The images of ``pages`` (None: of all pages) stay on the screen until their new ones arrive; what is
+        still on its way from before is not taken.
+        """
+        if renderer is not self.renderer:
+            if self.renderer is not None:
+                try:
+                    self.renderer.rendered.disconnect(self._rendered)
+                except (RuntimeError, TypeError):
+                    pass
+            self.renderer = renderer
+            if renderer is not None:
+                renderer.rendered.connect(self._rendered)
+        self.epoch += 1
+        for page in list(self._pages) if pages is None else pages:
+            cached = self._pages.get(page)
+            if cached is not None:
+                self._pages[page] = (cached[0], None)
+            if page in self._details:
+                self._stale_details.add(page)
+        self._schedule.start()
         self.viewport().update()
 
     def page_count(self) -> int:
@@ -402,12 +448,12 @@ class PdfView(QAbstractScrollArea):
             priority = (0 if on_screen else 20) + abs(page - centre)
             if width * height_px <= FULL_PAGE_PIXELS:
                 key = (width, height_px, self.rotation)
-                request = Request("page", page, width, height_px, self.rotation)
+                request = Request("page", page, width, height_px, self.rotation, None, self.epoch)
             else:
                 scale = (BASE_PIXELS / (width * height_px)) ** 0.5
                 base = (max(1, round(width * scale)), max(1, round(height_px * scale)))
                 key = (base[0], base[1], self.rotation)
-                request = Request("page", page, base[0], base[1], self.rotation)
+                request = Request("page", page, base[0], base[1], self.rotation, None, self.epoch)
                 if on_screen:
                     detail = self._detail_request(page, width, height_px, ratio, ox, oy)
                     if detail is not None:
@@ -428,7 +474,7 @@ class PdfView(QAbstractScrollArea):
             return None
         local = part.translated(-rect[0], -rect[1])
         current = self._details.get(page)
-        if current is not None and current[1] == (width, height, self.rotation):
+        if current is not None and current[1] == (width, height, self.rotation) and page not in self._stale_details:
             have = QRectF(*current[2])
             if have.contains(local):
                 return None
@@ -436,13 +482,13 @@ class PdfView(QAbstractScrollArea):
         grown = grown.intersected(QRectF(0, 0, rect[2], rect[3]))
         clip = (int(grown.left() * ratio), int(grown.top() * ratio),
                 max(1, min(width, round(grown.width() * ratio))), max(1, min(height, round(grown.height() * ratio))))
-        return Request("detail", page, width, height, self.rotation, clip)
+        return Request("detail", page, width, height, self.rotation, clip, self.epoch)
 
     def _rendered(self, request: Request, image: QImage) -> None:
         if image.isNull() or request.kind not in ("page", "detail") or self._layout.rect(request.page) is None \
                 and self.continuous:
             return
-        if request.rotation != self.rotation:
+        if request.rotation != self.rotation or request.tag != self.epoch:
             return
         if request.kind == "page":
             self._pages[request.page] = (image, (request.width, request.height, request.rotation))
@@ -452,8 +498,10 @@ class PdfView(QAbstractScrollArea):
             x, y, w, h = request.clip
             self._details[request.page] = (image, (request.width, request.height, request.rotation),
                                            (x / ratio, y / ratio, w / ratio, h / ratio))
+            self._stale_details.discard(request.page)
             for page in [page for page in self._details if page not in self._visible_pages()]:
                 del self._details[page]
+                self._stale_details.discard(page)
         self.viewport().update()
 
     def _evict(self) -> None:
@@ -482,7 +530,7 @@ class PdfView(QAbstractScrollArea):
         if width * height <= FULL_PAGE_PIXELS:
             return cached is not None and cached[1] == (width, height, self.rotation)
         detail = self._details.get(page)
-        return detail is not None and detail[1] == (width, height, self.rotation)
+        return detail is not None and detail[1] == (width, height, self.rotation) and page not in self._stale_details
 
     # --- painting ---
     def paintEvent(self, _event) -> None:
@@ -551,6 +599,13 @@ class PdfView(QAbstractScrollArea):
             for area in self._current_hit[1]:
                 mark(box(area).adjusted(-1, -1, 1, 1))
             painter.setPen(Qt.PenStyle.NoPen)
+        if self._current_mark is not None and self._current_mark[0] == page:
+            # The highlight or note that is selected: a ring around it; what it looks like is in the page image.
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(fluent.qcolor("accent"), 2))
+            for area in self._current_mark[1]:
+                mark(box(area).adjusted(-2.5, -2.5, 2.5, 2.5))
+            painter.setPen(Qt.PenStyle.NoPen)
         if self._selection_page == page and self._selection_rects:
             painter.setBrush(_tint("accent", 0.30))
             for area in self._selection_rects:
@@ -566,6 +621,28 @@ class PdfView(QAbstractScrollArea):
     def set_current_hit(self, page: int, rectangles: list | None) -> None:
         self._current_hit = (page, rectangles) if rectangles else None
         self.viewport().update()
+
+    def current_hit(self) -> tuple[int, list] | None:
+        """The page and the rectangles of the search match that is the current one."""
+        return self._current_hit
+
+    def set_current_mark(self, page: int, rectangles: list | None) -> None:
+        """Ring the highlight or note at ``rectangles`` of ``page``; None takes the ring away."""
+        self._current_mark = (page, list(rectangles)) if rectangles else None
+        self.viewport().update()
+
+    def note_place(self) -> tuple[int, float, float]:
+        """Where a note goes that was asked for without a place (from the keyboard): near the top left corner of
+        the part of the current page that is in view. Page and point in points; page -1 without a document."""
+        page = self.current_page()
+        rect = self._layout.rect(page) if self.document is not None else None
+        if rect is None:
+            return -1, 0.0, 0.0
+        ox, oy = self._offset()
+        x, y = max(rect[0], ox) + 24 * self.zoom, max(rect[1], oy) + 24 * self.zoom
+        px, py = lay.to_page(min(x, rect[0] + rect[2]), min(y, rect[1] + rect[3]), rect, self._sizes()[page],
+                             self.rotation)
+        return page, px, py
 
     def show_rects(self, page: int, rectangles: list) -> None:
         """Scroll so that the first of ``rectangles`` on ``page`` is comfortably in view."""
@@ -592,6 +669,10 @@ class PdfView(QAbstractScrollArea):
 
     def selected_text(self) -> str:
         return self._selection.text() if self._selection is not None else ""
+
+    def selection(self) -> tuple[int, list]:
+        """The page of the selection and its rectangles in points (page -1 without a selection)."""
+        return (self._selection_page, list(self._selection_rects)) if self.has_selection() else (-1, [])
 
     def clear_selection(self) -> None:
         had = self._selection is not None
@@ -680,6 +761,8 @@ class PdfView(QAbstractScrollArea):
         self._click_timer.start()
         page, x, y = self._page_at(position)
         self._press_page, self._press_point = page, (x, y)
+        self._press_mark = self._mark_at(page, x, y)
+        self._moved = False
         if self.tool == HAND:
             self._panning = True
             self._pan_from = (position.toPoint(), *self._offset())
@@ -693,16 +776,24 @@ class PdfView(QAbstractScrollArea):
         position = event.position()
         if self._press is None or not event.buttons() & Qt.MouseButton.LeftButton:
             link = self._link_at(position)
+            page, x, y = self._page_at(position)
+            mark = self._mark_at(page, x, y) if link is None else None
             if link is not None:
                 self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
                 self.link_hovered.emit(self.link_text(link))
             else:
-                page, _x, _y = self._page_at(position)
                 shape = Qt.CursorShape.OpenHandCursor if self.tool == HAND else (
                     Qt.CursorShape.IBeamCursor if page >= 0 else Qt.CursorShape.ArrowCursor)
+                if getattr(mark, "kind", "") == "note":      # an icon, not text: it is pressed, not selected
+                    shape = Qt.CursorShape.PointingHandCursor
                 self.viewport().setCursor(shape)
                 self.link_hovered.emit("")
+            if mark is not self._hover_mark:
+                self._hover_mark = mark
+                self.mark_hovered.emit(mark)
             return
+        if (position.toPoint() - self._press).manhattanLength() >= QApplication.startDragDistance():
+            self._moved = True
         if self._panning:
             start, ox, oy = self._pan_from
             delta = position.toPoint() - start
@@ -736,9 +827,27 @@ class PdfView(QAbstractScrollArea):
             self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
         if link is not None and pressed is not None and self._link_at(event.position()) == link:
             self.follow(link)
+        elif link is None and pressed is not None and not self._moved:
+            mark, self._press_mark = self._press_mark, None
+            self.mark_clicked.emit(mark.key if mark is not None else -1)
+            if mark is not None and self._clicks == 2:
+                self.mark_activated.emit(mark.key)
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        # The second press of a double click comes as an event of its own, which a scroll area lets pass. It is
+        # a press like the first: the word under it is selected, a note under it is opened.
+        self.mousePressEvent(event)
+
+    def _mark_at(self, page: int, x: float, y: float):
+        return self.mark_at(page, x, y) if self.mark_at is not None and page >= 0 else None
 
     def contextMenuEvent(self, event) -> None:
         if self.document is not None:
+            position = event.pos()
+            if event.reason() == QContextMenuEvent.Reason.Keyboard:      # the menu key: no pointer to go by
+                self.context_point = self.note_place()
+            else:
+                self.context_point = self._page_at(position)
             self.context_requested.emit(event.globalPos())
 
     def wheelEvent(self, event) -> None:

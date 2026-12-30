@@ -364,8 +364,11 @@ class Legend(QWidget):
         super().__init__(parent)
         self._entries: list[tuple[str, str, float]] = []      # label, "line" / "dashed" / "fill", alpha
         self._kind = "cpu"
-        self.setFixedHeight(20)
+        self.fluent_text_size_changed()
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def fluent_text_size_changed(self) -> None:
+        self.setFixedHeight(fluent.grown(20, "caption"))        # a line of its labels, at any text size
 
     def set_entries(self, kind: str, entries: list[tuple[str, str, float]]) -> None:
         self._kind, self._entries = kind, entries

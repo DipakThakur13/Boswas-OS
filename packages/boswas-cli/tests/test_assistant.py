@@ -5,6 +5,7 @@ writes, and the connector's programs (pkexec, journalctl, gio) are recorded, as 
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import sys
@@ -247,6 +248,26 @@ class ReplyTest(Case):
             assistant.complete(BASE, "m", [], [], opener=Server(up=False))
         with self.assertRaisesRegex(ai.AIError, "reported: out of memory"):
             assistant.complete(BASE, "m", [], [], opener=Server([b'data: {"error": {"message": "out of memory"}}\n']))
+
+    def test_an_answer_that_was_cut_off_is_not_an_answer(self):
+        cut = says("The firewall is on and")[:-1]                 # the stream without its last line
+        shown: list[str] = []
+        with self.assertRaisesRegex(ai.AIError, "before it was complete"):
+            assistant.complete(BASE, "m", [], [], opener=Server(cut), on_text=shown.append)
+        half = calls("admin_operation", {"operation": "apt-remove", "arguments": ["boswas-sysops"]})[:-2]
+        with self.assertRaisesRegex(ai.AIError, "before it was complete"):     # half a call is never made
+            assistant.complete(BASE, "m", [], [{"type": "function"}], opener=Server(half))
+
+        def dropped(_request, timeout=None):
+            raise http.client.IncompleteRead(b"data: ")
+
+        with self.assertRaisesRegex(ai.AIError, "did not answer"):
+            assistant.complete(BASE, "m", [], [], opener=dropped)
+
+    def test_a_server_that_names_the_end_without_the_last_line(self):
+        ended = stream({"content": "It is on."}, done=False)
+        ended.append(b'data: {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}\n')
+        self.assertEqual(assistant.complete(BASE, "m", [], [], opener=Server(ended))["content"], "It is on.")
 
 
 class CallTest(unittest.TestCase):

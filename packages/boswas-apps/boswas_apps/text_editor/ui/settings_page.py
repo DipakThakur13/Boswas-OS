@@ -66,9 +66,9 @@ class SettingsPage(QWidget):
                                                  expanded=True)
         family = QFontComboBox(content)
         family.setEditable(False)
-        family.setMaximumWidth(fluent.scaled(260))        # room for a name such as DejaVu Sans Mono at any text size
         family.currentFontChanged.connect(lambda font: self._set("font_family", font.family()))
         self.controls["font_family"] = family
+        self.fluent_text_size_changed()
         self.font_card.add_row("Family", "", family)
         size = QComboBox(content)
         for points in FONT_SIZES:
@@ -117,6 +117,10 @@ class SettingsPage(QWidget):
         outer.addWidget(area, 1)
         self._loading = False
         self.refresh()
+
+    def fluent_text_size_changed(self) -> None:
+        """Room for a name such as DejaVu Sans Mono at any text size, also when it changes under the open window."""
+        self.controls["font_family"].setMaximumWidth(fluent.scaled(260))
 
     def _switch(self, key: str) -> fluent.ToggleSwitch:
         switch = fluent.ToggleSwitch(parent=self)

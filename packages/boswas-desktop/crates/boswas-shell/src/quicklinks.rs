@@ -244,6 +244,8 @@ impl Shell {
                 let (key, _, icon, _) = PAGES[*index];
                 vec![Item::new("Open", icon, Cmd::Spawn(settings_command(key)))]
             }
+            // A recent file: its own menu (open, its folder, remove from the list).
+            ResultItem::File(index) => self.recent_menu(*index),
             ResultItem::Web(query) => {
                 vec![Item::new("Search the web", "web-browser", Cmd::Spawn(vec!["xdg-open".to_owned(), crate::start::web_search_url(query)]))]
             }
@@ -284,10 +286,12 @@ impl Shell {
         let origin = self.surfaces[index].origin;
         let output = self.surfaces[index].output.clone();
         let x = at.map(|p| p.0).or(start.map(|r| origin.0 + r.x)).unwrap_or(origin.0 + 12.0);
-        let top = origin.1 + start.map_or(0.0, |r| r.y) - 8.0;
+        // Away from the taskbar: upwards from one at the bottom, downwards
+        // from one at the top.
+        let (y, upward) = self.bar_menu_edge(index);
         self.close_transients();
         let items = quick_links(&installed, self.power_menu());
-        self.open_menu(items, x, top, true, &output);
+        self.open_menu(items, x, y, upward, &output);
         if let Some(menu) = self.st.menus.first_mut() {
             // From the keyboard the first entry is chosen, as on Windows.
             if at.is_none() {
@@ -423,7 +427,7 @@ mod tests {
     fn start_search_finds_the_clipboard_settings() {
         for query in ["clipboard", "clip", "paste"] {
             let mut start = crate::start::Start::default();
-            start.typed(query, &[], &Default::default());
+            start.typed(query, &[], &Default::default(), &[]);
             let found = start.results.iter().any(|r| matches!(r, crate::start::ResultItem::Setting(i) if crate::start::SETTINGS[*i].0 == "clipboard"));
             assert!(found, "{query}: {:?}", start.results);
         }

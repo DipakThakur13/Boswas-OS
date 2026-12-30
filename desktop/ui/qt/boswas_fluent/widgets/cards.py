@@ -719,10 +719,18 @@ class ListItem(QFrame):
     def set_subtitle(self, subtitle: str) -> None:
         self.subtitle_label.setText(subtitle)
         self.subtitle_label.setVisible(bool(subtitle))
-        # 40 px, 56 with a subtitle; higher by what the two lines grow with Accessibility > Text size.
-        self.setFixedHeight(grown(56) + grown(0, "caption") if subtitle else grown(40))
+        self._sync_height()
         if self.button is not None:
             self.button.setAccessibleDescription(subtitle)
+
+    def _sync_height(self) -> None:
+        # 40 px, 56 with a subtitle; higher by what the two lines grow with Accessibility > Text size.
+        self._given_height = grown(56) + grown(0, "caption") if self.subtitle_label.text() else grown(40)
+        self.setFixedHeight(self._given_height)
+
+    def fluent_text_size_changed(self) -> None:
+        if self.minimumHeight() == self.maximumHeight() == self._given_height:     # not the program's own height
+            self._sync_height()
 
     def set_icon(self, icon: QIcon | str | None, size: int | None = None) -> None:
         qicon = to_icon(icon)

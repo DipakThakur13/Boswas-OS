@@ -188,9 +188,8 @@ class ScannerWindow(fluent.FluentWindow):
         stage.addWidget(self.strip)
         row.addWidget(left, 1)
 
-        panel = GlassCard(body)
-        # Its choices are text: wider with Accessibility > Text size, up to half as wide again.
-        panel.setFixedWidth(min(fluent.scaled(PANEL_WIDTH), PANEL_WIDTH * 3 // 2))
+        panel = self.panel = GlassCard(body)
+        self.fluent_text_size_changed()
         side = QVBoxLayout(panel)
         side.setContentsMargins(20, 16, 20, 20)
         side.setSpacing(6)
@@ -279,6 +278,11 @@ class ScannerWindow(fluent.FluentWindow):
         self.set_content(body)
         self.add_shortcut("Ctrl+Return", self.start_scan)
         self._show_folder()
+
+    def fluent_text_size_changed(self) -> None:
+        """The width of the panel: at first, and when the text size changes while the window is open."""
+        # Its choices are text: wider with Accessibility > Text size, up to half as wide again.
+        self.panel.setFixedWidth(min(fluent.scaled(PANEL_WIDTH), PANEL_WIDTH * 3 // 2))
 
     # --- reading the scanners ---
     def refresh(self) -> None:

@@ -61,6 +61,8 @@ impl CompositorHandler for Boswas {
             }
         }
 
+        // The candidate window of the input method may have changed its size.
+        self.input_popup_committed(surface);
         grabs::handle_commit(self, surface);
         self.layer_committed(surface);
         self.lock_surface_committed(surface);

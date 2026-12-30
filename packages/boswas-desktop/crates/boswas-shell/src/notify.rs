@@ -510,12 +510,15 @@ pub fn draw_toasts(f: &mut Frame, st: &State, now: Instant) {
     let width = t.shell("toast-width");
     let margin = t.shell("flyout-margin");
     let now_secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let mut bottom = f.canvas.height() - margin;
+    // The newest is nearest the taskbar: at the bottom of the stack over
+    // a taskbar at the bottom, at its top under one at the top.
+    let from_top = st.desktop.taskbar.edge.is_top();
+    let mut near = if from_top { margin } else { f.canvas.height() - margin };
     for toast in st.notes.toasts.iter().rev() {
         let height = toast_height(&mut f.res.text, &toast.note, width);
         // Toasts slide in from the right edge and leave the same way.
         let slide = (1.0 - toast.anim.presence(now)) * (width + margin);
-        let card = Rect::new(margin + slide, bottom - height, width, height);
+        let card = Rect::new(margin + slide, if from_top { near } else { near - height }, width, height);
         // A soft shadow that stays within the margin and the gap between
         // toasts (else the surface's edge would cut it off).
         let e = t.elevation("flyout");
@@ -543,7 +546,7 @@ pub fn draw_toasts(f: &mut Frame, st: &State, now: Instant) {
             };
             draw_card(&mut moving, &toast.note, card, true, now_secs, 4, true);
         }
-        bottom -= height + TOAST_GAP;
+        near += if from_top { height + TOAST_GAP } else { -(height + TOAST_GAP) };
     }
 }
 

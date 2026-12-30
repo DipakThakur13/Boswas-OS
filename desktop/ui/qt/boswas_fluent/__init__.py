@@ -43,7 +43,7 @@ _EXPORTS = {
     # theme
     "apply": "theming", "manager": "theming", "ThemeManager": "theming", "font": "theming", "duration": "theming",
     "easing": "theming", "qcolor": "theming", "repolish": "theming", "ensure_applied": "theming",
-    "theme": "theming", "grown": "theming", "scaled": "theming",
+    "theme": "theming", "grown": "theming", "scaled": "theming", "set_font": "theming",
     # motion
     "Animation": "animation", "refresh_rate": "animation",
     "Magnifier": "magnify", "IconMagnifier": "magnify", "ViewMagnifier": "magnify",
@@ -107,7 +107,7 @@ if TYPE_CHECKING:                 # for editors and type checkers; nothing is im
     from .magnify import IconMagnifier, Magnifier, ViewMagnifier
     from .shortcuts import add_shortcut, add_shortcuts
     from .theming import (ThemeManager, apply, duration, easing, ensure_applied, font, grown, manager, qcolor,
-                          repolish, scaled)
+                          repolish, scaled, set_font)
     from .tokens import Theme, TokenError, TypeStyle, blend, contrast, load_tokens, tokens_path
     from .widgets.bars import CommandBar
     from .widgets.basic import (Avatar, Badge, Button, HyperlinkButton, IconButton, IconWidget, InfoBadge, Label,

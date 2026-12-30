@@ -1,8 +1,8 @@
 """The window of Document Viewer, driven like a person drives it (Qt offscreen platform).
 
-File choosers, the print dialog and the browser are replaced through the
-window's hooks; printing goes to a PDF file in the test's temporary
-directory. Nothing is written outside it.
+File choosers, the print dialog, the browser and the questions before a
+file is written are replaced through the window's hooks; printing goes to a
+PDF file in the test's temporary directory. Nothing is written outside it.
 """
 
 from __future__ import annotations
@@ -50,6 +50,7 @@ class WindowCase(BASE):
         self._scratch = pdfgen.enter_scratch_directory()
         self.addCleanup(self._leave)
         self.urls: list[str] = []
+        self.asked: list[tuple] = []
         self.report = make_pdf(self.tmp / "Annual report.pdf", 12, outline=OUTLINE, links=LINKS,
                                info={"Title": "Annual report 2026", "Author": "Finance"})
 
@@ -63,6 +64,15 @@ class WindowCase(BASE):
         window.choose_save = lambda _suggestion: None
         window.open_url = lambda url: self.urls.append(url) or True
         window.run_print_dialog = lambda *_args: False
+        # A question that a test does not answer is answered with "no" and noted: a real one would wait for a
+        # person. Closing with highlights that are not saved throws them away, as the end of a test should.
+        window.ask_first_save = lambda tab: self.asked.append(("first save", tab.title())) or "cancel"
+        window.ask_changed = lambda tab: self.asked.append(("changed", tab.title())) or "cancel"
+        window.ask_signed = lambda tab: self.asked.append(("signed", tab.title())) or "cancel"
+        window.ask_reload = lambda tab: self.asked.append(("reload", tab.title())) or False
+        window.ask_note = lambda title, text, editable, detail="": self.asked.append(("note", title, text)) and None
+        window.ask_close = lambda tabs: self.asked.append(("close", [tab.title() for tab in tabs])) or "discard"
+        window.person_name = lambda: "Ada Lovelace"
         self.show(window, 1180, 800)
         testing.process(20)
         return window
@@ -91,8 +101,9 @@ class StartAndTabsTest(WindowCase):
         self.assertIs(window.stack.currentWidget(), window.start_page)
         self.assertFalse(window.tab_row.isVisible())
         self.assertFalse(window.recent_view.isVisible())
-        for action in (window.save_action, window.print_action, window.find_action, window.zoom_in_action,
-                       window.presentation_action, window.properties_action, window.close_action):
+        for action in (window.save_action, window.save_copy_action, window.print_action, window.find_action,
+                       window.zoom_in_action, window.presentation_action, window.properties_action,
+                       window.close_action, window.highlight_action, window.note_action, window.undo_action):
             self.assertFalse(action.isEnabled(), action.text())
         self.assertTrue(window.open_action.isEnabled())
         self.assertFalse(window.page_box.isEnabled())
@@ -208,7 +219,8 @@ class StartAndTabsTest(WindowCase):
         window = self.window(bad)
         tab = window.current_tab()
         self.assertIs(tab.stack.currentWidget(), tab.error_page)
-        self.assertFalse(window.save_action.isEnabled())
+        self.assertFalse(window.save_copy_action.isEnabled())
+        self.assertFalse(window.note_action.isEnabled())
         self.assertFalse(window.page_box.isEnabled())
         self.assertTrue(window.close_action.isEnabled())
         self.assertEqual(window.store.recent, [])
@@ -216,7 +228,7 @@ class StartAndTabsTest(WindowCase):
         bad.write_bytes(self.report.read_bytes())
         testing.click(tab.error_page.action_button)                     # "Try again"
         self.assertEqual(tab.state, READY)
-        self.assertTrue(window.save_action.isEnabled())
+        self.assertTrue(window.save_copy_action.isEnabled())
 
     def test_password_page(self):
         locked = make_pdf(self.tmp / "locked.pdf", 3, password="s3cret")
@@ -469,8 +481,9 @@ class ActionsTest(WindowCase):
         tab = window.current_tab()
         menu = window.build_context_menu()
         self.assertEqual([action.text() for action in menu.actions() if action.text()],
-                         ["Copy", "Select all on this page", "Search for the selection", "Copy page as a picture",
-                          "Rotate left", "Rotate right", "Document properties"])
+                         ["Copy", "Select all on this page", "Search for the selection", "Highlight", "Add note",
+                          "Open note", "Remove highlight or note", "Copy page as a picture", "Rotate left",
+                          "Rotate right", "Document properties"])
         self.assertFalse(menu.actions()[0].isEnabled())
         menu.close()
         window.select_all_action.trigger()
@@ -531,16 +544,17 @@ class ActionsTest(WindowCase):
         target = self.tmp / "out" / "copy.pdf"
         target.parent.mkdir()
         window.choose_save = lambda suggestion: self.assertTrue(suggestion.endswith("Copy of Annual report.pdf")) or str(target)
-        window.save_action.trigger()
+        self.assertEqual(window.save_copy_action.shortcut().toString(), "Ctrl+Shift+S")
+        window.save_copy_action.trigger()
         self.assertTrue(window.worker.wait(10))
         self.assertEqual(target.read_bytes(), self.report.read_bytes())
         self.assertEqual(window.banner.severity(), "success")
         self.assertEqual(os.listdir(target.parent), ["copy.pdf"])
         window.choose_save = lambda _suggestion: str(self.report)
-        window.save_action.trigger()
+        window.save_copy_action.trigger()
         self.assertEqual(window.banner.severity(), "warning")
         window.choose_save = lambda _suggestion: str(self.tmp / "missing-folder" / "x.pdf")
-        window.save_action.trigger()
+        window.save_copy_action.trigger()
         self.assertTrue(window.worker.wait(10))
         self.assertEqual(window.banner.severity(), "error")
         self.assertNotIn("Traceback", window.banner.message())
@@ -665,9 +679,13 @@ class ActionsTest(WindowCase):
         hidden = [widgets for _priority, widgets in window._groups if not widgets[0].isVisible()]
         self.assertTrue(hidden)
         texts = [action.text() for action in window.more_menu.actions()]
-        for wanted in ("Open", "Save a copy", "Find", "Fit width", "Rotate left", "Full screen", "Presentation",
-                       "Document properties", "Hand tool: drag to move the page"):
+        for wanted in ("Open", "Save", "Save a copy", "Undo", "Redo", "Highlights and notes", "Find", "Fit width",
+                       "Rotate left", "Full screen", "Presentation", "Document properties",
+                       "Hand tool: drag to move the page"):
             self.assertIn(wanted, texts)
+        self.assertEqual([action.text() for action in window.notes_menu.actions() if action.text()],
+                         ["Highlight", "Highlight colour", "Add note", "Open note", "Remove highlight or note",
+                          "Put my name on new highlights and notes"])
         self.shot(window, "narrow")
         window.resize(1300, 800)
         testing.process()
@@ -684,16 +702,15 @@ class ActionsTest(WindowCase):
 
 @unittest.skipUnless(pdfgen.PYSIDE, "PySide6 is not installed")
 class PackagingTest(unittest.TestCase):
-    def test_no_colour_values_style_sheets_or_annotation_controls(self):
+    def test_no_colour_values_or_style_sheets(self):
         root = PACKAGE / "boswas_apps" / "document_viewer"
         colour = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|QColor\(\s*\d|rgba?\(")
         for path in sorted(root.glob("*.py")):
             text = path.read_text(encoding="utf-8")
             self.assertIsNone(colour.search(text), f"{path.name} holds a colour value")
             self.assertNotIn("setStyleSheet", text, path.name)
-            for word in ("Highlight text", "Add note", "Annotate"):
-                self.assertNotIn(word, text, path.name)
-        for name in ("layout", "textsearch", "store"):
+            self.assertNotIn("installEventFilter", text, path.name)
+        for name in ("layout", "textsearch", "store", "annotations"):
             text = (root / f"{name}.py").read_text(encoding="utf-8")
             self.assertNotIn("PySide6", text, name)
 

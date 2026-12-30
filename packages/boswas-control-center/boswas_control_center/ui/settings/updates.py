@@ -8,9 +8,11 @@ Page "update-history":
                       cannot be read on this device, the page says so.
 Page "update-options":
   Automatic updates   the automatic security update settings the window has
-                      read (APT's periodic settings, the last runs, the
-                      update source and channel, the device policy); they are
-                      the administrator's and shown, not changed
+                      read (APT's periodic settings, the last runs, a pause
+                      and the organisation's limit for one, the update source
+                      and channel, the device policy); they are the
+                      administrator's and shown, not changed (pausing and
+                      resuming is on the Boswas Update page, ui/updates.py)
 
 Both read only; the history is read on a worker thread.
 """
@@ -98,7 +100,8 @@ class UpdateOptionsSection(Section):
         self.cards: list[fluent.SettingsCard] = []
         self.add(fluent.Label("These settings belong to the administrator of this device: APT's periodic settings "
                               "(unattended-upgrades) and the Boswas update configuration. They are shown here and "
-                              "not changed.", "caption", self, tone="secondary", wrap=True))
+                              "not changed. Automatic updates are paused and resumed on Boswas Update.", "caption",
+                              self, tone="secondary", wrap=True))
         self.store = None
 
     def activate(self) -> None:

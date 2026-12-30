@@ -22,12 +22,15 @@ _cache: dict[tuple, QIcon] = {}
 
 
 class _TintEngine(QIconEngine):
+    """Paints an icon of the system theme in the text colour. An engine written in Python belongs to Qt alone:
+    its icon is made with ``fluent.icons.engine_icon`` and its clone is kept with ``keep_for_qt`` (both say why)."""
+
     def __init__(self, base: QIcon) -> None:
         super().__init__()
         self._base = base
 
     def clone(self) -> "_TintEngine":
-        return _TintEngine(self._base)
+        return fluent.icons.keep_for_qt(_TintEngine(self._base))
 
     def _render(self, size: QSize, mode: QIcon.Mode) -> QPixmap:
         image = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
@@ -72,7 +75,7 @@ def symbolic(name: str, *fallbacks: str) -> QIcon:
             result = named(full)
             break
         if QIcon.hasThemeIcon(full):
-            result = QIcon(_TintEngine(QIcon.fromTheme(full)))
+            result = fluent.icons.engine_icon(_TintEngine(QIcon.fromTheme(full)))
             break
     _cache[key] = result
     return result

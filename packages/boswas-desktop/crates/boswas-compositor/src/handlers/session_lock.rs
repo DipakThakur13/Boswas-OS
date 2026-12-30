@@ -72,6 +72,9 @@ impl Boswas {
     fn enter_locked_state(&mut self) {
         if !self.lock.locked {
             info!("session locked");
+            // What the on-screen keyboard holds down is let go before the
+            // lock screen has the keyboard.
+            self.release_shell_keys(None);
             self.lock.locked = true;
             self.ipc_event("lock", serde_json::json!({ "locked": true }));
             self.report_locked(true);

@@ -218,9 +218,15 @@ pub struct Shell {
 #[derive(Debug, Clone, PartialEq, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct InputMethod {
-    /// The input method program (for example `["fcitx5"]`); empty for none.
-    /// It is started as a trusted client, because an input method sees
-    /// what is typed and may type itself: only the system files may name it.
+    /// The person turned the input method on (Settings > Bluetooth &
+    /// devices > Keyboard > Input methods). Off by default: an input method
+    /// reads what is typed, so it runs only for a person who asked for it.
+    /// A user's file may set it.
+    pub enabled: bool,
+    /// The input method program (the shipped defaults name fcitx5); empty
+    /// for none. It is started as a trusted client, because an input
+    /// method sees what is typed and may type itself: only the system
+    /// files may name it (inputmethod.rs).
     pub command: Vec<String>,
 }
 
@@ -312,6 +318,11 @@ pub struct Accessibility {
     /// colours replace the scheme in the shell, the compositor's own
     /// surfaces and Qt applications, and glass is off), or `none`.
     pub contrast_theme: String,
+    /// The shell shows its on-screen keyboard (Settings > Accessibility >
+    /// Keyboard): from sign-in on, and when the setting changes. Passed
+    /// on to the shell, which also shows and hides it for the session
+    /// (Super+Ctrl+O, its own close key, the taskbar's keyboard button).
+    pub on_screen_keyboard: bool,
 }
 
 /// The contrast themes; `none` is the scheme's own colours.
@@ -372,8 +383,8 @@ pub struct Magnifier {
 pub struct Taskbar {
     /// `center` or `left`: where Start and the applications are.
     pub alignment: String,
-    /// The taskbar slides away and comes back when the pointer touches the
-    /// bottom edge; windows use the whole screen.
+    /// The taskbar slides away and comes back when the pointer touches its
+    /// edge of the screen; windows use the whole screen.
     pub auto_hide: bool,
     /// The Task View button.
     pub task_view: bool,
@@ -388,6 +399,14 @@ pub struct Taskbar {
     /// Search beside Start: `box` (a search box), `icon` (a button) or
     /// `hidden`; it opens Start's search (ADR-0077).
     pub search: String,
+    /// `bottom` or `top`: the edge of the screen the taskbar is at. The
+    /// shell puts it there and reserves its room; maximised and snapped
+    /// windows keep to what is left, and what the compositor itself aims
+    /// at the taskbar (a window that is minimized) follows.
+    pub position: String,
+    /// A button beside the notification area that shows and hides the
+    /// on-screen keyboard.
+    pub keyboard_button: bool,
 }
 
 /// The system icons the desktop can show besides the desktop folder.
@@ -423,6 +442,9 @@ pub struct Start {
     pub recently_added: bool,
     /// The applications used most are recommended.
     pub most_used: bool,
+    /// The files opened most recently are recommended (the shell reads
+    /// them from the list applications share, `recently-used.xbel`).
+    pub recent_files: bool,
     /// Buttons next to the power button, from [`START_FOLDERS`].
     pub folders: Vec<String>,
 }
@@ -548,6 +570,7 @@ impl Default for Accessibility {
             text_scale: 100,
             always_show_scrollbars: false,
             contrast_theme: "none".into(),
+            on_screen_keyboard: false,
         }
     }
 }
@@ -582,6 +605,8 @@ impl Default for Taskbar {
             badges: true,
             widgets: true,
             search: "box".into(),
+            position: "bottom".into(),
+            keyboard_button: false,
         }
     }
 }
@@ -592,6 +617,7 @@ impl Default for Start {
             layout: "default".into(),
             recently_added: true,
             most_used: true,
+            recent_files: true,
             folders: vec!["settings".into(), "files".into()],
         }
     }
@@ -920,6 +946,8 @@ impl Config {
         choice("accessibility", "contrast_theme", &mut self.accessibility.contrast_theme, &CONTRAST_THEMES);
         choice("taskbar", "alignment", &mut self.taskbar.alignment, &["center", "left"]);
         choice("taskbar", "search", &mut self.taskbar.search, &["box", "icon", "hidden"]);
+        // The first is what an unknown edge becomes: the bottom.
+        choice("taskbar", "position", &mut self.taskbar.position, &["bottom", "top"]);
         choice("start", "layout", &mut self.start.layout, &["default", "more_pins", "more_recommendations"]);
         // The first is what an unknown size becomes: medium.
         choice("desktop", "icon_size", &mut self.desktop.icon_size, &[DESKTOP_ICON_SIZES[1], DESKTOP_ICON_SIZES[0], DESKTOP_ICON_SIZES[2]]);
@@ -1419,6 +1447,85 @@ mod tests {
     }
 
     #[test]
+    fn the_on_screen_keyboard_and_its_button_are_off_until_the_person_turns_them_on() {
+        let c = Config::default();
+        assert!(!c.accessibility.on_screen_keyboard && !c.taskbar.keyboard_button);
+        let shipped = Config::from_toml(include_str!("../../../config/compositor.toml")).unwrap();
+        assert!(!shipped.accessibility.on_screen_keyboard && !shipped.taskbar.keyboard_button, "off as shipped");
+        // The person's own file turns them on, each by itself.
+        let dir = tempfile::tempdir().unwrap();
+        let defaults = file(dir.path(), "defaults.toml", "");
+        let user = file(dir.path(), "user.toml", "[accessibility]\non_screen_keyboard = true\n");
+        let (c, warnings) = Config::load_from(&[&defaults], Some(&user));
+        assert!(c.accessibility.on_screen_keyboard && !c.taskbar.keyboard_button, "{warnings:?}");
+        let user = file(dir.path(), "user.toml", "[taskbar]\nkeyboard_button = true\n");
+        let (c, warnings) = Config::load_from(&[&defaults], Some(&user));
+        assert!(!c.accessibility.on_screen_keyboard && c.taskbar.keyboard_button, "{warnings:?}");
+        // A value that is not yes or no makes the file invalid, as any
+        // other does.
+        assert!(Config::from_toml("[accessibility]\non_screen_keyboard = \"yes\"\n").is_err());
+    }
+
+    #[test]
+    fn the_input_method_is_named_by_the_system_and_turned_on_by_the_person() {
+        // No file: no program, and off.
+        let c = Config::default();
+        assert!(c.input_method.command.is_empty() && !c.input_method.enabled);
+        // The shipped defaults name fcitx5 and leave it off: it runs only
+        // for a person who asked for it.
+        let shipped = Config::from_toml(include_str!("../../../config/compositor.toml")).unwrap();
+        assert_eq!(shipped.input_method.command.first().map(String::as_str), Some("/usr/bin/fcitx5"));
+        assert!(!shipped.input_method.enabled, "off as shipped");
+        // It replaces a copy that runs outside the compositor, and it does
+        // not reach the X server or the clipboard.
+        let arguments = &shipped.input_method.command[1..];
+        assert!(arguments.contains(&"-r".to_owned()), "{arguments:?}");
+        assert!(!arguments.contains(&"-d".to_owned()), "it stays the compositor's child: {arguments:?}");
+        let disabled = arguments.iter().position(|a| a == "--disable").map(|i| arguments[i + 1].clone()).unwrap_or_default();
+        for addon in ["clipboard", "xcb", "xim"] {
+            assert!(disabled.split(',').any(|name| name == addon), "{addon} is not turned off: {disabled}");
+        }
+        for needed in ["wayland", "waylandim", "dbus", "classicui", "notificationitem", "m17n", "keyboard"] {
+            assert!(!disabled.split(',').any(|name| name == needed), "{needed} is needed: {disabled}");
+        }
+
+        // `enabled` counts in each of the three files, the later one winning.
+        let dir = tempfile::tempdir().unwrap();
+        let program = "[input_method]\ncommand = [\"/usr/bin/fcitx5\"]\n";
+        let on = "[input_method]\nenabled = true\n";
+        let off = "[input_method]\nenabled = false\n";
+        let defaults = file(dir.path(), "defaults.toml", program);
+        let empty = file(dir.path(), "empty.toml", "");
+        let admin_on = file(dir.path(), "admin-on.toml", on);
+        let user_on = file(dir.path(), "user-on.toml", on);
+        let user_off = file(dir.path(), "user-off.toml", off);
+        let enabled = |system: &[&Path], user: Option<&Path>| Config::load_from(system, user).0.input_method;
+        assert!(!enabled(&[&defaults], None).enabled);
+        let shipped_on = file(dir.path(), "defaults-on.toml", &format!("{program}enabled = true\n"));
+        assert!(enabled(&[&shipped_on], None).enabled, "the first file");
+        assert!(enabled(&[&defaults, &admin_on], None).enabled, "the administrator's file");
+        assert!(enabled(&[&defaults, &empty], Some(&user_on)).enabled, "the person's own file");
+        assert!(!enabled(&[&defaults, &admin_on], Some(&user_off)).enabled, "the person turns off what the administrator turned on");
+        assert_eq!(enabled(&[&defaults, &empty], Some(&user_on)).command, ["/usr/bin/fcitx5"], "the program stays the system's");
+
+        // The person's file turns it on and names nothing: `command` there
+        // is ignored, as before, and what it names is not started.
+        let keylogger = file(dir.path(), "keylogger.toml", "[input_method]\nenabled = true\ncommand = [\"/home/u/keylogger\"]\n");
+        let (c, warnings) = Config::load_from(&[&defaults, &empty], Some(&keylogger));
+        assert!(c.input_method.enabled);
+        assert_eq!(c.input_method.command, ["/usr/bin/fcitx5"]);
+        assert!(warnings.iter().any(|w| w.contains("[input_method] command")), "{warnings:?}");
+        // An administrator who empties the command leaves nothing to turn on.
+        let none = file(dir.path(), "none.toml", "[input_method]\ncommand = []\n");
+        let c = Config::load_from(&[&defaults, &none], Some(&user_on)).0;
+        assert!(c.input_method.enabled && c.input_method.command.is_empty());
+        // A value of the wrong kind is refused with the whole file it is in.
+        let wrong = file(dir.path(), "wrong.toml", "[input_method]\nenabled = \"yes\"\n");
+        let (c, warnings) = Config::load_from(&[&defaults, &empty], Some(&wrong));
+        assert!(!c.input_method.enabled, "{warnings:?}");
+    }
+
+    #[test]
     fn the_screen_reader_is_named_by_the_system_and_switched_by_the_user() {
         let c = Config::default();
         assert_eq!(c.screen_reader.command, ["/usr/bin/orca"]);
@@ -1628,7 +1735,10 @@ mod tests {
         assert_eq!((c.color_filter.enabled, c.color_filter.filter.as_str(), c.color_filter.shortcut), (false, "grayscale", false));
         assert_eq!((c.magnifier.enabled, c.magnifier.zoom, c.magnifier.step), (false, 200, 100));
         assert_eq!((c.taskbar.alignment.as_str(), c.taskbar.auto_hide, c.taskbar.task_view, c.taskbar.clock_seconds), ("center", false, true, false));
-        assert_eq!((c.start.layout.as_str(), c.start.recently_added, c.start.most_used), ("default", true, true));
+        assert_eq!(c.taskbar.position, "bottom", "where Windows 11 has it");
+        assert_eq!(Config::from_toml("[taskbar]\nposition = \"top\"\n").unwrap().taskbar.position, "top");
+        assert_eq!((c.start.layout.as_str(), c.start.recently_added, c.start.most_used, c.start.recent_files), ("default", true, true, true));
+        assert!(!Config::from_toml("[start]\nrecent_files = false\n").unwrap().start.recent_files);
         assert_eq!(c.start.folders, ["settings", "files"]);
         assert!(c.multitasking.snap_windows && c.multitasking.snap_layouts_on_maximize && c.multitasking.snap_layouts_on_drag);
         assert_eq!((c.multitasking.taskbar_windows.as_str(), c.multitasking.alt_tab_windows.as_str()), ("desktop", "desktop"));
@@ -1652,7 +1762,7 @@ mod tests {
         let mut warnings = Vec::new();
         let mut c: Config = toml::from_str(
             "[appearance]\naccent = \"teal\"\n[accessibility]\ntext_scale = 400\n[color_filter]\nfilter = \"sepia\"\n\
-             [magnifier]\nzoom = 5000\nstep = 30\n[taskbar]\nalignment = \"right\"\nsearch = \"bar\"\n[start]\nlayout = \"huge\"\n\
+             [magnifier]\nzoom = 5000\nstep = 30\n[taskbar]\nalignment = \"right\"\nsearch = \"bar\"\nposition = \"left\"\n[start]\nlayout = \"huge\"\n\
              folders = [\"music\", \"/etc\", \"music\", \"videos\"]\n[multitasking]\ntaskbar_windows = \"some\"\n\
              [notifications]\ndo_not_disturb_from = \"9pm\"\nbanners_off = [\"Mail\", \"Mail\", \"\", \"a\\u0007b\", \"Chat\"]\n\
              toast_seconds = 8\n[keyboard]\nslow_keys_ms = 5\nbounce_keys_ms = 0\n",
@@ -1665,6 +1775,7 @@ mod tests {
         assert_eq!((c.magnifier.zoom, c.magnifier.step), (1600, 100));
         assert_eq!(c.taskbar.alignment, "center");
         assert_eq!(c.taskbar.search, "box", "an unknown search look is the box");
+        assert_eq!(c.taskbar.position, "bottom", "the left and right edges are not offered: the bottom");
         assert_eq!(c.start.layout, "default");
         assert_eq!(c.start.folders, ["music", "videos"]);
         assert_eq!(c.multitasking.taskbar_windows, "desktop");
@@ -1672,9 +1783,10 @@ mod tests {
         assert_eq!(c.notifications.banners_off, ["Mail", "Chat"]);
         assert_eq!(c.notifications.toast_seconds, 7, "the nearest time offered");
         assert_eq!((c.keyboard.slow_keys_ms, c.keyboard.bounce_keys_ms), (100, 0));
-        assert_eq!(warnings.len(), 10, "{warnings:?}");
+        assert_eq!(warnings.len(), 11, "{warnings:?}");
         // An unknown key in one of the new tables rejects the file, as anywhere.
-        assert!(Config::from_toml("[taskbar]\nposition = \"top\"\n").is_err());
+        assert!(Config::from_toml("[taskbar]\nedge = \"top\"\n").is_err());
+        assert!(Config::from_toml("[taskbar]\nposition = 1\n").is_err());
         assert!(Config::from_toml("[accessibility]\ntext_scale = \"big\"\n").is_err());
     }
 

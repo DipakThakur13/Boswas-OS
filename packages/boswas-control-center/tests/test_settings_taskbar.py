@@ -98,6 +98,18 @@ if shared.HAVE_QT:
             self.assertTrue(self.get("taskbar", "widgets"))
             self.pictures(section, "taskbar-items")
 
+        def test_keyboard_button(self):
+            section = self.open(taskbar.TaskbarItemsSection(config=self.settings))
+            self.assertFalse(section.keyboard.isChecked(), "off unless someone asks for it")
+            testing.click(section.keyboard)
+            shared.settle(section)
+            self.assertTrue(self.get("taskbar", "keyboard_button"))
+            self.assertEqual(self.written(), {"taskbar": {"keyboard_button": True}})
+            self.assertGreaterEqual(self.compositor.reloads, 1, "the running desktop takes it at once")
+            testing.click(section.keyboard)
+            shared.settle(section)
+            self.assertFalse(self.get("taskbar", "keyboard_button"))
+
         def test_behaviours(self):
             section = self.open(taskbar.TaskbarBehavioursSection(config=self.settings))
             self.assertEqual(section.alignment.currentText(), "Center")
@@ -113,6 +125,40 @@ if shared.HAVE_QT:
             self.assertEqual(section.alignment.currentText(), "Left")
             self.pictures(section, "taskbar")
 
+        def test_position(self):
+            # [taskbar] position: the bottom, as Windows 11 has it, or the top. The shell moves the taskbar and
+            # what opens from it at once; the left and right edges are not offered.
+            section = self.open(taskbar.TaskbarBehavioursSection(config=self.settings))
+            self.assertEqual(section.position.currentText(), "Bottom")
+            self.assertEqual([section.position.itemText(i) for i in range(section.position.count())],
+                             ["Bottom", "Top"])
+            self.assertEqual(section.position.accessibleName(), "Taskbar position")
+            shared.choose(section.position, "top")
+            shared.settle(section)
+            self.assertEqual(self.get("taskbar", "position"), "top")
+            self.assertEqual(self.written(), {"taskbar": {"position": "top"}})
+            self.assertGreaterEqual(self.compositor.reloads, 1, "the running desktop takes it at once")
+            self.assertEqual(section.position.currentText(), "Top")
+            self.assertEqual(section.alignment.currentText(), "Center", "the alignment is a setting of its own")
+            shared.choose(section.position, "bottom")
+            shared.settle(section)
+            self.assertEqual(self.get("taskbar", "position"), "bottom")
+            # Written by hand: shown; an edge this taskbar does not have is read as the compositor reads it.
+            self.user.write_text('[taskbar]\nposition = "top"\nauto_hide = true\n')
+            section.refresh()
+            shared.settle(section)
+            self.assertEqual(section.position.currentText(), "Top")
+            self.assertTrue(section.auto_hide.isChecked())
+            self.user.write_text('[taskbar]\nposition = "left"\n')
+            self.assertEqual(self.get("taskbar", "position"), "bottom")
+            self.assertEqual(cc.defaults()["taskbar"]["position"], "bottom")
+            self.assertEqual(cc.TASKBAR_POSITIONS, ("bottom", "top"))
+            self.assertNotEqual(cc._schema_problem({"taskbar": {"position": 1}}), "")
+            # The row that hides the taskbar no longer names the bottom edge.
+            texts = [label.text() for label in section.findChildren(taskbar.fluent.Label)]
+            self.assertFalse([text for text in texts if "bottom edge" in text], texts)
+            self.pictures(section, "taskbar-position")
+
         def test_a_change_made_elsewhere_is_shown(self):
             self.user.parent.mkdir(parents=True, exist_ok=True)          # a directory that exists can be watched
             section = self.open(taskbar.TaskbarBehavioursSection(config=self.settings))
@@ -124,6 +170,7 @@ if shared.HAVE_QT:
             section = self.open(taskbar.StartSection(config=self.settings), 760)
             self.assertEqual(section.layout_box.currentText(), "Default")
             self.assertTrue(section.recent.isChecked() and section.most_used.isChecked())
+            self.assertTrue(section.files.isChecked(), "recently opened files are shown unless someone turns them off")
             self.assertEqual([key for key, switch in section.folder_switches.items() if switch.isChecked()],
                              ["settings", "files"])
             shared.choose(section.layout_box, "more_pins")
@@ -141,6 +188,36 @@ if shared.HAVE_QT:
                              "in the order Settings lists them; Files is off again")
             self.assertEqual(section.folders.header.description(), "3 shown next to the power button")
             self.pictures(section, "start")
+
+        def test_recently_opened_files(self):
+            # The third switch of "Recommended": [start] recent_files, which the shell follows at once (off, it
+            # does not read the list applications share).
+            section = self.open(taskbar.StartSection(config=self.settings), 760)
+            titles = [card.title_label.text() for card in section.findChildren(taskbar.fluent.SettingsCard)]
+            self.assertIn("Show recently opened files", titles)
+            top = lambda widget: widget.mapTo(section, widget.rect().topLeft()).y()      # noqa: E731
+            self.assertLess(top(section.most_used), top(section.files), "after the two switches for applications")
+            self.assertLess(top(section.files), top(section.folders), "and before the folders")
+            testing.click(section.files)
+            shared.settle(section)
+            self.assertFalse(self.get("start", "recent_files"))
+            self.assertEqual(self.written(), {"start": {"recent_files": False}})
+            self.assertGreaterEqual(self.compositor.reloads, 1, "the running desktop takes it at once")
+            self.assertTrue(self.get("start", "recently_added") and self.get("start", "most_used"),
+                            "the other two stay as they were")
+            testing.click(section.files)
+            shared.settle(section)
+            self.assertTrue(self.get("start", "recent_files"))
+            self.assertTrue(section.files.isChecked())
+            # Written by hand in the file, the switch shows it.
+            self.user.write_text("[start]\nrecent_files = false\n")
+            section.refresh()
+            shared.settle(section)
+            self.assertFalse(section.files.isChecked())
+            # The compositor's own reader takes the key: a value of the wrong kind is refused as there.
+            self.assertIs(cc.defaults()["start"]["recent_files"], True)
+            self.assertNotEqual(cc._schema_problem({"start": {"recent_files": "yes"}}), "")
+            self.assertEqual(cc._schema_problem({"start": {"recent_files": False}}), "")
 
         def test_a_list_with_a_folder_settings_does_not_know_is_not_dropped_silently(self):
             self.user.parent.mkdir(parents=True, exist_ok=True)

@@ -832,7 +832,7 @@ pub fn draw_button(f: &mut Frame, st: &State, rect: Rect) {
     // board open is the accent line under it (ADR-0076).
     f.icon_look(rect, crate::ui::pill(rect), touch);
     if st.flyout == Some(Flyout::Widgets) {
-        f.open_mark(rect);
+        f.open_mark(rect, st.desktop.taskbar.edge);
     }
     match shown {
         Some(s) => {

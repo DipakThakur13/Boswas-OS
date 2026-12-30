@@ -25,7 +25,7 @@ boswas-status [--json]     # = boswas status
 | `boswas security status` | Security checks only |
 | `boswas device status` | Device ID, enrollment, Control Plane and policy version (from the device agent; `/etc/boswas/device.conf` as fallback), profile and certificate reference, the agent's device state and connection, and a non-sensitive hardware summary (no serial numbers) |
 | `boswas policy status` | Policy state: the version of the signed Control Plane policy applied by the device agent, or unmanaged |
-| `boswas update status` | Update channel, repository, automatic security updates, package list age |
+| `boswas update status` | Update channel, repository, automatic security updates (or that they are paused, and until when), package list age |
 | `boswas version` | CLI version |
 | `boswas hwreport [-o DIR] [--include-serials] [--checklist]` | The hardware certification report of this computer (ADR-0072): see [below](#boswas-hwreport-hardware-report) |
 | `boswas agents [status\|off\|read\|interact\|admin] [--for TIME]`, `boswas agents logs [on\|off\|preview]` | What AI agents may do on this device (ADR-0078, ADR-0101): see [below](#ai-agents-boswas-agents-and-boswas-mcp) |
@@ -121,6 +121,13 @@ Check IDs are stable:
 | Security | `secure-boot`, `tpm`, `disk-encryption`, `firewall`, `apparmor`, `audit`, `ssh-server`, `root-account`, `apt-trust`, `screen-lock`, `usb-policy`, `winapp-confinement`; since ADR-0069 `kernel-hardening`, `password-policy`, `ssh-hardening`, `core-dumps`, `time-sync`, `wine-direct`, `edr` |
 | Updates | `updates` |
 | Management | `agent`, `enrollment` |
+
+`updates` passes while automatic security updates are on and the package
+lists are at most seven days old. It is a warning when they are off, when
+the lists are older, and for as long as automatic updates are paused in
+Settings > Boswas Update: `automatic security updates paused until
+2027-01-12; resume them in Settings > Boswas Update`. The pause ends by
+itself on that day (boswas-sysops(8)).
 
 ### `screen-lock`
 
@@ -265,7 +272,9 @@ interact access also `open_application` and `open_settings`; with admin
 access also `admin_operation` and, where the policy allows it,
 `run_root_command`. No tool hands an agent a secret:
 `recovery-key-show` and `realm-join` and the `--key-on-stdin` form are
-refused (the person does those in Settings). Every call (tool, arguments,
+refused (the person does those in Settings). Nor does an agent hold
+security updates back: `update-pause` is refused (the person pauses
+updates in Settings > Boswas Update), `update-resume` is not. Every call (tool, arguments,
 outcome; never its output) is kept for the person in
 `~/.local/state/boswas/agent-calls.jsonl`; every admin operation and root
 command is also a line of `/var/log/boswas/sysops.log`.
@@ -336,7 +345,15 @@ at that point runs on; the result says so.
 Boswas AI is the assistant of Boswas OS (ADR-0099): a language model that
 runs on this computer answers in the terminal. Nothing leaves the
 computer: the model is asked on 127.0.0.1 and nowhere else, and there is
-no account and no network use. It needs the build and one model first
+no account and no network use. The same assistant has a window, Boswas AI
+in Start (`boswas-assistant`, in `boswas-apps`): the model's status, the
+conversation with a receipt for every tool call, Stop, and what the
+assistant may do and was told
+([Boswas applications](../experience/README.md#boswas-applications),
+`man boswas-assistant`). The window is this assistant with another face:
+what is said below of the access, of changes and of the notices on
+commands holds there too, with a question in the window in place of the
+terminal's `[y/N]`. It needs the build and one model first
 (ADR-0094):
 
     boswas ai setup                  # build llama.cpp, once

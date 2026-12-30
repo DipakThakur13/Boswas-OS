@@ -258,6 +258,9 @@ pub struct Grid {
     pub columns: usize,
     pub rows: usize,
     pub icon: f32,
+    /// Where the first row begins, from the top of the output: under a
+    /// taskbar at the top, else at the edge.
+    pub top: f32,
 }
 
 /// The label's style.
@@ -266,8 +269,9 @@ fn label_style() -> TextStyle {
 }
 
 /// The grid of an output of `size` logical pixels with a taskbar of
-/// `bar` pixels at the bottom.
-pub fn grid(size: (f32, f32), bar: f32, icon_size: IconSize) -> Grid {
+/// `bar` pixels at `edge` (the wallpaper lies under the taskbar: the icons
+/// keep clear of its strip, wherever it is).
+pub fn grid(size: (f32, f32), bar: f32, edge: crate::edge::Edge, icon_size: IconSize) -> Grid {
     let icon = icon_size.pixels();
     let grow = 1.0 + (text_scale() - 1.0) * 0.6;
     let width = match icon_size {
@@ -278,18 +282,18 @@ pub fn grid(size: (f32, f32), bar: f32, icon_size: IconSize) -> Grid {
     let height = icon + 10.0 + 2.0 * label_style().line_height() + 8.0;
     let rows = (((size.1 - bar - 2.0 * MARGIN) / height).floor() as usize).max(1);
     let columns = (((size.0 - 2.0 * MARGIN) / width).floor() as usize).max(1);
-    Grid { cell: (width.round(), height.round()), columns, rows, icon }
+    Grid { cell: (width.round(), height.round()), columns, rows, icon, top: if edge.is_top() { bar } else { 0.0 } }
 }
 
 impl Grid {
     /// The rectangle of the cell at (column, row); fractions are allowed.
     pub fn rect(&self, place: (f32, f32)) -> Rect {
-        Rect::new(MARGIN + place.0 * self.cell.0, MARGIN + place.1 * self.cell.1, self.cell.0, self.cell.1)
+        Rect::new(MARGIN + place.0 * self.cell.0, self.top + MARGIN + place.1 * self.cell.1, self.cell.0, self.cell.1)
     }
 
     /// The grid place under a point (fractions).
     pub fn place_at(&self, point: (f32, f32)) -> (f32, f32) {
-        ((point.0 - MARGIN) / self.cell.0 - 0.5, (point.1 - MARGIN) / self.cell.1 - 0.5)
+        ((point.0 - MARGIN) / self.cell.0 - 0.5, (point.1 - self.top - MARGIN) / self.cell.1 - 0.5)
     }
 
     fn clamp(&self, place: (f32, f32)) -> (f32, f32) {
@@ -436,7 +440,7 @@ impl State {
     /// The icons laid out on an output.
     pub fn desk_view(&self, output: (f32, f32)) -> View {
         let bar = if self.desktop.taskbar.auto_hide { 0.0 } else { tokens().shell("taskbar-height") };
-        let grid = grid(output, bar, self.desktop.icons.size);
+        let grid = grid(output, bar, self.desktop.taskbar.edge, self.desktop.icons.size);
         let items = self.desk_items();
         let order = order(&items, &self.desk.entries, self.desk.saved.sort);
         let places = arrange(&items, &order, &self.desk.saved.positions, &self.desktop.icons, &grid);
@@ -1300,7 +1304,7 @@ impl Shell {
         let origin = self.surfaces[index].origin;
         let (items, at) = match self.st.desk.cursor.clone().filter(|k| self.st.desk.selected.contains(k)).and_then(|k| view.find(&k)) {
             Some(i) => (self.desk_item_menu(), view.rects[i].center()),
-            None => (self.desk_background_menu(), (MARGIN + 40.0, MARGIN + 40.0)),
+            None => (self.desk_background_menu(), (MARGIN + 40.0, view.grid.top + MARGIN + 40.0)),
         };
         self.st.desk.menu_point = Some(at);
         self.open_menu(items, origin.0 + at.0, origin.1 + at.1, false, &output);
@@ -1501,7 +1505,7 @@ impl Shell {
 
     /// Starts a launcher of the desktop, or opens it as text (with the
     /// reason) when the trust rule does not allow starting it.
-    fn desk_launch(&mut self, path: &Path, name: &str) {
+    pub(crate) fn desk_launch(&mut self, path: &Path, name: &str) {
         let uid = rustix::process::geteuid().as_raw();
         let trust = std::fs::symlink_metadata(path).map(|m| files::launcher_trust(&m, uid)).unwrap_or(files::Trust::NotRegular);
         if trust == files::Trust::Launch {
@@ -2008,19 +2012,36 @@ mod tests {
 
     #[test]
     fn the_grid_follows_the_icon_size_and_the_text_size() {
-        let medium = grid((1920.0, 1080.0), 48.0, IconSize::Medium);
-        let large = grid((1920.0, 1080.0), 48.0, IconSize::Large);
-        let small = grid((1366.0, 768.0), 48.0, IconSize::Small);
+        use crate::edge::Edge;
+        let medium = grid((1920.0, 1080.0), 48.0, Edge::Bottom, IconSize::Medium);
+        let large = grid((1920.0, 1080.0), 48.0, Edge::Bottom, IconSize::Large);
+        let small = grid((1366.0, 768.0), 48.0, Edge::Bottom, IconSize::Small);
         assert!(large.cell.0 > medium.cell.0 && large.cell.1 > medium.cell.1 && medium.cell.0 > small.cell.0);
         assert_eq!((medium.icon, large.icon, small.icon), (48.0, 96.0, 32.0));
         assert!(medium.rows as f32 * medium.cell.1 <= 1080.0 - 48.0, "above the taskbar");
         crate::ui::set_text_scale(225);
-        let big = grid((1920.0, 1080.0), 48.0, IconSize::Medium);
+        let big = grid((1920.0, 1080.0), 48.0, Edge::Bottom, IconSize::Medium);
         crate::ui::set_text_scale(100);
         assert!(big.cell.0 > medium.cell.0 && big.cell.1 > medium.cell.1, "labels grow with the text");
         assert!(big.rows >= 1 && big.columns >= 1);
-        let tiny = grid((100.0, 60.0), 48.0, IconSize::Large);
+        let tiny = grid((100.0, 60.0), 48.0, Edge::Bottom, IconSize::Large);
         assert_eq!((tiny.rows, tiny.columns), (1, 1), "never no cell at all");
+        // A taskbar at the top: as many rows, all of them under it, and a
+        // point finds the same cell there that it finds 48 pixels higher
+        // over a taskbar at the bottom.
+        for (output, size) in [((1920.0, 1080.0), IconSize::Medium), ((1366.0, 768.0), IconSize::Small), ((1024.0, 720.0), IconSize::Large)] {
+            let below = grid(output, 48.0, Edge::Top, size);
+            let above = grid(output, 48.0, Edge::Bottom, size);
+            assert_eq!((below.rows, below.columns, below.cell), (above.rows, above.columns, above.cell));
+            assert_eq!((below.top, above.top), (48.0, 0.0));
+            let (first, last) = (below.rect((0.0, 0.0)), below.rect((0.0, (below.rows - 1) as f32)));
+            assert!(first.y >= 48.0 && last.bottom() <= output.1, "{first:?} .. {last:?}");
+            assert!(above.rect((0.0, (above.rows - 1) as f32)).bottom() <= output.1 - 48.0);
+            assert_eq!(below.rect((2.0, 3.0)).y, above.rect((2.0, 3.0)).y + 48.0);
+            assert_eq!(below.place_at((200.0, 300.0)), above.place_at((200.0, 252.0)));
+        }
+        // A hidden taskbar leaves the whole screen at either edge.
+        assert_eq!(grid((1920.0, 1080.0), 0.0, Edge::Top, IconSize::Medium).top, 0.0);
     }
 
     #[test]
@@ -2033,7 +2054,7 @@ mod tests {
         assert_eq!(labels(SortKey::Size), ["Trash", "Music 9", "Music 10", "Photos", "zebra.txt", "b.png", "apple.pdf"]);
         assert_eq!(labels(SortKey::Modified), ["Trash", "Music 10", "Music 9", "Photos", "apple.pdf", "b.png", "zebra.txt"], "newest first");
         assert_eq!(labels(SortKey::Type)[4..], ["apple.pdf", "b.png", "zebra.txt"]);
-        let g = Grid { cell: (80.0, 100.0), columns: 10, rows: 3, icon: 48.0 };
+        let g = Grid { cell: (80.0, 100.0), columns: 10, rows: 3, icon: 48.0, top: 0.0 };
         let mut settings = DesktopIcons { auto_arrange: true, ..DesktopIcons::default() };
         let ord = order(&items, &st.desk.entries, SortKey::Name);
         let places = arrange(&items, &ord, &HashMap::new(), &settings, &g);

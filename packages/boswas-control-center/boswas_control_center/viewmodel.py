@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 import shlex
 from dataclasses import dataclass, field
-from datetime import datetime, timezone, tzinfo
+from datetime import date, datetime, timezone, tzinfo
 
 # --- fixed texts -------------------------------------------------------------------------------------
 
@@ -43,6 +43,11 @@ UPDATES_AUTOMATIC = ("Security updates are downloaded and installed automaticall
                      "check for updates and install them now.")
 UPDATES_OFF = ("Automatic security updates are turned off on this device. Check for updates and install them "
                "below, or contact your administrator.")
+UPDATES_PAUSED = ("Security updates are not installed by themselves until then. You can check for updates and "
+                  "install them below at any time. Automatic updates resume by themselves on that day, also when "
+                  "this device was switched off.")
+UPDATES_PAUSE_OVER = ("The pause is over or its day cannot be read. This device ends it at its next start, or within "
+                      "a day; Resume updates ends it now.")
 NEVER_COLLECTED = ("Boswas OS never collects keystrokes, screen contents, your files or browsing history, the "
                    "commands you type, or which applications you start.")
 # Diagnostics & feedback: there is no diagnostic data to switch on or off (docs/security/privacy.md).
@@ -655,16 +660,52 @@ class UpdatesView:
     log_note: str
 
 
+def pause_day(value: object) -> str:
+    """"Tuesday 12 January 2027" for a day written as YYYY-MM-DD; "" for anything else."""
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        return ""
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return ""
+    return f"{day.strftime('%A')} {day.day} {day.strftime('%B %Y')}"
+
+
+def pause_headline(pause: object) -> str:
+    """The headline while automatic updates are paused; "" when they are not."""
+    pause = _dict(pause)
+    if pause.get("paused") is not True:
+        return ""
+    day = pause_day(pause.get("until"))
+    return f"Automatic updates are paused until {day}" if day and pause.get("over") is not True else \
+        "Automatic updates are paused"
+
+
+def pause_by(pause: object) -> str:
+    """"Paused by alice on Tuesday 29 December 2026"; "" when the pause file does not say."""
+    pause = _dict(pause)
+    since, by = pause_day(pause.get("since")), one_line(pause.get("by"), 80)
+    if pause.get("paused") is not True or not since:
+        return ""
+    return f"Paused by {by} on {since}" if by else f"Paused on {since}"
+
+
 def updates_view(doc: object, update_policy: str | None = None, live: bool = False,
                  tz: tzinfo | None = None) -> UpdatesView:
-    """doc: backend.updates() -> {"periodic", "source", "stamps", "log", "channel", "repository"}."""
+    """doc: backend.updates() -> {"periodic", "source", "stamps", "log", "channel", "repository", "pause"}."""
     doc = _dict(doc)
     periodic = _dict(doc.get("periodic"))
     stamps = _dict(doc.get("stamps"))
+    pause = _dict(doc.get("pause"))
+    paused = pause_headline(pause)
     unattended = _days(periodic.get("Unattended-Upgrade"))
     refresh = _days(periodic.get("Update-Package-Lists"))
     automatic = None if unattended is None and not periodic else bool(unattended)
-    if automatic is None:
+    if paused:
+        # Never "on" and never "off": a pause that ends by itself, and a warning while it holds.
+        summary = Summary(WARNING, paused, UPDATES_PAUSE_OVER if pause.get("over") is True or
+                          not pause_day(pause.get("until")) else UPDATES_PAUSED)
+    elif automatic is None:
         summary = Summary(UNAVAILABLE, "The update settings could not be read",
                           "APT's periodic settings are not readable on this device.")
     elif automatic:
@@ -675,8 +716,8 @@ def updates_view(doc: object, update_policy: str | None = None, live: bool = Fal
     last_run = format_epoch(stamps.get("unattended-upgrades-stamp") or stamps.get("upgrade-stamp"), tz)
     repository = one_line(doc.get("repository"), 120)
     rows = [
-        ("Automatic security updates", "On (unattended-upgrades)" if automatic else
-         ("Off" if automatic is False else "Unknown")),
+        ("Automatic security updates", "Paused" + paused.removeprefix("Automatic updates are paused") if paused else
+         "On (unattended-upgrades)" if automatic else ("Off" if automatic is False else "Unknown")),
         ("Package lists refreshed", _every(refresh)),
         ("Last refresh", last_refresh or "Not yet on this device"),
         ("Last automatic update run", last_run or "Not yet on this device"),
@@ -684,8 +725,12 @@ def updates_view(doc: object, update_policy: str | None = None, live: bool = Fal
                                         "provisioned)"),
         ("Update channel", one_line(doc.get("channel"), 20) or "Unknown"),
     ]
+    if paused and pause_by(pause):
+        rows.insert(1, ("Paused", pause_by(pause).removeprefix("Paused ")))
     if update_policy:
         rows.append(("Device update policy", UPDATE_POLICY_LABELS.get(update_policy, one_line(update_policy, 40))))
+    if one_line(pause.get("limit"), 200):
+        rows.append(("Pausing updates", one_line(pause.get("limit"), 200)))
     log = _dict(doc.get("log"))
     lines = [one_line(line, 300) for line in log.get("lines") or [] if isinstance(line, str)]
     relevant = [line for line in lines if any(marker in line for marker in UU_LOG_MARKERS)][-6:]

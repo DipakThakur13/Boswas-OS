@@ -10,6 +10,10 @@ rendering a thousand pages.
 A request renders a whole page, or one part of it at full resolution
 (``clip``): at high zoom a whole page would be hundreds of megabytes.
 The image that comes back is opaque, on white paper, ready to be drawn.
+Pages are rendered with their annotations: highlights, notes, stamps and
+drawings, from the appearance each has in the file (Qt PDF's engine makes
+one for a highlight or note without). Qt PDF draws neither the fields of
+a form nor the borders of links, with or without this.
 
 Qt PDF's ``QPdfDocument.render`` may be called from another thread (its
 own QPdfPageRenderer does the same) and releases Python's lock while it
@@ -47,6 +51,7 @@ def render(document: QPdfDocument, request: Request) -> QImage:
     height = max(1, min(MAX_SIDE, request.height))
     options = QPdfDocumentRenderOptions()
     options.setRotation(_ROTATIONS[request.rotation % 4])
+    options.setRenderFlags(QPdfDocumentRenderOptions.RenderFlag.Annotations)
     if request.clip is not None:
         x, y, w, h = request.clip
         options.setScaledSize(QSize(width, height))

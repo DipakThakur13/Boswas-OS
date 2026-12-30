@@ -108,7 +108,6 @@ class PresetCard(Card):
     def __init__(self, preset: vm.Preset, parent: QWidget | None = None):
         super().__init__(parent=parent, margins=12, spacing=8)
         self.preset = preset
-        self.setMinimumWidth(card_min_width())
         self.setAccessibleName(preset.name + (" (current preset)" if preset.current else ""))
         self.setAccessibleDescription(preset.description)
         self.preview = Preview(preset, self)
@@ -121,7 +120,7 @@ class PresetCard(Card):
             name_row.addWidget(AccentSwatch(preset.accent, self), 0, Qt.AlignmentFlag.AlignVCenter)
         self.addLayout(name_row)
         self.description = muted_label(preset.description or "No description.", parent=self)
-        self.description.setMinimumHeight(self.description.fontMetrics().lineSpacing() * 2)
+        self.fluent_text_size_changed()
         self.description.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.addWidget(self.description, 1)
         footer = QHBoxLayout()
@@ -142,6 +141,12 @@ class PresetCard(Card):
         self.apply.clicked.connect(lambda: self.apply_requested.emit(self.preset))
         footer.addWidget(self.apply)
         self.addLayout(footer)
+
+    def fluent_text_size_changed(self) -> None:
+        """The least width of the card and the two lines kept for its description: at first, and when the text
+        size changes while the window is open."""
+        self.setMinimumWidth(card_min_width())
+        self.description.setMinimumHeight(self.description.fontMetrics().lineSpacing() * 2)
 
     def set_busy(self, busy: bool) -> None:
         self.apply.setEnabled(not busy and not self.preset.current)
@@ -234,6 +239,10 @@ class PersonalizationPage(Page):
                 card.preview.set_image(image)
 
     # --- layout ---
+    def fluent_text_size_changed(self) -> None:
+        """The cards are wider or narrower at another text size: as many beside each other as fit now."""
+        self._reflow()
+
     def _reflow(self) -> None:
         # The room the page has now, not the width the cards hold at the moment: two columns that no
         # longer fit kept the gallery too wide to ever go back to one.

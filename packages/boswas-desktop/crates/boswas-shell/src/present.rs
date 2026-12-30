@@ -228,8 +228,18 @@ pub fn slide_direction(anchor: Anchor) -> Option<i32> {
     }
 }
 
+/// Whether a surface comes down into its place instead of rising into it:
+/// what opens from a taskbar at the top (a flyout, the window previews,
+/// the volume and brightness display, the Run dialog), which is anchored
+/// to the top edge there. Menus and tool tips rise everywhere.
+pub fn drops_from_bar(role: crate::Role, anchor: Anchor, edge: crate::edge::Edge) -> bool {
+    use crate::Role;
+    edge.is_top() && anchor.contains(Anchor::TOP) && !anchor.contains(Anchor::BOTTOM) && matches!(role, Role::Flyout | Role::Preview | Role::Osd | Role::Dialog)
+}
+
 /// The margins (top, right, bottom, left) of a surface whose resting
-/// margins are `margin`, moved down by `offset` logical pixels.
+/// margins are `margin`, moved down by `offset` logical pixels (up by a
+/// negative one).
 pub fn slid_margin(margin: (i32, i32, i32, i32), direction: i32, offset: i32) -> (i32, i32, i32, i32) {
     let (top, right, bottom, left) = margin;
     if direction > 0 {
@@ -271,6 +281,22 @@ mod tests {
         assert_eq!(slid_margin((0, 0, 48, 0), -1, slide_offset(0.0)), (0, 0, 38, 0));
         assert_eq!(slid_margin((0, 0, 48, 0), -1, slide_offset(1.0)), (0, 0, 48, 0));
         assert_eq!(slid_margin((100, 0, 0, 20), 1, slide_offset(0.5)), (105, 0, 0, 20));
+        // Start under a taskbar at the top comes down from it: ten pixels
+        // higher at first.
+        use crate::{edge::Edge, Role};
+        assert!(drops_from_bar(Role::Flyout, Anchor::TOP, Edge::Top));
+        assert_eq!(slid_margin((48, 0, 0, 0), 1, -slide_offset(0.0)), (38, 0, 0, 0));
+        assert_eq!(slid_margin((48, 0, 0, 0), 1, -slide_offset(1.0)), (48, 0, 0, 0));
+        for role in [Role::Preview, Role::Osd, Role::Dialog] {
+            assert!(drops_from_bar(role, Anchor::TOP | Anchor::LEFT, Edge::Top), "{role:?}");
+        }
+        // The clipboard history stays at the bottom and rises; menus and
+        // tool tips rise; with the taskbar at the bottom everything does.
+        assert!(!drops_from_bar(Role::Flyout, Anchor::BOTTOM, Edge::Top));
+        assert!(!drops_from_bar(Role::Menu(0), Anchor::TOP | Anchor::LEFT, Edge::Top));
+        assert!(!drops_from_bar(Role::Tooltip, Anchor::TOP | Anchor::LEFT, Edge::Top));
+        assert!(!drops_from_bar(Role::Flyout, Anchor::TOP, Edge::Bottom));
+        assert!(!drops_from_bar(Role::Dialog, Anchor::empty(), Edge::Top), "a centred dialog is composed in the shell");
         assert_eq!(alpha_multiplier(1.0), u32::MAX);
         assert_eq!(alpha_multiplier(0.0), 0);
         assert_eq!(alpha_multiplier(2.0), u32::MAX);

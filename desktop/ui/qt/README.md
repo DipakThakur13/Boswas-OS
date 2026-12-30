@@ -126,6 +126,11 @@ manage their windows themselves (Files, Text Editor, Terminal).
    it transparent.
 3. **Text from outside is plain text.** `fluent.Label`, `InfoBar`,
    `ContentDialog` and every row widget use `Qt.PlainText`. Keep it so.
+   **Every tool tip is plain text too**, whoever set it (`setToolTip`, an
+   item's `ToolTipRole`, `QToolTip.showText`): a file's name, a command
+   line or a title a program chose cannot make itself a heading or name a
+   picture to load. So write no markup into a tool tip and escape nothing
+   for it: it would be shown as written. Lines are separated by `\n`.
 4. **Nothing blocks the GUI thread.** Disk, network, D-Bus, subprocesses:
    `Worker.submit` / `fluent.run_in_thread`, results arrive in callbacks on
    the GUI thread.
@@ -151,6 +156,11 @@ manage their windows themselves (Files, Text Editor, Terminal).
    are `px` at 100 %. One line that may not fit is `fluent.Label(text,
    elide=True)`: it is cut with an ellipsis and says the whole text in its
    tool tip. Check the window with `layoutcheck` ([Testing](#testing)).
+   The text size can change while your window is open. The toolkit's
+   widgets, the application's font and the style sheet follow by
+   themselves; a size or a font that **you** took from the theme and kept
+   is for the text size it was taken at, so take it again when it changes
+   ([A change of the text size under open windows](#a-change-of-the-text-size-under-open-windows)).
 9. **F1 is help.** `FluentWindow` opens Boswas Docs, the guide to the
    system, at the chapter about the application (`help_topic()`, by
    default the application's ID; a chapter's `apps:` line in
@@ -188,7 +198,9 @@ class WindowTest(testing.FluentTestCase):          # unittest; offscreen; privat
 
 `testing.app()`, `show`, `grab`, `click`, `hover` (moves the pointer onto
 a widget through its window, so Qt itself sends Enter and hover events and
-sets an item view's hover row), `key`, `type_text`, `press_tab`, `process`,
+sets an item view's hover row), `tool_tip()` (the tool tip shown now, or
+None: its `text()` is what a person reads), `key`, `type_text`,
+`press_tab`, `process`,
 `wait_until`, `set_scheme`, `set_glass(True/False/None)`. Tests draw without
 glass, so that colours compare exactly, unless they call `set_glass(True)`
 or run with `BOSWAS_FLUENT_TEST_GLASS=1`. Import `boswas_fluent.testing`
@@ -226,10 +238,85 @@ accepted only where the whole text is offered: in a tool tip, or by a
 widget with the dynamic property `fluentElides` (a list whose rows are
 said whole beside it); a widget that lies over its siblings on purpose has
 `fluentFloats`. `testing.set_text_scale(percent)` sets the text size
-before a window is built. Every Boswas application has such a test
+before a window is built, or changes it under an open one, as the desktop
+does. Every Boswas application has such a test
 (`tests/<app>/test_fit.py`). It runs on Qt's offscreen platform with the
 fonts of the machine: it shows that the layout holds, not how a device
 draws it.
+
+**Does an open window follow the text size?** A window that holds at every
+text size it is built at may still keep what it took from another one: a
+person changes Accessibility > Text size while the window is open. List
+`FollowTests` beside `FitTests` to get four more tests: from 100 to 150 %,
+from 100 to 200 %, from 200 to 100 %, and one size after another (100, 150,
+125, 175 %).
+
+```python
+class FitTest(layoutcheck.FitTests, layoutcheck.FollowTests, testing.FluentTestCase):
+    ...                                                 # fit_window, fit_states, fit_settle as above
+
+    def follow_person(self, window):                    # optional: what a person did in the window
+        testing.type_text(window.editor, "half a sentence")
+        return lambda: (window.editor.toPlainText(), window.navigation.current())
+
+    follow_data = {'NotesWindow > QLabel "??:??:??"': "the time of day"}     # optional, see below
+```
+
+Each test builds the window with `fit_window` at the first text size, shows
+every state once, changes the size the way the desktop does
+(`layoutcheck.desktop_text_scale`: the desktop's configuration file is
+written and the theme manager reads it; in a test case without directories
+of its own, override `follow_change` with `testing.set_text_scale`), and
+then compares the window, state by state, with a second one that
+`fit_window` builds at the new size (the first stays open: `fit_window`
+must not close it). The test fails with what differs, by widget:
+
+```
+[100 to 200 % 1024x720 settings] follow: NotesWindow > Toolbar #1: it is 998 x 40 px, built at 200 %: 998 x 57 px
+[100 to 200 % 1024x720 settings] follow: NotesWindow > QLabel "Title": its font is 20 px, built at 200 %: 40 px
+```
+
+* **What is compared** (`layoutcheck.snapshot`): of every widget that is
+  shown its place in its parent, its size and its font; of an item view the
+  rectangles of its first rows and columns, with the font and the size hint
+  its model gives them; of a scroll area how far it scrolls; of a header
+  the sizes of its sections; of a widget that paints text itself, every
+  text with the height of its font and where it was drawn; and what
+  `layoutcheck.check` finds. A widget that only moved because one above it
+  is the wrong size is said after that one.
+* **What is not**: windows of their own and what none of the states shows
+  (as for `FitTests`), colours and pictures, and the keyboard focus ring
+  (there is one, in the window that has the keyboard).
+* **Data.** What two windows do not show alike for another reason than the
+  text size (the time of day, the free room of a disk, a width that depends
+  on what the person did before) is named in `follow_data`, `{path: why}`
+  with `*` and `?` for any text, and left out with everything inside it. A
+  path that matches nothing any more fails the test. `follow_known` is for
+  a difference that is left for now, as `fit_known`: `{"follow: path":
+  (text sizes after the change, why)}`. Two windows of one test share what
+  the application stores (recent files, saved column widths, a file both
+  have open): give them the same, or the test finds that instead.
+* **The person's state.** `follow_person(window)` is called for both
+  windows before the change and returns a function; what it returns for
+  the open window has to be the same after the change. A window that is
+  built again to follow loses it, which is why no window does that.
+* **Once more.** In the two tests between 100 and 200 % the application is
+  then styled again, as at the next change of the scheme, and the windows
+  are compared again: a font given to a shown widget with `setFont` in
+  `fluent_text_size_changed()` is lost then (`fluent.set_font` keeps it).
+  This comes after the first comparison because styling makes Qt measure
+  every widget again, which puts right some of what the change left wrong.
+* `follow_states` (default: `fit_states`) and `follow_sizes` (default: the
+  first of `fit_sizes`) choose less or more; the four tests of an
+  application should take a quarter of a minute at most. With
+  `BOSWAS_LAYOUT_REPORT=file` every difference is appended to the file.
+  `layoutcheck.follow(build, scales, ...)` is the function behind the
+  tests, for a suite with windows of its own kind (Control Center's
+  `tests/test_fit.py` goes through every page with it).
+
+Every Boswas application has these tests too. `tests/test_follow.py` is
+the check's own suite: each way a widget can keep an old size is found and
+named there, and the gallery passes.
 
 ## Reference
 
@@ -242,7 +329,8 @@ draws it.
 | `fluent.apply(app=None, *, scheme=None, watch=True)` | Style the application: Fusion as base, palette, generated style sheet, Inter at the body size, icon theme `Boswas-Prism` / `Boswas-Prism-Light` (fallback Breeze), focus ring, round popups; then follow the desktop. Returns the manager. `FluentWindow` and `run` call it for you |
 | `fluent.manager()` | The `ThemeManager`: `scheme`, `theme`, `reduced_motion`, `always_show_scrollbars`, `glass`, `wallpaper`, `high_contrast`, `follows_desktop`, `applied`, `font_family()`, `set_scheme("dark"/"light"/None)`, `set_reduced_motion(bool/None)`, `set_glass(bool/None)`, `reload()`, signal `changed(Theme)` |
 | `fluent.font(style="body")` | QFont of a ramp step: `caption` 12, `body` 14, `body-strong`, `body-large` 16, `subtitle` 20, `title` 28, `title-large` 40 |
-| `fluent.grown(pixels, style="body")`, `fluent.scaled(pixels)` | A fixed height that holds a line of text, and a fixed width that holds text, at the desktop's text size: `pixels` at 100 % (ADR-0102) |
+| `fluent.grown(pixels, style="body")`, `fluent.scaled(pixels)` | A fixed height that holds a line of text, and a fixed width that holds text, at the desktop's text size: `pixels` at 100 % (ADR-0102). For the text size of now: a widget that keeps the value takes it again in `fluent_text_size_changed()` |
+| `fluent.set_font(widget, font)` | `widget.setFont(font)` that lasts, for a widget that was shown before: under the style sheet Qt puts the font of the first show back whenever the application is styled again, so a font set later with `setFont` alone is gone at the next change of the scheme or the text size. `Label.set_style` uses it |
 | `fluent.qcolor(name)` | QColor of a colour or layer (with its opacity) |
 | `fluent.duration(name)`, `fluent.easing(name)` | `fast` 150, `normal` 200, `slow` 250 ms (0 with reduced motion); `decelerate`, `accelerate`, `standard` as QEasingCurve |
 | `fluent.repolish(widget)` | After changing a dynamic property that the style sheet looks at |
@@ -268,7 +356,7 @@ application (`boswas-compositor(1)`):
 * **Text size** (`[accessibility] text_scale`, Accessibility > Text size):
   every step of the type ramp, and with it `fluent.font(...)`, the
   application font and the style sheet's font sizes, is that much larger.
-  Radii, spacing and icons stay.
+  Radii, spacing and icons stay. Open windows follow (below).
 * **Always show scroll bars** (`[accessibility] always_show_scrollbars`,
   Accessibility > Visual effects): scroll bars are drawn at the width they
   take under the pointer instead of as thin lines.
@@ -280,6 +368,95 @@ application (`boswas-compositor(1)`):
 
 Custom-painted widgets read `fluent.theme()` in `paintEvent`; they need no
 code for a scheme change.
+
+#### A change of the text size under open windows
+
+The application's font and the style sheet change with the text size, so
+every standard widget and every widget that asks `self.font()` follows.
+What a widget took from the theme **once**, when it was built, it has to
+take again: a font of the ramp given with `setFont(fluent.font(...))`, a
+height from `fluent.grown(...)`, a width from `fluent.scaled(...)`, a size
+measured from text (`resizeColumnsToContents()`, `sizeHint()` put into
+`setFixedSize`). A widget says how by defining one method:
+
+```python
+class Toolbar(QWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self.fluent_text_size_changed()
+
+    def fluent_text_size_changed(self) -> None:      # the theme manager calls this
+        self.setFixedHeight(fluent.grown(40))
+```
+
+* The manager calls `fluent_text_size_changed()` of every widget that has
+  it (`polish.follow_text_size`), once for each change of the text size
+  and for no other change, **children before their parents**: a widget
+  that measures its children finds them at the new size. The theme, the
+  application's font and the style sheet are the new ones already;
+  `manager().changed` is emitted afterwards.
+* Nothing is connected for it: a widget that was destroyed is not there to
+  be called, and a widget without the method costs one look into a table
+  of classes (0.3 µs; in Control Center with every page built, 6,155
+  widgets of which 1,960 follow, the calls take about 80 ms of a restyle
+  that takes 6 to 7 s for its style sheet).
+* The toolkit's widgets have it: `Label`, `Badge` and `InfoBadge` take the
+  font of their step (unless the application gave them another font with
+  `setFont`: that one is the application's to change); `ListItem`,
+  `CommandBar`, `Pivot`, `SegmentedControl`, `BreadcrumbBar` and
+  `NavigationView` take their heights, widths and fonts; an open
+  `ContentDialog` and an open `Flyout` take their size. Tables are
+  polished again: their rows and the columns nobody gave a width follow,
+  up and down (a column or a row height that the program or the person
+  set stays). A `QPlainTextEdit` counts the lines it shows again (Qt
+  leaves its scroll bar as it was until the box is resized), and a
+  `CommandBar` takes back from its "More" menu what fits again when the
+  text gets smaller.
+* What is yours is yours: a size you computed with `fluent.grown`,
+  `fluent.scaled` or font metrics and kept, a column width, a font you
+  built. Define the method on the widget that keeps it (a subclass of a
+  toolkit widget calls `super().fluent_text_size_changed()` first), or
+  connect `manager().changed` to a method of your window when one handler
+  for the whole window is simpler; that signal comes for every change of
+  the look. After the change your window should be what it is when it is
+  started at that size: `tests/test_text_size.py` holds the gallery to
+  that, widget by widget, and `layoutcheck.FollowTests` holds your window
+  to it ([Testing](#testing)).
+* A font you give a widget that was already shown: `fluent.set_font`
+  (above), or the next restyle takes it away again. It also gives the font
+  to the viewport of a text box, a list or a scroll area, which `setFont`
+  does not reach once the box was shown.
+* **No widget has been laid out again when its method is called**, shown or
+  not: Qt does that when it gets to it, one widget after the other. A
+  method that measures a layout (`layout().sizeHint()`, a child's
+  `sizeHint()` that comes from a layout, the window's `minimumSizeHint()`)
+  says `layout().activate()` first, for the widget it asks; a window that
+  takes its least size from its content activates the layouts of its
+  widgets, the inner ones first (Calculator's window does).
+* **Widgets that are not shown** (the pages of a stack that are not the
+  current one) are laid out by the toolkit when every widget was told,
+  and a `QScrollArea` among them gives what it scrolls the height of the
+  new size: Qt does neither for what is not shown, and a page that was
+  opened again had the room of the old size. A widget that is not shown
+  and places its children itself, without a layout, does that in its
+  method.
+* A height from `fluent.grown` on a **button under the style sheet**: the
+  style sheet gives a button its least height again whenever the
+  application is styled, so in the method set what the style sheet does
+  not, `setMaximumHeight(fluent.grown(32))`, and keep `setFixedHeight`
+  for the constructor (the command bar buttons of Files and Document
+  Viewer do).
+* A `QLabel` counts its least width into the size it asks for and keeps
+  that until its text or its font changes: set a label's least width
+  before anything measures it (in the method of the widget it is in, which
+  is called before any layout is), not after.
+* A `QComboBox` is measured by the choices it has when it is first shown,
+  and again when its font changes: a box that a page fills later is the
+  width of the empty one in a new window and the width of its longest
+  choice after a change. Control Center's `ChoiceBox` keeps such a box to
+  what it was first measured with.
+* A column width or a splitter position is the person's once they moved it:
+  keep it then, and give the others what a new window gives them.
 
 ### Glass: `glass`
 
@@ -396,6 +573,19 @@ icons are drawn from pixmaps kept per size.
 | `fluent.pixmap(icon_or_name, size, *, color=None, enabled=True, ratio=1.0)` | A rendered pixmap (does not follow a scheme change: prefer `IconWidget`) |
 | `fluent.icons.cached_pixmap(qicon, size, ratio=1.0, enabled=True)` | The same, kept (the last 256 renderings; emptied when the theme is applied again): for icons drawn at many sizes |
 | `fluent.has_icon(name)`, `fluent.icon_path(name)`, `fluent.missing_icons()` | Whether and where; the names asked for and not found |
+| `fluent.icons.engine_icon(engine)`, `fluent.icons.keep_for_qt(engine)` | For a `QIconEngine` written in Python (the toolkit's `SvgIconEngine`, an application's own): the QIcon it draws, instead of `QIcon(engine)`; and what its `clone()` returns, `return keep_for_qt(MyEngine(...))` |
+
+**An icon engine written in Python belongs to Qt alone.** `QIcon(engine)`
+makes the engine's Python object a child of that one QIcon object (PySide6
+6.8), while Qt shares the engine among all copies of the icon. When the
+garbage collector cleared a closed window that kept such an icon and came
+to the engine first, the engine was deleted under the icon, and the
+interpreter crashed in the collector, at the latest when it ended. An icon
+kept in a table of the module for good (as the toolkit's cache keeps its
+icons until the theme changes) hides this, and nothing else does:
+`engine_icon(engine)` hands the engine over for good. A clone that
+`QIconEngine.clone` returns still belongs to Python, which deletes it on
+its way to Qt, before Qt has used it: `keep_for_qt`.
 
 ### Widgets
 
@@ -426,7 +616,7 @@ Constructor arguments after `*` are keyword-only. Every widget takes
 | `IconButton(icon=None, tooltip="", parent=None, *, size=32, icon_size=16, checkable=False)` | QToolButton with an icon only. A `size` under 32 is the size it has (the dynamic property `fluentSize` tells the style sheet, whose least size for a tool button is 32) |
 | `HyperlinkButton(text="", url=None, parent=None)` | Opens `url` with `open_url` when clicked |
 | `ProgressRing(parent=None, *, size=32, stroke=None, indeterminate=True)` | `set_value(0..100)`, `set_indeterminate(bool)`; spins only while visible |
-| `Label(text="", style="body", parent=None, *, tone=None, wrap=False, selectable=False, elide=False)` | Plain-text QLabel in a ramp step; tones `secondary`, `muted`, `accent`, `success`, `warning`, `danger`, `info`, `on-accent`; `set_style`, `set_tone`; `elide=True`: one line, cut with an ellipsis where it has no room, the whole text then in its tool tip (`elides()`, `is_cut()`) |
+| `Label(text="", style="body", parent=None, *, tone=None, wrap=False, selectable=False, elide=False)` | Plain-text QLabel in a ramp step; tones `secondary`, `muted`, `accent`, `success`, `warning`, `danger`, `info`, `on-accent`; `set_style`, `set_tone`; `elide=True`: one line, cut with an ellipsis where it has no room, the whole text then in its tool tip (`elides()`, `is_cut()`). It follows a change of the text size while it is open, unless it was given a font with `setFont` |
 | `IconWidget(icon=None, size=20, parent=None)` | Shows an icon; follows scheme and enabled state; `set_icon`, `set_icon_size`, `icon_size()`; `set_magnification(m)` makes the widget `m` times larger (`cell()`), `set_scale(s, settled=True)` draws the icon at `s` times its size in it |
 | `StatusIcon(kind="info", size=16, parent=None)` | `info`, `success`, `warning`, `danger`, `attention`, `neutral`, `busy`: a shape per state |
 | `Badge(text="", parent=None, *, kind="neutral", icon=None)`, `InfoBadge(value=None, parent=None, *, kind="attention")` | A word in a pill; a dot or a count |
@@ -454,22 +644,27 @@ colour names; `clear_glass_cache()`.
 | `fluent.notifications` | `Notify` and `CloseNotification` with exactly the specification's types (`susssasa{sv}i`), which a zbus or GLib service such as the shell's requires and plain QtDBus calls do not give. `proxy(bus=None, parent=None)`: the service's interface on a connection of its own (`CONNECTION`, or `bus`), typed by declaring the interface locally first; raises `NotificationError` when it cannot be typed. `notify(interface, *, app_name, summary, body="", icon="", replaces_id=0, actions=(), hints=None, timeout_ms=-1) -> int` (actions: key, label pairs, at most 16; hints: `str`, `bool`, `int` or `urgency_byte(level)`, the urgency as a D-Bus byte, `None` where this PySide cannot build one; raises `NotificationError` when nothing was shown); `close(interface, id)`. Every call waits at most `TIMEOUT_MS` (3 s); subscribe to `ActionInvoked` on `interface.connection()`. Tests: `tests/notification_service.py` is a strict stand-in service |
 | `fluent.open_url(url)`, `fluent.open_path(path)` | Through the desktop portal, else `xdg-open` with one argument. `open_url` takes `http`, `https`, `mailto` only. Return whether the request was handed over |
 | `fluent.open_help(topic="")` | Start Boswas Docs (`/usr/bin/boswas-docs`) at a chapter (`files`), a section (`files#keys`) or the chapter about an application (`com.boswas.Files`); anything else is refused. False where it is not installed. `FluentWindow` calls it for F1 (`help_topic()`, `show_help()`) |
+| `boswas_fluent.recent` (no Qt) | The list of recently opened files that applications share (`$XDG_DATA_HOME/recently-used.xbel`, in GLib's form), which Start shows under Recommended. `note(path, *, app_name, program, mime="") -> bool` adds or renews one file; `note_many(paths, *, app_name, program, limit=10) -> int` several (call it on the application's worker: it reads and writes a file). `enabled()` is the person's switch, `[start] recent_files` in the compositor's three files: off, nothing is added. Never raises. Not added: hidden files and files in hidden folders, the Trash, temporary and runtime folders, what is not a regular file. The list is only changed when it is the person's own regular file in GLib's form (at most 16 MiB; never through a link); its other entries are kept as they are, the oldest go when there are more than 300, and the file is replaced atomically with mode 0600 only if nobody changed it meanwhile. Clearing it stays with Settings > Privacy & security > Activity history |
 | `fluent.config_dir(app_id)`, `state_dir`, `cache_dir`, `data_dir`, `runtime_dir()` | The XDG directories of an application (created, mode 0700) |
 | `fluent.add_shortcut(widget, keys, slot)`, `fluent.add_shortcuts(widget, find=..., refresh=..., quit=...)` | Standard names: `new`, `open`, `save`, `save_as`, `print`, `close`, `quit`, `undo`, `redo`, `cut`, `copy`, `paste`, `select_all`, `delete`, `find`, `find_next`, `find_previous`, `replace`, `refresh`, `zoom_in`, `zoom_out`, `zoom_reset`, `back`, `forward`, `help`, `fullscreen`, `preferences`, `rename`, `properties`, `new_tab`, `next_tab`, `previous_tab` |
 
 ### What `apply` does to standard widgets
 
-Besides the style sheet, a small application event filter (`polish.py`)
+Besides the style sheet, the application's style (`polish.PolishingStyle`,
+a proxy style that sees every widget once as Qt polishes it; there is no
+event filter on the application, which PySide6 6.8 does not survive on Qt
+Quick items, only filters on the widgets that need one)
 gives menus, combo box popups and tool tips translucent windows (so their
 corners are round), lays item views out again once they are styled, gives
-tables 36 px rows and a header that does not turn bold, gives trees a
+tables 36 px rows (more at larger text, and less again when the text size
+goes back) and a header that does not turn bold, gives trees a
 delegate that draws one selection pill per row, insets the text of spin
 boxes, and shows the **focus ring**: 2 px in the `focus` colour with an
 inner line in the page colour, around the widget (row, tab) that has the
 keyboard focus. As in WinUI the ring follows keyboard navigation only; text
 boxes show focus with their accent underline. A widget can place its ring
 with `fluent_focus_rect() -> (host, QRect)` or turn it off with the dynamic
-property `fluentFocusRing = False`. While glass is on, the filter also
+property `fluentFocusRing = False`. While glass is on, a widget's filter also
 paints menus, combo box lists and tool tips as acrylic glass under the
 style sheet (which makes their own background transparent then and draws
 their outline with a white top edge), and the backdrop under a `QDialog`

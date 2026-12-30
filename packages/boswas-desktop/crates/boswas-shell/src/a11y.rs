@@ -182,6 +182,7 @@ pub fn describe(role: crate::Role, st: &crate::state::State) -> Option<Look> {
         Role::Auth => look(if st.mode == Mode::Greeter { "Sign in" } else { "Lock screen" }, None, false),
         Role::Rename => look("Rename", None, false),
         Role::Security => look("Security options", None, false),
+        Role::Keyboard => look("On-screen keyboard", None, false),
     }
 }
 
@@ -287,7 +288,7 @@ fn kind_of(action: &Action) -> Kind {
             Kind::Toggle
         }
         Action::Emoji(emoji::Act::Tab(_)) => Kind::Tab,
-        Action::Start(start::Act::App(_) | start::Act::Recommended(_) | start::Act::All(_) | start::Act::Result(_)) => Kind::ListItem,
+        Action::Start(start::Act::App(_) | start::Act::Recommended(_) | start::Act::All(_) | start::Act::RecentFile(_) | start::Act::Result(_)) => Kind::ListItem,
         Action::Taskbar(taskbar::Act::Task(_)) => Kind::Button,
         _ => Kind::Button,
     }
@@ -306,6 +307,7 @@ fn fallback_name(action: &Action) -> Option<&'static str> {
         Action::Taskbar(taskbar::Act::Clock) => "Clock and notifications",
         Action::Taskbar(taskbar::Act::ShowDesktop) => "Show desktop",
         Action::Taskbar(taskbar::Act::Layout) => "Keyboard layout",
+        Action::Taskbar(taskbar::Act::Keyboard) => "On-screen keyboard",
         Action::Taskbar(taskbar::Act::StopCapture) => "Stop sharing the screen",
         Action::Taskbar(taskbar::Act::StopAgents) => "Turn AI agents off",
         Action::Quick(quick::Act::Brightness) => "Brightness",
@@ -469,7 +471,12 @@ pub fn build(snapshot: &Snapshot) -> Tree {
             }
         }
         node.set_bounds(ax_rect(&hit.rect));
-        node.add_action(AxAction::Click);
+        // A key of the on-screen keyboard is named and says whether it is
+        // held, but it offers no press: a key is typed by the pointer or a
+        // finger on it and by nothing a program can send (osk.rs).
+        if !matches!(hit.action, Action::Osk(_)) {
+            node.add_action(AxAction::Click);
+        }
         if hit.focusable {
             node.add_action(AxAction::Focus);
         }
@@ -896,6 +903,9 @@ pub fn guarded(action: &Action) -> bool {
 pub fn act(a11y: &A11y, key: u64, request: &ActionRequest) -> Option<Act> {
     let control = a11y.control(key, request.target_node);
     match (request.action, control) {
+        // The on-screen keyboard types for no program on the accessibility
+        // bus, whatever it asks.
+        (_, Some(Action::Osk(_))) => None,
         (AxAction::Click | AxAction::Focus, Some(action)) if guarded(&action) => Some(Act::Focus(action)),
         (AxAction::Click, Some(action)) => Some(Act::Activate(action)),
         (AxAction::Focus, Some(action)) => Some(Act::Focus(action)),
@@ -982,6 +992,74 @@ mod tests {
         let switch = node(Action::Quick(quick::Act::Settings("power")));
         assert_eq!((switch.role(), switch.label(), switch.toggled()), (AxRole::Switch, Some("Energy saver"), Some(Toggled::True)), "a switch is named by the label on its row");
         assert_eq!(node(Action::Taskbar(taskbar::Act::Start)).is_expanded(), Some(true));
+    }
+
+    #[test]
+    fn the_on_screen_keyboard_names_every_key_and_says_what_is_held() {
+        use crate::osk::{self, code, Act, Mod, Source};
+        let mut st = crate::state::State::for_tests();
+        st.osk.keymap = osk::Keymap::from_names("us", "");
+        // Shift held for the next key, Ctrl kept, the letter a held down.
+        st.osk.press(Source::Pointer, Act::Mod(Mod::Ctrl));
+        st.osk.press(Source::Pointer, Act::Mod(Mod::Ctrl));
+        st.osk.press(Source::Pointer, Act::Mod(Mod::Shift));
+        let (w, h) = (1024.0, osk::height((1024.0, 720.0), 1.0));
+        let mut res = crate::ui::Resources::new(boswas_ui::Theme::of(boswas_ui::Scheme::Dark));
+        res.access.on = true;
+        let mut canvas = boswas_ui::Canvas::new(w, h, 1.0).unwrap();
+        let mut hits = Vec::new();
+        {
+            let mut frame = crate::ui::Frame { canvas: &mut canvas, res: &mut res, pointer: None, pressed: false, hits: &mut hits, focus: None, origin: (0.0, 0.0) };
+            osk::draw(&mut frame, &st);
+        }
+        let look = describe(crate::Role::Keyboard, &st).expect("the keyboard is a window of the tree");
+        assert_eq!(look.title, "On-screen keyboard");
+        let tree = build(&Snapshot { title: look.title, container: look.container, live: look.live, size: (w, h), hits: &hits, collect: &res.access, focus: None, announcement: None });
+        // Every key is in the tree with a name.
+        let keys: Vec<&Hit> = hits.iter().filter(|hit| matches!(hit.action, Action::Osk(_))).collect();
+        assert_eq!(keys.len(), osk::rows(false).iter().map(Vec::len).sum::<usize>());
+        for key in &keys {
+            let id = tree.id_of(&key.action).unwrap_or_else(|| panic!("{:?} is not in the tree", key.action));
+            assert!(!label(&tree, id).is_empty(), "{:?} has no name", key.action);
+            // It cannot be pressed from the accessibility bus: nothing a
+            // program sends makes the keyboard type.
+            let node = tree.node(id).unwrap();
+            assert!(!node.supports_action(AxAction::Click) && !node.supports_action(AxAction::Focus), "{:?} can be pressed by a program", key.action);
+        }
+        let target_node = tree.id_of(&Action::Osk(Act::Key(code::Q))).unwrap();
+        let shift = tree.id_of(&Action::Osk(Act::Mod(Mod::Shift))).unwrap();
+        let a11y = A11y { sender: None, windows: Vec::new(), trees: vec![(7, tree.clone())], announcement: None, keyboard: None, placed: None };
+        for action in [AxAction::Click, AxAction::Focus] {
+            for target_node in [target_node, shift] {
+                let request = ActionRequest { action, target_tree: TreeId::ROOT, target_node, data: None };
+                assert_eq!(super::act(&a11y, 7, &request), None, "{action:?} on a key does nothing");
+            }
+        }
+        let node = |act: Act| tree.node(tree.id_of(&Action::Osk(act)).unwrap()).unwrap().clone();
+        for (act, name) in [
+            (Act::Key(code::BACKSPACE), "Backspace"),
+            (Act::Key(code::SPACE), "Space"),
+            (Act::Key(code::ENTER), "Enter"),
+            (Act::Key(code::UP), "Up"),
+            (Act::Key(code::ESC), "Escape"),
+            (Act::More, "Function keys"),
+            (Act::Hide, "Hide the keyboard"),
+            (Act::Mod(Mod::Super), "Super"),
+        ] {
+            assert_eq!(node(act).label(), Some(name));
+        }
+        // What is held is said: Shift and Ctrl are on, Alt is not.
+        assert_eq!(node(Act::Mod(Mod::Shift)).toggled(), Some(Toggled::True));
+        assert_eq!(node(Act::Mod(Mod::Ctrl)).toggled(), Some(Toggled::True));
+        assert_eq!(node(Act::Mod(Mod::Alt)).toggled(), Some(Toggled::False));
+        assert_eq!(node(Act::Key(code::Q)).toggled(), None, "a letter is a key, not a switch");
+        // A letter is called by what it types now: with Shift, a capital.
+        if st.osk.keymap.is_some() {
+            assert_eq!(node(Act::Key(code::Q)).label(), Some("Q"));
+            assert_eq!(node(Act::Key(code::DIGIT_1)).label(), Some("!"));
+            // The American layout's right Alt key is an Alt key.
+            assert_eq!(node(Act::Mod(Mod::AltGr)).label(), Some("Right Alt"));
+        }
     }
 
     #[test]
@@ -1207,6 +1285,51 @@ mod tests {
         let apps: Vec<&str> = tree.nodes.iter().filter(|(_, n)| n.role() == AxRole::ListItem).filter_map(|(_, n)| n.label()).collect();
         assert!(!apps.is_empty() && apps.iter().all(|name| !name.is_empty()), "{apps:?}");
         assert!(find(&tree, AxRole::Button, "Power").is_some());
+    }
+
+    #[test]
+    fn start_reads_its_recent_files_by_name_place_and_time() {
+        use crate::start::Act;
+        let mut st = crate::state::State::for_tests();
+        st.flyout = Some(crate::state::Flyout::Start);
+        st.recent.entries = crate::recent::sample(7);
+        let panel = Rect::new(12.0, 12.0, 640.0, 680.0);
+        let tree = drawn((664.0, 704.0), crate::Role::Flyout, &st, |f| crate::start::draw(f, &st, panel));
+        let files: Vec<&Node> = tree.nodes.iter().map(|(_, n)| n).filter(|n| n.role() == AxRole::ListItem && n.label().is_some_and(|l| l.contains(", file in "))).collect();
+        assert_eq!(files.len(), 3, "one application is recommended: the files take the other three places");
+        let first = files[0];
+        assert!(first.label().unwrap().starts_with("Annual report 2026.pdf, file in Documents/Reports, opened "), "{:?}", first.label());
+        assert!(first.label().unwrap().ends_with("minutes ago"), "{:?}", first.label());
+        assert_eq!(first.description(), Some("Annual report 2026.pdf\n/home/asha/Documents/Reports"), "the whole folder");
+        // A file is a list item like an application, pressed and focused the same way.
+        let id = tree.id_of(&Action::Start(Act::RecentFile(0))).expect("the file is a control");
+        assert_eq!(tree.node(id).unwrap().label(), first.label());
+        let more = find(&tree, AxRole::Button, "More files").expect("the button that shows the rest");
+        assert_eq!(more.label(), Some("More files"));
+        assert!(tree.nodes.iter().all(|(_, n)| n.role() != AxRole::ListItem || n.label().is_some_and(|l| !l.is_empty())), "every item has a name");
+        // The keyboard on a file is the focused node.
+        st.focus = Some(Action::Start(Act::RecentFile(1)));
+        let tree = drawn((664.0, 704.0), crate::Role::Flyout, &st, |f| crate::start::draw(f, &st, panel));
+        assert_eq!(Some(tree.focus), tree.id_of(&Action::Start(Act::RecentFile(1))));
+        assert!(tree.node(tree.focus).unwrap().label().unwrap().starts_with("beach.jpg, file in Pictures/…/2026/Goa"));
+        // Found by the search, a file says that it is one.
+        st.focus = None;
+        let (apps, usage, entries) = (st.apps.clone(), st.usage.counts.clone(), st.recent.entries.clone());
+        st.start.typed("budget", &apps, &usage, &entries);
+        let tree = drawn((664.0, 704.0), crate::Role::Flyout, &st, |f| crate::start::draw(f, &st, panel));
+        let result = find(&tree, AxRole::ListItem, "budget.ods").expect("the file among the results");
+        assert_eq!(result.label(), Some("budget.ods, recent file in Documents"));
+        // After the applications it has its own heading.
+        st.start.reset();
+        st.start.typed("fi", &apps, &usage, &entries);
+        let tree = drawn((664.0, 704.0), crate::Role::Flyout, &st, |f| crate::start::draw(f, &st, panel));
+        assert!(find(&tree, AxRole::ListItem, "recent file in Downloads").is_some(), "the file whose name has a word that starts with it");
+        assert!(tree.nodes.iter().any(|(_, n)| n.label() == Some("Recent files") || n.value() == Some("Recent files")), "under its own heading");
+        // With the setting off nothing of the list is in the tree.
+        st.start.reset();
+        st.desktop.start.recent_files = false;
+        let tree = drawn((664.0, 704.0), crate::Role::Flyout, &st, |f| crate::start::draw(f, &st, panel));
+        assert!(!tree.nodes.iter().any(|(_, n)| n.label().is_some_and(|l| l.contains("Annual report"))));
     }
 
     /// A dialog drawn as the shell draws it, with its tree.

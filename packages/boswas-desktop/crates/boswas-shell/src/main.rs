@@ -36,6 +36,8 @@ mod desk;
 mod desktop_files;
 mod desktop_icons;
 mod dialogs;
+// The edge of the screen the taskbar is at, and where things go by it.
+mod edge;
 mod emoji;
 mod glass;
 mod glyph;
@@ -49,12 +51,15 @@ mod netprompt;
 mod notestore;
 mod notify;
 mod open;
+mod osk;
 mod osd;
 mod otheruser;
 mod pam;
 mod present;
 mod prewarm;
 mod quick;
+// The files opened most recently, for Start (the shared list).
+mod recent;
 mod settings;
 mod solid;
 mod start;
@@ -105,7 +110,7 @@ use smithay_client_toolkit::{
         DataDeviceManagerState, WritePipe,
     },
     delegate_compositor, delegate_data_device, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer,
-    delegate_registry, delegate_seat, delegate_session_lock, delegate_shm,
+    delegate_registry, delegate_seat, delegate_session_lock, delegate_shm, delegate_touch,
     output::{OutputHandler, OutputState},
     reexports::{
         calloop::{
@@ -120,7 +125,8 @@ use smithay_client_toolkit::{
     registry_handlers,
     seat::{
         keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers},
-        pointer::{PointerEvent, PointerHandler},
+        pointer::{PointerEvent, PointerEventKind, PointerHandler},
+        touch::TouchHandler,
         Capability, SeatHandler, SeatState,
     },
     session_lock::{
@@ -140,9 +146,12 @@ use wayland_client::{
     globals::registry_queue_init,
     protocol::{
         wl_data_device::WlDataDevice, wl_data_device_manager::DndAction, wl_data_source::WlDataSource, wl_keyboard,
-        wl_output, wl_pointer, wl_seat, wl_surface,
+        wl_output, wl_pointer, wl_seat, wl_surface, wl_touch,
     },
     Connection, Dispatch, QueueHandle,
+};
+use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
+    zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1, zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
 };
 use wayland_protocols::ext::background_effect::v1::client::{
     ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1, ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
@@ -221,6 +230,8 @@ pub(crate) enum Role {
     Rename,
     /// The security options screen (Ctrl+Alt+Del), over everything.
     Security,
+    /// The on-screen keyboard (osk.rs).
+    Keyboard,
 }
 
 /// The Wayland object behind a shell surface.
@@ -376,6 +387,14 @@ impl Surface {
     }
 }
 
+/// Whether a surface of a role, anchored so, is held from the top of the
+/// on-screen keyboard instead of the output's bottom edge: what is anchored
+/// to the bottom and not stretched from top to bottom, but for the keyboard
+/// itself and the taskbar, which says where it stands ([`Shell::taskbar_gap`]).
+pub(crate) fn lifted(role: Role, anchor: Anchor) -> bool {
+    anchor.contains(Anchor::BOTTOM) && !anchor.contains(Anchor::TOP) && !matches!(role, Role::Taskbar | Role::Keyboard)
+}
+
 /// How a layer surface is created.
 pub(crate) struct Spec {
     pub layer: Layer,
@@ -455,6 +474,21 @@ pub(crate) struct Shell {
     pub feed_lines: usize,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
+    /// The touch screen, where there is one.
+    touch: Option<wl_touch::WlTouch>,
+    /// The finger that acts as the pointer on the shell's surfaces (all
+    /// but the on-screen keyboard, where every finger is a key): its id
+    /// and the surface it went down on.
+    touch_pointer: Option<(i32, wl_surface::WlSurface)>,
+    /// The compositor's virtual keyboards, offered to the shell: what the
+    /// on-screen keyboard types through (osk.rs).
+    pub virtual_keyboards: Option<ZwpVirtualKeyboardManagerV1>,
+    pub virtual_keyboard: Option<ZwpVirtualKeyboardV1>,
+    /// The session's keymap as the compositor sent it, for the virtual
+    /// keyboard.
+    pub osk_keymap_text: String,
+    /// What the virtual keyboard's times count from.
+    pub osk_epoch: Instant,
     pub modifiers: Modifiers,
     /// Serial of the latest input event (for the clipboard).
     pub serial: u32,
@@ -471,8 +505,9 @@ pub(crate) struct Shell {
     /// limited while dragging).
     pub slider_pending: Option<Command>,
     pub slider_sent: Instant,
-    /// The tray item whose menu was asked for, and where it will open.
-    pub tray_menu: Option<(String, f32, f32, wl_output::WlOutput)>,
+    /// The tray item whose menu was asked for, and where it will open
+    /// (x, y, and whether it grows upwards from there).
+    pub tray_menu: Option<(String, f32, f32, bool, wl_output::WlOutput)>,
     /// Files behind the shell's own notifications (captured pictures).
     pub shell_notes: HashMap<u32, PathBuf>,
     pub next_note_id: u32,
@@ -482,8 +517,11 @@ pub(crate) struct Shell {
     /// The taskbars were made to hide themselves (Personalization >
     /// Taskbar > Automatically hide the taskbar).
     pub taskbar_auto_hide: bool,
-    /// The auto-hiding taskbar is out of sight but for a sliver at the
-    /// bottom edge.
+    /// The edge of the screen the taskbars were made at (Personalization >
+    /// Taskbar > Taskbar position).
+    pub taskbar_edge: edge::Edge,
+    /// The auto-hiding taskbar is out of sight but for a sliver at its
+    /// edge of the screen.
     pub taskbar_hidden: bool,
     /// When the auto-hiding taskbar goes, unless something keeps it.
     pub taskbar_hide_at: Option<Instant>,
@@ -678,6 +716,7 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
         menus: Vec::new(),
         dialog: None,
         osd: None,
+        osk: osk::Osk::default(),
         tooltip: None,
         preview: None,
         capture: None,
@@ -704,6 +743,8 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
         projection: projection::Projection::default(),
         bar_focus: false,
         gsettings: gsettings::Mirror::default(),
+        // Read only by the desktop, and only once its settings say so.
+        recent: recent::Recent::default(),
     };
 
     let mut shell = Shell {
@@ -740,6 +781,14 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
         feed_lines: 0,
         keyboard: None,
         pointer: None,
+        touch: None,
+        touch_pointer: None,
+        // The on-screen keyboard is the desktop's: the lock screen and the
+        // login screen ask for no virtual keyboard.
+        virtual_keyboards: if mode == Mode::Desktop { globals.bind(&qh, 1..=1, ()).ok() } else { None },
+        virtual_keyboard: None,
+        osk_keymap_text: String::new(),
+        osk_epoch: Instant::now(),
         modifiers: Modifiers::default(),
         serial: 0,
         st,
@@ -754,6 +803,7 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
         next_note_id: u32::MAX,
         note_store: notestore::Store::default(),
         taskbar_auto_hide: false,
+        taskbar_edge: edge::Edge::Bottom,
         taskbar_hidden: false,
         taskbar_hide_at: None,
         exit: None,
@@ -1003,6 +1053,13 @@ impl Shell {
             }
         }
         let layer = layer_shell.create_layer_surface(&self.qh, surface, spec.layer, Some(spec.namespace), Some(output));
+        // What is held from the bottom edge is held from the top of the
+        // on-screen keyboard while that is there (osk.rs): its place was
+        // worked out on the output without the keyboard's room.
+        let mut spec = spec;
+        if lifted(role, spec.anchor) {
+            spec.margin.2 += self.osk_inset(output) as i32;
+        }
         layer.set_anchor(spec.anchor);
         layer.set_size(spec.size.0, spec.size.1);
         layer.set_margin(spec.margin.0, spec.margin.1, spec.margin.2, spec.margin.3);
@@ -1018,9 +1075,15 @@ impl Shell {
 
     /// Moves or resizes an existing layer surface.
     pub fn reshape(&mut self, role: Role, size: (u32, u32), margin: (i32, i32, i32, i32), origin: (f32, f32)) {
+        let keyboard = self.surfaces.iter().find(|s| s.role == Role::Keyboard).map(|s| (s.output.clone(), s.height as i32));
         for surface in self.surfaces.iter_mut().filter(|s| s.role == role) {
+            // Above the on-screen keyboard, as `create_layer` has it.
+            let mut margin = margin;
+            if let Some((_, height)) = keyboard.as_ref().filter(|(output, _)| *output == surface.output && lifted(role, surface.anchor)) {
+                margin.2 += height;
+            }
             if let Handle::Layer(layer) = &surface.handle {
-                if (surface.width, surface.height) != size || surface.origin != origin {
+                if (surface.width, surface.height) != size || surface.origin != origin || surface.margin != margin {
                     layer.set_size(size.0, size.1);
                     layer.set_margin(margin.0, margin.1, margin.2, margin.3);
                     layer.commit();
@@ -1072,26 +1135,31 @@ impl Shell {
         }
     }
 
-    /// The taskbar of an output. An auto-hiding one reserves no room, so
-    /// windows use the whole screen, and starts out of sight.
+    /// The taskbar of an output, along the edge of the screen the settings
+    /// name: the room it reserves there is what the compositor keeps
+    /// maximised and snapped windows out of. An auto-hiding one reserves no
+    /// room, so windows use the whole screen, and starts out of sight.
     pub fn create_taskbar(&mut self, output: &wl_output::WlOutput) {
         let height = tokens().shell("taskbar-height") as u32;
         let auto_hide = self.st.desktop.taskbar.auto_hide;
+        let edge = self.st.desktop.taskbar.edge;
         self.taskbar_auto_hide = auto_hide;
+        self.taskbar_edge = edge;
         self.taskbar_hidden = auto_hide;
+        let origin = (0.0, self.taskbar_top(output, height as f32));
         self.create_layer(
             Role::Taskbar,
             output,
             Spec {
                 layer: Layer::Top,
                 namespace: "boswas-taskbar",
-                anchor: Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+                anchor: edge.anchor() | Anchor::LEFT | Anchor::RIGHT,
                 size: (0, height),
-                margin: (0, 0, if auto_hide { -desk::taskbar_hidden_offset() } else { 0 }, 0),
+                margin: edge.margins(self.taskbar_gap(output), 0, 0),
                 exclusive: if auto_hide { 0 } else { height as i32 },
                 keyboard: KeyboardInteractivity::None,
                 input: true,
-                origin: (0.0, 0.0),
+                origin,
                 animate: false,
             },
         );
@@ -1143,7 +1211,7 @@ impl Shell {
         let started = Instant::now();
         let role = surface.role;
         let size = self.output_size(&surface.output);
-        if !matches!(role, Role::Wallpaper | Role::Dismiss | Role::Smoke | Role::Capture) {
+        if !matches!(role, Role::Wallpaper | Role::Dismiss | Role::Smoke | Role::Capture | Role::Keyboard) {
             self.prepare_backdrop(size);
         }
         let now = Instant::now();
@@ -1307,6 +1375,7 @@ impl Shell {
                             security::draw(&mut frame, security);
                         }
                     }
+                    Role::Keyboard => osk::draw(&mut frame, st),
                 }
             }
             canvas.end_clip();
@@ -1398,7 +1467,11 @@ impl Shell {
             if animating || surface.faded {
                 fade.set_multiplier(present::alpha_multiplier(presence));
                 if let Handle::Layer(layer) = &surface.handle {
-                    let (top, right, bottom, left) = present::slid_margin(surface.margin, direction, present::slide_offset(presence));
+                    // What opens from a taskbar at the top comes down from
+                    // it; everything else rises into place.
+                    let drops = present::drops_from_bar(role, surface.anchor, st.desktop.taskbar.edge);
+                    let offset = present::slide_offset(presence);
+                    let (top, right, bottom, left) = present::slid_margin(surface.margin, direction, if drops { -offset } else { offset });
                     layer.set_margin(top, right, bottom, left);
                 }
                 surface.faded = animating;
@@ -1534,11 +1607,10 @@ impl Shell {
             surface.frame_pending = false;
             surface.touch();
         }
-        // The taskbar sits at the bottom edge of its output.
+        // The taskbar sits at its edge of its output.
         if surface.role == Role::Taskbar {
             let output = surface.output.clone();
-            let height = self.output_size(&output).1;
-            self.surfaces[index].origin = (0.0, height - h as f32);
+            self.surfaces[index].origin = (0.0, self.taskbar_top(&output, h as f32));
         }
         let surface = &mut self.surfaces[index];
         // Full-screen surfaces tell the size of their output.
@@ -1554,9 +1626,10 @@ impl Shell {
                 Some(_) => return,
                 None => self.output_sizes.push((output.clone(), size)),
             }
-            for taskbar in self.surfaces.iter_mut().filter(|s| s.role == Role::Taskbar && s.output == output) {
-                taskbar.origin = (0.0, size.1 - taskbar.height as f32);
-            }
+            // The on-screen keyboard is as high as the screen makes it, and
+            // the taskbars stand where it and the screen put them.
+            self.osk_refit();
+            self.place_taskbars();
             self.mark_all();
         }
     }
@@ -1893,6 +1966,19 @@ impl SeatHandler for Shell {
                 Err(err) => warn!("no pointer: {err}"),
             }
         }
+        if capability == Capability::Touch && self.touch.is_none() {
+            match self.seat_state.get_touch(qh, &seat) {
+                Ok(touch) => self.touch = Some(touch),
+                Err(err) => warn!("no touch screen: {err}"),
+            }
+        }
+        // The on-screen keyboard's virtual keyboard, on the seat.
+        if self.virtual_keyboard.is_none() {
+            if let Some(manager) = &self.virtual_keyboards {
+                self.virtual_keyboard = Some(manager.create_virtual_keyboard(&seat, qh, ()));
+                self.osk_send_keymap();
+            }
+        }
         if self.data_device.is_none() && self.st.mode == Mode::Desktop {
             self.data_device = self.data_devices.as_ref().map(|manager| manager.get_data_device(qh, &seat));
         }
@@ -1911,6 +1997,12 @@ impl SeatHandler for Shell {
             if let Some(pointer) = self.pointer.take() {
                 pointer.release();
             }
+        }
+        if capability == Capability::Touch {
+            if let Some(touch) = self.touch.take() {
+                touch.release();
+            }
+            self.touch_cancelled();
         }
     }
 
@@ -1935,6 +2027,13 @@ impl KeyboardHandler for Shell {
 
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
 
+    fn update_keymap(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, keymap: smithay_client_toolkit::seat::keyboard::Keymap<'_>) {
+        // What the on-screen keyboard writes on its keys (osk.rs).
+        if self.st.mode == Mode::Desktop {
+            self.osk_keymap(keymap.as_string());
+        }
+    }
+
     fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, modifiers: Modifiers, _: u32) {
         self.modifiers = modifiers;
         if self.st.mode != Mode::Desktop && self.st.auth.caps_lock != modifiers.caps_lock {
@@ -1948,6 +2047,80 @@ impl PointerHandler for Shell {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for event in events {
             self.pointer_event(event);
+        }
+    }
+}
+
+/// The primary button, which a finger is on the shell's surfaces.
+const TOUCH_BUTTON: u32 = 0x110;
+
+/// A touch screen. On the on-screen keyboard every finger is a key: down
+/// presses it, up lets it go. Everywhere else in the shell the first
+/// finger acts as the pointer: it presses where it goes down, drags, and
+/// clicks where it goes up; further fingers do nothing.
+impl TouchHandler for Shell {
+    fn down(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, serial: u32, time: u32, surface: wl_surface::WlSurface, id: i32, position: (f64, f64)) {
+        let Some(index) = self.surface_index(&surface) else {
+            return;
+        };
+        if self.surfaces[index].role == Role::Keyboard {
+            let at = (position.0 as f32, position.1 as f32);
+            let hits = &self.surfaces[index].hits;
+            if let Some(Action::Osk(act)) = ui::hit_at(hits, at).map(|hit| hits[hit].action.clone()) {
+                self.osk_down(osk::Source::Touch(id), act);
+            }
+            return;
+        }
+        if self.touch_pointer.is_some() {
+            return;
+        }
+        self.touch_pointer = Some((id, surface.clone()));
+        for kind in [PointerEventKind::Enter { serial }, PointerEventKind::Motion { time }, PointerEventKind::Press { time, button: TOUCH_BUTTON, serial }] {
+            self.pointer_event(&PointerEvent { surface: surface.clone(), position, kind });
+        }
+    }
+
+    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, serial: u32, time: u32, id: i32) {
+        self.osk_up(osk::Source::Touch(id));
+        let Some((_, surface)) = self.touch_pointer.take_if(|(finger, _)| *finger == id) else {
+            return;
+        };
+        // Where the finger was last: the click counts there.
+        let position = self.surface_index(&surface).and_then(|index| self.surfaces[index].pointer).map_or((0.0, 0.0), |(x, y)| (f64::from(x), f64::from(y)));
+        for kind in [PointerEventKind::Release { time, button: TOUCH_BUTTON, serial }, PointerEventKind::Leave { serial }] {
+            if self.surface_index(&surface).is_some() {
+                self.pointer_event(&PointerEvent { surface: surface.clone(), position, kind });
+            }
+        }
+    }
+
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, time: u32, id: i32, position: (f64, f64)) {
+        if let Some((_, surface)) = self.touch_pointer.as_ref().filter(|(finger, _)| *finger == id) {
+            let surface = surface.clone();
+            if self.surface_index(&surface).is_some() {
+                self.pointer_event(&PointerEvent { surface, position, kind: PointerEventKind::Motion { time } });
+            }
+        }
+    }
+
+    fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}
+
+    fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}
+
+    fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
+        self.touch_cancelled();
+    }
+}
+
+impl Shell {
+    /// The compositor took the fingers away (a gesture of its own, or the
+    /// touch screen went): nothing stays pressed, and nothing is clicked.
+    fn touch_cancelled(&mut self) {
+        self.osk_fingers_gone();
+        if let Some((_, surface)) = self.touch_pointer.take() {
+            if self.surface_index(&surface).is_some() {
+                self.pointer_event(&PointerEvent { surface, position: (0.0, 0.0), kind: PointerEventKind::Leave { serial: 0 } });
+            }
         }
     }
 }
@@ -2040,6 +2213,9 @@ delegate_shm!(Shell);
 delegate_seat!(Shell);
 delegate_keyboard!(Shell);
 delegate_pointer!(Shell);
+delegate_touch!(Shell);
+delegate_noop!(Shell: ZwpVirtualKeyboardManagerV1);
+delegate_noop!(Shell: ZwpVirtualKeyboardV1);
 delegate_layer!(Shell);
 delegate_session_lock!(Shell);
 delegate_data_device!(Shell);

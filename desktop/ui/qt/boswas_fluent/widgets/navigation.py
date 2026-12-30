@@ -230,6 +230,11 @@ class NavigationList(QListWidget):
         self.scheduleDelayedItemsLayout()
         self.viewport().update()
 
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the pane is open: its rows are as high as the text needs now."""
+        self.scheduleDelayedItemsLayout()
+        self.viewport().update()
+
     # --- the selection pill ---
     def _pill_for(self, row: int) -> QRectF | None:
         item = self.item(row)
@@ -856,6 +861,16 @@ class NavigationView(QWidget):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._sync_compact()
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the view is open: the footer's height, the width under which the
+        pane shows icons only, and the width of the open pane are those of a view built at this size."""
+        self._sync_footer()
+        self._sync_compact()
+        if self._width_animation is not None:          # one that was on its way to the width of the old size
+            self._width_animation.stop()
+            self._width_animation = None
+        self.pane.setFixedWidth(self.COMPACT_WIDTH if self._compact else self._open_width())
 
     def paintEvent(self, _event) -> None:
         on_glass = glass.enabled()

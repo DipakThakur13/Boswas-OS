@@ -2,7 +2,9 @@
 
 The first page, an article (with and without its sections beside it), a search and a search that finds nothing,
 at 1024 by 720 and at the size the window starts with, at 100, 150 and 200 % text, dark and light
-(boswas_fluent.layoutcheck).
+(boswas_fluent.layoutcheck). And the open window follows a change of the text size (layoutcheck.FollowTests):
+every page is then what it is in a window started at that size, and the article that was being read is still
+open at the place it was read to.
 """
 
 import test_ui
@@ -13,7 +15,9 @@ KNOWN: dict = {}
 if test_ui.PYSIDE:
     from boswas_fluent import layoutcheck, testing
 
-    class FitTest(layoutcheck.FitTests, test_ui.BASE):
+    from PySide6.QtCore import QPoint
+
+    class FitTest(layoutcheck.FitTests, layoutcheck.FollowTests, test_ui.BASE):
         fit_sizes = (layoutcheck.SMALLEST, (1180, 760))
         fit_known = KNOWN
 
@@ -35,3 +39,16 @@ if test_ui.PYSIDE:
 
         def fit_settle(self, window):
             testing.process()
+
+        def follow_person(self, window):
+            window.show_place("settings")
+            testing.process(30)
+            page = window.navigation.stack.currentWidget()
+            bar = page.view.verticalScrollBar()
+            bar.setValue(bar.maximum() // 2)                # half way down the article
+
+            def paragraph() -> int:
+                return page.view.cursorForPosition(QPoint(0, 0)).block().blockNumber()
+
+            self.assertGreater(paragraph(), 3)
+            return lambda: (window.navigation.stack.currentWidget() is page, page.chapter.title, paragraph())

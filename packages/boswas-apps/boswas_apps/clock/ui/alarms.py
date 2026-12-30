@@ -10,7 +10,7 @@ import boswas_fluent as fluent
 from ...reminders import textfmt
 from .. import model
 from .common import ClickCard, Context
-from .widgets import CardGrid, DayPicker, Ticker, display_font, scroll_page
+from .widgets import CardGrid, DayPicker, DisplayLabel, Ticker, scroll_page
 
 
 class AlarmDialog(fluent.ContentDialog):
@@ -68,8 +68,7 @@ class AlarmCard(ClickCard):
         super().__init__(padding=16, spacing=6)
         self.alarm_id = alarm["id"]
         top = QHBoxLayout()
-        self.time_label = fluent.Label("", "title-large", self)
-        self.time_label.setFont(display_font("title-large"))
+        self.time_label = DisplayLabel("title-large", self)
         self.switch = fluent.ToggleSwitch("", self, show_state=False)
         self._showing = False
         self.switch.toggled.connect(lambda on: None if self._showing else page.set_enabled(self.alarm_id, on))

@@ -989,6 +989,7 @@ class ControlPlane:
                                 "required_edr": policydoc.required_edr(doc),
                                 "require_secure_boot": policydoc.require_secure_boot(doc),
                                 "tpm_pcrs": policydoc.tpm_pcrs(doc),
+                                "max_update_pause_days": policydoc.max_update_pause_days(doc),
                                 "ai_agents": doc.get("ai_agents")})
         return self.get_policy(name)
 

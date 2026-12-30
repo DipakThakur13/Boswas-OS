@@ -7,7 +7,7 @@ Sources:
   ip -j -6 route show        the IPv6 default gateway of each interface
   /etc/resolv.conf           the DNS servers and search domains
   /sys/class/net/<if>/speed  the link speed of a wired interface (Mb/s)
-  the environment            http_proxy, https_proxy, ftp_proxy, all_proxy, no_proxy
+  the environment            http_proxy, https_proxy, ftp_proxy, all_proxy, no_proxy, auto_proxy
 
 Everything read is treated as text from outside: sizes and counts are capped,
 names and addresses are validated, and a document that is not what ip prints
@@ -29,9 +29,10 @@ RESOLV_CONF = "/etc/resolv.conf"
 NET_SYS = "/sys/class/net"
 IFNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@-]{0,31}$")
 MAC_RE = re.compile(r"^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$")
-PROXY_VARIABLES = ("http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy")
+PROXY_VARIABLES = ("http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy", "auto_proxy")
 PROXY_LABELS = {"http_proxy": "HTTP proxy", "https_proxy": "HTTPS proxy", "ftp_proxy": "FTP proxy",
-                "all_proxy": "Proxy for everything else", "no_proxy": "No proxy for"}
+                "all_proxy": "Proxy for everything else", "no_proxy": "No proxy for",
+                "auto_proxy": "Automatic configuration"}
 
 
 @dataclass(frozen=True)

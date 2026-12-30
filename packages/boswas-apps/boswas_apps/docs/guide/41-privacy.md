@@ -31,9 +31,15 @@ you trust.
 
 ## Activity history
 
-[Privacy & security > Activity history](settings:recent-files) clears the lists of recently used files that
-applications keep: Text Editor's recent files, Document Viewer's recent documents, Media Player's recently
-played items and Archive Manager's recent archives. The files themselves are not touched.
+[Privacy & security > Activity history](settings:recent-files) clears two things: the list of recently opened
+files that applications share, which [Start shows under Recommended](topic:start#recent-files), and the lists
+that applications keep for themselves: Text Editor's recent files, Document Viewer's recent documents, Media
+Player's recently played items and Archive Manager's recent archives. The files themselves are not touched.
+
+Files, Text Editor, Document Viewer, Photos, Media Player and Archive Manager add what you open to the shared
+list. They never add hidden files, files in hidden folders, files in the Trash or temporary files. To keep them
+from adding anything, and Start from showing the list, turn off "Show recently opened files" in
+[Personalization > Start](settings:start).
 
 ## The clipboard and the lock screen
 

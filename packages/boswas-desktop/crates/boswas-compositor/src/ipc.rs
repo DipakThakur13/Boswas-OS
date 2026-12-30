@@ -329,6 +329,8 @@ impl Boswas {
             "high_contrast": self.high_contrast(),
             "contrast": c.accessibility.contrast_theme,
             "text_scale": c.accessibility.text_scale,
+            // The shell's on-screen keyboard is to be shown (osk.rs).
+            "on_screen_keyboard": c.accessibility.on_screen_keyboard,
             // For the programs the shell starts (XCURSOR_SIZE).
             "cursor_size": c.pointer.cursor_size,
             // The Ctrl+Alt+Del screen and Start's account menu offer Switch
@@ -343,6 +345,8 @@ impl Boswas {
                 "windows": c.multitasking.taskbar_windows,
                 "widgets": c.taskbar.widgets,
                 "search": c.taskbar.search,
+                "position": c.taskbar.position,
+                "keyboard_button": c.taskbar.keyboard_button,
             },
             "desktop": {
                 "icons": c.desktop.icons,
@@ -355,6 +359,7 @@ impl Boswas {
                 "layout": c.start.layout,
                 "recently_added": c.start.recently_added,
                 "most_used": c.start.most_used,
+                "recent_files": c.start.recent_files,
                 "folders": c.start.folders,
             },
             "notifications": {
@@ -523,6 +528,10 @@ impl Boswas {
                 }
                 return reply(Ok(self.screen_reader_json()));
             }
+            // Whether an input method can be turned on here, whether it is,
+            // and whether it runs: for Settings' section. Nothing to hide
+            // from a program of the person (the process is in their list).
+            "input-method" => return reply(Ok(self.input_method_json())),
             // Starts the capture screen, where the user chooses what to keep
             // and confirms or cancels. Nothing is captured without that.
             "capture" => {
@@ -726,7 +735,7 @@ impl Boswas {
             // shell put on the clipboard into the focused window. No keys
             // are named; see paste.rs.
             "paste" => self.request_paste(),
-            "pointer" | "button" | "key" | "scroll" if !self.ipc.test_input => {
+            "pointer" | "button" | "key" | "scroll" | "touch" if !self.ipc.test_input => {
                 Err("input injection is only available with --test-input".into())
             }
             "pointer" => number("x").and_then(|x| number("y").map(|y| (x, y))).map(|(x, y)| {
@@ -749,6 +758,40 @@ impl Boswas {
                 self.on_key(keycode as u32 + 8, state, time);
                 Value::Null
             }),
+            // A finger on a touch screen: "phase" down, motion or up, "id"
+            // the finger (0 unless given). The first command gives the seat
+            // its touch screen, as plugging one in does; "phase" connect
+            // does only that, so that programs can take notice before the
+            // first finger.
+            "touch" => {
+                let slot = Some(request.get("id").and_then(Value::as_u64).unwrap_or(0) as u32);
+                let time = self.start_time.elapsed().as_millis() as u32;
+                if self.seat.get_touch().is_none() {
+                    self.seat.add_touch();
+                }
+                let at = number("x").and_then(|x| number("y").map(|y| Point::from((x, y))));
+                let done = match (request.get("phase").and_then(Value::as_str), at) {
+                    (Some("connect"), _) => Ok(()),
+                    (Some("down"), Ok(at)) => {
+                        self.on_touch_down(slot.into(), at, time);
+                        Ok(())
+                    }
+                    (Some("motion"), Ok(at)) => {
+                        self.on_touch_motion(slot.into(), at, time);
+                        Ok(())
+                    }
+                    (Some("up"), _) => {
+                        self.on_touch_up(slot.into(), time);
+                        Ok(())
+                    }
+                    (Some("down" | "motion"), Err(error)) => Err(error),
+                    _ => Err("\"phase\" must be connect, down, motion or up".into()),
+                };
+                if let Some(touch) = self.seat.get_touch() {
+                    touch.frame(self);
+                }
+                done.map(|()| Value::Null)
+            }
             "scroll" => {
                 let dx = request.get("dx").and_then(Value::as_f64).unwrap_or(0.0);
                 let dy = request.get("dy").and_then(Value::as_f64).unwrap_or(0.0);

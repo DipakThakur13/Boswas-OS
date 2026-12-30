@@ -6,19 +6,32 @@ lists already on the device (an APT simulation, read-only). Checking
 for updates (boswas-sysops apt-refresh) and installing them (apt-upgrade,
 which never removes packages) are administrator operations: each starts only
 after a click and a confirmation, and polkit asks for authorization.
+
+Pause updates: automatic updates held back for one to five weeks (boswas-sysops
+update-pause with the day they resume), and Resume updates (update-resume).
+The page shows the pause from the helper's world-readable file
+(updatepause.py), so looking needs no password; the pause ends by itself on
+its day (boswas-update-resume.timer). Checking and installing by hand stay
+possible while paused, and the question before installing says so. Where an
+organisation's policy shortens the longest pause or forbids pausing, the
+choices follow it and the card says so.
 """
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QPushButton, QTreeWidget, QTreeWidgetItem
+import boswas_fluent as fluent
+from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QHeaderView, QPushButton, QTreeWidget, QTreeWidgetItem
 
-from .. import commands, jobs
+from .. import commands, jobs, updatepause
 from .. import viewmodel as vm
 from .base import Page
-from .common import SP, Card, InfoGrid, SummaryCard, icon, muted_label, plain_label
+from .common import SP, Card, ChoiceBox, InfoGrid, SummaryCard, icon, muted_label, plain_label
 from .jobs import JobPanel
 
 MAX_ROWS = 500
+PAUSE_TEXT = ("Hold automatic updates back for a while, for a journey or a presentation. Until the day you choose "
+              "this device installs no updates by itself, security updates included; you can still install them "
+              "here. Automatic updates resume by themselves on that day.")
 
 
 def plan_text(plan, error: str | None, loading: bool) -> str:
@@ -42,8 +55,38 @@ def plan_text(plan, error: str | None, loading: bool) -> str:
     return text + "."
 
 
+QT_COLUMN_WIDTH = 100          # QHeaderView's default section size at the normal text size
+
+
 class UpdatesPage(Page):
     data_keys = ("updates", "agent_config", "live", "upgradable", "programs")
+
+    def _hold_headings(self) -> None:
+        """No column of the list narrower than its heading: "New version" did not fit Qt's 100 px."""
+        header = self.tree.header()
+        header.setMinimumSectionSize(-1)                    # Qt's own least width, as when the list is built
+        header.setMinimumSectionSize(max(header.sectionSizeHint(index) for index in range(4)))
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the page is open: the headings of the list need another width, and the
+        columns nobody gave one have Qt's width for a column at the new size (or the heading's, if that is
+        more), as in a window opened now."""
+        if not hasattr(self, "tree"):
+            return                                          # not built yet
+        header = self.tree.header()
+        before, self._columns_for = self._columns_for, fluent.theme().text_scale
+        least, held = header.minimumSectionSize(), header.defaultSectionSize()
+        widths = {column: header.sectionSize(column) for column in (1, 2)}
+        self._hold_headings()
+        # Qt's width for a column, as the toolkit scales it with the text size. The headings' least width of the
+        # size before held it up where the text became smaller: given again, now that they need less.
+        default = QT_COLUMN_WIDTH * self._columns_for // 100
+        header.setDefaultSectionSize(default)
+        # What a column nobody gave a width had: Qt's of the size before, or what the toolkit made of that.
+        untouched = {max(least, QT_COLUMN_WIDTH * before // 100), max(least, default), held, default}
+        for column, width in widths.items():
+            if width in untouched:
+                header.resizeSection(column, max(header.minimumSectionSize(), default))
 
     def build(self) -> None:
         jobs_ = self.window_.jobs
@@ -61,6 +104,32 @@ class UpdatesPage(Page):
         self.body.addWidget(self.summary)
         self.panel = JobPanel(self.info.key, jobs_, self.content)
         self.body.addWidget(self.panel)
+
+        self.pause_card = Card("Pause updates", self.content)
+        self.pause_text = plain_label(PAUSE_TEXT, wrap=True, parent=self.pause_card)
+        self.pause_limit = muted_label("", parent=self.pause_card)
+        self.pause_length = ChoiceBox(self.pause_card)
+        self.pause_length.setAccessibleName("Pause updates for")
+        self.pause_length.currentIndexChanged.connect(self._pause_chosen)
+        self.pause_until = plain_label("", wrap=True, parent=self.pause_card)
+        self.pause_button = QPushButton("Pause Updates…", self.pause_card)
+        self.pause_button.setAccessibleDescription("Holds automatic updates back until the day shown "
+                                                   "(administrator rights)")
+        self.pause_button.clicked.connect(self.pause)
+        self.resume_button = QPushButton("Resume Updates…", self.pause_card)
+        self.resume_button.setAccessibleDescription("Ends the pause now (administrator rights)")
+        self.resume_button.clicked.connect(self.resume)
+        pause_row = QHBoxLayout()
+        pause_row.setSpacing(8)
+        pause_row.addWidget(self.pause_length)
+        pause_row.addWidget(self.pause_button)
+        pause_row.addWidget(self.resume_button)
+        pause_row.addStretch(1)
+        self.pause_card.addWidget(self.pause_text)
+        self.pause_card.addWidget(self.pause_until)
+        self.pause_card.addLayout(pause_row)
+        self.pause_card.addWidget(self.pause_limit)
+        self.body.addWidget(self.pause_card)
         self.add_subpages("More options")
 
         self.pending = Card("Pending updates", self.content)
@@ -72,8 +141,8 @@ class UpdatesPage(Page):
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.tree.setAccessibleName("Pending updates")
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        # No column narrower than its heading: "New version" did not fit Qt's 100 px.
-        self.tree.header().setMinimumSectionSize(max(self.tree.header().sectionSizeHint(index) for index in range(4)))
+        self._columns_for = fluent.theme().text_scale       # the text size the columns have their widths for
+        self._hold_headings()
         self.tree.setMinimumHeight(160)
         self.pending.addWidget(self.pending_text)
         self.pending.addWidget(self.tree)
@@ -94,6 +163,48 @@ class UpdatesPage(Page):
     # --- data ---
     def plan(self):
         return self.store.value("upgradable")
+
+    def pause_state(self) -> updatepause.State:
+        """The pause as the backend read it (not paused, and nothing to choose, until it has)."""
+        doc = self.store.value("updates")
+        pause = doc.get("pause") if isinstance(doc, dict) else None
+        try:
+            return updatepause.State(**pause) if isinstance(pause, dict) else updatepause.State(max_days=0)
+        except TypeError:
+            return updatepause.State(max_days=0)
+
+    def _render_pause(self) -> None:
+        state = self.pause_state()
+        known = isinstance(self.store.value("updates"), dict)
+        chosen = self.pause_length.currentText()
+        self.pause_length.blockSignals(True)
+        self.pause_length.clear()
+        for label, day in updatepause.choices(0 if state.paused else state.max_days):
+            self.pause_length.addItem(label, day)
+        index = self.pause_length.findText(chosen)
+        self.pause_length.setCurrentIndex(index if index >= 0 else 0)
+        self.pause_length.blockSignals(False)
+        can_pause = known and not state.paused and self.pause_length.count() > 0
+        self.pause_length.setVisible(can_pause)
+        self.pause_button.setVisible(can_pause)
+        self.resume_button.setVisible(state.paused)
+        if state.paused:
+            day = vm.pause_day(state.until)
+            text = (f"Automatic updates are paused until {day}." if day and not state.over else
+                    "Automatic updates are paused. " + vm.UPDATES_PAUSE_OVER)
+            by = vm.pause_by(state.to_dict())
+            self.pause_text.setText(text + (f" {by}." if by else ""))
+        else:
+            self.pause_text.setText(PAUSE_TEXT)
+        self.pause_limit.setText(state.limit)
+        self.pause_limit.setVisible(bool(state.limit))
+        self._pause_chosen()
+
+    def _pause_chosen(self, _index: int = 0) -> None:
+        day = vm.pause_day(self.pause_length.currentData())
+        shown = bool(day) and not self.pause_length.isHidden()
+        self.pause_until.setText(f"Updates would resume on {day}." if shown else "")
+        self.pause_until.setVisible(shown)
 
     def render(self) -> None:
         result = self.store.get("updates")
@@ -119,6 +230,7 @@ class UpdatesPage(Page):
             item.setToolTip(2, upgrade.origins)
             self.tree.addTopLevelItem(item)
         self.tree.setVisible(plan is not None and bool(plan.upgrades))
+        self._render_pause()
         self._buttons()
 
     def _buttons(self) -> None:
@@ -135,6 +247,11 @@ class UpdatesPage(Page):
             self.install_button.setToolTip("There are no pending updates to install.")
         else:
             self.install_button.setToolTip(reason or "Install the pending updates")
+        self.pause_length.setEnabled(not busy and available)
+        self.pause_button.setEnabled(not busy and available and self.pause_length.count() > 0)
+        self.resume_button.setEnabled(not busy and available)
+        self.pause_button.setToolTip(reason or "Hold automatic updates back until the day shown")
+        self.resume_button.setToolTip(reason or "Let automatic updates install again now")
 
     # --- actions ---
     def check(self) -> None:
@@ -156,9 +273,38 @@ class UpdatesPage(Page):
                 "You are asked for an administrator password.")
         if self.store.value("live") is True:
             text += " In this live session the updates are lost when you shut down."
+        pause = self.pause_state()
+        if pause.paused:
+            day = vm.pause_day(pause.until)
+            text += (f" Automatic updates are paused until {day}" if day and not pause.over else
+                     " Automatic updates are paused") + ": installing now does not end the pause."
         if not self.window_.ask("Install updates?", text, "Install Updates"):
             return
         self.window_.jobs.start(jobs.JobSpec(jobs.SYSOPS, ("apt-upgrade",), "Installing updates", self.info.key),
+                                self._job_done)
+
+    def pause(self) -> None:
+        day = self.pause_length.currentData()
+        shown = vm.pause_day(day)
+        if self.pause_state().paused or not shown:
+            return
+        if not self.window_.ask(f"Pause updates until {shown}?",
+                                "Until that day this device installs no updates by itself, security updates "
+                                "included. You can still check for updates and install them on this page, and "
+                                "resume at any time. Automatic updates resume by themselves on that day. You are "
+                                "asked for an administrator password.", "Pause Updates"):
+            return
+        self.window_.jobs.start(jobs.JobSpec(jobs.SYSOPS, ("update-pause", day), "Pausing updates", self.info.key),
+                                self._job_done)
+
+    def resume(self) -> None:
+        if not self.pause_state().paused:
+            return
+        if not self.window_.ask("Resume automatic updates?",
+                                "This device installs security updates by itself again, from its next daily run. "
+                                "You are asked for an administrator password.", "Resume Updates"):
+            return
+        self.window_.jobs.start(jobs.JobSpec(jobs.SYSOPS, ("update-resume",), "Resuming updates", self.info.key),
                                 self._job_done)
 
     def _job_done(self, outcome: jobs.Outcome) -> None:

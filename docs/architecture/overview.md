@@ -128,7 +128,7 @@ applications the image had.
 | Text Editor | `boswas-text-editor` | Plain text with tabs, encodings and line endings kept, find and replace, session restore, printing |
 | Calculator | `boswas-calculator` | Standard, scientific and programmer modes, date calculation, unit converters; exact arithmetic |
 | Photos | `boswas-photos` | Viewer, gallery, slideshow and an editor (crop, straighten, adjustments, pen) |
-| Document Viewer | `boswas-document-viewer` | PDF reader on Qt PDF: tabs, search, outline, text selection, printing |
+| Document Viewer | `boswas-document-viewer` | PDF reader on Qt PDF: tabs, search, outline, text selection, printing; highlights and notes, written into the file with pypdf as an incremental update (ADR-0103) |
 | Archive Manager | `boswas-archive-manager` | ZIP and TAR archives (7z and RAR with the `7zip` package): browse, extract safely, create, test |
 | Media Player | `boswas-media-player` | Music and video through Qt Multimedia: library from tags, queue, playlists, MPRIS |
 | Camera | `boswas-camera` | Photos and videos from a camera of the computer |

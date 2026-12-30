@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QBoxLayout, QCheckBox, QComboBox, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 
 import boswas_fluent as fluent
 
@@ -13,6 +13,8 @@ from .common import Context
 from .widgets import RingProgress, Ticker, scroll_page, until_next
 
 GOAL_CHOICES = (15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480)
+STACKED_RING = 260          # the height a ring is given at most while the cards lie under each other
+UNLIMITED = 16777215        # QWIDGETSIZE_MAX
 
 
 class FocusPage(QWidget):
@@ -21,7 +23,7 @@ class FocusPage(QWidget):
         self.context = context
         self._window = window
         content = QWidget()
-        columns = QHBoxLayout(content)
+        columns = self._columns = QBoxLayout(QBoxLayout.Direction.LeftToRight, content)
         columns.setContentsMargins(0, 0, 0, 0)
         columns.setSpacing(12)
 
@@ -41,7 +43,6 @@ class FocusPage(QWidget):
                                         minimum=model.FOCUS_MIN_TOTAL, maximum=model.FOCUS_MAX_TOTAL, step=5,
                                         suffix=" min")
         self.minutes.setAccessibleName("Session length in minutes")
-        self.minutes.setFixedWidth(160)
         self.plan_label = fluent.Label("", "body", setup, tone="secondary")
         self.skip = QCheckBox("Skip breaks", setup)
         self.skip.setChecked(context.settings.values.skip_breaks)
@@ -106,12 +107,45 @@ class FocusPage(QWidget):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(scroll_page(content))
+        self._area = scroll_page(content)
+        layout.addWidget(self._area)
         self.ticker = Ticker(self, self._tick)
         context.store.changed.connect(self.refresh)
         context.settings.changed.connect(self._plan_changed)
+        self.fluent_text_size_changed()
         self._plan_changed()
         self.refresh()
+
+    def fluent_text_size_changed(self) -> None:
+        """What the page takes from the text size: at first, and when it changes while the window is open."""
+        self.minutes.setFixedWidth(fluent.scaled(160))
+        for card in (self.session_card, self.progress_card):
+            card.layout().activate()  # the rows in it say what they need now (Qt asks them again only later)
+        self._arrange()               # the cards need another width: beside each other, or under
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._arrange()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._arrange()               # styled now: the cards know their smallest widths
+
+    def _arrange(self) -> None:
+        """The two cards beside each other, and under each other where the page is too narrow for both (a narrow
+        window, large text): neither is cut at the right. Room for the scroll bar is always kept, so that the
+        arrangement depends on the width alone."""
+        margins = self._area.widget().layout().contentsMargins()
+        room = (self._area.width() - margins.left() - margins.right()
+                - self._area.verticalScrollBar().sizeHint().width())
+        need = (self.session_card.minimumSizeHint().width() + self._columns.spacing()
+                + self.progress_card.minimumSizeHint().width())
+        stacked = need > room
+        if stacked == (self._columns.direction() == QBoxLayout.Direction.TopToBottom):
+            return
+        self._columns.setDirection(QBoxLayout.Direction.TopToBottom if stacked else QBoxLayout.Direction.LeftToRight)
+        for ring in (self.ring, self.day_ring):       # a card as wide as the page: its ring does not grow with it
+            ring.setMaximumHeight(STACKED_RING if stacked else UNLIMITED)
 
     def focus(self) -> dict:
         return self.context.store.doc["focus"]

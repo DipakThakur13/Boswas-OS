@@ -102,6 +102,7 @@ MAGNIFIER_STEPS = (25, 50, 100, 150, 200, 400)  # percent
 CONTRAST_THEMES = ("none", "lagoon", "dune", "dusk", "starlight")
 KEY_DELAY = (100, 5000)                         # slow and bounce keys, milliseconds; 0 means off
 TASKBAR_ALIGNMENTS = ("center", "left")
+TASKBAR_POSITIONS = ("bottom", "top")           # the edge of the screen the taskbar is at; the sides are not offered
 # Search beside Start (ADR-0077): a search box, a search button, or none.
 TASKBAR_SEARCH = ("box", "icon", "hidden")
 START_LAYOUTS = ("default", "more_pins", "more_recommendations")
@@ -432,7 +433,14 @@ SCHEMA: dict[str, dict[str, Key]] = {
         "show_weather": _boolean(True),
     },
     "shell": {"command": _program(("/usr/libexec/boswas/boswas-shell",), user=False)},
-    "input_method": {"command": _program((), user=False)},
+    # The input method (Bluetooth & devices > Keyboard > Input methods): whether it runs is the user's; which
+    # program reads what is typed is the administrator's (the shipped defaults name fcitx5).
+    "input_method": {
+        "enabled": _boolean(False),
+        "command": _program(("/usr/bin/fcitx5", "-r", "--disable",
+                             "clipboard,xcb,xim,fcitx4frontend,ibusfrontend,kimpanel,virtualkeyboard",
+                             "--verbose", "*=3"), user=False),
+    },
     # Switch user: what starts the sign-in screen for another person, the administrator's to set. Known here so that
     # a system file setting it is read; Settings never shows or writes it, and the compositor's built-in program
     # (boswas-sysops switch-user) is not repeated.
@@ -460,6 +468,9 @@ SCHEMA: dict[str, dict[str, Key]] = {
         "text_scale": _integer(100, *TEXT_SCALE, storage=_U32, what="text size"),
         "always_show_scrollbars": _boolean(False),
         "contrast_theme": _choice("none", CONTRAST_THEMES, "contrast theme", "none"),
+        # Accessibility > Keyboard > On-screen keyboard: the shell's keyboard at the bottom of the screen, from
+        # sign-in on; Super+Ctrl+O and the taskbar's keyboard button show and hide it for the session.
+        "on_screen_keyboard": _boolean(False),
     },
     # The screen reader (Accessibility > Narrator): starting at sign-in and Super+Ctrl+Enter are the user's;
     # which program watches the keyboard is the administrator's.
@@ -486,11 +497,17 @@ SCHEMA: dict[str, dict[str, Key]] = {
         "badges": _boolean(True),
         "widgets": _boolean(True),
         "search": _choice("box", TASKBAR_SEARCH, "search on the taskbar", "box"),
+        "position": _choice("bottom", TASKBAR_POSITIONS, "taskbar position", "bottom"),
+        # The button beside the notification area that shows and hides the on-screen keyboard.
+        "keyboard_button": _boolean(False),
     },
     "start": {
         "layout": _choice("default", START_LAYOUTS, "layout of Start", "default"),
         "recently_added": _boolean(True),
         "most_used": _boolean(True),
+        # The files opened last, from the list applications share (recently-used.xbel); off, the shell does not
+        # read it.
+        "recent_files": _boolean(True),
         "folders": _names(("settings", "files"), START_FOLDERS, "folders Start can show"),
     },
     "multitasking": {
@@ -541,8 +558,8 @@ OUTPUT_KEYS: dict[str, Key] = {
 }
 
 # The order tables and keys are written in.
-_TABLE_ORDER = ("keyboard", "pointer", "touchpad", "output", "outputs", "night_light", "power", "lock", "xwayland",
-                "graphics", "apps", "appearance", "accessibility", "screen_reader", "color_filter", "magnifier",
+_TABLE_ORDER = ("keyboard", "input_method", "pointer", "touchpad", "output", "outputs", "night_light", "power", "lock",
+                "xwayland", "graphics", "apps", "appearance", "accessibility", "screen_reader", "color_filter", "magnifier",
                 "taskbar", "start", "multitasking",
                 "desktop", "notifications", "clipboard", "shortcuts")
 # Which of the user's two files holds an [appearance] key (see the module text).

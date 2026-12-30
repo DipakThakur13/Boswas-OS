@@ -14,8 +14,15 @@ Category "Network & internet":
   Connection details  (page advanced-network) per interface: addresses,
                       gateways, DNS, MAC, link speed (ip -j, /etc/resolv.conf,
                       /sys/class/net), with Copy
-  Proxy               (page proxy) the proxy variables of this session,
-                      read-only
+  Proxy               (page proxy) the person's own proxy: off, manual (a
+                      proxy for HTTP and for HTTPS or the same, optionally
+                      SOCKS, the hosts reached directly) or an automatic
+                      configuration (PAC address); checked as it is typed,
+                      never with a user name or password; written to the
+                      person's environment file, the desktop's GSettings and
+                      the running session (proxyconfig.py). Below it: what
+                      follows the setting when, and the proxy variables the
+                      session started with, which may come from elsewhere
 VPN connections and the network adapters are in netadmin.py.
 Page "bluetooth":
   Bluetooth           the master switch, Add device (discovery), paired
@@ -38,9 +45,9 @@ import time
 import boswas_fluent as fluent
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QGridLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
-from ... import commands, netinfo
+from ... import commands, netinfo, proxyconfig, userfiles
 from ... import servicebridge as sb
 from ...errors import CommandUnavailable, user_message
 from .. import bridgeclient
@@ -665,40 +672,358 @@ class DetailsSection(Section):
             self.show_notice("Copied the connection details to the clipboard.", "success")
 
 
+PROXY_MODES = ((proxyconfig.OFF, "Off"), (proxyconfig.MANUAL, "Manual"),
+               (proxyconfig.AUTO, "Automatic configuration"))
+# What follows a proxy set here, and when. On this desktop only Firefox and Thunderbird read the desktop's proxy
+# settings while they run; every other program takes the proxy from its environment when it starts (proxyconfig).
+PROXY_FOLLOWS = (
+    ("At once", "Firefox and Thunderbird, set to “Use system proxy settings” as they come, also while they are "
+                "open; and what the desktop's own services start from now on."),
+    ("After you sign in again", "Every other program of yours: Chromium and web apps, programs in a terminal, most "
+                                "applications. They take the proxy from the session when they start, and the "
+                                "session takes it when you sign in. Programs that are open keep what they have. "
+                                "An automatic configuration reaches only Firefox, Thunderbird and Chromium; other "
+                                "programs then connect directly."),
+    ("Not from this page", "System services, the package manager and Boswas Update belong to the administrator. "
+                           "An administrator sets their proxy in a file of /etc/apt/apt.conf.d "
+                           "(Acquire::http::Proxy), and a proxy for every account in /etc/environment."),
+    ("Passwords", proxyconfig.CREDENTIALS),
+)
+PROXY_IN_EFFECT = {
+    "none": "No proxy: programs connect directly.",
+    "yours": "Your setting is in effect in this session.",
+    "pending": "Your setting is saved. Programs started from the desktop use it after you sign in again; this "
+               "session started with what is shown here.",
+    "elsewhere": "A proxy is set for this session, not by a setting of this page that is on: by your "
+                 "administrator (in /etc/environment, for example), or by a setting you turned off here since "
+                 "you signed in. This page shows it and does not change it; a proxy you save here takes its "
+                 "place for your account.",
+}
+PROXY_FOREIGN = ("The file {path} holds something Settings did not write. It is in effect as it is; saving here "
+                 "replaces it, and Off removes it.")
+
+
+class _Field(QLineEdit):
+    """A text box whose width, given for normal text, follows Accessibility > Text size (0: as wide as its
+    layout makes it), also when the text size changes while the window is open."""
+
+    def __init__(self, width: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._width = width
+        self.fluent_text_size_changed()
+
+    def fluent_text_size_changed(self) -> None:
+        if self._width:
+            self.setMinimumWidth(fluent.scaled(self._width // 2))
+            self.setMaximumWidth(fluent.scaled(self._width))
+
+
 class ProxySection(Section):
     page = "proxy"
     title = "Proxy"
     order = 10
-    keywords = ("proxy", "http_proxy", "https_proxy", "no_proxy")
+    keywords = ("proxy", "proxy server", "manual proxy", "http proxy", "https proxy", "socks", "pac",
+                "automatic proxy configuration", "proxy script", "no proxy", "bypass proxy", "http_proxy",
+                "https_proxy", "no_proxy")
 
-    def __init__(self, parent: QWidget | None = None, *, environ=None):
+    def __init__(self, parent: QWidget | None = None, *, environ=None, runner=None):
         super().__init__(parent)
         self.environ = context.environ() if environ is None else environ
+        self.runner = runner if runner is not None else context.runner()
+        self.saved = proxyconfig.Saved()
+        self.busy = False
+        self.mode = QComboBox(self)
+        for key, label in PROXY_MODES:
+            self.mode.addItem(label, key)
+        self.mode.setAccessibleName("Use a proxy")
+        self.master = self.add(fluent.SettingsCard("Use a proxy", "", fluent.icon("globe-symbolic"), self.mode, self))
+
+        self.form = self.add(fluent.Card(self, padding=16, spacing=8))
+        self.manual_box = QWidget(self.form)
+        manual = QVBoxLayout(self.manual_box)
+        manual.setContentsMargins(0, 0, 0, 0)
+        manual.setSpacing(8)
+        self.http_host, self.http_port = self._proxy_row(manual, "HTTP proxy", "proxy.example.org", "3128")
+        self.same = QCheckBox("Use the same proxy for HTTPS", self.manual_box)
+        self.same.setChecked(True)
+        manual.addWidget(self.same)
+        self.https_box = QWidget(self.manual_box)
+        https = QVBoxLayout(self.https_box)
+        https.setContentsMargins(0, 0, 0, 0)
+        https.setSpacing(8)
+        self.https_host, self.https_port = self._proxy_row(https, "HTTPS proxy", "proxy.example.org", "3128")
+        manual.addWidget(self.https_box)
+        self.socks_host, self.socks_port = self._proxy_row(manual, "SOCKS proxy (optional)", "socks.example.org",
+                                                           "1080")
+        manual.addWidget(fluent.Label("Version 5, for what does not go through the proxies above. Chromium "
+                                      "sends everything through a SOCKS proxy when one is set.", "caption",
+                                      self.manual_box, tone="secondary", wrap=True))
+        manual.addWidget(fluent.Label("Do not use the proxy for", "body", self.manual_box, wrap=True))
+        self.bypass = self._field("Do not use the proxy for", "localhost, 127.0.0.0/8, *.example.org")
+        manual.addWidget(self.bypass)
+        manual.addWidget(fluent.Label("Host names, domains (*.example.org), addresses and networks (10.0.0.0/8), "
+                                      "separated by commas. These are reached directly.", "caption",
+                                      self.manual_box, tone="secondary", wrap=True))
+        self.form.add(self.manual_box)
+
+        self.auto_box = QWidget(self.form)
+        auto = QVBoxLayout(self.auto_box)
+        auto.setContentsMargins(0, 0, 0, 0)
+        auto.setSpacing(8)
+        auto.addWidget(fluent.Label("Address of the configuration file", "body", self.auto_box, wrap=True))
+        self.pac = self._field("Address of the configuration file", "https://example.org/proxy.pac")
+        self.pac.setMaxLength(proxyconfig.MAX_URL)
+        auto.addWidget(self.pac)
+        auto.addWidget(fluent.Label("A proxy configuration file (PAC) from your network's administrator, "
+                                    "beginning with https:// or http://.", "caption", self.auto_box,
+                                    tone="secondary", wrap=True))
+        self.form.add(self.auto_box)
+
+        self.problem = fluent.Label("", "caption", self.form, tone="danger", wrap=True)
+        self.hint = fluent.Label("", "caption", self.form, tone="secondary", wrap=True)
+        self.form.add(self.problem)
+        self.form.add(self.hint)
+        self.save_button = fluent.Button("Save", self.form, accent=True)
+        self.save_button.clicked.connect(self.save)
+        self.discard_button = fluent.Button("Discard changes", self.form)
+        self.discard_button.clicked.connect(self.discard)
+        self.saving = Busy("Saving…", self.form)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        buttons.addWidget(self.save_button)
+        buttons.addWidget(self.discard_button)
+        buttons.addWidget(self.saving)
+        buttons.addStretch(1)
+        self.form.add_layout(buttons)
+
+        self.follows = self.add(fluent.SettingsExpander("What follows this setting, and when", "Firefox at once; "
+                                                        "other programs after you sign in again", None, None, self))
+        for title, text in PROXY_FOLLOWS:
+            self.follows.add_row(title, text)
         self.card = self.add(fluent.SettingsExpander("Proxy of this session", "", None, None, self))
-        self.card.add_row("Where this comes from", "The proxy is set by environment variables (http_proxy, "
-                          "https_proxy, no_proxy) when you sign in, for example by your administrator in "
-                          "/etc/environment. Control Center shows them and does not change them.")
         self.value_rows: list[fluent.SettingsCard] = []
 
+        self.mode.currentIndexChanged.connect(self._mode_chosen)
+        self.same.toggled.connect(self._edited)
+        for field in self.fields():
+            field.textChanged.connect(self._edited)
+
+    def _field(self, name: str, placeholder: str, width: int = 0) -> QLineEdit:
+        field = _Field(width, self.form)
+        field.setAccessibleName(name)
+        field.setPlaceholderText(placeholder)
+        field.setMaxLength(1024)
+        return field
+
+    def _proxy_row(self, layout: QVBoxLayout, name: str, host: str, port: str) -> tuple[QLineEdit, QLineEdit]:
+        """A label, and below it the address and the port of one proxy."""
+        layout.addWidget(fluent.Label(name, "body", self.form, wrap=True))
+        what = name.replace(" (optional)", "")
+        address = self._field(f"{what}: address", host, 360)
+        number = self._field(f"{what}: port", port, 88)
+        number.setMaxLength(5)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(address, 4)
+        row.addWidget(number, 1)
+        row.addStretch(1)
+        layout.addLayout(row)
+        return address, number
+
+    def fields(self) -> tuple[QLineEdit, ...]:
+        return (self.http_host, self.http_port, self.https_host, self.https_port, self.socks_host, self.socks_port,
+                self.bypass, self.pac)
+
+    # --- showing ---
     def activate(self) -> None:
         self.active = True
+        self.saved = self.read_saved()
+        self.show_setting(self.saved.proxy)
+        self.show_session()
+        self.show_notice(PROXY_FOREIGN.format(path=self.file_path()) if self.saved.foreign else "",
+                         "warning")
+
+    def read_saved(self) -> proxyconfig.Saved:
+        try:
+            return proxyconfig.read(userfiles.config_dir(self.environ))
+        except userfiles.UserFileError:
+            return proxyconfig.Saved()                 # no home folder: nothing is set, and saving will say why
+
+    def file_path(self) -> str:
+        try:
+            return proxyconfig.environment_path(userfiles.config_dir(self.environ))
+        except userfiles.UserFileError:
+            return "~/.config/" + proxyconfig.ENV_FILE
+
+    def show_setting(self, proxy: proxyconfig.Proxy) -> None:
+        """Put a setting into the form (the person's saved one, when the page opens or changes are discarded)."""
+        self.rendering = True
+        try:
+            self.mode.setCurrentIndex(max(0, self.mode.findData(proxy.mode)))
+            manual = proxy.mode == proxyconfig.MANUAL
+            same = proxy.same_for_https or not manual
+            self.http_host.setText(proxy.http_host)
+            self.http_port.setText(str(proxy.http_port) if proxy.http_port else "")
+            self.same.setChecked(same)
+            self.https_host.setText("" if same else proxy.https_host)
+            self.https_port.setText("" if same or not proxy.https_port else str(proxy.https_port))
+            self.socks_host.setText(proxy.socks_host)
+            self.socks_port.setText(str(proxy.socks_port) if proxy.socks_port else "")
+            self.bypass.setText(", ".join(proxy.bypass) if manual else "")
+            self.pac.setText(proxy.pac_url)
+        finally:
+            self.rendering = False
+        self._edited()
+
+    def show_session(self) -> None:
+        """The proxy variables this session started with, and how they relate to the person's setting."""
         settings = netinfo.proxy_settings(self.environ)
         for row in self.value_rows:
             row.hide()
         for index, (label, value) in enumerate(settings):
             if index >= len(self.value_rows):
-                self.value_rows.append(self.card.add_row("", "", ElidedLabel("", self, width=380)))
+                self.value_rows.append(self.card.add_row("", "", ElidedLabel("", self, width=380, grows=True)))
             row = self.value_rows[index]
             row.set_title(label)
             row.control().set_full_text(value)
             row.control().setAccessibleName(label)
             row.show()
-        self.card.header.set_description("No proxy is set: applications connect directly." if not settings else
-                                         "Applications started in this session use a proxy.")
+        state = proxyconfig.in_effect(self.saved, self.environ)
+        if state == "pending" and not settings:
+            text = ("Your setting is saved. Programs started from the desktop use it after you sign in again; this "
+                    "session started without a proxy.")
+        else:
+            text = PROXY_IN_EFFECT[state]
+        self.card.header.set_description(text)
         self.card.set_expanded(bool(settings), animate=False)
+        mode = self.saved.proxy.mode if not self.saved.foreign else proxyconfig.OFF
+        self.master.set_description({proxyconfig.OFF: "Off: this page sets no proxy",
+                                     proxyconfig.MANUAL: "On: a proxy you typed in",
+                                     proxyconfig.AUTO: "On: an automatic configuration"}[mode])
 
     def values(self) -> list[tuple[str, str]]:
         return [(row.title(), row.control().full_text()) for row in self.value_rows if not row.isHidden()]
+
+    # --- the form ---
+    def chosen_mode(self) -> str:
+        return self.mode.currentData() or proxyconfig.OFF
+
+    def candidate(self) -> proxyconfig.Proxy:
+        """The setting the form holds now, normalised (invalid parts are empty: see typed_problem())."""
+        mode = self.chosen_mode()
+        if mode == proxyconfig.MANUAL:
+            return proxyconfig.manual(self.http_host.text(), self.http_port.text(), same=self.same.isChecked(),
+                                      https_host=self.https_host.text(), https_port=self.https_port.text(),
+                                      socks_host=self.socks_host.text(), socks_port=self.socks_port.text(),
+                                      bypass=self.bypass.text())
+        if mode == proxyconfig.AUTO:
+            return proxyconfig.Proxy(proxyconfig.AUTO, pac_url=proxyconfig.normal_pac(self.pac.text()))
+        return proxyconfig.Proxy()
+
+    def typed_problem(self) -> str:
+        """What is wrong with something that was typed, in the order of the form ("" when nothing is)."""
+        mode = self.chosen_mode()
+        if mode == proxyconfig.AUTO:
+            return proxyconfig.pac_problem(self.pac.text())
+        if mode != proxyconfig.MANUAL:
+            return ""
+        rows = [("The HTTP proxy's address", self.http_host, self.http_port)]
+        if not self.same.isChecked():
+            rows.append(("The HTTPS proxy's address", self.https_host, self.https_port))
+        rows.append(("The SOCKS proxy's address", self.socks_host, self.socks_port))
+        for what, host, port in rows:
+            wrong = proxyconfig.host_problem(host.text(), what) or proxyconfig.port_problem(port.text())
+            if wrong:
+                return wrong
+        return proxyconfig.bypass_problem(self.bypass.text())
+
+    def changed(self) -> bool:
+        return self.saved.foreign or self.candidate() != self.saved.proxy
+
+    def _mode_chosen(self, *_args) -> None:
+        if self.rendering:
+            return
+        if self.chosen_mode() == proxyconfig.MANUAL and not any(field.text() for field in self.fields()[:7]):
+            # A new manual setting starts with the hosts that are never behind a proxy.
+            self.rendering = True
+            self.bypass.setText(", ".join(proxyconfig.DEFAULT_BYPASS))
+            self.rendering = False
+        self._edited()
+
+    def _edited(self, *_args) -> None:
+        if self.rendering:
+            return
+        mode = self.chosen_mode()
+        self.manual_box.setVisible(mode == proxyconfig.MANUAL)
+        self.https_box.setVisible(not self.same.isChecked())
+        self.auto_box.setVisible(mode == proxyconfig.AUTO)
+        wrong = self.typed_problem()
+        missing = "" if wrong else proxyconfig.problem(self.candidate())
+        self.problem.setText(wrong)
+        self.problem.setVisible(bool(wrong))
+        note = missing or (proxyconfig.pac_warning(self.pac.text()) if mode == proxyconfig.AUTO else "")
+        self.hint.setText(note)
+        self.hint.setVisible(bool(note))
+        changed = self.changed()
+        self.form.setVisible(mode != proxyconfig.OFF or changed)       # nothing to type and nothing to save: no card
+        self.save_button.setText("Turn Off" if mode == proxyconfig.OFF and self.saved.exists else "Save")
+        self.save_button.setEnabled(changed and not wrong and not missing and not self.busy)
+        self.discard_button.setEnabled(changed and not self.busy)
+        self.mode.setEnabled(not self.busy)
+        for box in (self.manual_box, self.auto_box):
+            box.setEnabled(not self.busy)
+
+    def discard(self) -> None:
+        self.clear_error()
+        self.show_setting(self.saved.proxy)
+
+    # --- writing ---
+    def save(self) -> None:
+        """Write the form's setting, after a question where it takes the place of a proxy from elsewhere."""
+        if self.busy or self.typed_problem():
+            return
+        proxy = self.candidate()
+        if proxyconfig.problem(proxy) or not self.changed():
+            return
+        previous = self.saved
+        elsewhere = proxyconfig.in_effect(previous, self.environ) == "elsewhere"
+        if proxy.mode != proxyconfig.OFF and elsewhere and not previous.exists and not fluent.ask(
+                self, "Use your own proxy instead?", "A proxy is already set for this session, probably by your "
+                "administrator for the whole device. Your setting takes its place for your account, from your "
+                "next sign-in on. Off on this page brings the device's own back.", "Use My Setting", "Cancel"):
+            return
+        self.busy = True
+        self.clear_error()
+        self.saving.set_busy(True)
+        self._edited()
+        environ, runner = self.environ, self.runner
+        fluent.run_in_thread(lambda: proxyconfig.apply(proxy, previous, environ, runner),
+                             lambda applied: self._saved(proxy, applied), self._save_failed)
+
+    def _saved(self, proxy: proxyconfig.Proxy, applied: proxyconfig.Applied) -> None:
+        self.busy = False
+        self.saving.set_busy(False)
+        self.saved = self.read_saved()
+        self.show_setting(self.saved.proxy)
+        self.show_session()
+        if proxy.mode == proxyconfig.OFF:
+            text = ("The proxy of this page is off. Firefox and Thunderbird follow now; other programs when they "
+                    "start after you sign in again. A proxy your administrator set for the device applies again "
+                    "from then on.")
+        else:
+            text = ("Saved. Firefox and Thunderbird use it now; other programs when they start after you sign in "
+                    "again.")
+        if applied.problems:
+            self.show_notice(" ".join((text.split(". ")[0] + ".", *applied.problems)), "warning")
+        else:
+            self.show_notice(text, "success")
+
+    def _save_failed(self, exc: Exception) -> None:
+        self.busy = False
+        self.saving.set_busy(False)
+        self._edited()
+        reason = str(exc) if isinstance(exc, (userfiles.UserFileError, ValueError)) else user_message(exc)
+        self.show_error(f"The proxy was not saved: {reason}")
 
 
 # --- Bluetooth -------------------------------------------------------------------------------------------------

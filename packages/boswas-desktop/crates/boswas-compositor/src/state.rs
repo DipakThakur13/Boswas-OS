@@ -106,7 +106,7 @@ pub enum Trust {
     /// The input method the administrator configured, started by the
     /// compositor: may use the input-method and virtual-keyboard protocols
     /// (it sees what is typed and types itself) and nothing else that is
-    /// privileged. It gets no trusted control connection.
+    /// privileged. It gets no control connection (inputmethod.rs).
     InputMethod,
     /// An ordinary application.
     Normal,
@@ -356,9 +356,12 @@ pub struct Boswas {
     pub failure: Option<Failure>,
     /// The compositor is ending; nothing is started any more.
     stopping: bool,
-    /// The input method's control connection (its liveness) and when it
-    /// was last started.
-    input_method: (Option<u64>, Vec<Instant>),
+    /// The input method's process, and which text fields it may know of
+    /// (inputmethod.rs).
+    pub input_method: crate::inputmethod::InputMethod,
+    /// The keys the shell's on-screen keyboard holds down, by its virtual
+    /// keyboard (XKB keycodes): released when that keyboard goes.
+    pub shell_keys: HashMap<smithay::reexports::wayland_server::backend::ObjectId, HashSet<u32>>,
     /// A three- or four-finger swipe on the touchpad the compositor is
     /// following: finger count and the distance so far.
     pub swipe: Option<(u32, Point<f64, Logical>)>,
@@ -582,7 +585,8 @@ impl Boswas {
             shell_end: None,
             failure: None,
             stopping: false,
-            input_method: (None, Vec::new()),
+            input_method: crate::inputmethod::InputMethod::default(),
+            shell_keys: HashMap::new(),
             swipe: None,
             touch_pointer: None,
             redraw: true,
@@ -663,13 +667,15 @@ impl Boswas {
             return Point::from((f64::from(rect.loc.x), f64::from(rect.loc.y + rect.size.h)));
         };
         let geo = self.space.output_geometry(&output).unwrap_or_default();
-        let usable = self.usable_area(&output);
-        // The taskbar is whatever the shell reserved at the bottom.
-        let reserved = (geo.loc.y + geo.size.h) - (usable.loc.y + usable.size.h);
-        Point::from((
-            f64::from(geo.loc.x) + f64::from(geo.size.w) / 2.0,
-            f64::from(geo.loc.y + geo.size.h) - f64::from(reserved) / 2.0,
-        ))
+        taskbar_point_in(geo, self.usable_area(&output), self.config.taskbar.position == "top")
+    }
+
+    /// The y from which the top edge of an output counts for a dragged
+    /// window: the top of what panels leave free. With a taskbar at the
+    /// top, its strip is the top edge: a window dropped on it would have
+    /// its title bar under the taskbar.
+    pub fn top_edge(&self, output: &Output) -> f64 {
+        f64::from(self.usable_area(output).loc.y)
     }
 
     /// Takes a picture of a window and lets it play an exit animation.
@@ -936,6 +942,45 @@ pub fn shell_malloc_tunables(trust: Trust, session: Option<&std::ffi::OsStr>) ->
     (trust == Trust::Shell && session.is_none()).then_some(SHELL_MALLOC_TUNABLES)
 }
 
+/// The middle of the taskbar on an output of geometry `output` whose
+/// panels leave `usable` free: the middle of what the shell reserved at
+/// the taskbar's edge (`top`: `[taskbar] position = "top"`). A taskbar
+/// that hides itself reserves nothing and is at the edge itself.
+pub fn taskbar_point_in(output: Rectangle<i32, Logical>, usable: Rectangle<i32, Logical>, top: bool) -> Point<f64, Logical> {
+    let x = f64::from(output.loc.x) + f64::from(output.size.w) / 2.0;
+    let y = if top {
+        let reserved = usable.loc.y - output.loc.y;
+        f64::from(output.loc.y) + f64::from(reserved.max(0)) / 2.0
+    } else {
+        let reserved = (output.loc.y + output.size.h) - (usable.loc.y + usable.size.h);
+        f64::from(output.loc.y + output.size.h) - f64::from(reserved.max(0)) / 2.0
+    };
+    Point::from((x, y))
+}
+
+#[cfg(test)]
+mod taskbar_tests {
+    use super::*;
+
+    #[test]
+    fn windows_minimize_to_the_taskbar_at_either_edge() {
+        let rect = |x, y, w, h| Rectangle::new(Point::from((x, y)), Size::from((w, h)));
+        // A second monitor to the right, 1920 by 1080, with a taskbar of 48.
+        let output = rect(1280, 0, 1920, 1080);
+        let at_bottom = taskbar_point_in(output, rect(1280, 0, 1920, 1032), false);
+        assert_eq!((at_bottom.x, at_bottom.y), (2240.0, 1056.0), "the middle of the strip at the bottom");
+        let at_top = taskbar_point_in(output, rect(1280, 48, 1920, 1032), true);
+        assert_eq!((at_top.x, at_top.y), (2240.0, 24.0), "the middle of the strip at the top");
+        // A taskbar that hides itself reserves nothing: the edge itself.
+        assert_eq!(taskbar_point_in(output, output, false).y, 1080.0);
+        assert_eq!(taskbar_point_in(output, output, true).y, 0.0);
+        // An output that is not at the origin.
+        let below = rect(0, 1080, 1280, 800);
+        assert_eq!(taskbar_point_in(below, rect(0, 1128, 1280, 752), true).y, 1104.0);
+        assert_eq!(taskbar_point_in(below, rect(0, 1080, 1280, 752), false).y, 1856.0);
+    }
+}
+
 #[cfg(test)]
 mod malloc_tests {
     use super::*;
@@ -953,7 +998,7 @@ impl Boswas {
     /// Points a program at this session's X server, or at none: a stale
     /// `DISPLAY` from the environment the session was started in must not
     /// reach applications.
-    fn x11_environment(&self, command: &mut std::process::Command) {
+    pub(crate) fn x11_environment(&self, command: &mut std::process::Command) {
         match self.x_display {
             Some(display) => command.env("DISPLAY", format!(":{display}")),
             None => command.env_remove("DISPLAY"),
@@ -1036,30 +1081,13 @@ impl Boswas {
         }
     }
 
-    /// Starts the configured input method, unless it has been restarting
-    /// in a loop.
-    pub fn start_input_method(&mut self) {
-        let command = self.config.input_method.command.clone();
-        if command.is_empty() {
-            return;
-        }
-        let now = Instant::now();
-        self.input_method.1.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
-        if self.input_method.1.len() >= 3 {
-            return;
-        }
-        self.input_method.1.push(now);
-        match self.spawn_with_trust(&command, Trust::InputMethod) {
-            Ok(connection) => {
-                self.input_method.0 = connection;
-                info!("started the input method: {}", command.join(" "));
-            }
-            Err(err) => warn!("could not start the input method: {err}"),
-        }
+    /// Whether the compositor is ending (nothing is started any more).
+    pub(crate) fn is_stopping(&self) -> bool {
+        self.stopping
     }
 
-    /// Collects exited children; restarts the shell and the input method
-    /// when they are gone.
+    /// Collects exited children; restarts the shell when it is gone, and
+    /// the input method as inputmethod.rs says.
     pub fn reap_children(&mut self) {
         let shell_pid = self.shell_pid;
         let mut shell_end = None;
@@ -1078,9 +1106,7 @@ impl Boswas {
             self.shell_end = shell_end;
         }
         self.supervise_shell();
-        if !self.config.input_method.command.is_empty() && !self.input_method.0.is_some_and(|id| self.ipc.is_open(id)) {
-            self.start_input_method();
-        }
+        self.supervise_input_method();
     }
 }
 
@@ -1132,14 +1158,17 @@ impl Boswas {
         if config.color_filter.enabled != self.config.color_filter.enabled {
             self.color_filter_on = config.color_filter.enabled;
         }
-        // The shell command and the trust policy are fixed for the session.
+        // The shell command and the trust policy are fixed for the session,
+        // and so is the input method's program; whether it runs is the
+        // person's switch, which Settings changes while the session runs.
         let shell = std::mem::take(&mut self.config.shell);
         let input_method = std::mem::take(&mut self.config.input_method);
         let policy = std::mem::take(&mut self.config.policy.privileged_protocols);
         self.config = config;
         self.config.shell = shell;
-        self.config.input_method = input_method;
+        self.config.input_method.command = input_method.command;
         self.config.policy.privileged_protocols = policy;
+        self.input_method_setting_changed(input_method.enabled);
         if sticky_off {
             self.release_sticky_keys();
         }

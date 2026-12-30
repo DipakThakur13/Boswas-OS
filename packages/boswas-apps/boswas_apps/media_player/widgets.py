@@ -547,6 +547,8 @@ class TrackTable(QTableView):
     play_requested = Signal(int)                    # row
     menu_requested = Signal(list, object)           # list[Song], global position
 
+    WIDTHS = {"Title": 0, "Artist": 180, "Album": 200, "Year": 64, "Genre": 120, "Length": 72, "#": 48}
+
     def __init__(self, parent: QWidget | None = None, columns: tuple[str, ...] = COLUMNS, *,
                  sortable: bool = True) -> None:
         super().__init__(parent)
@@ -567,13 +569,14 @@ class TrackTable(QTableView):
         header = self.horizontalHeader()
         header.setHighlightSections(False)
         header.setMinimumSectionSize(48)
-        widths = {"Title": 0, "Artist": 180, "Album": 200, "Year": 64, "Genre": 120, "Length": 72, "#": 48}
+        self._columns = columns
+        self._widths_for = fluent.theme().text_scale        # the text size the columns have their widths for
         for section, name in enumerate(columns):
             if name == "Title":
                 header.setSectionResizeMode(section, QHeaderView.ResizeMode.Stretch)
             else:
                 header.setSectionResizeMode(section, QHeaderView.ResizeMode.Interactive)
-                self.setColumnWidth(section, fluent.scaled(widths.get(name, 120)))   # wider with larger text
+                self.setColumnWidth(section, fluent.scaled(self.WIDTHS.get(name, 120)))   # wider with larger text
         if sortable:
             self.setSortingEnabled(True)
             self.sortByColumn(0, Qt.SortOrder.AscendingOrder)
@@ -585,6 +588,21 @@ class TrackTable(QTableView):
         corner = self.findChild(QAbstractButton, "", Qt.FindChildOption.FindDirectChildrenOnly)
         if corner is not None:
             corner.setAccessibleName("Select all songs")
+
+    def fluent_text_size_changed(self) -> None:
+        """The text size changed while the window is open: a column that has the width it started with takes
+        the one of the new size, as in a window opened now; one the person made wider or narrower keeps its
+        share of it."""
+        before, self._widths_for = self._widths_for, fluent.theme().text_scale
+        header = self.horizontalHeader()
+        for section, name in enumerate(self._columns):
+            if name == "Title":
+                continue                                    # the titles take what the others leave
+            design = self.WIDTHS.get(name, 120)
+            width, wanted = header.sectionSize(section), fluent.scaled(design)
+            if width != max(header.minimumSectionSize(), round(design * before / 100)):
+                wanted = round(width * self._widths_for / before)
+            self.setColumnWidth(section, wanted)
 
     def selected_songs(self) -> list[Song]:
         rows = sorted({index.row() for index in self.selectionModel().selectedRows()})
@@ -685,10 +703,16 @@ class TileDelegate(QStyledItemDelegate):
         super().__init__(view)
         self._view = view
 
+    @staticmethod
+    def _lines() -> tuple[int, int]:
+        """The heights of the two lines under the picture: 20 and 16 px, more at a larger text size."""
+        return fluent.grown(20), fluent.grown(16, "caption")
+
     def sizeHint(self, option, index: QModelIndex) -> QSize:
         tile = index.data(TILE_ROLE)
         width, height, _pw, _ph = _TILE[tile.kind if tile is not None else "album"]
-        return QSize(width, height)
+        title, subtitle = self._lines()
+        return QSize(width, height + title - 20 + subtitle - 16)       # the cell grows by what its lines grow
 
     def paint(self, painter: QPainter, option, index: QModelIndex) -> None:
         tile: Tile | None = index.data(TILE_ROLE)
@@ -716,10 +740,11 @@ class TileDelegate(QStyledItemDelegate):
         centre = tile.kind == "artist"
         flags = (Qt.AlignmentFlag.AlignHCenter if centre else Qt.AlignmentFlag.AlignLeft) | Qt.AlignmentFlag.AlignVCenter
         text_left, text_width = (rect.left() + 8, cell_w - 16) if centre else (left, width)
-        paint.elided(painter, QRectF(text_left, box.bottom() + 8, text_width, 20), tile.title, fluent.font("body"),
+        title, subtitle = self._lines()
+        paint.elided(painter, QRectF(text_left, box.bottom() + 8, text_width, title), tile.title, fluent.font("body"),
                      "text", flags)
         if tile.subtitle:
-            paint.elided(painter, QRectF(text_left, box.bottom() + 28, text_width, 16), tile.subtitle,
+            paint.elided(painter, QRectF(text_left, box.bottom() + 8 + title, text_width, subtitle), tile.subtitle,
                          fluent.font("caption"), "text-secondary", flags)
         painter.restore()
 
@@ -786,14 +811,20 @@ TRACK_ROLE = Qt.ItemDataRole.UserRole
 
 
 class _TrackDelegate(QStyledItemDelegate):
-    ROW = 48
+    ROW = 48                 # a title over a line of details, at the normal text size
 
     def __init__(self, view: "TrackList") -> None:
         super().__init__(view)
         self._view = view
 
+    @staticmethod
+    def _lines() -> tuple[int, int]:
+        """The heights of the two lines of a row: 18 px each, more at a larger text size."""
+        return fluent.grown(18), fluent.grown(18, "caption")
+
     def sizeHint(self, option, index: QModelIndex) -> QSize:
-        return QSize(option.rect.width(), self.ROW)
+        title, details = self._lines()
+        return QSize(option.rect.width(), self.ROW + title - 18 + details - 18)
 
     def paint(self, painter: QPainter, option, index: QModelIndex) -> None:
         track: Track | None = index.data(TRACK_ROLE)
@@ -817,13 +848,16 @@ class _TrackDelegate(QStyledItemDelegate):
             paint.elided(painter, lead, str(index.row() + 1), fluent.font("caption"), "text-muted",
                          Qt.AlignmentFlag.AlignCenter)
         duration = format_time(track.duration_ms) if track.duration_ms else ""
-        right = 72 if duration else 12
-        text = QRectF(rect.left() + 48, rect.top() + 6, rect.width() - 48 - right, 18)
+        length = fluent.scaled(60)                    # the room of "1:23:45"
+        right = length + 12 if duration else 12
+        title_line, details_line = self._lines()
+        text = QRectF(rect.left() + 48, rect.top() + 6, rect.width() - 48 - right, title_line)
         paint.elided(painter, text, track.display_title, fluent.font("body-strong" if current else "body"), colour)
         parts = [part for part in (track.subtitle, "" if track.is_remote else track.album) if part]
-        paint.elided(painter, text.translated(0, 20), " · ".join(parts), fluent.font("caption"), "text-secondary")
+        paint.elided(painter, QRectF(text.left(), text.bottom() + 2, text.width(), details_line), " · ".join(parts),
+                     fluent.font("caption"), "text-secondary")
         if duration:
-            paint.elided(painter, QRectF(rect.right() - 72, rect.top(), 60, rect.height()), duration,
+            paint.elided(painter, QRectF(rect.right() - length - 12, rect.top(), length, rect.height()), duration,
                          fluent.font("caption"), "text-secondary",
                          Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         painter.restore()

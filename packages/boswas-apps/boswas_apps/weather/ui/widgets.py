@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFontMetrics, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QScrollArea, QSizePolicy, QToolTip, QVBoxLayout,
                                QWidget)
@@ -255,11 +255,20 @@ class HourlyStrip(QWidget):
         self._twelve = False
         self._now_first = False
         self._cursor = 0
-        self.CELL = fluent.scaled(type(self).CELL)       # an hour's column holds "00:00" at any text size
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setAccessibleDescription("The next 24 hours. Use the Left and Right arrow keys to move between hours.")
+        self.fluent_text_size_changed()
+
+    def fluent_text_size_changed(self) -> None:
+        """The width of an hour and the height of the strip: at first, and when the text size changes while the
+        window is open (the hour the strip was scrolled to stays where it was)."""
+        area = _scroll_area_of(self)
+        first = area.horizontalScrollBar().value() / self.CELL if area is not None else 0.0
+        self.CELL = fluent.scaled(type(self).CELL)       # an hour's column holds "00:00" at any text size
         self._sync_size()
+        if first:                                        # once the scroll area knows the new width
+            QTimer.singleShot(0, self, lambda: area.horizontalScrollBar().setValue(round(first * self.CELL)))
 
     def set_hours(self, hours: list[model.Hour], unit: str, twelve_hour: bool, *, now_first: bool) -> None:
         self._hours = list(hours)

@@ -365,9 +365,11 @@ assert g["policy"]["privileged_protocols"] == "shell" and g["shell"]["command"][
 # (Settings' shortcut editor: "shortcuts" lists the combinations in use, which the files say anyway;
 # "capture-keys" records one combination, only for the program whose window has the keyboard and never
 # Super+L, Ctrl+Alt+Del or VT switching: keycapture.rs.)
-check "compositor: public control connections get version, lock, reload-config, the monitor list, the capture screen, the screen reader switch and the shortcut editor's two only" \
+# ("input-method" answers whether an input method can be turned on here, whether it is and whether it runs, for
+# Settings' section; it changes nothing: inputmethod.rs.)
+check "compositor: public control connections get version, lock, reload-config, the monitor list, the capture screen, the screen reader switch, the input method's state and the shortcut editor's two only" \
 	bash -c "ipc=packages/boswas-desktop/crates/boswas-compositor/src/ipc.rs
-		awk '/Available to every connection/,/if !trusted/' \$ipc | grep -oE '^            \"[a-z-]+\" =>' | tr -d ' \"=>' | sort | tr '\n' ' ' | grep -qx 'capture capture-keys lock outputs reload-config screen-reader shortcuts version '"
+		awk '/Available to every connection/,/if !trusted/' \$ipc | grep -oE '^            \"[a-z-]+\" =>' | tr -d ' \"=>' | sort | tr '\n' ' ' | grep -qx 'capture capture-keys input-method lock outputs reload-config screen-reader shortcuts version '"
 # unsafe is confined to the files that need it (a foreign library, a raw
 # descriptor, an EGL context, the copy into a client's shared memory);
 # everything else is safe Rust. This covers the
