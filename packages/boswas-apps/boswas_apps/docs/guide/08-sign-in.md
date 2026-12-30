@@ -3,7 +3,7 @@ title: Signing in, locking and power
 group: Get started
 icon: boswas-lock
 summary: The sign-in and lock screens, switching users, sleep, restart and shut down.
-keywords: login, password, lock screen, switch user, sign out, log out, sleep, suspend, hibernate, restart, reboot, shut down, power off, ctrl alt del
+keywords: login, password, lock screen, switch user, sign out, log out, sleep, suspend, hibernate, restart, reboot, shut down, power off, ctrl alt del, on-screen keyboard, touch keyboard, tablet, sign in without a keyboard
 ---
 ## Signing in
 
@@ -12,6 +12,27 @@ The sign-in screen first shows the clock. Press a key or click, choose your name
 offers sleep, restart and shut down.
 
 If your password has expired, the screen asks for a new one, typed twice, before it signs you in.
+
+## Without a keyboard
+
+The sign-in screen and the lock screen have the [on-screen keyboard](topic:accessibility#the-on-screen-keyboard)
+too, for a touch screen or a pointer.
+
+- **With a finger:** touch the clock, or the password box. The keyboard comes with it.
+- **With a pointer:** click to see the sign-in view, then the keyboard button at the lower right of it.
+- **If you use the on-screen keyboard** (it is turned on in
+  [Accessibility > Keyboard](settings:accessibility-keyboard), or its button is on your taskbar), it comes with
+  the lock screen's sign-in view by itself.
+
+Its `Enter` key signs in or unlocks, `Esc` empties the box and then goes back to the clock, and the key at
+its lower right takes the keyboard away again. The keys are those of your keyboard layout, and an accent that
+your layout types before its letter works the same way.
+
+While you type a password, the letter and digit keys do not light up as you touch them, so that nobody
+watching the screen can read the password from the keyboard. Only Backspace, Delete and the arrow keys repeat
+while they are held. With the eye button in the password box you can check what you typed.
+
+> Note: `Super+Ctrl+O` does not show the keyboard on these two screens; use its button.
 
 ## Locking
 

@@ -39,6 +39,8 @@ pub enum Glyph {
     Backspace,
     /// A keyboard with an arrow down: takes the on-screen keyboard away.
     KeyboardHide,
+    /// A keyboard: the button that shows the on-screen one.
+    Keyboard,
 }
 
 /// Draws `glyph` centred in `rect` (a square is expected).
@@ -105,6 +107,15 @@ pub fn draw(canvas: &mut Canvas, glyph: Glyph, rect: Rect, color: Rgba) {
                 canvas.fill_circle(cx, cy, 0.8 * s / 16.0, color);
             }
             line(canvas, &[(5.5, 12.0), (8.0, 14.5), (10.5, 12.0)]);
+        }
+        Glyph::Keyboard => {
+            let (x, y) = p(1.5, 3.5);
+            canvas.stroke_rounded_rect(x, y, 13.0 * s / 16.0, 9.0 * s / 16.0, 1.5 * s / 16.0, width, color);
+            line(canvas, &[(5.0, 10.0), (11.0, 10.0)]);
+            for dot in [4.5, 8.0, 11.5] {
+                let (cx, cy) = p(dot, 6.75);
+                canvas.fill_circle(cx, cy, 0.8 * s / 16.0, color);
+            }
         }
         Glyph::Check => line(canvas, &[(3.5, 8.5), (6.5, 11.5), (12.5, 4.5)]),
         Glyph::Dot => {

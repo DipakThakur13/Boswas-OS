@@ -102,7 +102,10 @@ test to match your machine.
   login screen, gets no key while the session is locked and is not turned on for a password field
   (`packages/boswas-desktop/crates/boswas-compositor/src/inputmethod.rs`). A key of the shell's on-screen keyboard
   takes the way of a real key. Keep all of this when you touch the key path; its tests are
-  `packages/boswas-desktop/crates/boswas-compositor/tests/input_method.rs`.
+  `packages/boswas-desktop/crates/boswas-compositor/tests/input_method.rs`. The lock screen and the login screen
+  draw their own on-screen keyboard and type inside their own process, never through a virtual keyboard: what one
+  sends while the session is locked stays dropped, and a key of a password does not show that it is down
+  (ADR-0104, `packages/boswas-desktop/crates/boswas-shell/tests/signin.rs`).
 - **What the person opened (ADR-0103).** An application adds a file it opened for the person to the shared list of
   recent files through `boswas_fluent.recent` on its worker, never by writing the list itself: the module keeps to
   the person's switch and leaves hidden and temporary files out.

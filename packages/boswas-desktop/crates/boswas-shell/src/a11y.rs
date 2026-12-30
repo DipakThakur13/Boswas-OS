@@ -1407,6 +1407,45 @@ mod tests {
     }
 
     #[test]
+    fn the_lock_screens_keyboard_cannot_be_pressed_by_a_program_and_tells_no_password() {
+        use crate::osk::{self, code, Act};
+        // The lock screen with a password typed, shown with the eye button,
+        // the on-screen keyboard under it and the letter h held down.
+        let mut st = crate::state::State::for_tests();
+        st.mode = crate::state::Mode::Lock;
+        st.auth.stage = crate::lock::Stage::SignIn;
+        st.auth.keyboard = true;
+        st.auth.display_name = "Asha Rao".into();
+        st.auth.password.insert("hunter2");
+        st.auth.reveal = true;
+        st.osk.keymap = osk::Keymap::from_names("us", "");
+        st.osk.press(osk::Source::Touch(1), Act::Key(code::A + 5));
+        let tree = drawn((1280.0, 800.0), crate::Role::Auth, &st, |f| crate::lock::draw(f, &st, true));
+        keeps(&tree, "hunter2");
+        // Every key has a name and offers nothing to press or to focus;
+        // a held key says nothing about itself.
+        let keys: Vec<Action> = osk::rows(false).into_iter().flatten().map(|key| Action::Osk(key.act)).collect();
+        let a11y = A11y { sender: None, windows: Vec::new(), trees: vec![(7, tree.clone())], announcement: None, keyboard: None, placed: None };
+        for key in &keys {
+            let id = tree.id_of(key).unwrap_or_else(|| panic!("{key:?} is not in the tree"));
+            let node = tree.node(id).unwrap();
+            assert!(!node.supports_action(AxAction::Click) && !node.supports_action(AxAction::Focus), "{key:?} can be pressed by a program");
+            for action in [AxAction::Click, AxAction::Focus] {
+                let request = ActionRequest { action, target_tree: TreeId::ROOT, target_node: id, data: None };
+                assert_eq!(super::act(&a11y, 7, &request), None, "{action:?} on {key:?}");
+            }
+            if matches!(key, Action::Osk(Act::Key(_))) {
+                assert_eq!(node.toggled(), None, "{key:?} tells whether it is down");
+            }
+        }
+        // The button that shows and hides the keyboard is an ordinary
+        // button: it types nothing.
+        let button = tree.id_of(&Action::Lock(crate::lock::Act::Keyboard)).expect("the keyboard's button");
+        assert_eq!(label(&tree, button), "On-screen keyboard");
+        assert_eq!(tree.node(button).unwrap().toggled(), Some(Toggled::True));
+    }
+
+    #[test]
     fn a_password_shown_on_screen_is_still_bullets_for_the_screen_reader() {
         // The lock screen, its password shown with the eye button.
         let mut st = crate::state::State::for_tests();

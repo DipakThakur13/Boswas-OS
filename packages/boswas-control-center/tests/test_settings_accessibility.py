@@ -150,7 +150,8 @@ if shared.HAVE_QT:
             self.assertGreaterEqual(self.compositor.reloads, 1, "the running desktop shows it at once")
             # What it is and where it is not, said on the page.
             words = " ".join(label.text() for label in section.findChildren(fluent.Label))
-            for said in ("Super+Ctrl+O", "keeps nothing you type", "not on the lock screen or the sign-in screen"):
+            for said in ("Super+Ctrl+O", "keeps nothing you type", "comes with the lock screen",
+                         "a touch or the keyboard button there shows it"):
                 self.assertIn(said, words)
             self.pictures(section, "on-screen-keyboard")
             testing.click(section.keyboard)

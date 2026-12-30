@@ -11506,3 +11506,176 @@ package. When a device with a touch screen is at hand: the keyboard on
 it, and the lock and login screens first. When a signed PDF from another
 program is at hand. And when the shell starts programs with a changed
 environment: the proxy "from now on".
+
+## ADR-0104 The on-screen keyboard on the lock screen and the login screen: drawn by them, typing inside them
+
+**Status:** accepted (round 10, after ADR-0103).
+
+**Problem.** ADR-0103 gave the desktop an on-screen keyboard and said in
+bold what it left: the lock and login screens had none, so a device
+without a keyboard could not sign in or unlock. The desktop's keyboard
+cannot simply be shown there. It is a layer surface of the session's
+shell, and while the session is locked the compositor draws lock surfaces
+only; it types through a virtual keyboard, and the compositor drops what
+any virtual keyboard sends while locked, on purpose (nothing types into
+the lock screen but the keyboard). And the lock screen and the login
+screen are other processes: the same program, started with `--lock` by
+the session's compositor and with `--greeter` by the login screen's.
+
+**Decision.**
+
+- **Each of the two draws the keyboard itself, inside its own surface**,
+  along the bottom of the sign-in view: the same board, the same rows,
+  the same labels from the session's keymap as the desktop's (`osk.rs`
+  draws a board into any strip of a surface now).
+- **It types inside the process.** A key becomes the key symbol and the
+  text that the keymap gives it in the layout in use, with Shift and
+  AltGr as they are held on the board (`Keymap::typed`), and goes to the
+  field through the function a key of the real keyboard goes through
+  (`auth_key`). No virtual keyboard is made in these modes. So:
+  - the compositor is not changed, and its rule stays whole: what a
+    virtual keyboard sends while the session is locked arrives nowhere;
+  - the keys of a password never leave the process that checks the
+    password with PAM (the lock screen) or hands it to greetd (the login
+    screen). No other program is asked to carry them.
+- **How it comes.**
+  - A finger: touching the clock opens the sign-in view with the
+    keyboard, and touching a field brings it. On a device without a
+    keyboard nothing else could.
+  - Its button, at the lower right of the sign-in view beside the status
+    icons (and the login screen's power button): always there, reached by
+    the pointer and by Tab.
+  - By itself with the lock screen's sign-in view, for someone who uses
+    the on-screen keyboard: it is turned on in Settings, or its button is
+    on their taskbar (the lock screen is sent the session's settings
+    already, for the weather card). The login screen reads the same two
+    keys from its own compositor file, where a device without a keyboard
+    can turn it on; nobody is signed in whose settings could say it.
+  - It goes with its own key, with the button, and with the view when
+    the screen returns to the clock.
+- **The view makes room.** The sign-in column (picture, name, fields,
+  message) is laid out in what is left above the board. Where that is too
+  little, on 1024 by 720 with text at 200 % and more, the account's
+  picture becomes smaller and then gives way; the fields never lie under
+  the keyboard. The bottom row and the level display stand on the board.
+  Of the login screen's list of people the rows that fit are shown, the
+  chosen person among them. Without the keyboard the view is where it
+  always was.
+- **A password's keys do not show that they are down.** While the field
+  holds a password that is not shown, the keys that type a character (the
+  letters, the digits, the space bar) are drawn as at rest when a finger
+  or the pointer is on them. Whoever watches the screen sees that a
+  password is typed, not which keys. Shift, Backspace, Enter and the
+  others show their state, and so do all keys for a user name or a
+  password the person chose to show.
+- **Only the keys that edit repeat** while they are held: Backspace,
+  Delete, the left and right arrows (after 400 ms, 30 a second: the
+  compositor's defaults). On the desktop the program that receives a key
+  repeats it; here the board would have to, and a letter held a moment
+  too long would be typed twice into a field that cannot be read.
+- **Dead keys compose**, with the compose table of the locale where
+  libxkbcommon finds one, as the client toolkit does for the real
+  keyboard: an accent, then its letter. Without a table a dead key types
+  nothing.
+- **Nothing a program sends makes it type**, as on the desktop: its keys
+  are named in the accessibility tree and offer neither a press nor the
+  focus, and say nothing about being down.
+
+**Alternatives.**
+
+- *Letting the session's shell keep its keyboard surface while locked,
+  and the compositor pass its virtual keyboard's keys to the lock
+  screen.* It would make an exception in the two rules that keep a locked
+  session closed (only lock surfaces are drawn; no virtual keyboard
+  types), and put the password's keys on the wire between three
+  processes. And the login screen has no session's shell.
+- *A virtual keyboard for the lock client itself* (the compositor starts
+  it, so it could be trusted with one). Still an exception in "nothing
+  types while locked", for keys that the same process would read back
+  from its own `wl_keyboard`.
+- *A separate keyboard program on the lock and login screens* (wvkbd,
+  squeekboard). It would need the lock protocol's privilege or the
+  virtual keyboard's, and its own look and layouts: ADR-0103's reasons,
+  on the one screen where they weigh most.
+- *Showing the pressed key, as the desktop's keyboard does.* A password
+  typed on a screen is read from the screen. Phones show the last
+  character for a moment instead; that is a choice for the field (the eye
+  button is there), not for the keys.
+- *Repeating every key.* See above. *Repeating none*: emptying a field
+  one tap at a time.
+- *Super+Ctrl+O on these screens.* Whoever can press it has a keyboard.
+  It would be the second shortcut that works on a locked screen, for the
+  one case that does not need it.
+- *A switch in Settings for the login screen.* It is a setting of the
+  device, written as root, for a screen that a finger or one click on the
+  button serves already. The file key is there for a device that is built
+  without a keyboard.
+
+**Tests.**
+
+- Unit tests of the shell (381 with these): a key's symbol and text from
+  the American, German and Indian keymaps, with Shift, AltGr and the
+  layout in use; an accent composed with its letter; what repeats; a
+  board drawn at an offset, and a held letter, a digit, the space bar and
+  the pointer over a letter leaving a secret's board as it is at rest,
+  while Shift, Backspace and Enter show; the sign-in view in five kinds
+  (the lock screen, a wrong password with Caps Lock, an expired password,
+  eight people, another user) at five screen sizes from 1024 by 720 to
+  3840 by 2160 and at 100, 150, 200 and 225 % text: every control above
+  the board, a field to type into, nothing on a field, the chosen person
+  in the list; the view unchanged without the keyboard; the hover's
+  partial redraw equal to a full one with the board shown; the
+  accessibility tree with a password typed and a key held.
+- End to end on the headless compositor (`tests/signin.rs`, three tests):
+  - The login screen as the compositor runs it, with a stand-in for
+    greetd. A finger wakes it and the keyboard is there; a password is
+    typed with fingers and the pointer (four letters by mistake and
+    Backspace held until they are gone, Shift for one key, a letter held
+    for more than a second, a digit, Shift and a digit, two fingers with
+    the second down before the first is up); Enter on the board signs in.
+    The stand-in is handed the listed person and exactly the password,
+    and the login screen and its compositor end. A screenshot taken
+    while a letter is held is the same as at rest in the board's rows.
+  - The lock screen as the compositor starts it. A click wakes it without
+    a keyboard; the button shows it; a wrong password typed with the
+    pointer leaves the session locked; the keyboard's own key takes it
+    away and leaves nothing. With the on-screen keyboard turned on in the
+    person's settings, it comes with the sign-in view.
+  - The login screen with `[accessibility] on_screen_keyboard` in its
+    file, and without: the keyboard from the start, or by its button.
+- The desktop workspace on the merged tree: 913 tests pass (15 ignored),
+  the shell 381 unit tests and 18 end to end; type-checked with Rust
+  1.85.1. The guide's suite (59) and the static checks (99).
+- A picture of the real lock screen with the keyboard on the headless
+  desktop (`tests/desktop/screens.py`, scene `lock-keyboard`), and
+  pictures of the five views at 1024 by 720 and 1440 by 900, at 100 and
+  200 % text, looked at.
+
+**Not tested, and what is still wrong.**
+
+- **No real password was checked through it.** The lock screen's check is
+  PAM's for the person's own account, which a test cannot answer; the
+  login screen's daemon was a stand-in. That a right password unlocks
+  when typed on the board follows from the code path being the real
+  keyboard's from `auth_key` on, and was not seen.
+- No finger has touched it: touch and pointer were injected on the
+  headless compositor. No device, no image, no package build.
+- **The boot screen's prompt for an encrypted disk's passphrase has no
+  on-screen keyboard.** A device without a keyboard needs a disk that its
+  TPM unlocks (ADR-0070), or a keyboard for that one prompt.
+- The keyboard is on the first monitor's lock surface, as the sign-in
+  view is.
+- With eight people listed and the keyboard shown on a small screen, not
+  every row of the list fits; the keyboard's own key shows them all.
+- An expired password's caption ("Your organisation's password rules
+  apply.") is cut at 200 % text on a narrow field, with or without the
+  keyboard; it was so before.
+- The compose table is the locale's; the login screen runs in the
+  system's locale, which may differ from what the person's session uses.
+- The screen reader was not run with it. What the tree offers is tested;
+  what Orca says while a pointer explores the keys is not.
+
+**Revisit when** a device with a touch screen is at hand: the size of the
+keys under a finger, a real unlock and a real sign-in, and whether the
+sign-in screen should show the keyboard from the start on a device that
+reports no keyboard at all. And when the boot screen can take a touch.

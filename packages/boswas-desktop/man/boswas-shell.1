@@ -234,7 +234,8 @@ the keyboard there, and Enter presses it only once the user moved there
 with Tab or the arrow keys.
 .TP
 .B \-\-lock
-The lock screen. It shows the clock and, after a key or a click, asks for
+The lock screen. It shows the clock and, after a key, a click or a touch,
+asks for
 the password of the user who owns the session, checked through PAM (service
 \fBboswas\-lock\fR). The session is unlocked only after PAM accepts the
 password. It shows no notifications and offers no way to restart or shut
@@ -350,9 +351,36 @@ size, and does not move, so there is nothing for reduced motion to stop.
 Every key is in the accessibility tree, named by what it types; the keys
 that hold say whether they are on. A key offers no press there: a screen
 reader reads the keyboard, and no program on the accessibility bus can
-make it type. It is not on the lock screen
-or the login screen: it is taken off the screen when the session is locked
-and is back after. It does not open by itself when a text field is touched.
+make it type. The desktop's keyboard is taken off the screen when the
+session is locked and is back after. It does not open by itself when a text
+field of a program is touched.
+.PP
+\fBOn the lock screen and the login screen\fR the same keyboard is drawn
+by the program that shows them (\fB\-\-lock\fR, \fB\-\-greeter\fR), inside
+its own surface, under the sign-in view, which moves up to stay above it
+(the account picture becomes smaller or gives way where a small screen with
+large text leaves no room; of a list of people that does not fit, the rows
+that fit are shown). It comes with the sign-in view when a finger woke the
+screen or touched a field; when the person uses the on-screen keyboard
+(\fB[accessibility] on_screen_keyboard\fR or \fB[taskbar]
+keyboard_button\fR; on the login screen these are read from the login
+screen's own compositor file, so a device without a keyboard can turn it on
+there); and by the keyboard button at the lower right of the sign-in view,
+which is always there. Super+Ctrl+O does not show it on these screens.
+.PP
+There it types without the compositor: a key becomes the key symbol and the
+text the session's keymap gives it in the layout in use, with Shift and
+AltGr as held on the keyboard, and goes to the field as a key of the real
+keyboard does. A dead key waits for its letter, by the compose table of the
+locale. No virtual keyboard is made, so a password's keys never leave the
+process that checks the password (or hands it to the login daemon), and the
+compositor goes on dropping what any virtual keyboard sends while the
+session is locked. While the field holds a password that is not shown, the
+keys that type a character do not show that they are down or under the
+pointer; Shift, Backspace and the other keys do. Only Backspace, Delete and
+the left and right arrows repeat while held (after 400 ms, 30 a second).
+Enter signs in or unlocks; Escape empties the field, then returns to the
+clock, which takes the keyboard away with it.
 .PP
 On a touch screen the first finger also works the rest of the shell as the
 pointer does: it presses where it goes down, drags, and clicks where it
@@ -570,7 +598,9 @@ the shell type (its keys offer no action on the accessibility bus), and no
 program can read what was typed on it from the shell, which keeps none of
 it. The virtual keyboard it types through is the compositor's, offered to
 the programs the compositor starts itself; what it sends while the session
-is locked is dropped.
+is locked is dropped. The keyboard of the lock screen and of the login
+screen uses no virtual keyboard: its keys stay inside the program that
+shows the screen (see ON\-SCREEN KEYBOARD).
 .SH SEE ALSO
 .BR boswas-compositor (1),
 .BR boswas-session (1),

@@ -497,7 +497,8 @@ class OnScreenKeyboardSection(ConfigSection):
             "bring it back", "input-keyboard-symbolic", "accessibility", "on_screen_keyboard")
         self.note = self.add(fluent.Label(
             "The keyboard types what your keyboard layout types and works with shortcuts. It shows no text and keeps "
-            "nothing you type. It is not on the lock screen or the sign-in screen: a keyboard is needed there.",
+            "nothing you type. With this on, it also comes with the lock screen when you unlock; on the lock screen "
+            "and the sign-in screen a touch or the keyboard button there shows it for anyone.",
             "caption", tone="secondary"))
         self.note.setWordWrap(True)
         self.note.setContentsMargins(4, 6, 4, 2)

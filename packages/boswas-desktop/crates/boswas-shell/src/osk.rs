@@ -36,8 +36,31 @@
 //! (a11y.rs), so no program on the accessibility bus presses one. It is taken off the
 //! screen when the session is locked, and the compositor drops what a
 //! virtual keyboard sends then.
+//!
+//! **On the lock screen and the sign-in screen** the same keyboard is
+//! drawn by the program that shows them (this one, started with `--lock`
+//! or `--greeter`), inside its own surface, under the sign-in view
+//! (lock.rs). There it types without the compositor: a key becomes the
+//! key symbol and the text the session's keymap gives it ([`Keymap::typed`])
+//! and goes to the field as a key of the real keyboard does
+//! ([`Shell::auth_typed`]). No virtual keyboard is made, so the rule that
+//! nothing types into a locked session through one stays whole, and a
+//! password's keys never leave the process that checks the password. What
+//! differs from the desktop's keyboard:
+//!
+//! * While the field holds a secret, a key that types a character does
+//!   not show that it is down: whoever looks at the screen sees which
+//!   field is being typed into, not which keys.
+//! * Only the keys that edit repeat while they are held (Backspace,
+//!   Delete, the arrows): a letter held a moment too long is not typed
+//!   twice into a password that cannot be read.
+//! * Dead keys compose as on the real keyboard (the accent, then the
+//!   letter), with the locale's table where libxkbcommon finds one.
 
-use std::io::Write;
+use std::{
+    io::Write,
+    time::{Duration, Instant},
+};
 
 use boswas_ui::{text::TextStyle, tokens::tokens, Scheme};
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
@@ -327,6 +350,18 @@ impl Keymap {
         written(self.state(group, shift, altgr).key_get_one_sym((code + 8).into()))
     }
 
+    /// What the key with the evdev code `code` is in the layout `group`
+    /// while Shift or AltGr are held: its key symbol, and the text it
+    /// types (empty for a key that types none, and for one whose text is
+    /// a control character: Enter, Tab, Escape, Backspace and Delete are
+    /// known by their symbols).
+    pub fn typed(&self, code: u32, group: u32, shift: bool, altgr: bool) -> (xkb::Keysym, String) {
+        let state = self.state(group, shift, altgr);
+        let key = (code + 8).into();
+        let text = state.key_get_utf8(key);
+        (state.key_get_one_sym(key), if text.chars().any(char::is_control) { String::new() } else { text })
+    }
+
     /// Whether the right Alt key chooses the third level in the layout
     /// (AltGr), as it does in most layouts but the American one.
     pub fn has_altgr(&self, group: u32) -> bool {
@@ -394,6 +429,79 @@ pub struct Osk {
     down: Vec<(Source, u32)>,
     /// The session's keymap, once the compositor has sent it.
     pub keymap: Option<Keymap>,
+    /// Lock and sign-in screens: the held key that is typed again while it
+    /// is held, and when next.
+    pub repeat: Option<Repeat>,
+    /// Lock and sign-in screens: a dead key waits for its letter.
+    compose: Option<Compose>,
+}
+
+/// A key of the lock screen's keyboard that repeats while it is held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Repeat {
+    pub source: Source,
+    pub code: u32,
+    pub held: Held,
+    pub due: Instant,
+}
+
+/// How long a key is held before it repeats, and how long between two
+/// repeats: the compositor's defaults for the session's keyboard (400 ms,
+/// 30 a second).
+pub const REPEAT_DELAY: Duration = Duration::from_millis(400);
+pub const REPEAT_EVERY: Duration = Duration::from_millis(33);
+
+/// Whether a key repeats on the lock screen's keyboard: the keys that edit
+/// and move, not the ones that type or answer.
+pub fn repeats(code: u32) -> bool {
+    matches!(code, code::BACKSPACE | code::DELETE | code::LEFT | code::RIGHT)
+}
+
+/// The modifiers that were held when a key went down.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Held {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub logo: bool,
+    pub altgr: bool,
+}
+
+/// Dead keys and the letters after them, by the locale's compose table.
+struct Compose(xkb::compose::State);
+
+impl Compose {
+    /// The table of the locale the program runs in; None where libxkbcommon
+    /// finds none (dead keys then type nothing, as without a table on the
+    /// real keyboard).
+    fn new() -> Option<Self> {
+        let locale = ["LC_ALL", "LC_CTYPE", "LANG"].iter().find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty())).unwrap_or_else(|| "C".into());
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let table = xkb::compose::Table::new_from_locale(&context, &locale, xkb::compose::COMPILE_NO_FLAGS).ok()?;
+        Some(Self(xkb::compose::State::new(&table, xkb::compose::STATE_NO_FLAGS)))
+    }
+
+    /// Takes a key: None while a sequence waits for more (and for one that
+    /// was not a sequence after all), else what is typed.
+    fn feed(&mut self, sym: xkb::Keysym, text: String) -> Option<(xkb::Keysym, String)> {
+        use xkb::compose::{FeedResult, Status};
+        if self.0.feed(sym) == FeedResult::Ignored {
+            return Some((sym, text));
+        }
+        match self.0.status() {
+            Status::Nothing => Some((sym, text)),
+            Status::Composing => None,
+            Status::Composed => {
+                let typed = (self.0.keysym().unwrap_or(sym), self.0.utf8().unwrap_or_default());
+                self.0.reset();
+                Some(typed)
+            }
+            Status::Cancelled => {
+                self.0.reset();
+                None
+            }
+        }
+    }
 }
 
 impl Osk {
@@ -404,6 +512,56 @@ impl Osk {
     /// Whether the key with the evdev code `code` is held down.
     pub fn held(&self, code: u32) -> bool {
         self.down.iter().any(|(_, held)| *held == code)
+    }
+
+    /// The key that the pointer's button or a finger holds down.
+    pub fn held_by(&self, source: Source) -> Option<u32> {
+        self.down.iter().find(|(by, _)| *by == source).map(|(_, code)| *code)
+    }
+
+    /// The modifiers that are held now, for the next key or kept.
+    pub fn held_mods(&self) -> Held {
+        let on = |m: Mod| self.hold(m) != Hold::Off;
+        Held { shift: on(Mod::Shift), ctrl: on(Mod::Ctrl), alt: on(Mod::Alt), logo: on(Mod::Super), altgr: on(Mod::AltGr) }
+    }
+
+    /// Lock and sign-in screens: what the key `code` types in the layout
+    /// `group` with `held`: its key symbol and its text. None while a dead
+    /// key waits for its letter. Without the session's keymap (the
+    /// compositor has not sent it yet) the American one stands in, as it
+    /// does for what is written on the keys.
+    pub fn typed(&mut self, code: u32, group: u32, held: Held) -> Option<(xkb::Keysym, String)> {
+        let fallback;
+        let keymap = match &self.keymap {
+            Some(keymap) => keymap,
+            None => {
+                fallback = Keymap::from_names("us", "")?;
+                &fallback
+            }
+        };
+        let (sym, text) = keymap.typed(code, group, held.shift, held.altgr);
+        // A modifier is no part of a sequence, and a key typed with Ctrl,
+        // Alt or Super is a command, not a letter.
+        if xkb::keysym_get_name(sym).contains("Shift") || held.ctrl || held.alt || held.logo {
+            return Some((sym, text));
+        }
+        if self.compose.is_none() {
+            self.compose = Compose::new();
+        }
+        match self.compose.as_mut() {
+            Some(compose) => compose.feed(sym, text),
+            None => Some((sym, text)),
+        }
+    }
+
+    /// Lock and sign-in screens: the keyboard leaves the screen, or the
+    /// field changes: nothing is held, nothing repeats, no accent waits.
+    pub fn forget(&mut self) {
+        self.release_all();
+        self.repeat = None;
+        if let Some(compose) = self.compose.as_mut() {
+            compose.0.reset();
+        }
     }
 
     /// The pointer's button or a finger went down on a key: what the
@@ -517,12 +675,21 @@ fn narrowed(f: &mut Frame, text: &str, style: TextStyle, room: f32) -> TextStyle
 /// Draws the keyboard: the board over the whole surface, the keys in its
 /// middle.
 pub fn draw(f: &mut Frame, st: &State) {
-    let theme = f.theme();
     let (w, h) = (f.canvas.width(), f.canvas.height());
+    draw_in(f, st, Rect::new(0.0, 0.0, w, h), false);
+}
+
+/// Draws the keyboard into `board`, a strip across a surface (the whole of
+/// the keyboard's own surface; the bottom of the lock screen's and the
+/// sign-in screen's). `secret`: what is typed is a secret, so a key that
+/// types a character does not show that it is down.
+pub fn draw_in(f: &mut Frame, st: &State, board: Rect, secret: bool) {
+    let theme = f.theme();
+    let (w, h) = (board.w, board.h);
     // The board is opaque: what is on a key has to be read over any window.
-    f.canvas.clear(theme.chrome);
-    f.canvas.fill_rect(0.0, 0.0, w, 1.0, theme.border);
-    f.area(Rect::new(0.0, 0.0, w, h), Action::None);
+    f.canvas.fill_rect(board.x, board.y, w, h, theme.chrome);
+    f.canvas.fill_rect(board.x, board.y, w, 1.0, theme.border);
+    f.area(board, Action::None);
     let osk = &st.osk;
     let (shift, altgr) = (osk.hold(Mod::Shift) != Hold::Off, osk.hold(Mod::AltGr) != Hold::Off);
     let group = st.layout as u32;
@@ -538,6 +705,7 @@ pub fn draw(f: &mut Frame, st: &State) {
     let label = |code: u32, shift: bool, altgr: bool| keymap.map(|keymap| keymap.label(code, group, shift, altgr)).unwrap_or_default();
     let radius = tokens().radius_control;
     for (rect, key) in place(w, h, osk.more != Hold::Off) {
+        let rect = Rect::new(rect.x + board.x, rect.y + board.y, rect.w, rect.h);
         // Not a stop for the Tab key: the keyboard never has the focus.
         let touch = f.area(rect, Action::Osk(key.act));
         let hold = match key.act {
@@ -545,8 +713,12 @@ pub fn draw(f: &mut Frame, st: &State) {
             Act::More => osk.more,
             _ => Hold::Off,
         };
-        let down = touch.pressed || matches!(key.act, Act::Key(code) if osk.held(code));
         let letter = matches!(key.face, Face::Symbol | Face::Space);
+        // A key of a secret is not seen going down (and not seen under the
+        // pointer: with a finger there is no pointer to see instead).
+        let quiet = secret && letter;
+        let touch = if quiet { crate::ui::Touch { hovered: false, pressed: false, ..touch } } else { touch };
+        let down = !quiet && (touch.pressed || matches!(key.act, Act::Key(code) if osk.held(code)));
         // A key that is down, or kept down, is the accent colour; one that
         // waits for the next key has the accent's outline.
         let (fill, ink) = if down || hold == Hold::Locked {
@@ -661,6 +833,9 @@ impl Shell {
         self.osk_keymap_text = text;
         self.osk_send_keymap();
         self.mark(Role::Keyboard);
+        // The lock screen and the sign-in screen draw the keyboard in
+        // their own surface.
+        self.mark(Role::Auth);
     }
 
     pub(crate) fn osk_send_keymap(&mut self) {
@@ -689,6 +864,9 @@ impl Shell {
 
     /// The pointer's button or a finger went down on a key.
     pub fn osk_down(&mut self, source: Source, act: Act) {
+        if self.st.mode != Mode::Desktop {
+            return self.auth_osk_down(source, act);
+        }
         if act == Act::Hide {
             return self.osk_set(false);
         }
@@ -699,6 +877,9 @@ impl Shell {
 
     /// The pointer's button or the finger went up, or left the keyboard.
     pub fn osk_up(&mut self, source: Source) {
+        if self.st.mode != Mode::Desktop {
+            return self.auth_osk_up(source);
+        }
         let wires = self.st.osk.release(source);
         if !wires.is_empty() {
             self.osk_send(wires);
@@ -708,6 +889,15 @@ impl Shell {
 
     /// The compositor took the fingers away.
     pub fn osk_fingers_gone(&mut self) {
+        if self.st.mode != Mode::Desktop {
+            if self.st.osk.repeat.is_some_and(|repeat| matches!(repeat.source, Source::Touch(_))) {
+                self.st.osk.repeat = None;
+            }
+            if !self.st.osk.release_touches().is_empty() {
+                self.mark(Role::Auth);
+            }
+            return;
+        }
         let wires = self.st.osk.release_touches();
         if !wires.is_empty() {
             self.osk_send(wires);
@@ -715,10 +905,11 @@ impl Shell {
         }
     }
 
-    /// Whether the on-screen keyboard can be on the screen now: on the
-    /// desktop, not on the lock screen and not on the login screen (they
-    /// are other programs, and the compositor lets no virtual keyboard
-    /// type while the session is locked), and only with a compositor that
+    /// Whether the desktop's on-screen keyboard can be on the screen now:
+    /// on the desktop and not while the session is locked (the lock screen
+    /// and the sign-in screen are other programs with a keyboard in their
+    /// own surface, below; the compositor lets no virtual keyboard type
+    /// while the session is locked), and only with a compositor that
     /// offers the shell a virtual keyboard to type through.
     fn osk_allowed(&self) -> bool {
         self.st.mode == Mode::Desktop && !self.st.locked && self.virtual_keyboards.is_some()
@@ -855,6 +1046,105 @@ impl Shell {
     pub fn osk_dialog_closed(&mut self) {
         if self.st.osk.for_dialog {
             self.osk_set(false);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// On the lock screen and the sign-in screen
+// ---------------------------------------------------------------------------
+
+impl Shell {
+    /// Whether the person uses the on-screen keyboard, by their settings
+    /// (it is turned on in Settings, or its button is on the taskbar): the
+    /// lock screen then shows it with the sign-in view. On the sign-in
+    /// screen these are the settings of the device (the login screen's
+    /// compositor file), since nobody is signed in.
+    pub fn auth_keyboard_wanted(&self) -> bool {
+        self.st.desktop_known && (self.st.desktop.on_screen_keyboard || self.st.desktop.taskbar.keyboard_button)
+    }
+
+    /// Shows the keyboard under the sign-in view, or takes it away. Either
+    /// way nothing stays held, nothing repeats and no accent waits.
+    pub fn auth_keyboard(&mut self, shown: bool) {
+        if self.st.mode == Mode::Desktop {
+            return;
+        }
+        self.st.osk.forget();
+        self.st.auth.keyboard = shown;
+        self.mark(Role::Auth);
+    }
+
+    /// The sign-in view opens: with the keyboard for someone who uses it,
+    /// and for a finger (there may be no keyboard to press a key on).
+    pub fn auth_wake(&mut self, by_touch: bool) {
+        self.st.auth.stage = crate::lock::Stage::SignIn;
+        self.auth_keyboard(by_touch || self.auth_keyboard_wanted());
+    }
+
+    fn auth_osk_down(&mut self, source: Source, act: Act) {
+        if act == Act::Hide {
+            return self.auth_keyboard(false);
+        }
+        // What is held now is what the key is typed with: a modifier held
+        // for one key is let go by the press itself.
+        let held = self.st.osk.held_mods();
+        let wires = self.st.osk.press(source, act);
+        self.st.osk.repeat = None;
+        if let Act::Key(code) = act {
+            // A key that another finger holds already is not typed again.
+            if wires.iter().any(|wire| wire.code == code && wire.pressed) {
+                self.auth_typed(code, held);
+                if repeats(code) {
+                    self.st.osk.repeat = Some(Repeat { source, code, held, due: Instant::now() + REPEAT_DELAY });
+                }
+            }
+        }
+        self.mark(Role::Auth);
+    }
+
+    fn auth_osk_up(&mut self, source: Source) {
+        if self.st.osk.held_by(source).is_none() {
+            return;
+        }
+        self.st.osk.release(source);
+        if self.st.osk.repeat.is_some_and(|repeat| repeat.source == source) {
+            self.st.osk.repeat = None;
+        }
+        self.mark(Role::Auth);
+    }
+
+    /// A key of the keyboard goes where a key of the real keyboard goes
+    /// (`auth_key`, input.rs): as its key symbol, and as its text unless
+    /// Ctrl, Alt or Super is held with it.
+    pub(crate) fn auth_typed(&mut self, code: u32, held: Held) {
+        let group = self.st.layout as u32;
+        let Some((sym, text)) = self.st.osk.typed(code, group, held) else {
+            return;
+        };
+        let typed = Some(text.as_str()).filter(|text| !text.is_empty() && !held.ctrl && !held.alt && !held.logo);
+        self.auth_key(smithay_client_toolkit::seat::keyboard::Keysym::new(sym.raw()), typed, held.ctrl, held.shift);
+    }
+
+    /// When the held key is typed again.
+    pub fn auth_repeat_due(&self) -> Option<Instant> {
+        self.st.osk.repeat.map(|repeat| repeat.due)
+    }
+
+    /// Types the held key again when its time has come. The key has to be
+    /// held still, on a keyboard that is still on the screen.
+    pub fn auth_repeat(&mut self, now: Instant) {
+        let Some(repeat) = self.st.osk.repeat.filter(|repeat| repeat.due <= now) else {
+            return;
+        };
+        let shown = self.st.mode != Mode::Desktop && self.st.auth.keyboard && self.st.auth.stage == crate::lock::Stage::SignIn;
+        if !shown || self.st.osk.held_by(repeat.source) != Some(repeat.code) {
+            self.st.osk.repeat = None;
+            return;
+        }
+        self.auth_typed(repeat.code, repeat.held);
+        if let Some(repeat) = self.st.osk.repeat.as_mut() {
+            repeat.due = now + REPEAT_EVERY;
         }
     }
 }
@@ -1242,6 +1532,135 @@ mod tests {
         assert!(locked.data() != more.data());
         assert!(hits.iter().any(|hit| hit.action == Action::Osk(Act::Key(code::F12))));
         assert!(!hits.iter().any(|hit| hit.action == Action::Osk(Act::Key(code::DIGIT_1))));
+    }
+
+    #[test]
+    fn a_key_of_the_lock_screens_keyboard_is_its_symbol_and_its_text() {
+        let Some(us) = keymap("us") else {
+            return;
+        };
+        let name = |(sym, text): (xkb::Keysym, String)| (xkb::keysym_get_name(sym), text);
+        assert_eq!(name(us.typed(code::Q, 0, false, false)), ("q".to_owned(), "q".to_owned()));
+        assert_eq!(name(us.typed(code::Q, 0, true, false)), ("Q".to_owned(), "Q".to_owned()));
+        assert_eq!(name(us.typed(code::DIGIT_1, 0, true, false)), ("exclam".to_owned(), "!".to_owned()));
+        assert_eq!(name(us.typed(code::SPACE, 0, false, false)), ("space".to_owned(), " ".to_owned()));
+        // The keys that answer and edit are known by their symbols; the
+        // control characters they stand for are never text for a field.
+        for (code, symbol) in [(code::ENTER, "Return"), (code::BACKSPACE, "BackSpace"), (code::TAB, "Tab"), (code::ESC, "Escape"), (code::DELETE, "Delete"), (code::LEFT, "Left"), (code::F1, "F1")] {
+            assert_eq!(name(us.typed(code, 0, false, false)), (symbol.to_owned(), String::new()), "key {code}");
+        }
+        // Shift+Tab is the key that goes back.
+        assert_eq!(name(us.typed(code::TAB, 0, true, false)).0, "ISO_Left_Tab");
+        // The layout in use, and its third level.
+        if let Some(de) = keymap("de") {
+            assert_eq!(name(de.typed(code::Q, 0, false, true)), ("at".to_owned(), "@".to_owned()));
+            assert_eq!(name(de.typed(code::Z, 0, true, false)).1, "Y");
+            assert_eq!(name(de.typed(code::A + 9, 0, false, false)).1, "ö");
+        }
+        if let Some(both) = Keymap::from_names("us,in", ",") {
+            assert_eq!(both.typed(code::A + 7, 0, false, false).1, "k");
+            assert_eq!(both.typed(code::A + 7, 1, false, false).1, "क");
+        }
+    }
+
+    #[test]
+    fn the_lock_screens_keyboard_types_with_what_is_held_and_composes_accents() {
+        let mut osk = Osk::default();
+        // Before the compositor sent the session's keymap: the American one.
+        assert_eq!(osk.typed(code::A, 0, Held::default()).map(|typed| typed.1), Some("a".to_owned()));
+        osk.keymap = keymap("de");
+        if osk.keymap.is_none() {
+            return;
+        }
+        // Shift held for one key: what is held is asked before the press,
+        // which lets go of it.
+        osk.press(Source::Touch(1), Act::Mod(Mod::Shift));
+        let held = osk.held_mods();
+        assert!(held.shift && !held.ctrl && !held.altgr);
+        osk.press(Source::Touch(1), Act::Key(code::A));
+        assert_eq!(osk.typed(code::A, 0, held).map(|typed| typed.1), Some("A".to_owned()));
+        assert_eq!(osk.held_mods(), Held::default());
+        assert_eq!(osk.held_by(Source::Touch(1)), Some(code::A));
+        assert_eq!(osk.held_by(Source::Pointer), None);
+        osk.release(Source::Touch(1));
+        assert_eq!(osk.held_by(Source::Touch(1)), None);
+        // A key typed with Ctrl is its symbol, for the field to act on.
+        let ctrl = Held { ctrl: true, ..Held::default() };
+        assert_eq!(osk.typed(code::A, 0, ctrl).map(|(sym, _)| xkb::keysym_get_name(sym)), Some("a".to_owned()));
+        // The accent, then the letter (where the system has a table of
+        // such sequences for the locale).
+        if Compose::new().is_some() {
+            assert_eq!(osk.typed(code::EQUAL, 0, Held::default()), None, "the accent waits for its letter");
+            assert_eq!(osk.typed(code::Q + 2, 0, Held::default()).map(|typed| typed.1), Some("é".to_owned()));
+            assert_eq!(osk.typed(code::Q + 2, 0, Held::default()).map(|typed| typed.1), Some("e".to_owned()), "the accent was for one letter");
+            // An accent that waited when the keyboard left is forgotten.
+            assert_eq!(osk.typed(code::EQUAL, 0, Held::default()), None);
+            osk.forget();
+            assert_eq!(osk.typed(code::Q + 2, 0, Held::default()).map(|typed| typed.1), Some("e".to_owned()));
+        } else {
+            eprintln!("skipped: no compose table for this locale");
+        }
+        // Forgetting lets go of everything.
+        osk.press(Source::Pointer, Act::Mod(Mod::Shift));
+        osk.press(Source::Touch(2), Act::Key(code::BACKSPACE));
+        osk.repeat = Some(Repeat { source: Source::Touch(2), code: code::BACKSPACE, held: Held::default(), due: Instant::now() });
+        osk.forget();
+        assert!(osk.repeat.is_none() && !osk.held(code::BACKSPACE) && osk.held_mods() == Held::default());
+    }
+
+    #[test]
+    fn only_the_keys_that_edit_repeat_on_the_lock_screen() {
+        for code in [code::BACKSPACE, code::DELETE, code::LEFT, code::RIGHT] {
+            assert!(repeats(code), "key {code}");
+        }
+        // A letter held too long is not typed twice into a password that
+        // cannot be read, and Enter does not answer twice.
+        for code in [code::A, code::Q, code::DIGIT_1, code::SPACE, code::ENTER, code::ESC, code::TAB, code::UP, code::F1] {
+            assert!(!repeats(code), "key {code}");
+        }
+        assert!(REPEAT_DELAY > REPEAT_EVERY);
+    }
+
+    #[test]
+    fn a_board_is_drawn_where_it_is_put_and_a_secrets_keys_do_not_show_that_they_are_down() {
+        let mut st = State::for_tests();
+        st.osk.keymap = Keymap::from_names("us", "");
+        let (w, h) = (1024.0, 720.0);
+        let board = Rect::new(0.0, h - height((w, h), 1.0), w, height((w, h), 1.0));
+        let render = |st: &State, secret: bool, pointer: Option<(f32, f32)>| testing::render(w, h, 1.0, Scheme::Dark, pointer, None, |f| draw_in(f, st, board, secret));
+        let (rest, hits) = render(&st, true, None);
+        // Every key lies in the board, and nothing is drawn above it.
+        let keys: Vec<&crate::ui::Hit> = hits.iter().filter(|hit| matches!(hit.action, Action::Osk(_))).collect();
+        assert_eq!(keys.len(), rows(false).iter().map(Vec::len).sum::<usize>());
+        assert!(keys.iter().all(|hit| hit.rect.y >= board.y && hit.rect.bottom() <= h && hit.rect.x >= 0.0 && hit.rect.right() <= w));
+        let above = (board.y as usize) * (w as usize) * 4;
+        assert!(rest.data()[..above].iter().all(|byte| *byte == 0), "the board drew above itself");
+        assert!(rest.data()[above..].chunks_exact(4).all(|p| p[3] == 255), "the board is opaque");
+        assert_eq!(render(&st, false, None).0.data(), rest.data(), "at rest a secret's board looks like any other");
+        // The letter a held down: seen on a board for plain text, not on
+        // one for a secret. The pointer over a letter: the same.
+        let a = keys.iter().find(|hit| hit.action == Action::Osk(Act::Key(code::A))).unwrap().rect.center();
+        st.osk.press(Source::Touch(1), Act::Key(code::A));
+        assert!(render(&st, false, None).0.data() != rest.data(), "a held key shows on a plain board");
+        assert_eq!(render(&st, true, None).0.data(), rest.data(), "a held letter shows on a secret's board");
+        assert_eq!(render(&st, true, Some(a)).0.data(), rest.data(), "the pointer over a letter shows on a secret's board");
+        st.osk.release(Source::Touch(1));
+        // The digits and the space bar are part of a secret too.
+        for code in [code::DIGIT_1, code::SPACE, code::SLASH] {
+            st.osk.press(Source::Touch(1), Act::Key(code));
+            assert_eq!(render(&st, true, None).0.data(), rest.data(), "key {code}");
+            st.osk.release(Source::Touch(1));
+        }
+        // What says nothing about the secret is shown: Shift waiting for
+        // the next key, Backspace held, the pointer over Enter.
+        st.osk.press(Source::Touch(1), Act::Key(code::BACKSPACE));
+        assert!(render(&st, true, None).0.data() != rest.data());
+        st.osk.release(Source::Touch(1));
+        st.osk.press(Source::Pointer, Act::Mod(Mod::Shift));
+        assert!(render(&st, true, None).0.data() != rest.data());
+        st.osk.release_all();
+        let enter = keys.iter().find(|hit| hit.action == Action::Osk(Act::Key(code::ENTER))).unwrap().rect.center();
+        assert!(render(&st, true, Some(enter)).0.data() != rest.data());
     }
 
     #[test]

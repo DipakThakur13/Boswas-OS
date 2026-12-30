@@ -73,9 +73,11 @@ The keyboard shows nothing of what you type and keeps none of it. With an
 [input method](topic:devices#typing-in-other-languages) turned on, what you type on it is turned into that
 language as it is from a real keyboard.
 
+The sign-in screen and the lock screen have the same keyboard, so a device without a keyboard can be signed in
+to and unlocked: see [Without a keyboard](topic:sign-in#without-a-keyboard).
+
 ## Not there yet
 
 Braille displays need the `brltty` package from the Boswas Store. Contrast themes do not yet reach programs
-that are not Boswas's own, such as Firefox. The on-screen keyboard is not on the lock screen or the sign-in
-screen, where a real keyboard is needed, and it does not open by itself when you touch a text field in a
-program.
+that are not Boswas's own, such as Firefox. The on-screen keyboard does not open by itself when you touch a
+text field in a program.

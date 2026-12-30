@@ -34,6 +34,8 @@ pub enum Act {
     Power,
     /// An expired password: put the caret in the new password (0) or its confirmation (1).
     FocusChange(usize),
+    /// Show the on-screen keyboard under the sign-in view, or take it away.
+    Keyboard,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -82,6 +84,8 @@ pub struct AuthView {
     pub domain: Option<String>,
     /// Greeter: the people who are signed in (switchuser.rs).
     pub signed_in: Vec<crate::switchuser::SignedIn>,
+    /// The on-screen keyboard is under the sign-in view (osk.rs).
+    pub keyboard: bool,
 }
 
 impl AuthView {
@@ -140,8 +144,19 @@ impl AuthView {
         }
     }
 
-    /// Back to the clock: what was typed is wiped.
+    /// Whether what is typed now is a secret: a password that is not
+    /// shown. The on-screen keyboard then does not show which key is down.
+    pub fn typing_secret(&self) -> bool {
+        if self.change.is_some() {
+            return true;
+        }
+        !(self.user_field.is_some() && self.editing_user) && !self.reveal
+    }
+
+    /// Back to the clock: what was typed is wiped, and the keyboard goes
+    /// with the view.
     pub fn sleep(&mut self) {
+        self.keyboard = false;
         self.stage = Stage::Clock;
         self.password.clear();
         self.change = None;
@@ -295,27 +310,34 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
     let radius = tokens().radius_pill;
     let centre = w / 2.0;
     let field_w = 320.0_f32.min(w - 48.0);
-    let mut y = (h * 0.24).max(24.0);
+    // The on-screen keyboard has the bottom of the surface; the view is
+    // laid out in what is left above it.
+    let board = keyboard_rect(view, w, h);
+    let floor = board.map_or(h, |board| board.y);
+    let name = ramp("title", Rgba::WHITE).weight(500);
+    let (mut y, avatar) = column_start(view, h, floor, name.line_height());
     // Avatar (the account picture, where there is one) and name.
     let login = if view.greeter { view.login_name() } else { st.user.clone() };
-    if !crate::accounts::draw(f, st.pictures.get(&login), centre, y + 60.0, 60.0) {
-        // The user tile: a disc of glass (in the scheme's card tint, so the
-        // figure on it takes the scheme's text colour).
-        let figure = match f.glass() {
-            Some(g) => {
-                glass::draw_surface(f.canvas, centre - 60.0, y, 120.0, 120.0, 60.0, &g, GlassKind::Card, g.card, None);
-                theme.text
-            }
-            None => {
-                f.canvas.fill_circle(centre, y + 60.0, 60.0, Rgba::WHITE.alpha(0.16));
-                f.canvas.stroke_circle(centre, y + 60.0, 59.5, 1.0, Rgba::WHITE.alpha(0.22));
-                Rgba::WHITE
-            }
-        };
-        f.icon_tinted("avatar-default-symbolic", centre - 28.0, y + 32.0, 56.0, figure);
+    if avatar > 0.0 {
+        if !crate::accounts::draw(f, st.pictures.get(&login), centre, y + avatar, avatar) {
+            // The user tile: a disc of glass (in the scheme's card tint, so the
+            // figure on it takes the scheme's text colour).
+            let figure = match f.glass() {
+                Some(g) => {
+                    glass::draw_surface(f.canvas, centre - avatar, y, 2.0 * avatar, 2.0 * avatar, avatar, &g, GlassKind::Card, g.card, None);
+                    theme.text
+                }
+                None => {
+                    f.canvas.fill_circle(centre, y + avatar, avatar, Rgba::WHITE.alpha(0.16));
+                    f.canvas.stroke_circle(centre, y + avatar, avatar - 0.5, 1.0, Rgba::WHITE.alpha(0.22));
+                    Rgba::WHITE
+                }
+            };
+            let figure_size = (avatar * 56.0 / 60.0).round();
+            f.icon_tinted("avatar-default-symbolic", centre - figure_size / 2.0, y + avatar - figure_size / 2.0, figure_size, figure);
+        }
+        y += 2.0 * avatar + 16.0;
     }
-    y += 136.0;
-    let name = ramp("title", Rgba::WHITE).weight(500);
     f.text_centered(&view.display_name, Rect::new(24.0, y, w - 48.0, name.line_height()), &name);
     y += name.line_height() + 20.0;
 
@@ -354,12 +376,17 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
         f.text("Caps Lock is on", centre - cw / 2.0, y, None, &caps);
     }
 
-    // Greeter: the people who can sign in, bottom left.
+    // Greeter: the people who can sign in, bottom left. Above the keyboard
+    // there may not be room for all of them: the rows that fit are shown,
+    // the chosen person among them (else the last ones, with "Other
+    // user"); the keyboard's own key takes it away and shows them all.
     if view.greeter && (view.users.len() > 1 || view.user_field.is_some() || view.users.is_empty()) {
         let rows = view.users.len() + 1;
-        let mut uy = h - 32.0 - rows as f32 * 48.0;
+        let room = (((floor - 40.0) / 48.0).floor().max(1.0) as usize).min(rows);
+        let first = view.selected.filter(|_| view.user_field.is_none()).map_or(rows - room, |chosen| chosen.min(rows - room));
+        let mut uy = floor - 32.0 - room as f32 * 48.0;
         let name_style = ramp("body", Rgba::WHITE);
-        for index in 0..rows {
+        for index in first..first + room {
             let row = Rect::new(24.0, uy, 240.0_f32.min(w * 0.4), 44.0);
             let (label, action, selected) = match view.users.get(index) {
                 Some((login, name)) => (if name.is_empty() { login.as_str() } else { name.as_str() }, Act::User(index), view.selected == Some(index)),
@@ -390,10 +417,11 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
         }
     }
 
-    // Bottom right: status, and the greeter's power button.
+    // Bottom right: status, the greeter's power button, and the button for
+    // the on-screen keyboard.
     let mut right = w - 28.0;
     if view.greeter {
-        let power = Rect::new(right - 36.0, h - 56.0, 36.0, 36.0);
+        let power = Rect::new(right - 36.0, floor - 56.0, 36.0, 36.0);
         let touch = f.hit(power, Action::Lock(Act::Power));
         f.tip("Power");
         if touch.hovered {
@@ -403,10 +431,78 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
             f.focus_ring(power, radius);
         }
         f.icon_tinted("system-shutdown-symbolic", power.x + 8.0, power.y + 8.0, 20.0, Rgba::WHITE);
-        right = power.x - 16.0;
+        right = power.x - 8.0;
     }
-    status_icons(f, st, right, h - 48.0);
+    // Always there: a device without a keyboard has no other way to it
+    // (a finger on a field brings it too, input.rs).
+    let keys = Rect::new(right - 36.0, floor - 56.0, 36.0, 36.0);
+    let touch = f.hit(keys, Action::Lock(Act::Keyboard));
+    f.tip(if view.keyboard { "Hide the on-screen keyboard" } else { "On-screen keyboard" });
+    f.name("On-screen keyboard");
+    f.kind(crate::a11y::Kind::Toggle);
+    f.checked(view.keyboard);
+    if touch.hovered || view.keyboard {
+        f.canvas.fill_rounded_rect(keys.x, keys.y, keys.w, keys.h, radius, Rgba::WHITE.alpha(if touch.pressed { 0.10 } else { 0.16 }));
+    }
+    if touch.focused {
+        f.focus_ring(keys, radius);
+    }
+    if !f.icon_tinted("input-keyboard-symbolic", keys.x + 8.0, keys.y + 8.0, 20.0, Rgba::WHITE) {
+        f.glyph(Glyph::Keyboard, Rect::new(keys.x + 8.0, keys.y + 8.0, 20.0, 20.0), Rgba::WHITE);
+    }
+    right = keys.x - 16.0;
+    status_icons(f, st, right, floor - 48.0);
     draw_osd(f, st, interactive);
+    if let Some(board) = board {
+        crate::osk::draw_in(f, st, board, view.typing_secret());
+    }
+}
+
+/// Where the on-screen keyboard is on a sign-in view `w` by `h`: along the
+/// bottom, as high as the desktop's on such a screen (osk.rs). None while
+/// it is not shown, and on the clock view.
+pub fn keyboard_rect(view: &AuthView, w: f32, h: f32) -> Option<Rect> {
+    (view.keyboard && view.stage == Stage::SignIn).then(|| {
+        let height = crate::osk::height((w, h), crate::ui::text_scale());
+        Rect::new(0.0, h - height, w, height)
+    })
+}
+
+/// How far down a surface `h` high the lock screen has room for what it
+/// shows: to the on-screen keyboard, or to the bottom.
+pub fn floor(view: &AuthView, w: f32, h: f32) -> f32 {
+    keyboard_rect(view, w, h).map_or(h, |board| board.y)
+}
+
+/// Where the sign-in view's column begins and how large the account's
+/// picture is (its radius; 0: none): a quarter down the screen with a
+/// picture of 120 pixels, as long as the column ends above `floor`. Over
+/// the on-screen keyboard of a small screen with large text it does not:
+/// the column is then in the middle of what is left, and the picture is
+/// smaller or gives way, so that the fields are never under the keyboard.
+fn column_start(view: &AuthView, h: f32, floor: f32, name_line: f32) -> (f32, f32) {
+    let usual = (h * 0.24).max(24.0);
+    let body = ramp("body", Rgba::WHITE).line_height();
+    let fields = if view.user_field.is_some() { 44.0 } else { 0.0 }
+        + if view.change.is_some() { 2.0 * 44.0 + ramp("caption", Rgba::WHITE).line_height() + 12.0 } else { 48.0 };
+    let below = name_line + 20.0 + fields + body + 8.0 + if view.caps_lock { body } else { 0.0 };
+    // The bottom row (status, power, keyboard button) keeps 64 pixels where
+    // the column would reach it.
+    for avatar in [60.0, 36.0, 0.0] {
+        let picture = if avatar > 0.0 { 2.0 * avatar + 16.0 } else { 0.0 };
+        let needed = picture + below;
+        if usual + needed <= floor - 64.0 {
+            return (usual, avatar);
+        }
+        if floor >= h {
+            // No keyboard: the view is as it always was.
+            return (usual, 60.0);
+        }
+        if needed + 12.0 <= floor - 64.0 || avatar == 0.0 {
+            return (((floor - 64.0 - needed) / 2.0).max(8.0).round(), avatar);
+        }
+    }
+    (usual, 60.0)
 }
 
 /// The password field: reveal and submit sit inside the box.
@@ -476,7 +572,7 @@ fn sign_in_dimming(extremes: &[Rgba]) -> f32 {
 fn draw_osd(f: &mut Frame, st: &State, interactive: bool) {
     if let (true, Some(osd)) = (interactive, st.osd.as_ref()) {
         let (w, h) = (f.canvas.width(), f.canvas.height());
-        crate::osd::paint(f, osd, crate::osd::auth_rect(w, h));
+        crate::osd::paint(f, osd, crate::osd::auth_rect(w, floor(&st.auth, w, h)));
     }
 }
 
@@ -496,6 +592,163 @@ mod tests {
         assert_eq!(sign_in_dimming(&[Rgba::rgb(20, 20, 30)]), 0.42, "a dark wallpaper keeps the usual dimming");
         let white = sign_in_dimming(&[Rgba::WHITE, Rgba::rgb(20, 20, 30)]);
         assert!(white > 0.42 && Rgba::WHITE.contrast(glass::blend(Rgba::WHITE, Rgba::BLACK, white)) >= TEXT_CONTRAST, "{white}");
+    }
+
+    /// A sign-in view of each kind, with the keyboard under it.
+    fn views() -> Vec<(&'static str, State)> {
+        let base = |greeter: bool| {
+            let mut st = State::for_tests();
+            st.mode = if greeter { crate::state::Mode::Greeter } else { crate::state::Mode::Lock };
+            st.auth.greeter = greeter;
+            st.auth.stage = Stage::SignIn;
+            st.auth.keyboard = true;
+            st.auth.display_name = "Asha Rao".into();
+            st.auth.hint = "Enter your password to unlock".into();
+            st.osk.keymap = crate::osk::Keymap::from_names("us", "");
+            st
+        };
+        let lock = base(false);
+        let mut failed = base(false);
+        failed.auth.state = AuthState::Failed("The password is incorrect. Try again.".into());
+        failed.auth.caps_lock = true;
+        let mut expired = base(false);
+        expired.auth.change = Some(crate::otheruser::ChangeView::new(zeroize::Zeroizing::new("old".to_owned())));
+        expired.auth.state = AuthState::Failed(crate::greetd::EXPIRED.into());
+        let mut many = base(true);
+        many.auth.users = (0..8).map(|i| (format!("user{i}"), format!("Person Number {i}"))).collect();
+        many.auth.select(0);
+        let mut other = base(true);
+        other.auth.users = vec![("asha".into(), "Asha Rao".into())];
+        other.auth.other_user();
+        other.auth.caps_lock = true;
+        vec![("the lock screen", lock), ("a wrong password with Caps Lock", failed), ("an expired password", expired), ("eight people", many), ("another user", other)]
+    }
+
+    #[test]
+    fn the_sign_in_view_ends_above_the_on_screen_keyboard() {
+        use crate::ui::testing;
+        for (width, height) in [(1024.0, 720.0), (1280.0, 800.0), (1366.0, 768.0), (1920.0, 1080.0), (3840.0, 2160.0)] {
+            for percent in [100, 150, 200, 225] {
+                crate::ui::set_text_scale(percent);
+                for (what, st) in views() {
+                    let at = format!("{what} at {width} by {height}, {percent} %");
+                    let board = keyboard_rect(&st.auth, width, height).expect("the keyboard is shown");
+                    assert_eq!(board.bottom(), height);
+                    assert_eq!(floor(&st.auth, width, height), board.y);
+                    let (canvas, hits) = testing::render(width, height, 1.0, boswas_ui::Scheme::Dark, None, None, |f| draw(f, &st, true));
+                    assert!(testing::hits_are_inside(&hits, width, height), "{at}");
+                    // The keys are the board's; everything else is above it.
+                    let keys = hits.iter().filter(|hit| matches!(hit.action, Action::Osk(_))).count();
+                    assert_eq!(keys, crate::osk::rows(false).iter().map(Vec::len).sum::<usize>(), "{at}");
+                    let mut fields = Vec::new();
+                    for hit in hits.iter().filter(|hit| matches!(hit.action, Action::Lock(_))) {
+                        assert!(hit.rect.bottom() <= board.y && hit.rect.y >= 0.0, "{at}: {:?} reaches from {} to {}, the keyboard begins at {}", hit.action, hit.rect.y, hit.rect.bottom(), board.y);
+                        if matches!(hit.action, Action::Lock(Act::FocusPassword | Act::FocusUser | Act::FocusChange(_))) {
+                            fields.push(hit.rect);
+                        }
+                    }
+                    // There is a field to type into, whole, and nothing of
+                    // the bottom row or the list of people lies on it.
+                    assert!(!fields.is_empty(), "{at}: no field");
+                    for hit in hits.iter().filter(|hit| matches!(hit.action, Action::Lock(Act::Keyboard | Act::Power | Act::User(_) | Act::OtherUser))) {
+                        assert!(fields.iter().all(|field| !crate::ui::overlap(field, &hit.rect)), "{at}: {:?} lies on a field", hit.action);
+                    }
+                    // The button that takes the keyboard away again.
+                    assert!(hits.iter().any(|hit| hit.action == Action::Lock(Act::Keyboard)), "{at}");
+                    // Of a list of people that does not fit, the chosen
+                    // person stays.
+                    if let (true, Some(chosen)) = (st.auth.users.len() > 1, st.auth.selected) {
+                        assert!(hits.iter().any(|hit| hit.action == Action::Lock(Act::User(chosen))), "{at}: the chosen person is not in the list");
+                    }
+                    // The board is opaque: nothing of the view shows through it.
+                    let row = (board.y as usize + 2) * (width as usize) * 4;
+                    assert!(canvas.data()[row..].chunks_exact(4).all(|p| p[3] == 255), "{at}");
+                }
+            }
+        }
+        crate::ui::set_text_scale(100);
+    }
+
+    /// Pictures of the sign-in view over the on-screen keyboard, to look at:
+    /// `BOSWAS_SHELL_PICTURES=DIR cargo test -p boswas-shell -- --ignored
+    /// sign_in_keyboard_pictures`.
+    #[test]
+    #[ignore = "writes pictures for people to look at"]
+    fn sign_in_keyboard_pictures() {
+        use crate::ui::testing;
+        let Some(out) = std::env::var_os("BOSWAS_SHELL_PICTURES").map(std::path::PathBuf::from) else {
+            return;
+        };
+        let mut background = crate::wallpaper::Background::default();
+        background.load_picture("");
+        for (width, height) in [(1024.0, 720.0), (1440.0, 900.0)] {
+            for percent in [100, 200] {
+                crate::ui::set_text_scale(percent);
+                for (index, (_, st)) in views().into_iter().enumerate() {
+                    let theme = boswas_ui::Theme::of(boswas_ui::Scheme::Dark);
+                    let mut res = crate::ui::Resources::new(theme);
+                    res.backdrop = background.reduced(theme, width, height).and_then(|reduced| boswas_ui::material::Backdrop::new(&reduced, width, height));
+                    let (canvas, _) = testing::render_with(res, width, height, 1.0, None, None, |f| {
+                        background.paint(f.canvas, theme);
+                        draw(f, &st, true);
+                    });
+                    let file = format!("sign-in-keyboard-{index}-{}x{}-{percent}.png", width as u32, height as u32);
+                    std::fs::write(out.join(file), boswas_ui::icons::encode_png(canvas.pixmap()).unwrap()).unwrap();
+                }
+            }
+        }
+        crate::ui::set_text_scale(100);
+    }
+
+    #[test]
+    fn without_the_keyboard_the_sign_in_view_is_where_it_was() {
+        use crate::ui::testing;
+        for (_, mut st) in views() {
+            st.auth.keyboard = false;
+            for (width, height) in [(1024.0, 720.0), (1920.0, 1080.0)] {
+                assert_eq!(keyboard_rect(&st.auth, width, height), None);
+                assert_eq!(floor(&st.auth, width, height), height);
+                let name = ramp("title", Rgba::WHITE).weight(500).line_height();
+                assert_eq!(column_start(&st.auth, height, height, name), ((height * 0.24_f32).max(24.0), 60.0));
+                let (_, hits) = testing::render(width, height, 1.0, boswas_ui::Scheme::Dark, None, None, |f| draw(f, &st, true));
+                // No key, and the button that brings the keyboard.
+                assert!(!hits.iter().any(|hit| matches!(hit.action, Action::Osk(_))));
+                let button = hits.iter().find(|hit| hit.action == Action::Lock(Act::Keyboard)).expect("the keyboard's button");
+                assert!(button.rect.bottom() <= height - 16.0 && button.rect.right() <= width - 16.0);
+                assert!(button.focusable, "it is reached with the Tab key too");
+            }
+        }
+        // On the clock view there is neither: any key or a touch wakes it.
+        let mut st = State::for_tests();
+        st.auth.keyboard = true;
+        assert_eq!(keyboard_rect(&st.auth, 1280.0, 800.0), None);
+        let (_, hits) = testing::render(1280.0, 800.0, 1.0, boswas_ui::Scheme::Dark, None, None, |f| draw(f, &st, true));
+        assert!(!hits.iter().any(|hit| matches!(hit.action, Action::Osk(_) | Action::Lock(Act::Keyboard))));
+        // Nor on a monitor that only shows the clock.
+        st.auth.stage = Stage::SignIn;
+        let (_, hits) = testing::render(1280.0, 800.0, 1.0, boswas_ui::Scheme::Dark, None, None, |f| draw(f, &st, false));
+        assert!(hits.is_empty());
+    }
+
+    #[test]
+    fn a_secret_is_what_is_typed_into_a_password_that_is_not_shown() {
+        let mut view = AuthView::default();
+        assert!(view.typing_secret(), "the lock screen's password");
+        view.reveal = true;
+        assert!(!view.typing_secret(), "the person chose to show it");
+        view.reveal = false;
+        view.other_user();
+        assert!(!view.typing_secret(), "a user name");
+        view.editing_user = false;
+        assert!(view.typing_secret());
+        view.reveal = true;
+        view.change = Some(crate::otheruser::ChangeView::new(zeroize::Zeroizing::new("old".to_owned())));
+        assert!(view.typing_secret(), "a new password is never shown");
+        // Back to the clock: the keyboard goes with the view.
+        view.keyboard = true;
+        view.stage = Stage::SignIn;
+        view.sleep();
+        assert!(!view.keyboard && view.stage == Stage::Clock);
     }
 
     #[test]

@@ -634,6 +634,13 @@ mod tests {
         }
         st.auth.stage = lock::Stage::SignIn;
         hover_matches_whole(&|f| lock::draw(f, &st, true), 1024.0, 768.0, 1.25, "the lock screen");
+        // With the on-screen keyboard under it, for a password (a letter
+        // under the pointer looks as at rest) and for a user name.
+        st.auth.keyboard = true;
+        hover_matches_whole(&|f| lock::draw(f, &st, true), 1024.0, 768.0, 1.0, "the lock screen with its keyboard");
+        st.auth.greeter = true;
+        st.auth.other_user();
+        hover_matches_whole(&|f| lock::draw(f, &st, true), 1024.0, 768.0, 1.0, "the sign-in screen with its keyboard");
     }
 
     /// The repository's icon theme, so that icons are really rasterised.

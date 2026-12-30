@@ -27,9 +27,11 @@ a wide range of real computers. Expect rough edges, and keep a backup of what ma
 - An input method does not reach Start's search box, the Run dialog, the name of a desktop icon, or programs
   made for X11 (Windows programs among them).
 - The key that switches to the input method is `Ctrl+Space` and cannot be changed in Settings.
-- The [on-screen keyboard](topic:accessibility#the-on-screen-keyboard) is not on the lock screen or the sign-in
-  screen: a real keyboard is needed to sign in and to unlock. It does not open by itself when a text field is
-  touched, and it does not move a window out from under it.
+- The [on-screen keyboard](topic:accessibility#the-on-screen-keyboard) does not open by itself when a text
+  field of a program is touched, and it does not move a window out from under it. On the lock screen and the
+  sign-in screen it is shown by its button or by a touch, not by `Super+Ctrl+O`, and the sign-in screen cannot
+  be set in Settings to show it from the start.
+- The passphrase of an encrypted disk, asked for while the device starts, still needs a real keyboard.
 - A touch screen works the taskbar, Start and the other parts of the desktop with one finger; there are no
   gestures with several fingers on them.
 - The desktop's own text is in English.

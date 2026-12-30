@@ -520,6 +520,30 @@ def scene_on_screen_keyboard_top(desk: Desk) -> None:
     desk.forget.append(Path(desk.env["HOME"]) / ".local/state/com.boswas.TextEditor/session.json")
 
 
+def lock_key(desk: Desk, row: int, units: float, width: float = 1.0) -> tuple[float, float]:
+    """The middle of a key of the lock screen's on-screen keyboard, which is along the bottom of the screen at
+    the height of crates/boswas-shell/src/osk.rs `height` (at the normal text size) and laid out as the
+    desktop's (``keyboard_key``)."""
+    row_height = min(max(desk.height * 0.065, 44), 56)
+    height = round(min(5 * row_height + 4 * 6 + 16, desk.height * 0.45))
+    board = min(desk.width, 1440)
+    unit = (board - 16 + 6) / 15.5
+    return ((desk.width - board) // 2 + 8 + (units + width / 2) * unit - 3,
+            desk.height - height + 8 + (row + 0.5) * (height - 16 + 6) / 5 - 3)
+
+
+def scene_lock_keyboard(desk: Desk) -> None:
+    """The lock screen with its on-screen keyboard (ADR-0104): the session is locked with the lock screen of
+    the tree, a click wakes it, the button at the lower right of the sign-in view shows the keyboard, and four
+    keys of a password are typed on it with the pointer. The keys do not show which ones."""
+    agentdesk.send(desk.state, {"cmd": "lock"})
+    time.sleep(2.5)
+    desk.click(desk.width / 2, desk.height / 3, wait=1.0)
+    desk.click(desk.width - 28 - 18, desk.height - 56 + 18, wait=1.0)
+    for units in (10.5, 1.75, 2.75, 2.75):               # p, a, s, s
+        desk.click(*lock_key(desk, 1 if units == 10.5 else 2, units), wait=0.3)
+
+
 def scene_taskbar_top(desk: Desk) -> None:
     """The desktop with the taskbar at the top edge: the icons begin under it."""
 
@@ -566,6 +590,7 @@ SCENES = {
     "taskbar-top-notifications": scene_taskbar_top_notifications, "taskbar-top-menu": scene_taskbar_top_menu,
     "input-method": scene_input_method, "input-method-candidates": scene_input_method_candidates,
     "on-screen-keyboard": scene_on_screen_keyboard, "on-screen-keyboard-top": scene_on_screen_keyboard_top,
+    "lock-keyboard": scene_lock_keyboard,
 }
 FAKE_SERVICES = ("quick-settings",)                 # scenes that only make sense with the simulated services
 # Scenes with settings of their own (TOML, tables the compositor's configuration gets): each kind of desktop is
@@ -583,6 +608,8 @@ SCENE_CONFIG.update({name: "[input_method]\ncommand = " + json.dumps(INPUT_METHO
 ON_SCREEN_KEYBOARD = "[accessibility]\non_screen_keyboard = true\n"
 SCENE_CONFIG["on-screen-keyboard"] = ON_SCREEN_KEYBOARD
 SCENE_CONFIG["on-screen-keyboard-top"] = ON_SCREEN_KEYBOARD + TASKBAR_TOP
+# A desktop of its own, with nothing more set: the scene leaves the session locked.
+SCENE_CONFIG["lock-keyboard"] = "# locked at the end\n"
 OWN_TABLES = ("policy", "lock", "shell", "xwayland", "keyboard", "appearance")     # what CONFIG sets itself
 
 

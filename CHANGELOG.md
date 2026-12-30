@@ -521,6 +521,20 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **The on-screen keyboard on the lock screen and the sign-in screen**
+  ([ADR-0104](docs/architecture/decisions.md#adr-0104-the-on-screen-keyboard-on-the-lock-screen-and-the-login-screen-drawn-by-them-typing-inside-them)):
+  a device without a keyboard can be signed in to and unlocked. Touch
+  the clock or the password box and the keyboard comes; with a pointer,
+  click the keyboard button at the lower right of the sign-in view; for
+  someone who uses the on-screen keyboard it comes with the lock screen's
+  sign-in view by itself. It is the desktop's keyboard, with the keys of
+  your layout, drawn by these two screens themselves: what is typed stays
+  inside the program that checks the password and never goes through the
+  compositor. While a password is typed, its keys do not light up; only
+  Backspace, Delete and the arrows repeat. Not on a device yet: a
+  stand-in for the login service was handed the password typed on it,
+  and no real sign-in or unlock was done with it. The boot screen's
+  prompt for a disk passphrase still needs a real keyboard.
 - **The open items of the maturity round**
   ([ADR-0103](docs/architecture/decisions.md#adr-0103-the-open-items-of-the-maturity-round-layouts-without-known-findings-text-size-that-reaches-open-windows-a-proxy-a-pause-for-updates-recent-files-a-taskbar-at-the-top-a-window-for-boswas-ai-notes-in-pdf-files-an-input-method-and-an-on-screen-keyboard);
   the report's "Still open" list:
@@ -537,8 +551,8 @@ Verification status of the native desktop
   - **An on-screen keyboard** drawn by the shell, for a pointer or a touch
     screen: Settings > Accessibility > Keyboard, Super+Ctrl+O, or a button
     on the taskbar. Its keys are those of the session's keyboard layout,
-    and they reach shortcuts and the input method like real keys. **Not
-    yet on the lock and login screens.**
+    and they reach shortcuts and the input method like real keys. (The
+    lock and sign-in screens got it in ADR-0104, above.)
   - **Recent files in Start**, under Recommended, from the list
     applications share; Files, Text Editor, Document Viewer, Photos, Media
     Player and Archive Manager add what is opened in them. One switch

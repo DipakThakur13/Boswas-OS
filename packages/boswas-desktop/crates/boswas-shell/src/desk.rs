@@ -686,6 +686,16 @@ impl Shell {
             self.res.backdrop = None;
             self.res.backdrop_generation += 1;
         }
+        if self.st.mode != Mode::Desktop {
+            // The lock screen and the sign-in screen: the on-screen keyboard
+            // comes with the sign-in view for someone who uses it (osk.rs).
+            // It is never taken away by a setting: a finger may have
+            // brought it before the settings came.
+            let uses = |d: &crate::settings::Desktop| d.on_screen_keyboard || d.taskbar.keyboard_button;
+            if uses(&new) && (first || !uses(&old)) && self.st.auth.stage == crate::lock::Stage::SignIn && !self.st.auth.keyboard {
+                self.auth_keyboard(true);
+            }
+        }
         if self.st.mode == Mode::Desktop {
             // Do not disturb follows the setting when it changes (and at
             // start); quick settings and the notification centre switch it
@@ -874,6 +884,8 @@ impl Shell {
         if self.st.preview.as_ref().and_then(|p| p.left_at).is_some_and(|at| at + PREVIEW_GRACE <= now) {
             self.close_preview();
         }
+        // The lock screen's on-screen keyboard: a held key that repeats.
+        self.auth_repeat(now);
         if self.st.osd.as_ref().is_some_and(|o| o.until <= now) {
             self.st.osd = None;
             self.remove(Role::Osd);
@@ -1775,8 +1787,11 @@ impl Shell {
     /// The level display of the lock screen and the login screen changed:
     /// only its place is drawn again.
     fn touch_auth_osd(&mut self) {
+        let auth = &self.st.auth;
         for surface in self.surfaces.iter_mut().filter(|s| s.role == Role::Auth) {
-            surface.touch_rect(osd::auth_damage(surface.width as f32, surface.height as f32));
+            // It stands above the on-screen keyboard where that is shown.
+            let (w, h) = (surface.width as f32, surface.height as f32);
+            surface.touch_rect(osd::auth_damage(w, crate::lock::floor(auth, w, h)));
         }
     }
 

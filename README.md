@@ -260,7 +260,8 @@ no key while the session is locked, and isn't turned on for a password field.
 
 **An on-screen keyboard** is part of the desktop, for a pointer or a touch screen: turn it on in
 Settings > Accessibility > Keyboard, or press Super+Ctrl+O. Its keys are those of your keyboard
-layout, and shortcuts work from it. It isn't on the lock and sign-in screens yet.
+layout, and shortcuts work from it. The lock and sign-in screens have it too: touch the screen, or
+click the keyboard button there. A password's keys don't light up as you type them.
 
 <table>
   <tr>
@@ -280,6 +281,11 @@ layout, and shortcuts work from it. It isn't on the lock and sign-in screens yet
     <td><sub><b>3.0~alpha1</b> · The choices for what was typed, under the text cursor</sub></td>
   </tr>
 </table>
+
+<p align="center">
+  <img src="docs/screenshots/3.0-alpha1/lock-screen-keyboard.png" alt="The lock screen with its on-screen keyboard, four characters of a password typed" width="100%">
+  <br><sub><b>3.0~alpha1</b> · The lock screen with its keyboard: the keys of a password don't show which ones were pressed</sub>
+</p>
 
 ## 🗂️ Recent files, the taskbar on top, a proxy, a pause for updates
 
@@ -309,7 +315,7 @@ Document Viewer writes highlights and notes into PDF files.
   </tr>
 </table>
 
-<sub>These eight pictures were taken the same way, on the headless back end. The input method in them
+<sub>These pictures were taken the same way, on the headless back end. The input method in them
 is fcitx5 5.1.7 of the development container, not Debian 13's. None of this has run on a device, in
 an image or through a package build yet
 (<a href="docs/reports/2026-12-29-gui-maturity.md">what was shown and what was not</a>).</sub>
@@ -419,14 +425,14 @@ sources for quick test builds that stay with you. Details:
 | Design | NEW ERA: the Boswas mark (gear, arc and prompt), boot black and terminal green, rounded glass, Inter and Orbitron, the Boswas Prism icons and cursors, all from one token file |
 
 Every decision, from the base to the last fix, is recorded in
-[docs/architecture/decisions.md](docs/architecture/decisions.md) (ADR-0001 to ADR-0103).
+[docs/architecture/decisions.md](docs/architecture/decisions.md) (ADR-0001 to ADR-0104).
 
 ## 🧭 Status
 
 **Works today:** the image builds from Debian 13's own mirrors. It has started in QEMU with
 Secure Boot and a TPM, and installed there encrypted. Its Live USB has run on a Dell G15 5520
 with Secure Boot on. The desktop, the apps and Settings pass thousands of automated tests: the
-compositor 273, the shell 388, the boot screen 202, Control Center 981, the Qt toolkit 319, the
+compositor 273, the shell 399, the boot screen 202, Control Center 981, the Qt toolkit 319, the
 apps 2,897 in 18 suites, and others. Since the GUI maturity review of 29 December 2026 the apps
 and Settings are also checked for layouts that hold on the smallest screen and at 200 % text, and
 for windows that follow a change of the text size while they are open
@@ -441,8 +447,9 @@ for windows that follow a change of the text size while they are open
 - **Since the last image:** the input method, the on-screen keyboard, recent files in Start, the
   taskbar at the top, the proxy, the pause for updates, Boswas AI's window and notes in PDF files
   have run in tests and on a headless desktop only; no package and no image has been built with
-  them. The on-screen keyboard isn't on the lock and sign-in screens, so a device without a
-  keyboard can't sign in with it yet.
+  them. The same goes for the on-screen keyboard of the lock and sign-in screens: a stand-in for
+  the login service received the password typed on it, but no real sign-in or unlock has been
+  done with it. The boot screen's prompt for a disk passphrase still needs a real keyboard.
 - **Releases:** the signing key ceremony and the update server are the owner's next steps.
 - **Reviews:** no external security review or penetration test yet (an internal one was
   done); no CIS certification.

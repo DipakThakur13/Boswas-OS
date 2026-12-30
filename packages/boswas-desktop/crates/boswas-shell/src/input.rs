@@ -68,6 +68,18 @@ impl Shell {
                         self.osk_up(crate::osk::Source::Pointer);
                     }
                 }
+                // On the lock screen the keyboard is a part of a surface
+                // that covers the screen: the key is let go where the
+                // pointer leaves the key.
+                if role == Role::Auth {
+                    if let Some(held) = self.st.osk.held_by(crate::osk::Source::Pointer) {
+                        let surface = &self.surfaces[index];
+                        let under = after.map(|hit| surface.hits[hit].action.clone());
+                        if under != Some(Action::Osk(crate::osk::Act::Key(held))) {
+                            self.osk_up(crate::osk::Source::Pointer);
+                        }
+                    }
+                }
                 if self.surfaces[index].pressed {
                     self.drag(index, position);
                 }
@@ -81,7 +93,7 @@ impl Shell {
                 self.hide_tooltip();
                 match role {
                     // The key the pointer held is let go.
-                    Role::Keyboard => self.osk_up(crate::osk::Source::Pointer),
+                    Role::Keyboard | Role::Auth => self.osk_up(crate::osk::Source::Pointer),
                     Role::Toasts => self.st.notes.hover(false, Instant::now()),
                     Role::Taskbar | Role::Preview => {
                         if let Some(preview) = self.st.preview.as_mut() {
@@ -128,6 +140,13 @@ impl Shell {
                     return;
                 };
                 match button {
+                    // A key of the lock screen's on-screen keyboard is typed
+                    // where the button goes down, as on the desktop's.
+                    BTN_LEFT if role == Role::Auth && matches!(hit.action, Action::Osk(_)) => {
+                        if let Action::Osk(act) = hit.action {
+                            self.osk_down(crate::osk::Source::Pointer, act);
+                        }
+                    }
                     BTN_LEFT => {
                         if role == Role::Dismiss {
                             return self.activate(Action::Dismiss, index);
@@ -153,6 +172,9 @@ impl Shell {
                 self.serial = serial;
                 if button != BTN_LEFT {
                     return;
+                }
+                if role == Role::Auth {
+                    self.osk_up(crate::osk::Source::Pointer);
                 }
                 let surface = &mut self.surfaces[index];
                 surface.pressed = false;
@@ -859,14 +881,24 @@ impl Shell {
 
     fn lock_action(&mut self, act: lock::Act, index: usize) {
         use lock::Act;
+        // A finger on the clock or on a field brings the on-screen keyboard:
+        // on a device without a keyboard there is nothing else to type with.
+        let by_touch = self.touching;
+        if by_touch && matches!(act, Act::FocusUser | Act::FocusPassword | Act::FocusChange(_) | Act::OtherUser) && !self.st.auth.keyboard {
+            self.auth_keyboard(true);
+        }
         match act {
-            Act::Wake => self.st.auth.stage = Stage::SignIn,
+            Act::Wake => self.auth_wake(by_touch),
             Act::Submit => return self.submit(),
             Act::FocusUser => self.st.auth.editing_user = self.st.auth.user_field.is_some(),
             Act::FocusPassword => self.st.auth.editing_user = false,
             Act::Reveal => self.st.auth.reveal = !self.st.auth.reveal,
             Act::User(user) => self.st.auth.select(user),
             Act::OtherUser => self.st.auth.other_user(),
+            Act::Keyboard => {
+                let shown = !self.st.auth.keyboard;
+                self.auth_keyboard(shown);
+            }
             Act::FocusChange(field) => {
                 if let Some(change) = self.st.auth.change.as_mut() {
                     change.focus = field.min(1);
@@ -942,7 +974,7 @@ impl Shell {
         let shift = self.modifiers.shift;
         let typed = event.utf8.as_deref().filter(|_| !ctrl && !self.modifiers.alt && !self.modifiers.logo);
         if self.st.mode != Mode::Desktop {
-            return self.auth_key(&event, typed);
+            return self.auth_key(event.keysym, typed, ctrl, shift);
         }
         if self.st.capture.is_some() {
             match event.keysym {
@@ -1259,20 +1291,22 @@ impl Shell {
         }
     }
 
-    /// Keys on the lock screen and the greeter.
-    fn auth_key(&mut self, event: &KeyEvent, typed: Option<&str>) {
+    /// Keys on the lock screen and the greeter: of the keyboard, and of
+    /// the on-screen keyboard under the sign-in view (osk.rs), which says
+    /// itself whether its Ctrl and Shift are held.
+    pub(crate) fn auth_key(&mut self, keysym: Keysym, typed: Option<&str>, ctrl: bool, shift: bool) {
         if !self.st.menus.is_empty() {
-            return self.menu_key(event.keysym);
+            return self.menu_key(keysym);
         }
         if self.st.auth.state == AuthState::Checking {
             return;
         }
         if self.st.auth.stage == Stage::Clock {
             // Any key shows the sign-in view; the key itself is not typed.
-            self.st.auth.stage = Stage::SignIn;
+            self.auth_wake(false);
             return self.mark(Role::Auth);
         }
-        match event.keysym {
+        match keysym {
             Keysym::Return | Keysym::KP_Enter => {
                 if !self.activate_focus(Role::Auth) {
                     self.submit();
@@ -1293,13 +1327,12 @@ impl Shell {
                 } else if self.st.auth.user_field.is_some() && self.st.focus.is_none() {
                     self.st.auth.editing_user = !self.st.auth.editing_user;
                 } else {
-                    let nav = if self.modifiers.shift || event.keysym == Keysym::ISO_Left_Tab { Nav::Previous } else { Nav::Next };
+                    let nav = if shift || keysym == Keysym::ISO_Left_Tab { Nav::Previous } else { Nav::Next };
                     self.navigate(Role::Auth, nav);
                     return;
                 }
             }
             keysym => {
-                let ctrl = self.modifiers.ctrl;
                 if !self.st.auth.field().key(keysym, ctrl) {
                     match typed {
                         Some(text) => {

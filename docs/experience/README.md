@@ -838,16 +838,22 @@ The native desktop does not have, or has not shown yet:
   5.1.7 and Qt 6.8.3 text fields only; GTK programs, Firefox,
   Thunderbird, LibreOffice and Chromium reach it by their sources, which
   nobody has tried, and nothing of it has run from an image.
-- **The on-screen keyboard beyond the session.** The shell's on-screen
-  keyboard (ADR-0103) is not on the lock screen or the login screen: a
-  real keyboard is needed to sign in and to unlock. It does not open by
-  itself when a text field is touched (only programs that speak
-  text-input would be seen, and not the shell's own fields), it does not
-  move a floating window out from under it, and it is on the primary
-  monitor only. On a touch screen one finger works the shell as the
-  pointer does; there are no gestures of several fingers on it. Tested
-  on the headless compositor with injected pointer and touch events; no
-  finger has touched it on a real touch screen.
+- **The on-screen keyboard's limits.** The shell's on-screen keyboard
+  (ADR-0103) does not open by itself when a text field of a program is
+  touched (only programs that speak text-input would be seen), it does
+  not move a floating window out from under it, and it is on the primary
+  monitor only. On the lock screen and the login screen (ADR-0104) it is
+  shown by a touch or by its button, not by Super+Ctrl+O, and Settings
+  has no switch for the login screen (its compositor file has). The
+  boot screen's prompt for an encrypted disk's passphrase has no
+  on-screen keyboard: a device without a keyboard needs a disk that
+  unlocks by its TPM. On a touch screen one finger works the shell as
+  the pointer does; there are no gestures of several fingers on it.
+  Tested on the headless compositor with injected pointer and touch
+  events; no finger has touched it on a real touch screen, and no real
+  password was checked through it (the lock screen's check is PAM's,
+  which the tests cannot answer; the login screen's daemon was a
+  stand-in).
 - **HDR** (the compositor reports what a monitor offers and shows SDR),
   and a fast path for monitors on a second graphics device, which get a
   copy of every frame through memory (ADR-0071); NVIDIA's own driver is
@@ -1076,8 +1082,15 @@ of the compositor's configuration:
   two; Super tapped twice opens Start. The keys take the way of a real
   key in the compositor, so shortcuts and the input method work with it.
   Maximised windows end above it and a taskbar at the bottom stands on
-  it. It keeps nothing that is typed and is never on a locked screen
-  (ADR-0103).
+  it. It keeps nothing that is typed, and the desktop's keyboard is
+  never on a locked screen (ADR-0103). **The lock screen and the login
+  screen have the same keyboard, drawn by themselves** under the sign-in
+  view (ADR-0104): a finger on the clock or on a field brings it, the
+  button at the lower right of the sign-in view shows and hides it, and
+  it comes by itself for someone who uses the on-screen keyboard. There
+  it types inside the program that shows the screen, never through the
+  compositor; the keys of a password do not show that they are pressed;
+  only Backspace, Delete and the arrows repeat.
 - **Pointer size:** 16 to 96 (`[pointer] cursor_size`), also under
   Accessibility > Mouse pointer. The compositor's pointer changes at once.
   X11 programs and programs that draw their own pointer read the size
@@ -1104,7 +1117,8 @@ screen reader ran with Orca 48.1 on the headless compositor, not on
 hardware, and speech on the login screen may need a sound server for its
 account.
 The on-screen keyboard has run on the headless compositor only, with
-injected pointer and touch events.
+injected pointer and touch events; on the login screen a stand-in for the
+login daemon was handed the password typed on it.
 Sticky and filter keys have run in unit tests only, and the magnifier
 and the colour filters have not run on real graphics hardware
 ([what is verified](../architecture/verification.md)).

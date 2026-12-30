@@ -487,6 +487,8 @@ pub(crate) struct Shell {
     /// The session's keymap as the compositor sent it, for the virtual
     /// keyboard.
     pub osk_keymap_text: String,
+    /// The pointer events being handled are a finger's (TouchHandler).
+    pub touching: bool,
     /// What the virtual keyboard's times count from.
     pub osk_epoch: Instant,
     pub modifiers: Modifiers,
@@ -788,6 +790,7 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
         virtual_keyboards: if mode == Mode::Desktop { globals.bind(&qh, 1..=1, ()).ok() } else { None },
         virtual_keyboard: None,
         osk_keymap_text: String::new(),
+        touching: false,
         osk_epoch: Instant::now(),
         modifiers: Modifiers::default(),
         serial: 0,
@@ -1649,6 +1652,7 @@ impl Shell {
         consider(self.st.preview.as_ref().and_then(|p| p.left_at).map(|at| at + desk::PREVIEW_GRACE));
         consider(self.slider_pending.as_ref().map(|_| self.slider_sent + desk::SLIDER_INTERVAL));
         consider(self.taskbar_hide_at);
+        consider(self.auth_repeat_due());
         consider(self.prewarm_deadline(now));
         // Finished transitions are cleaned up promptly.
         if self.surfaces.iter().any(|s| s.anim.is_some()) {
@@ -2028,10 +2032,9 @@ impl KeyboardHandler for Shell {
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
 
     fn update_keymap(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, keymap: smithay_client_toolkit::seat::keyboard::Keymap<'_>) {
-        // What the on-screen keyboard writes on its keys (osk.rs).
-        if self.st.mode == Mode::Desktop {
-            self.osk_keymap(keymap.as_string());
-        }
+        // What the on-screen keyboard writes on its keys, and on the lock
+        // and sign-in screens what its keys type (osk.rs).
+        self.osk_keymap(keymap.as_string());
     }
 
     fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, modifiers: Modifiers, _: u32) {
@@ -2063,21 +2066,31 @@ impl TouchHandler for Shell {
         let Some(index) = self.surface_index(&surface) else {
             return;
         };
-        if self.surfaces[index].role == Role::Keyboard {
+        let role = self.surfaces[index].role;
+        // The keyboard's own surface, and the keyboard under the sign-in
+        // view of the lock and sign-in screens: every finger is a key.
+        if matches!(role, Role::Keyboard | Role::Auth) {
             let at = (position.0 as f32, position.1 as f32);
             let hits = &self.surfaces[index].hits;
             if let Some(Action::Osk(act)) = ui::hit_at(hits, at).map(|hit| hits[hit].action.clone()) {
                 self.osk_down(osk::Source::Touch(id), act);
+                return;
             }
-            return;
+            if role == Role::Keyboard {
+                return;
+            }
         }
         if self.touch_pointer.is_some() {
             return;
         }
         self.touch_pointer = Some((id, surface.clone()));
+        // What the finger does it does as a finger: on the lock screen it
+        // brings the on-screen keyboard with the field it touches.
+        self.touching = true;
         for kind in [PointerEventKind::Enter { serial }, PointerEventKind::Motion { time }, PointerEventKind::Press { time, button: TOUCH_BUTTON, serial }] {
             self.pointer_event(&PointerEvent { surface: surface.clone(), position, kind });
         }
+        self.touching = false;
     }
 
     fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, serial: u32, time: u32, id: i32) {
@@ -2087,11 +2100,13 @@ impl TouchHandler for Shell {
         };
         // Where the finger was last: the click counts there.
         let position = self.surface_index(&surface).and_then(|index| self.surfaces[index].pointer).map_or((0.0, 0.0), |(x, y)| (f64::from(x), f64::from(y)));
+        self.touching = true;
         for kind in [PointerEventKind::Release { time, button: TOUCH_BUTTON, serial }, PointerEventKind::Leave { serial }] {
             if self.surface_index(&surface).is_some() {
                 self.pointer_event(&PointerEvent { surface: surface.clone(), position, kind });
             }
         }
+        self.touching = false;
     }
 
     fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, time: u32, id: i32, position: (f64, f64)) {
