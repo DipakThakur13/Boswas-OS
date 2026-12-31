@@ -513,6 +513,16 @@ class ComposedArtwork(unittest.TestCase):
         self.assertLessEqual(vy + (menu["top"] + menu["height"]) / 100 * vh, y + h)
         self.assertIn("@BOSWAS_VERSION@", (BRANDING / "boot-splash.svg").read_text(encoding="utf-8"))
 
+    def test_the_boot_menu_theme_has_only_numbers_grub_can_read(self):
+        """GRUB's theme loader (parse_proportional_spec) reads whole numbers, each with an optional %, joined by
+        + and -. "23.75%" stopped the whole theme: the ISO showed GRUB's plain text menu (ADR-0107)."""
+        theme = re.sub(r"^\s*#.*$", "", THEME.read_text(encoding="utf-8"), flags=re.M)
+        values = re.findall(r"^\s*(left|top|width|height|item_\w+|icon_\w+) = (.+)$", theme, re.M)
+        numbers = [(k, v) for k, v in values if k not in ("item_color", "item_font")]
+        self.assertGreaterEqual(len(numbers), 16)
+        for key, value in numbers:
+            self.assertRegex(value, r"^[+-]?\d+%?([+-]\d+%?)*$", key)
+
     def test_boot_menu_fonts_are_made_and_loaded_under_the_names_the_theme_uses(self):
         # The menu in Inter SemiBold, the face of the interface and of the wordmark (ADR-0106):
         # render-branding.sh makes each size with grub-mkfont under the family "Inter SemiBold" (GRUB then

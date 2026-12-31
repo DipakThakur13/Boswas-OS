@@ -178,6 +178,25 @@ def boswas_screen(stats: dict) -> bool:
     return stats["onyx"] > 0.45 and stats["mark"] > 0.0008 and stats["black"] < 0.5
 
 
+def boot_menu_screen(path: Path) -> bool:
+    """GRUB's menu in the Boswas theme: a Boswas screen with the countdown's bar along the bottom (theme.txt:
+    22 to 78 % of the width, 60 to 38 pixels above the edge), Gunmetal #303034 filling up in lilac.700 #6540B8.
+    The boot screen, which comes next, has the same background and mark and nothing at the bottom: it was once
+    taken for a menu that GRUB had not been able to draw (ADR-0107)."""
+    if not boswas_screen(analyse(path)):
+        return False
+    w, h, px = read_ppm(path)
+    x0, x1 = int(w * 0.24), int(w * 0.76)
+    for y in range(h - 60, h - 38):
+        bar = 0
+        for x in range(x0, x1):
+            r, g, b = px[3 * (y * w + x):3 * (y * w + x) + 3]
+            bar += (abs(r - 0x30) + abs(g - 0x30) + abs(b - 0x34) <= 9 or abs(r - 0x65) + abs(g - 0x40) + abs(b - 0xB8) <= 9)
+        if bar >= 0.95 * (x1 - x0):          # a row of the bar above or below its text
+            return True
+    return False
+
+
 def longest_run(px: bytes, w: int, y: int) -> int:
     """The longest unbroken run of Pastel Indigo in row Y."""
     best = run = 0
@@ -432,10 +451,9 @@ def scenario_uefi(iso: Path, workdir: Path, outdir: Path, timeout: float) -> Non
         log("uefi-secureboot: waiting for the Boswas boot menu")
         # The Boswas boot menu: Onyx, with the mark and its lilac while GRUB counts down.
         while time.time() - start < min(timeout, 600) and vm.alive():
-            time.sleep(10)
+            time.sleep(3)
             shot = vm.screendump(f"t{int(time.time() - start):04d}")
-            stats = analyse(shot)
-            if boswas_screen(stats):
+            if boot_menu_screen(shot):
                 menu = shot
                 shutil.copyfile(shot, workdir / "menu.ppm")
                 to_png(shot, outdir / "uefi-secureboot-boot-menu.png")
@@ -520,7 +538,7 @@ def wait_boot_menu(vm: "VM", start: float, limit: float, label: str, outdir: Pat
     while time.time() - start < limit and vm.alive():
         time.sleep(2)
         shot = vm.screendump(f"t{int(time.time() - start):04d}")
-        if boswas_screen(analyse(shot)):
+        if boot_menu_screen(shot):
             shutil.copyfile(shot, workdir / f"{label}-menu.ppm")
             to_png(shot, outdir / f"{label}-boot-menu.png")
             return workdir / f"{label}-menu.ppm"
