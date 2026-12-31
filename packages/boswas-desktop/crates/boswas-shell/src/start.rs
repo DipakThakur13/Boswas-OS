@@ -1279,6 +1279,9 @@ fn draw_results(f: &mut Frame, st: &State, geo: &Geometry) {
             f.canvas.fill_rounded_rect(row.x, row.y + (row.h - 16.0) / 2.0, 3.0, 16.0, 1.5, theme.accent_text);
         }
         let icon_size = if position == 0 { 40.0 } else { 24.0 };
+        // The best match is large at rest: it grows under the pointer and not
+        // for being selected, or it would lie against its bar and its name.
+        let grown = selected && position != 0;
         let (icon_x, icon_y) = (row.x + 14.0, row.y + (row.h - icon_size) / 2.0);
         let square = Rect::new(icon_x, icon_y, icon_size, icon_size);
         let key = crate::magnify::Key("start-result", position);
@@ -1287,28 +1290,28 @@ fn draw_results(f: &mut Frame, st: &State, geo: &Geometry) {
         let (title, subtitle): (String, String) = match result {
             ResultItem::App(index) => {
                 let app = &st.apps[*index];
-                f.grow_icon(key, &[&app.icon, "application-x-executable"], square, row, selected, crate::magnify::Axis::Column);
+                f.grow_icon(key, &[&app.icon, "application-x-executable"], square, row, grown, crate::magnify::Axis::Column);
                 (app.name.clone(), "App".into())
             }
             ResultItem::Setting(index) => {
                 let (_, label, icon, _) = SETTINGS[*index];
-                f.grow_icon(key, &[icon, "preferences-system"], square, row, selected, crate::magnify::Axis::Column);
+                f.grow_icon(key, &[icon, "preferences-system"], square, row, grown, crate::magnify::Axis::Column);
                 (label.to_owned(), "Settings".into())
             }
             ResultItem::File(index) => match st.recent.entries.get(*index) {
                 Some(entry) => {
                     f.name(&format!("{}, recent file in {}", entry.name, entry.folder));
-                    f.grow_icon(key, entry.kind.icons, square, row, selected, crate::magnify::Axis::Column);
+                    f.grow_icon(key, entry.kind.icons, square, row, grown, crate::magnify::Axis::Column);
                     (entry.name.clone(), format!("Recent file in {}", entry.folder))
                 }
                 None => (String::new(), String::new()),
             },
             ResultItem::Web(query) => {
-                f.grow_icon(key, &["web-browser", "applications-internet", "system-search"], square, row, selected, crate::magnify::Axis::Column);
+                f.grow_icon(key, &["web-browser", "applications-internet", "system-search"], square, row, grown, crate::magnify::Axis::Column);
                 (format!("Search DuckDuckGo for “{query}”"), "Opens your browser".into())
             }
             ResultItem::Run(command) => {
-                f.grow_icon(key, &["utilities-terminal"], square, row, selected, crate::magnify::Axis::Column);
+                f.grow_icon(key, &["utilities-terminal"], square, row, grown, crate::magnify::Axis::Column);
                 (format!("Run “{command}”"), "Command".into())
             }
         };

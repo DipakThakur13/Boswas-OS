@@ -1,6 +1,11 @@
 # shellcheck shell=bash
 # Common helpers for Boswas OS build and test scripts. Source, do not execute.
 
+# What the scripts create has the usual modes, whatever the caller's umask:
+# tests that run during the package builds refuse directories that others
+# may write to, and a private umask would hide files from the build.
+umask 022
+
 # Repository root, independent of the caller's working directory.
 BOSWAS_REPO_ROOT="${BOSWAS_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 export BOSWAS_REPO_ROOT

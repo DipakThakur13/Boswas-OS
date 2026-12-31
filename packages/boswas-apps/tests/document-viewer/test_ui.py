@@ -687,9 +687,19 @@ class ActionsTest(WindowCase):
                          ["Highlight", "Highlight colour", "Add note", "Open note", "Remove highlight or note",
                           "Put my name on new highlights and notes"])
         self.shot(window, "narrow")
-        window.resize(1300, 800)
+        # Room for all of it shows all of it. How much that is depends on the machine: with QtPrintSupport there is
+        # a Print button, and a button whose icon no theme has shows its word.
+        window.resize(2000, 800)
         testing.process()
         self.assertTrue(all(widgets[0].isVisible() for _priority, widgets in window._groups))
+        needed = window.bar.layout().sizeHint().width() + 16
+        self.assertLessEqual(needed, 1400)
+        window.resize(needed, 800)
+        testing.process()
+        self.assertTrue(all(widgets[0].isVisible() for _priority, widgets in window._groups), needed)
+        window.resize(needed - 1, 800)
+        testing.process()
+        self.assertFalse(all(widgets[0].isVisible() for _priority, widgets in window._groups), needed)
 
     def test_every_control_has_a_name(self):
         window = self.window(self.report)

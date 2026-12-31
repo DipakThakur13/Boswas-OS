@@ -11801,7 +11801,7 @@ earlier pack of navy tiles with gold accents that also drew icons for other vend
   Onyx) with the usual text colours and a pill in `accent-text`. In a contrast theme the selection is the theme's own,
   as before.
 - **The typeface is Inter everywhere.** The display face is Inter SemiBold; Orbitron is read by nothing. The font
-  stays installed, unused, for documents that name it.
+  stays installed, unused, for documents that name it. *(It left with ADR-0107.)*
 - **The mark is the twin arcs:** two leaning arches, the back one lighter, the front one deeper, as on the sheet. It
   is one drawing with a contract that its readers test: a view box of 256, exactly two paths, back then front, flat
   fills, absolute commands. A second cut with a gap between the arches serves one colour and sizes under 48 pixels.
@@ -11817,7 +11817,7 @@ earlier pack of navy tiles with gold accents that also drew icons for other vend
   568 files. Red, amber and green stay where they carry a meaning. The symbolic icons stay one colour, because the
   toolkit and the shell colour them, and were brought to one canvas, three corner radii and a common centre. The
   earlier packs `Boswas` and `Boswas-Light` no longer have drawings: they are written from Prism's drawings of the
-  same names, and a test holds each file equal to Prism's.
+  same names, and a test holds each file equal to Prism's. *(They left with ADR-0107.)*
 - **Other vendors' applications keep their own icons.** No pack of Boswas names, aliases or stands in for an
   application of another vendor (the tests of both generators refuse such names; the earlier pack lost nineteen
   aliases). Boswas's own applications ask for icons under their own names (`boswas-calculator`, `boswas-clock`, ...),
