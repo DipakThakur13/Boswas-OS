@@ -584,6 +584,10 @@ Verification status of the native desktop
     window's width for enough that was not with the Print button Debian's
     Qt brings, and one of Terminal did not know the name Docker gives the
     pseudo-terminal multiplexer. The build scripts set their own umask.
+  - The ISO's boot menu is the Boswas one again: GRUB cannot read the
+    fractions its theme had since ADR-0086 and showed its plain text menu.
+    The boot test, which took the boot screen for the menu, sees the
+    difference now.
   - Start: the icon of the best match keeps its size while it is only
     selected; it lay against its bar and its name.
   - Tests that hold a drawing to a time limit measure what it costs the

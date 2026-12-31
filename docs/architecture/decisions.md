@@ -11930,6 +11930,14 @@ Rust from rustup.
   - the boot screen's launcher test waited for a process to vanish that had ended and that nobody had collected.
 - **The build scripts set `umask 022`.** Tests that run during the package builds refuse directories others may write
   to.
+- **The boot menu's theme has whole numbers only.** GRUB's theme loader reads no fraction: `left = 23.75%`, there
+  since ADR-0086, stopped the whole theme with "unrecognized number", and the ISO showed GRUB's plain text menu. The
+  panel spans 22 to 78 % now, in the picture and in the theme, and a test holds every number to what GRUB parses. With
+  Secure Boot the menu is in Unifont, because Debian's signed GRUB loads no font but its own; without it, in Inter.
+- **The boot test looks at what it names.** It took the boot screen that followed for the menu GRUB had not drawn; it
+  looks for the countdown's bar now. It looked for the compositor under a name longer than the 15 characters the
+  kernel keeps, asked sudo for rights without a password (refused since ADR-0087), and expected Wine to start outside
+  its sandbox (refused since ADR-0069).
 - **The best match in Start keeps its size while it is only selected.** Its icon, large at rest, grew to 56 pixels and
   lay against the bar and the name.
 
