@@ -521,6 +521,18 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **Boswas AI looks and works as a chat, with small terminals in it**
+  ([ADR-0105](docs/architecture/decisions.md#adr-0105-boswas-ai-as-a-chat-small-terminals-the-person-starts-and-its-own-mark)):
+  - The chats of the window stand on the left, the person's messages are
+    bubbles, answers are laid out (headings, lists, tables, code), and
+    the message box grows with its text. The model and the access are a
+    slim bar; what is wrong opens by itself.
+  - A command in an answer has **Run**: it runs in a small terminal right
+    below, where a password can be typed. So does each step of the setup.
+    Terminal need not be opened. Only the person starts a command, one
+    that destroys data or switches a protection off is asked about first,
+    and the assistant sees the output only when the person sends it.
+  - A new icon: a mint knot of eight lobes.
 - **The on-screen keyboard on the lock screen and the sign-in screen**
   ([ADR-0104](docs/architecture/decisions.md#adr-0104-the-on-screen-keyboard-on-the-lock-screen-and-the-login-screen-drawn-by-them-typing-inside-them)):
   a device without a keyboard can be signed in to and unlocked. Touch

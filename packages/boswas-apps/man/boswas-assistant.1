@@ -21,14 +21,18 @@ terminal refuses, the window refuses. Nothing that is typed and nothing the
 assistant reads leaves the computer: the model is asked on 127.0.0.1 and
 nowhere else.
 .PP
-Above every page are two lines that are always there.
+Above every page is a bar that is always there, with two names on it. Each is
+a button that shows the details; what is wrong shows itself.
 .TP
 .B The model
 Its name and its state. Where llama.cpp is not built or no model is
-downloaded, the window says what to run, in the words of
+downloaded, the chat lists the steps of
 .BR "boswas ai doctor" ,
-and offers to open Terminal with nothing typed; it never downloads or
-builds anything itself. Where a server already answers on the port
+each with a
+.B Run
+button that runs it in a small terminal there (see
+.BR "SMALL TERMINALS" );
+the window never downloads or builds anything itself. Where a server already answers on the port
 .RB ( "boswas ai serve" ),
 the window uses it and leaves it running. Otherwise it starts the model's
 server as
@@ -47,12 +51,16 @@ limits. The window follows a change while it is open and never makes one:
 goes to Privacy & security > AI agents
 .RB ( "boswas-control-center \-\-page ai-agents" ).
 .PP
-The pages:
+On the left:
 .TP
-.B Conversation
-The messages and the answers as they are written. Everything the model
-writes and everything a tool returns is shown as plain text: nothing in it
-is a link and nothing in it is opened. Every tool the model calls has a
+.BR "New chat" " and " Chats
+The conversations of this window, each named by its first message. The
+assistant remembers each apart from the others and answers in one at a time;
+a new chat during an answer stops that answer first. The bin in the bar
+deletes the chat that is shown. In a chat stand the messages and the answers
+as they are written. An answer is laid out (headings, lists, tables, code),
+and is text all the same, as is everything a tool returns: nothing in it is a
+link and nothing in it is opened. Every tool the model calls has a
 receipt in the conversation, before it runs and after: the call as
 .B boswas ai chat
 words it, and what came of it in the connector's own words:
@@ -93,8 +101,8 @@ what happened. A question that was stopped, or that the model's server
 failed on, is forgotten by the assistant; what the window shows of it
 stays.
 .PP
-A conversation is kept in memory only. It is gone when the window closes
-or a new conversation is started, and nothing of it is written to a disk.
+A chat is kept in memory only. It is gone when it is deleted or the window
+closes, and nothing of it is written to a disk.
 The record of tool calls that every agent leaves
 .RI ( ~/.local/state/boswas/agent-calls.jsonl :
 the tool, its arguments and the outcome, never the output) is written by
@@ -102,6 +110,45 @@ the connector as always.
 .PP
 Only one Boswas AI window runs per session; starting it again brings the
 window forward.
+.SH SMALL TERMINALS
+A command in an answer, and each step of the setup, has a
+.B Run
+button. It runs the command, exactly as it is shown, with
+.B /bin/bash \-c
+on a pseudo-terminal below it: as the person, in the home folder, with the
+look of
+.BR boswas-terminal (1).
+What it asks (the password of
+.BR sudo (8),
+a yes) is typed there. The terminal button in the message box opens the
+person's own shell in the same way.
+.PP
+Only the person's press runs anything: the assistant has no tool for it, and
+it is not told what a command printed.
+.B Ask about this
+puts the output into the next message, which the person reads and sends; what
+looks like a credential is left out, the text is cut to what the model can
+hold, and it is handed over as data, not as instructions.
+.PP
+.B Run
+appears when the answer has ended, on blocks for a shell and on blocks without
+a language of which each line starts a program that is installed. A command
+that the notices of
+.B boswas ai chat
+have something to say about is shown once more with the notice, and asked
+about at every run. A command with characters that cannot be seen (controls,
+marks of direction, joiners, spaces that are none), one with a place for a
+value like
+.I <name>
+and one of more than 4000 characters is not offered.
+.PP
+.B Stop
+sends Ctrl+C; pressed again
+.RB ( "End it now" )
+it hangs up on the program. Closing the terminal, the chat or the window while
+something runs asks first and then hangs up, as closing
+.BR boswas-terminal (1)
+does; a program that ignores that goes on, as it would there.
 .SH OPTIONS
 .TP
 .BI \-\-model " name"
@@ -134,7 +181,7 @@ starts a new line.
 Stop the answer and the tool that runs.
 .TP
 .B Ctrl+N
-A new conversation: the assistant forgets this one.
+A new chat. The ones before it stay in the pane until the window closes.
 .TP
 .B Ctrl+L
 The message box.
@@ -143,6 +190,12 @@ The message box.
 Through the window. Shift+Tab from the message box goes into the
 conversation: every message and every receipt can be read and selected
 with the keyboard, and Page Up and Page Down scroll it.
+.TP
+.B Ctrl+Shift+L
+In a small terminal: back to the message box. While a program runs there, every
+other key is the program's, but for
+.BR Ctrl+Shift+C ", " V ", " A " and " F
+(copy, paste, select all, find).
 .TP
 .B Ctrl+,
 Settings at Privacy & security > AI agents.

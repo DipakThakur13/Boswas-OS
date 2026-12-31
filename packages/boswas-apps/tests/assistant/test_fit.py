@@ -2,17 +2,17 @@
 
 Every state the window has: no model installed, the model starting, running with an empty conversation, a
 conversation with receipts (done with a long result, failed, refused, stopped, one that waits for the person, a
-plan), an answer that is being written, a model that went offline with its error, the engine missing, and the two
+plan), an answer with a table and commands (one running, one that failed, one with a caution), a model that went offline with its error, the engine missing, and the two
 other pages; at 1024 by 720 and at the size the window starts with, at 100, 150 and 200 % text, dark and light
 (boswas_fluent.layoutcheck). The states are put into the window as the engine would tell them.
 
-And the open window follows a change of the text size (layoutcheck.FollowTests): in six of these states it is
+And the open window follows a change of the text size (layoutcheck.FollowTests): in seven of these states it is
 after the change what a window opened at the new size is, and what was typed into the message box stays."""
 
 import support
 from support import PYSIDE
 
-from boswas_apps.assistant import engine
+from boswas_apps.assistant import engine, jobs
 
 # What the check finds and is left for now: {finding: (text sizes, why)}.
 KNOWN: dict = {}
@@ -24,7 +24,9 @@ LOG = "\n".join(f"2026-12-29T09:{minute:02d}:00+0000 host backup.sh[2231]: copie
                 for minute in range(30))
 
 if PYSIDE:
+    from boswas_apps.terminal.session import FakeSession
     from boswas_fluent import layoutcheck, testing
+    from PySide6.QtCore import QTimer
     from support import window
 
     def opened(case):
@@ -33,6 +35,7 @@ if PYSIDE:
             case.device.choose("admin", seconds=7200)
         made = case.open(case.server().port)
         made.watch.stop()                                    # the states are the test's, not the device's
+        made.ask = lambda *_words, **_more: True             # "still running": a state may be left
         testing.process()
         return made
 
@@ -46,10 +49,13 @@ if PYSIDE:
                 made._call(made.number, {"number": number, "outcome": "x", "kind": kind, "text": text, **more})
 
         def fresh(status: engine.Status) -> None:
-            made.navigation.set_current(window.TALK)
             made.missing = ""
-            made.busy = made.stopping = False
-            made.new_conversation()
+            made.answering, made.stopping = None, False
+            made.navigation.set_current(made.chat.key)
+            made.delete_chat()                               # one chat, and nothing in it
+            made.box.attach(None)
+            made.strip.show_row(made.strip.model, False)
+            made.strip.show_row(made.strip.access, False)
             made.allowance = None
             made._show_allowance(engine.allowance(made.loaded, made.connector))
             made._model_changed(status)
@@ -70,8 +76,8 @@ if PYSIDE:
             made._drop_intro()
             made.thread.add(window.Question("What did my log say last, and can you install htop and git for me? "
                                             + LONG))
-            made.busy = True
-            made._working = made.thread.add(window.Working())
+            made.answering = made.chat
+            made.chat.working = made.thread.add(window.Working())
             made._text(made.number, "I'll look at the log first. " + LONG)
             call(0, "read_log", {"lines": 30}, "read_log lines=30", "read", "ok", LOG)
             call(1, "read_log", {"unit": "cups.service"}, "read_log unit=cups.service", "read", "failed",
@@ -92,7 +98,7 @@ if PYSIDE:
 
         def long_result() -> None:
             conversation()
-            made._receipts[0]._toggle()                      # "Show all"
+            made.chat.receipts[0]._toggle()                      # "Show all"
 
         def answered() -> None:
             fresh(ready)
@@ -107,6 +113,40 @@ if PYSIDE:
             made.thread.add(window.Notice("neutral", "Stopped", "Boswas AI will not remember this question. What the "
                                                                 "receipts above say has happened."))
             made.say("info", "Boswas AI cannot answer yet: The model is stopped.")
+
+        def session(output: str):
+            """A program that has printed this: the same in every window, and no process."""
+            made_one = FakeSession()
+            QTimer.singleShot(0, made_one, lambda: made_one.play(output.replace("\n", "\r\n")))
+            return made_one
+
+        def runs() -> None:
+            fresh(ready)
+            made._drop_intro()
+            made.thread.add(window.Question("How full is my disk, and can you clean it up?", "With the output of ls"))
+            reply = made.thread.add(window.Reply())
+            reply.prose.set_text(
+                "## Disk space\nLook with `df -h` first, **then** clean:\n\n1. The packages that were downloaded\n"
+                f"2. What nothing needs any more\n   - under {LONG}\n\n| Place | Free | What it holds |\n|---|---|---|\n"
+                f"| /home | 20 GB | {LONG} |\n\n```bash\ndf -h /home && sudo apt clean  # {LONG}\n```\n"
+                "```bash\nsudo nft flush ruleset\n```\n```bash\nsudo userdel <user name>\n```")
+            reply.run.connect(made.run_block)
+            reply.finish()
+            first, second, _third = reply.prose.codes()
+            made.session_factory = lambda *_launch: session("Filesystem Size Used\n/dev/sda1   20G  12G\n" + LONG)
+            made.run_block(first)
+            first.terminal.pane.ensure_started()
+            made.run_block(second)
+            made.box.attach(jobs.Output("df -h /home && sudo apt clean " + LONG, "x", "exit code 0"))
+            made.composer.setFocus()
+
+        def ran() -> None:
+            runs()
+            block = [one for one in made.thread.blocks() if isinstance(one, window.Reply)][0].prose.codes()[0]
+            testing.process(30)
+            block.terminal.pane.session.end(1)
+            testing.process(30)
+            made.box.attach(None)
 
         def offline() -> None:
             fresh(engine.Status(engine.OFFLINE, model="boswas-ai-4b", own=True, detail=(
@@ -141,7 +181,7 @@ if PYSIDE:
 
         return {"no model": no_model, "starting": starting, "running": lambda: fresh(ready), "a long name": long_name,
                 "conversation with receipts": conversation, "a long result": long_result,
-                "answered with a notice": answered, "offline with an error": offline, "failed": failed,
+                "answered with a notice": answered, "a command that runs": runs, "a command that failed": ran, "offline with an error": offline, "failed": failed,
                 "what it may do": may, "what it was told": told, "the engine missing": missing}
 
     class FitTest(layoutcheck.FitTests, layoutcheck.FollowTests, support.Case):
@@ -160,8 +200,8 @@ if PYSIDE:
         # For the change of the text size, the states that differ in what they lay out. The others show the
         # same rows, cards and notices with other words: the model starting, a long name, a long result,
         # offline, failed, the engine missing.
-        FOLLOW = ("no model", "running", "conversation with receipts", "answered with a notice", "what it may do",
-                  "what it was told")
+        FOLLOW = ("no model", "running", "conversation with receipts", "answered with a notice", "a command that failed",
+                  "what it may do", "what it was told")
 
         def follow_states(self, made):
             shows = states(made)
@@ -192,12 +232,17 @@ if PYSIDE:
                               made.navigation.current())
                 self.shot(made, "state-" + name.replace(" ", "-"))
             self.assertEqual(seen["no model"][:2], ("Boswas AI is not set up on this computer yet", ["Setup"]))
-            self.assertEqual(seen["running"][:2], ("boswas-ai-4b is running", ["EmptyState"]))
+            self.assertEqual(seen["running"][:2], ("boswas-ai-4b is running", ["Welcome"]))
             self.assertEqual(seen["starting"][0], "Starting boswas-ai-4b\u2026")
             self.assertEqual(seen["offline with an error"][:2], ("The model is offline", ["Question", "Notice"]))
             self.assertEqual(seen["failed"][0], "The model could not be started")
             self.assertEqual(seen["the engine missing"][:2], ("Boswas AI cannot run here", ["Setup"]))
             self.assertEqual((seen["what it may do"][2], seen["what it was told"][2]), (window.MAY, window.TOLD))
+            self.assertEqual(seen["a command that runs"][1], ["Question", "Reply"])
+            shows["a command that failed"]()
+            testing.process()
+            failed, asked = made.thread.terminals()
+            self.assertEqual((failed.word.text(), asked.state), ("Ended with exit code 1", "asking"))
             shows["conversation with receipts"]()
             testing.process()
             self.assertEqual([receipt.word.text() for receipt in self.receipts(made)],
@@ -206,4 +251,4 @@ if PYSIDE:
             self.assertTrue(self.receipts(made)[0].more.isVisible())
             self.assertTrue(self.receipts(made)[4].allow.isVisible())
             self.assertRegex(made.strip.access.detail.text(), r"^Until .*; then off\.$")
-            made.busy = False                                # nothing of the test's own making is left to end
+            made.answering = None                                # nothing of the test's own making is left to end

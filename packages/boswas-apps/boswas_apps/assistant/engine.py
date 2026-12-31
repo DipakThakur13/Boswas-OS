@@ -8,6 +8,7 @@ No Qt.
     Conversation     one conversation: a question answered, a change allowed or not, an answer stopped
     allowance()      what the assistant may do now, in words and tool by tool
     context_text()   what the assistant is told, as the text the window shows
+    with_output()    the person's message with what a small terminal printed
     receipt(), model_words(), setup_steps()    the words of the window
 
 Nothing here decides what the assistant may do. The person's choice and the device's policy are read by
@@ -33,9 +34,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
 
+from . import jobs
+
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8080                     # boswas_cli.ai.DEFAULT_PORT (the tests hold the two together)
-TERMINAL = ["/usr/bin/boswas-terminal"]
 SETTINGS = ["/usr/bin/boswas-control-center", "--page", "ai-agents"]
 STOP_SECONDS = 10                       # a server that was told to end is given this long, as `boswas ai chat` gives
 RECORD_TAIL = 64 * 1024                 # of the person's record of calls, what is read to find one call's outcome
@@ -450,7 +452,7 @@ class Model:
 
 
 def setup_steps(doctor: dict) -> tuple[str, ...]:
-    """What to run in a terminal before Boswas AI can answer: the steps of ``boswas ai doctor``, in its words,
+    """What to run before Boswas AI can answer: the steps of ``boswas ai doctor``, in its words,
     without its last one (to start the conversation in the terminal: the window is that conversation)."""
     return tuple(step for step in doctor.get("next", ()) if not step.startswith("boswas ai chat"))
 
@@ -460,7 +462,7 @@ NAME_SHOWN = 40                         # of a model's name in a title; a server
 
 def model_words(status: Status, port: int = DEFAULT_PORT) -> dict:
     """The model's status in words: ``kind`` (a status symbol), ``title``, ``detail``, and ``action``, the one
-    thing the person can do about it here ("terminal", "start", "stop" or "")."""
+    thing the person can do about it here ("setup", "start", "stop" or "")."""
     name = status.model or "A local model"
     whole = ""
     if "/" in name or len(name) > NAME_SHOWN:           # a server without an alias names its model by its file
@@ -471,7 +473,7 @@ def model_words(status: Status, port: int = DEFAULT_PORT) -> dict:
         return {"kind": "busy", "title": "Looking for the model\u2026", "detail": "", "action": "", "label": ""}
     if status.state == NOTHING:
         return {"kind": "attention", "title": "Boswas AI is not set up on this computer yet",
-                "detail": status.detail, "action": "terminal", "label": "Open Terminal"}
+                "detail": status.detail, "action": "setup", "label": "Set it up"}
     if status.state == STARTING:
         return {"kind": "busy", "title": f"Starting {name}\u2026", "detail": "The first answer takes a moment.",
                 "action": "stop", "label": "Stop the model"}
@@ -778,6 +780,13 @@ class Conversation:
                     return kind
             return "failed" if outcome.startswith("failed: a fault in the connector") else ""
         return ""
+
+
+def with_output(engine: SimpleNamespace, question: str, output: jobs.Output) -> str:
+    """The person's message with what a small terminal printed: without what looks like a credential and cut to a
+    size the model can hold, as the connector and the engine do with a tool's result, and said to be data."""
+    output = jobs.Output(engine.mcp.redact(output.command)[0], output.text, output.ended)
+    return jobs.message(question, output, redact=engine.mcp._filtered, clip=engine.assistant.clip)
 
 
 def context_text(context: dict) -> str:

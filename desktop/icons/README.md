@@ -145,7 +145,7 @@ The colour roles of the pack are the `icon` section of the tokens:
 | Azure | 300, 400, 600, 700 | System and applications: the globe, Help, Accessibility, Bluetooth, Network, Users, title bars, folder emblems, screens, Boswas Store, the launcher |
 | Sky | 300, 400, 600, 700 | The Windows compatibility family; the sky of pictures |
 | Iris | 300, 400, 600, 700 | Settings and the accent: Control Center, Display, Clock, Personalization, Software Center, Device Agent, Lock Screen |
-| Mint | 300, 400, 600, 700 | Security and updates: Security Center, Updates, Update Center; charge levels and status lights |
+| Mint | 300, 400, 600, 700 | Security and updates: Security Center, Updates, Update Center; Boswas AI; charge levels and status lights |
 | Sun | 300, 400, 600, 700 | Folders, padlocks, the bell, Emoji, the sun of Weather, the archive box, the badges of the Windows family |
 | Coral | 300, 400, 600, 700 | Media and alerts: Media Player, Calendar, Document Viewer, Snipping Tool, Firewall, Report a Bug |
 | Orchid | 300, 400, 600, 700 | Fonts; audio and font files |
@@ -228,7 +228,7 @@ About). | `boswas-logo`, `boswas-os`, `start-here`, `start-here-kde`, `start-her
 | apps | Lock Screen | iris | Screen with an iris display and a sun padlock in front of it. | `boswas-lock` |
 | apps | Scanner | metal | Flatbed scanner: metal body, a dark glass lid lifted at the back, an azure scan light, a sheet going in. | `boswas-scanner` |
 | apps | Boswas Docs | azure | Open book on an azure cover: lines of text on the left page, an azure question mark on the right. | `boswas-docs` |
-| apps | Boswas AI | iris | Iris speech bubble with a white four-pointed spark and a smaller sun one beside it. | `boswas-assistant` |
+| apps | Boswas AI | mint | The mark of Boswas AI: four mint pills laced into a knot of eight lobes, one for each tooth of the Boswas gear. | `boswas-assistant` |
 | apps | Web App | azure | Application window with an azure title bar, an azure globe badge (a website as an app). | `boswas-web-app` |
 | places | Folder | sun | Folder: deeper back with a tab, a sheet of paper, lighter front flap. | `folder` |
 | places | Open Folder | sun | Open folder: the front flap leans forward. | `folder-open` |

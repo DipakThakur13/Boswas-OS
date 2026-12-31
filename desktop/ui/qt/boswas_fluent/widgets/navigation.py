@@ -271,6 +271,14 @@ class NavigationList(QListWidget):
         self._animation = None
         self.viewport().update()
 
+    def forget_pill(self) -> None:
+        """The rows moved under the selection pill: draw it where the selected row is now, at once."""
+        if self._animation is not None:
+            self._animation.stop()
+            self._animation = None
+        self._pill = None
+        self.viewport().update()
+
     def pill_rect(self) -> QRectF | None:
         """Where the selection pill is painted now, in viewport coordinates (None: no selection here)."""
         if self._animation is not None and self._pill is not None:
@@ -486,14 +494,16 @@ class NavigationView(QWidget):
         time the item is selected. ``heading`` is the title shown above the
         page (default: ``title``). ``footer=True`` puts the item at the bottom
         of the pane. ``keywords`` are extra words the search box finds the
-        item by.
+        item by. Several items may be given the same ``widget`` (a page that
+        shows one of several documents: what it shows follows
+        ``current_changed``).
         """
         if key in self._entries:
             raise ValueError(f"duplicate navigation key {key!r}")
         entry = _Entry(key, title, heading if heading is not None else title, widget, factory, footer, ITEM,
                        tuple(keywords))
         self._append(entry, to_icon(icon), tooltip)
-        if widget is not None:
+        if widget is not None and self.stack.indexOf(widget) < 0:
             self.stack.addWidget(widget)
         if self._current is None:
             self.set_current(key)
@@ -535,6 +545,25 @@ class NavigationView(QWidget):
         self._sync_footer()
         if not self._compact and self._width_animation is None and current_theme().text_scale > 100:
             self.pane.setFixedWidth(self._open_width())
+
+    def remove_item(self, key: str) -> None:
+        """Take an item out of the pane. Not the current page's: show another one first (ValueError). A page
+        that no other item shows leaves the view with its item and is the caller's to delete."""
+        entry = self._entry(key)
+        if key == self._current:
+            raise ValueError(f"{key!r} is the current page")
+        view = self.footer_list if entry.footer else self.list
+        blocked = view.blockSignals(True)
+        view.takeItem(view.row(entry.item))
+        view.blockSignals(blocked)
+        view.forget_pill()
+        del self._entries[key]
+        self._order.remove(key)
+        self._history = [past for past in self._history if past != key]
+        self._sync_back()
+        if entry.widget is not None and all(other.widget is not entry.widget for other in self._entries.values()):
+            self.stack.removeWidget(entry.widget)
+        self._sync_footer()
 
     def _sync_footer(self) -> None:
         rows = self.footer_list.count()

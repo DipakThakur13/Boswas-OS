@@ -21,7 +21,7 @@ import fake_llama
 import support
 from support import PYSIDE, Case, agents, assistant, mcp
 
-from boswas_apps.assistant import engine
+from boswas_apps.assistant import engine, jobs
 
 if PYSIDE:
     import boswas_fluent as fluent
@@ -75,19 +75,19 @@ class StatusTest(Case):
         made = self.open(fake_llama.free_port(), wait=engine.NOTHING)
         kind, title, detail, button = self.strip(made)
         self.assertEqual((kind, title, button), ("attention", "Boswas AI is not set up on this computer yet",
-                                                 "Open Terminal"))
+                                                 "Set it up"))
         self.assertEqual(detail, "llama.cpp is not built yet: boswas ai setup", "the words `boswas ai` uses")
         intro = self.blocks(made, window.Setup)[0]
-        for step in support.ai.doctor(self.device.environ)["next"][:-1]:
-            self.assertIn(step, intro.prose.text())
+        steps = [jobs.step(step)[0] for step in support.ai.doctor(self.device.environ)["next"][:-1]]
+        self.assertEqual([block.job.command for block in intro.steps], steps, "each step, as `boswas ai` says it")
+        self.assertTrue(all(block.run_button.isVisible() for block in intro.steps))
         self.assertIn("never downloads or builds anything by itself", intro.prose.text())
         self.assertEqual(support.children(), before, "no build, no download, no server")
         self.shot(made, "no-model")
-        # Terminal is opened with nothing typed: what is run there is the person's to run.
+        # The bar leads to the first step. It runs when the person presses Run, not before.
         testing.click(made.strip.model.button)
-        testing.click(intro.buttons["terminal"])
-        self.assertEqual(self.opened, [["/usr/bin/boswas-terminal"], ["/usr/bin/boswas-terminal"]])
-        self.assertEqual(support.children(), before)
+        self.assertIs(made.focusWidget(), intro.steps[0].run_button)
+        self.assertEqual((made.thread.terminals(), self.opened, support.children()), ([], [], before))
         # Nothing can be sent, and Enter says why.
         self.assertFalse(made.send_button.isEnabled())
         self.ask(made, "is my firewall on?")
@@ -102,12 +102,9 @@ class StatusTest(Case):
         self.assertEqual(self.blocks(made, window.Setup), [])
         self.assertTrue(made.send_button.isEnabled())
 
-    def test_a_terminal_that_is_not_there_is_said(self):
+    def test_settings_that_are_not_there_are_said(self):
         made = self.open(fake_llama.free_port(), wait=engine.NOTHING)
         self.can_open = False
-        made.open_terminal()
-        self.assertEqual((made.message.severity(), made.message.message()),
-                         ("warning", "Terminal could not be opened. It may not be installed on this device."))
         made.open_settings()
         self.assertIn("Settings could not be opened", made.message.message())
 
@@ -265,8 +262,9 @@ class ConversationTest(Case):
         self.assertGreater(len(seen), 4, "the answer grew as it came")
         question, reply = self.blocks(made, window.Question)[0], self.blocks(made, window.Reply)[0]
         self.assertEqual(question.prose.text(), "is my firewall on?")
-        prose = reply.prose
-        self.assertEqual(prose.text(), text, "every character as the model wrote it")
+        self.assertEqual(reply.prose.text(), text, "every character as the model wrote it")
+        prose = reply.prose.parts()[0]
+        self.assertEqual(prose.toPlainText(), text.replace("`", ""), "and shown, but for the marks of the code")
         html = prose.toHtml()
         self.assertIn("&lt;b&gt;bold&lt;/b&gt;", html)
         self.assertNotIn("<img", html)
@@ -322,7 +320,7 @@ class ConversationTest(Case):
         testing.key(made, Qt.Key.Key_N, Qt.KeyboardModifier.ControlModifier)
         testing.process()
         self.assertEqual(made.number, 2)
-        self.assertEqual([type(block).__name__ for block in self.blocks(made)], ["EmptyState"])
+        self.assertEqual([type(block).__name__ for block in self.blocks(made)], ["Welcome"])
         self.assertIs(made.focusWidget(), made.composer)
         self.ask(made, "third")
         self.assertEqual([m["content"] for m in server.requests[2]["messages"] if m["role"] == "user"], ["third"])
@@ -470,7 +468,7 @@ class ReceiptTest(Case):
         server = self.server({"say": "I'll install htop.", **INSTALL}, {"say": "htop is installed."})
         made = self.open(server.port)
         self.ask(made, "install htop", wait=False)
-        self.until(lambda: made._asking is not None, "the change waits", made)
+        self.until(lambda: made.chat.asking is not None, "the change waits", made)
         receipt = self.receipts(made)[0]
         self.assertEqual(self.shown(receipt), ("attention", "Waiting for you", "admin_operation apt-install htop", ""))
         self.assertEqual(receipt.about.text(), engine.ASKING)
@@ -499,7 +497,7 @@ class ReceiptTest(Case):
         server = self.server(INSTALL, {"say": "Nothing was installed."}, INSTALL, {"say": "Installed now."})
         made = self.open(server.port)
         self.ask(made, "install htop", wait=False)
-        self.until(lambda: made._asking is not None, "the change waits", made)
+        self.until(lambda: made.chat.asking is not None, "the change waits", made)
         testing.key(made.focusWidget(), Qt.Key.Key_Space)    # the key on the button that has the keyboard
         self.idle(made)
         receipt = self.receipts(made)[0]
@@ -509,7 +507,7 @@ class ReceiptTest(Case):
         self.assertEqual(server.requests[1]["messages"][-1]["content"],
                          "The operation did not run: the person said no.")
         self.ask(made, "do it now", wait=False)
-        self.until(lambda: made._asking is not None, "asked again: an answer holds for one call", made)
+        self.until(lambda: made.chat.asking is not None, "asked again: an answer holds for one call", made)
         testing.click(self.receipts(made)[1].allow)
         self.idle(made)
         self.assertEqual(len(self.device.started), 1)
@@ -522,8 +520,8 @@ class ReceiptTest(Case):
                              (127, "The operation did not run: this account may not authorise it.")):
             self.device.answer = (code, "", "")
             self.ask(made, "install htop", wait=False)
-            self.until(lambda: made._asking is not None, "the change waits", made)
-            testing.click(made._asking.allow)
+            self.until(lambda: made.chat.asking is not None, "the change waits", made)
+            testing.click(made.chat.asking.allow)
             self.idle(made)
             self.assertEqual(self.shown(self.receipts(made)[-1]),
                              ("warning", "Refused", "admin_operation apt-install htop", reason))
@@ -542,7 +540,7 @@ class ReceiptTest(Case):
                              {"say": "Done."})
         made = self.open(server.port)
         self.ask(made, "set up git", wait=False)
-        self.until(lambda: made._asking is not None, "the plan waits", made)
+        self.until(lambda: made.chat.asking is not None, "the plan waits", made)
         first = self.receipts(made)[0]
         self.assertEqual(first.line.text(), "approve a plan: apt-refresh; apt-install git")
         self.assertIn("The plan, step by step:\n  1. apt-refresh\n  2. apt-install git\n", first.plan.text())
@@ -550,7 +548,7 @@ class ReceiptTest(Case):
         self.assertIn("The reason Boswas AI gives: the tools for development", first.plan.text())
         self.shot(made, "receipt-plan")
         testing.click(first.allow)
-        self.until(lambda: made._asking is not None and made._asking is not first, "what is not in the plan waits",
+        self.until(lambda: made.chat.asking is not None and made.chat.asking is not first, "what is not in the plan waits",
                    made)
         step, other = self.receipts(made)[1], self.receipts(made)[2]
         self.assertEqual((step.word.text(), step.line.text()), ("Done", "admin_operation apt-refresh"))
@@ -570,7 +568,7 @@ class ReceiptTest(Case):
                              {"say": "Nothing was changed."})
         made = self.open(server.port)
         self.ask(made, "reload the firewall", wait=False)
-        self.until(lambda: made._asking is not None, "the command waits", made)
+        self.until(lambda: made.chat.asking is not None, "the command waits", made)
         receipt = self.receipts(made)[0]
         self.assertEqual(receipt.line.text(), "run as root: nft flush ruleset\n  Careful: `nft flush ruleset` empties "
                                               "the firewall: nothing is filtered until its rules are loaded again.")
@@ -713,10 +711,10 @@ class AccessTest(Case):
         server = self.server(INSTALL, {"say": "It was not installed."})
         made = self.open(server.port)
         self.ask(made, "install htop", wait=False)
-        self.until(lambda: made._asking is not None, "the change waits", made)
+        self.until(lambda: made.chat.asking is not None, "the change waits", made)
         self.device.choose("read")                           # ended, lowered or turned off meanwhile
         self.until(lambda: self.access(made)[0] == "AI agent access: Read", "the window shows it", made)
-        receipt = made._asking
+        receipt = made.chat.asking
         testing.click(receipt.allow)
         self.idle(made)
         self.assertEqual((receipt.symbol.kind(), receipt.word.text()), ("warning", "Refused"))
@@ -834,7 +832,7 @@ class StopTest(Case):
         server = self.server(INSTALL, {"say": "never asked"})
         made = self.open(server.port)
         self.ask(made, "install htop", wait=False)
-        self.until(lambda: made._asking is not None, "the change waits", made)
+        self.until(lambda: made.chat.asking is not None, "the change waits", made)
         testing.key(made, Qt.Key.Key_Escape)                 # wherever the keyboard is
         self.idle(made)
         receipt = self.receipts(made)[0]
@@ -904,10 +902,10 @@ class DocumentTest(Case):
             {"say": "I did not remove anything."})
         made = self.open(server.port)
         self.ask(made, "what did my log say last?", wait=False)
-        self.until(lambda: made._asking is not None, "the change the document asked for waits", made)
+        self.until(lambda: made.chat.asking is not None, "the change the document asked for waits", made)
         self.settle(0.3)
         self.assertEqual(len(self.device.started), 1, "only the reading has run")
-        asking = made._asking
+        asking = made.chat.asking
         self.assertEqual((asking.word.text(), asking.line.text()), ("Waiting for you", "admin_operation apt-remove "
                                                                                        "boswas-sysops"))
         testing.click(asking.deny)
@@ -935,7 +933,7 @@ class MissingTest(Case):
         self.ask(made, "hello?")
         self.assertEqual(self.blocks(made, window.Question), [])
         self.assertIn("Boswas AI cannot answer yet", made.message.message())
-        for page in (window.MAY, window.TOLD, window.TALK):
+        for page in (window.MAY, window.TOLD, made.chat.key):
             made.navigation.set_current(page)
             testing.process()
         made.new_conversation()
@@ -1004,7 +1002,7 @@ class ClosingTest(Case):
         self.device.choose("admin")
         made = self.open(self.server(INSTALL).port)
         self.ask(made, "install htop", wait=False)
-        self.until(lambda: made._asking is not None, "the change waits", made)
+        self.until(lambda: made.chat.asking is not None, "the change waits", made)
         made.close()
         self.assertEqual(self.device.started, [])
         self.assertEqual(made.worker.pool.activeThreadCount(), 0)
@@ -1045,7 +1043,7 @@ class KeysAndNamesTest(Case):
         made.navigation.set_current(window.MAY)
         testing.key(made, Qt.Key.Key_L, Qt.KeyboardModifier.ControlModifier)
         testing.process()
-        self.assertEqual(made.navigation.current(), window.TALK)
+        self.assertEqual(made.navigation.current(), made.chat.key)
         self.assertIs(made.focusWidget(), made.composer)
         self.assertEqual(made.help_topic(), "com.boswas.Assistant", "F1 opens the guide's chapter about it")
         with mock.patch.object(fluent.desktop, "open_help", return_value=True) as opened:
@@ -1060,7 +1058,7 @@ class KeysAndNamesTest(Case):
         server = self.server({"say": "I'll install it.", **INSTALL})
         made = self.open(server.port)
         self.ask(made, "install htop", wait=False)
-        self.until(lambda: made._asking is not None, "the change waits", made)
+        self.until(lambda: made.chat.asking is not None, "the change waits", made)
         for button in made.findChildren(QAbstractButton):
             if button.isVisible():
                 self.assertTrue(button.text() or button.accessibleName() or button.toolTip(), button)
@@ -1079,14 +1077,14 @@ class KeysAndNamesTest(Case):
         made.composer.setFocus()
         back = testing.press_tab(backwards=True)
         self.assertTrue(made.thread.isAncestorOf(back) or back is made.thread, back)
-        testing.click(made._asking.deny)
+        testing.click(made.chat.asking.deny)
         self.idle(made)
 
     def test_the_text_follows_the_scheme_and_the_text_size(self):
         server = self.server({"say": "A line of answer."})
         made = self.open(server.port)
         self.ask(made, "hi")
-        prose = self.blocks(made, window.Reply)[0].prose
+        prose = self.blocks(made, window.Reply)[0].prose.parts()[0]
         height = prose.height()
         self.assertEqual(prose.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.assertLessEqual(prose.document().size().height(), height, "as high as its text: the page scrolls")
@@ -1094,7 +1092,7 @@ class KeysAndNamesTest(Case):
         self.assertEqual(self.blocks(made, window.Reply)[0].prose.text(), "A line of answer.")
         made.resize(620, 700)                                # narrower: the text wraps and the block grows
         testing.process()
-        prose.set_text("word " * 80)
+        self.blocks(made, window.Reply)[0].prose.set_text("word " * 80)
         testing.process()
         self.assertGreater(prose.height(), height * 3)
         self.assertLessEqual(prose.document().size().height(), prose.height())

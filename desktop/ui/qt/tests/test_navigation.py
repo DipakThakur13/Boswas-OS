@@ -42,6 +42,33 @@ class NavigationTest(Base):
         self.built.append(key)
         return QLabel(f"{key} page")
 
+    def test_several_items_may_show_one_page_and_an_item_can_be_removed(self):
+        nav = fluent.NavigationView()
+        shared, own = QLabel("a document"), QLabel("settings")
+        for key in ("one", "two", "three"):
+            nav.add_page(key, key.title(), shared)
+        nav.add_page("own", "Settings", own, footer=True)
+        self.show(nav, 1000, 600)
+        changes = []
+        nav.current_changed.connect(changes.append)
+        nav.set_current("three")
+        self.assertEqual((changes, nav.stack.count()), (["three"], 2), "one page, and still a change")
+        self.assertIs(nav.stack.currentWidget(), shared)
+        with self.assertRaises(ValueError):
+            nav.remove_item("three")
+        nav.remove_item("one")
+        testing.process(300)
+        self.assertEqual((nav.keys(), nav.current(), changes), (["two", "three", "own"], "three", ["three"]))
+        self.assertAlmostEqual(nav.list.pill_rect().center().y(),
+                               nav.list.visualItemRect(nav.item("three")).center().y(), delta=1,
+                               msg="the mark is at the row, which moved up")
+        self.assertGreaterEqual(nav.stack.indexOf(shared), 0, "others show it")
+        nav.go_back()
+        self.assertEqual(nav.current(), "three", "back does not lead to what is gone")
+        nav.remove_item("own")
+        self.assertEqual((nav.stack.indexOf(own), nav.footer_list.isVisible()), (-1, False))
+        own.deleteLater()
+
     def test_pages_are_built_when_first_shown(self):
         nav = self.view()
         self.assertEqual(nav.keys(), ["home", "network", "display", "sound", "about"])

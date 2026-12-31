@@ -1390,18 +1390,25 @@ def g_docs():
              S(hook, ink, 15), F(circle(176, 164, 9.5), ink)])
 
 
-def spark(cx: float, cy: float, r: float, waist: float = 0.2) -> str:
-    """Four-pointed spark: its sides curve in towards the middle."""
-    q = r * waist
-    return (f"M{pt(cx, cy - r)}Q{pt(cx + q, cy - q)} {pt(cx + r, cy)}Q{pt(cx + q, cy + q)} {pt(cx, cy + r)}"
-            f"Q{pt(cx - q, cy + q)} {pt(cx - r, cy)}Q{pt(cx - q, cy - q)} {pt(cx, cy - r)}Z")
+def pill_ring(deg: float, half: float, r: float) -> str:
+    """The outline of an upright pill through the middle of the canvas, turned by `deg`: `half` from the middle
+    to the centre of each round end, `r` its radius."""
+    t = math.radians(deg)
+    ux, uy, vx, vy = math.sin(t), -math.cos(t), math.cos(t), math.sin(t)
+
+    def at(along: float, across: float) -> str:
+        return pt(128 + ux * along + vx * across, 128 + uy * along + vy * across)
+    return (f"M{at(-half, -r)}L{at(half, -r)}A{n(r)} {n(r)} 0 0 1 {at(half, r)}"
+            f"L{at(-half, r)}A{n(r)} {n(r)} 0 0 1 {at(-half, -r)}Z")
 
 
 def g_assistant():
-    """Iris speech bubble with a white four-pointed spark and a smaller sun one beside it."""
-    b = bubble(22, 34, 212, 150)
-    return ([shadow(112, 224, 84, 8)] + obj(b, "iris", "body", 14, (22, 34, 234, 210)) +
-            [F(spark(112, 110, 56), white("iris")), F(spark(186, 78, 24), family("iris")["accent"])])
+    """The mark of Boswas AI: four mint pills laced into a knot of eight lobes, one for each tooth of the Boswas gear."""
+    box = (12, 12, 244, 244)
+    back = "".join(pill_ring(deg, 64, 42) for deg in (45, 135))
+    front = "".join(pill_ring(deg, 64, 42) for deg in (0, 90))
+    return [shadow(128, 240, 70, 7), S(back, paint_of("mint", "body", box), 20),
+            S(front, paint_of("mint", "bright", box), 20)]
 
 
 def g_archive():
@@ -1871,7 +1878,7 @@ APP_ICONS = [
     ("boswas-lock", "Lock Screen", g_lock, (), "iris"),
     ("boswas-scanner", "Scanner", g_scanner, (), "metal"),
     ("boswas-docs", "Boswas Docs", g_docs, (), "azure"),
-    ("boswas-assistant", "Boswas AI", g_assistant, (), "iris"),
+    ("boswas-assistant", "Boswas AI", g_assistant, (), "mint"),
     ("boswas-web-app", "Web App", g_web_app, (), "azure"),
 ]
 

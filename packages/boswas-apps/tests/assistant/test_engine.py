@@ -367,13 +367,13 @@ class ModelTest(EngineCase):
                 words = engine.model_words(engine.Status(state, model="qwen3-4b", own=own, detail="why"), 8080)
                 self.assertTrue(words["title"], state)
                 self.assertIn(words["kind"], ("busy", "attention", "success", "neutral", "warning", "danger"))
-                self.assertIn(words["action"], ("", "terminal", "start", "stop"))
+                self.assertIn(words["action"], ("", "setup", "start", "stop"))
                 self.assertEqual(bool(words["action"]), bool(words["label"]), state)
         ready = engine.model_words(engine.Status(engine.READY, model="qwen3-4b"), 8080)
         self.assertEqual((ready["title"], ready["action"]), ("qwen3-4b is running", ""), "not its own: no Stop")
         own = engine.model_words(engine.Status(engine.READY, model="qwen3-4b", own=True), 8080)
         self.assertEqual((own["action"], own["label"]), ("stop", "Stop the model"))
-        self.assertEqual(engine.model_words(engine.Status(engine.NOTHING), 8080)["action"], "terminal")
+        self.assertEqual(engine.model_words(engine.Status(engine.NOTHING), 8080)["action"], "setup")
         # A server without an alias names its model by its file: the title stays short, the detail has all of it.
         path = "/srv/models/" + "a-very-long-name-of-a-model-file-without-any-space-" * 2 + "Q4_K_M.gguf"
         long = engine.model_words(engine.Status(engine.READY, model=path), 8080)
@@ -704,9 +704,8 @@ class WordsTest(unittest.TestCase):
         self.assertEqual(engine.plan_text({"tool": "approve_plan", "arguments": None}), "")
 
     def test_the_programs_the_window_opens_are_fixed_and_shipped(self):
-        self.assertEqual(engine.TERMINAL, ["/usr/bin/boswas-terminal"], "Terminal, with nothing typed")
+        self.assertFalse(hasattr(engine, "TERMINAL"), "no other window is needed: its terminals are its own")
         self.assertEqual(engine.SETTINGS, ["/usr/bin/boswas-control-center", "--page", "ai-agents"])
-        self.assertTrue((support.APPS / "bin" / "boswas-terminal").is_file())
         center = REPO / "packages" / "boswas-control-center"
         self.assertTrue((center / "bin" / "boswas-control-center").is_file())
         sys.path.insert(0, str(center))

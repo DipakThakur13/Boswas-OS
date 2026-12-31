@@ -14,7 +14,7 @@ from unittest import mock
 import support
 from support import PYSIDE
 
-from boswas_apps.assistant import APP_ID, DISPLAY_NAME, PROGRAM, VERSION
+from boswas_apps.assistant import APP_ID, DISPLAY_NAME, PROGRAM, VERSION, jobs
 from boswas_apps.assistant import __main__ as cli
 from boswas_apps.docs import guide, links
 
@@ -133,30 +133,41 @@ class SourcesTest(unittest.TestCase):
         sources = self.sources()
         for name, source in sources.items():
             for banned in ("shell=True", "os.system", "os.popen", "eval(", "exec(", "xdg-open", "open_url",
-                           "QDesktopServices", "https://", "/bin/sh", "bash"):
+                           "QDesktopServices", "https://", "/bin/sh"):
                 self.assertNotIn(banned, source, f"{name}: {banned}")
             self.assertEqual(len(re.findall(r"subprocess\.Popen\(", source)), 1 if name == "engine.py" else 0, name)
             self.assertEqual(len(re.findall(r"startDetached\(", source)), 1 if name == "window.py" else 0, name)
             self.assertEqual(len(re.findall(r"subprocess\.(?:run|call|check_\w+)\(", source)), 0, name)
-        # What the two places start: the server through the engine's own start_server, and two fixed lists.
+        # What the two places start: the server through the engine's own start_server, and a fixed list. A small
+        # terminal starts a command as one argument of bash's, and one place in the window makes one with a
+        # command: what follows the press of a block's own Run.
+        self.assertEqual([name for name, source in sources.items() if "/bin/bash" in source], ["jobs.py"])
+        self.assertEqual(jobs.argv("a; b"), ["/bin/bash", "-c", "a; b"])
+        window = sources["window.py"]
+        self.assertEqual(len(re.findall(r"JobTerminal\(self", window)), 1)
+        self.assertEqual(re.findall(r"self\._terminal\(([^)]*)\)", window), ["command, tuple(notices", ""])
+        self.assertEqual(set(re.findall(r"([\w.]+)\.connect\(self\.run_block\)", window)),
+                         {"chat.reply.run", "intro.run"}, "nothing but a block's Run button leads there")
         self.assertIn("assistant.start_server(self.environ, self.wanted, self.port, popen=self._popen",
                       sources["engine.py"])
-        self.assertEqual(len(re.findall(r"self\.starter\(", sources["window.py"])), 2)
+        self.assertEqual(len(re.findall(r"self\.starter\(", sources["window.py"])), 1)
         self.assertIn("self.starter(list(engine.SETTINGS))", sources["window.py"])
-        self.assertIn("self.starter(list(engine.TERMINAL))", sources["window.py"])
         self.assertEqual(re.findall(r'"http://[^"]*"', sources["engine.py"]), ['"http://{HOST}:{port}/v1"'],
                          "the one address it asks: this computer")
 
     def test_text_from_outside_is_never_markup(self):
-        source = self.sources()["window.py"]
-        for banned in ("setHtml", "insertHtml", "setMarkdown", "Qt.RichText", "TextFormat", "setOpenLinks(True)",
-                       "setOpenExternalLinks(True)", "LinksAccessible", "setTextFormat", "QLabel("):
-            self.assertNotIn(banned, source, banned)
-        self.assertIn("self.setOpenLinks(False)", source)
-        self.assertIn("self.setAcceptRichText(False)", source)
+        sources = self.sources()
+        for name, source in sources.items():
+            for banned in ("setHtml", "insertHtml", "setMarkdown", "insertMarkdown", "Qt.RichText", ".TextFormat",
+                           "setAnchor", "insertImage", "setOpenLinks(True)", "setOpenExternalLinks(True)",
+                           "LinksAccessible", "setTextFormat", "QLabel("):
+                self.assertNotIn(banned, source, f"{name}: {banned}")
+        self.assertIn("self.setOpenLinks(False)", sources["prose.py"])
+        self.assertIn("self.setAcceptRichText(False)", sources["prose.py"])
 
     def test_the_window_never_changes_the_access_and_writes_nothing(self):
         for name, source in self.sources().items():
+            source = source.replace("view.write_text(", "")         # the terminal's own screen, not a file
             for banned in ("agents.choose", ".choose(", "allow_logs", "cancel_plan", "write_text", "write_bytes",
                            "json.dump(", "QSettings", "pickle", "sqlite", "always allow", "Always allow"):
                 self.assertNotIn(banned, source, f"{name}: {banned}")
@@ -169,7 +180,9 @@ class SourcesTest(unittest.TestCase):
         self.assertIn("engine.assistant.Assistant(", source)
         for copied in ("chat/completions", "/usr/bin/pkexec", "agent-sysops", "journalctl", "llama-server\""):
             self.assertNotIn(copied, source, f"{copied}: that is the engine's to know")
-        self.assertNotIn("boswas_cli", self.sources()["window.py"], "the window reaches the engine through engine.py")
+        for name in ("window.py", "prose.py", "markup.py"):
+            self.assertNotIn("import boswas_cli", self.sources()[name])
+            self.assertNotIn("from boswas_cli", self.sources()[name], "the window reaches the engine through engine.py")
 
 
 if __name__ == "__main__":

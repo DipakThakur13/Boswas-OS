@@ -109,6 +109,10 @@ test to match your machine.
 - **What the person opened (ADR-0103).** An application adds a file it opened for the person to the shared list of
   recent files through `boswas_fluent.recent` on its worker, never by writing the list itself: the module keeps to
   the person's switch and leaves hidden and temporary files out.
+- **Only a person presses Run (ADR-0105).** In Boswas AI's window a command of an answer runs in a small terminal
+  after the person's press on that command, never by the model, a timer or a setting. What is shown is what runs
+  (`packages/boswas-apps/boswas_apps/assistant/jobs.py` refuses characters that cannot be seen), and the output
+  reaches the model only in a message the person sends. The connector gets no tool for it.
 - **Rust 1.85.** `rust-version = "1.85"`; code and dependencies must build with Debian 13's toolchain.
 - **New packages in the image** go into `docs/architecture/package-manifest.md`, with the reason.
 - **Version bumps** touch `config/boswas/release.conf`, every package's Debian changelog and
