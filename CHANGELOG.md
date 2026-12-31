@@ -586,6 +586,11 @@ Verification status of the native desktop
     pseudo-terminal multiplexer. The build scripts set their own umask.
   - Start: the icon of the best match keeps its size while it is only
     selected; it lay against its bar and its name.
+  - Tests that hold a drawing to a time limit measure what it costs the
+    processor, not the clock on the wall: a busy machine stopped the
+    package build.
+  - The README's header and badges wear the new brand; the header's source
+    is `docs/readme/header.html`.
 - **Boswas AI looks and works as a chat, with small terminals in it**
   ([ADR-0105](docs/architecture/decisions.md#adr-0105-boswas-ai-as-a-chat-small-terminals-the-person-starts-and-its-own-mark)):
   - The chats of the window stand on the left, the person's messages are

@@ -3,12 +3,12 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v3%20Alpha%20%C2%B7%203.0~alpha1-4ADE80?labelColor=0A0A0A" alt="Version v3 Alpha, 3.0~alpha1">
-  <img src="https://img.shields.io/badge/base-Debian%2013%20trixie-A81D33?logo=debian&logoColor=white&labelColor=0A0A0A" alt="Base: Debian 13 trixie">
-  <img src="https://img.shields.io/badge/desktop-Rust%20%C2%B7%20Wayland-4ADE80?logo=rust&logoColor=white&labelColor=0A0A0A" alt="Desktop: Rust and Wayland">
-  <img src="https://img.shields.io/badge/AI%20agents-built%20in-4ADE80?labelColor=0A0A0A" alt="AI agents built in">
-  <img src="https://img.shields.io/badge/license-MIT-A8A8A8?labelColor=0A0A0A" alt="License: MIT">
-  <img src="https://img.shields.io/badge/status-alpha-FFC24F?labelColor=0A0A0A" alt="Status: alpha">
+  <img src="https://img.shields.io/badge/version-v3%20Alpha%20%C2%B7%203.0~alpha1-C6A1FF?labelColor=0C0C0E" alt="Version v3 Alpha, 3.0~alpha1">
+  <img src="https://img.shields.io/badge/base-Debian%2013%20trixie-A81D33?logo=debian&logoColor=white&labelColor=0C0C0E" alt="Base: Debian 13 trixie">
+  <img src="https://img.shields.io/badge/desktop-Rust%20%C2%B7%20Wayland-C6A1FF?logo=rust&logoColor=white&labelColor=0C0C0E" alt="Desktop: Rust and Wayland">
+  <img src="https://img.shields.io/badge/AI%20agents-built%20in-C6A1FF?labelColor=0C0C0E" alt="AI agents built in">
+  <img src="https://img.shields.io/badge/license-MIT-A8A8A8?labelColor=0C0C0E" alt="License: MIT">
+  <img src="https://img.shields.io/badge/status-alpha-FFC24F?labelColor=0C0C0E" alt="Status: alpha">
 </p>
 
 <p align="center">
@@ -434,8 +434,8 @@ Every decision, from the base to the last fix, is recorded in
 **Works today:** the image builds from Debian 13's own mirrors. It has started in QEMU with
 Secure Boot and a TPM, and installed there encrypted. Its Live USB has run on a Dell G15 5520
 with Secure Boot on. The desktop, the apps and Settings pass thousands of automated tests: the
-compositor 273, the shell 399, the boot screen 202, Control Center 981, the Qt toolkit 319, the
-apps 2,897 in 18 suites, and others. Since the GUI maturity review of 29 December 2026 the apps
+compositor 274, the shell 410, the boot screen 209, Control Center 981, the Qt toolkit 324, the
+apps 2,930 in 18 suites, and others. Since the GUI maturity review of 29 December 2026 the apps
 and Settings are also checked for layouts that hold on the smallest screen and at 200 % text, and
 for windows that follow a change of the text size while they are open
 ([where each of its 33 subsystems stands](docs/reports/2026-12-29-gui-maturity.md)).
