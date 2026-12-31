@@ -276,8 +276,8 @@ for d in "$debs"/*.deb "$server_deb"; do dpkg-deb -x "$d" "$extract"; done
 check_not "no private keys in packages" grep -rqE -- '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' "$extract"
 check "KDE icon is self-contained (no external <image> references)" \
 	bash -c "! grep -q '<image' '$extract/usr/share/icons/hicolor/scalable/apps/boswas-logo.svg'"
-# The mark of Platinum Lilac (ADR-0106): two arches and nothing else, the back one first, each one flat
-# fill. The outlines are those of the source the boot screen is built from.
+# The mark of Platinum Lilac (ADR-0106): two arches and nothing else, the back one first, each with one flat
+# fill. The outlines are those of the source, from which the boot screen is built too.
 check "branding: the Boswas OS mark (the twin arcs: the back arch in Platinum Lilac, the front arch in Pastel Indigo, flat fills, no part of the mark before) is the launcher icon and About logo" \
 	python3 -B - "$BOSWAS_REPO_ROOT/desktop/branding/boswas-os-mark.svg" "$extract/usr/share/icons/hicolor/scalable/apps/boswas-logo.svg" \
 	"$extract/usr/share/boswas/branding/boswas-os-mark.svg" "$extract/usr/share/boswas/branding/boswas-about-logo.svg" <<'PYEOF'
@@ -307,7 +307,8 @@ for path in (logo, mark, about):
     else:
         assert not tags & GRADIENTS and "url(" not in text and SVG + "rect" not in tags, path
 PYEOF
-check "branding: Orbitron brand typeface shipped (6 static weights, 0644) with its SIL OFL 1.1 licence" \
+# Orbitron stays installed (ADR-0106): the brand's lettering is Inter now, and the font is kept for what names it.
+check "branding: Orbitron, the display typeface of the earlier brand, is still shipped (6 static weights, 0644) with its SIL OFL 1.1 licence" \
 	bash -c "test \$(grep -cE '^-rw-r--r-- root/root .* \./usr/share/fonts/truetype/orbitron/Orbitron-(Regular|Medium|SemiBold|Bold|ExtraBold|Black)\.ttf$' <\"\$1\") -eq 6 &&
 		grep -q 'SIL OPEN FONT LICENSE Version 1.1' '$extract/usr/share/doc/boswas-branding/copyright' &&
 		grep -q 'Reserved Font Name: \"Orbitron\"' '$extract/usr/share/doc/boswas-branding/copyright'" _ "$listing_file"

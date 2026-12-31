@@ -46,7 +46,8 @@ from boswas_cli import agentdesk  # noqa: E402  (the control socket and the key 
 PYTHON_PATH = ("packages/boswas-apps", "desktop/ui/qt", "packages/boswas-control-center",
                "packages/boswas-compat-manager", "packages/boswas-cli", "packages/boswas-device-agent",
                "packages/boswas-compat", "packages/boswas-android")
-LAUNCHERS = ("packages/boswas-apps/bin", "packages/boswas-control-center/bin", "packages/boswas-compat-manager/bin")
+LAUNCHERS = ("packages/boswas-apps/bin", "packages/boswas-control-center/bin", "packages/boswas-compat-manager/bin",
+             "packages/boswas-cli/bin")              # `boswas` too, for what is typed into Terminal
 ENTRIES = ("packages/boswas-apps/data", "packages/boswas-control-center/data", "packages/boswas-compat-manager/data")
 CONFIG = """[policy]
 privileged_protocols = "all"
@@ -55,7 +56,7 @@ lock_idle_max_seconds = 0
 idle_seconds = 0
 command = ["{shell}", "--lock"]
 [shell]
-command = ["{shell}"]
+command = [{command}]
 [xwayland]
 enabled = false
 [keyboard]
@@ -72,9 +73,12 @@ _WALLPAPERS: dict[tuple[str, str], Path] = {}       # the default pictures made 
 class Desk:
     """One headless desktop: a session bus, the compositor, its shell, and the programs started in it."""
 
-    def __init__(self, root: Path, size: str, scheme: str, *, fake_services: bool = False, config: str = "") -> None:
+    def __init__(self, root: Path, size: str, scheme: str, *, fake_services: bool = False, config: str = "",
+                 greeter: bool = False) -> None:
         self.root, self.size, self.scheme, self.fake = root, size, scheme, fake_services
         self.config = config                         # more tables for the compositor's configuration (TOML)
+        self.greeter = greeter                       # the shell as the login screen (`boswas-shell --greeter`)
+        self.rest: tuple[float, float] | None = None  # where a scene wants the pointer in its picture
         self.width, self.height = agentdesk.parse_size(size)
         self.forget: list[Path] = []                 # what a scene put into the home and the next must not see
         self.processes: list[subprocess.Popen] = []
@@ -86,6 +90,9 @@ class Desk:
         for name in ("run", "home/.config/boswas", "home/Documents", "home/Pictures", "share/applications", "bin"):
             (root / name).mkdir(parents=True, exist_ok=True)
         (root / "run").chmod(0o700)
+        # Ubuntu's bash tells a member of the group sudo how to use it, in every new shell, until this file or
+        # the one sudo writes is there; a terminal of a scene shows what was typed into it and nothing before.
+        (root / "home/.hushlogin").touch()
         build = REPO / "packages" / "boswas-desktop" / "target"
         binaries = {}
         for program in ("boswas-compositor", "boswas-shell"):
@@ -96,8 +103,9 @@ class Desk:
             binaries[program] = str(found[0])
         self._entries_and_wrappers()
         (root / "home/.config/boswas/appearance.toml").write_text(SCHEME.format(scheme=self.scheme))
-        (root / "compositor.toml").write_text(CONFIG.format(shell=binaries["boswas-shell"], scheme=self.scheme)
-                                              + self.config)
+        command = json.dumps(binaries["boswas-shell"]) + (', "--greeter"' if self.greeter else "")
+        (root / "compositor.toml").write_text(CONFIG.format(shell=binaries["boswas-shell"], command=command,
+                                                            scheme=self.scheme) + self.config)
         bus_config = root / "bus.conf"
         bus_config.write_text(f"""<busconfig><type>session</type><listen>unix:path={root}/run/bus</listen>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/>
@@ -222,8 +230,30 @@ class Desk:
             agentdesk.send(self.state, {"cmd": "button", "button": agentdesk.BUTTONS["left"], "pressed": pressed})
         time.sleep(wait)
 
+    def drag(self, button: str, start: tuple[float, float], end: tuple[float, float]) -> None:
+        """Hold Super and drag with a button of the pointer: the left one moves the window under it, the right
+        one changes its size."""
+        steps = 10
+        agentdesk.send(self.state, {"cmd": "pointer", "x": start[0], "y": start[1]})
+        agentdesk.send(self.state, {"cmd": "key", "keycode": agentdesk.MODIFIERS["super"], "pressed": True})
+        agentdesk.send(self.state, {"cmd": "button", "button": agentdesk.BUTTONS[button], "pressed": True})
+        for step in range(1, steps + 1):
+            time.sleep(0.05)
+            agentdesk.send(self.state, {"cmd": "pointer", "x": start[0] + (end[0] - start[0]) * step / steps,
+                                        "y": start[1] + (end[1] - start[1]) * step / steps})
+        agentdesk.send(self.state, {"cmd": "button", "button": agentdesk.BUTTONS[button], "pressed": False})
+        agentdesk.send(self.state, {"cmd": "key", "keycode": agentdesk.MODIFIERS["super"], "pressed": False})
+        time.sleep(0.6)
+
+    def active_window(self) -> dict:
+        for window in self.windows():
+            if window["active"]:
+                return window
+        raise agentdesk.DesktopError("no window is active")
+
     def park_pointer(self) -> None:
-        agentdesk.send(self.state, {"cmd": "pointer", "x": self.width - 3, "y": self.height // 3})
+        x, y = self.rest or (self.width - 3, self.height // 3)
+        agentdesk.send(self.state, {"cmd": "pointer", "x": x, "y": y})
 
     def windows(self) -> list[dict]:
         return agentdesk.send(self.state, {"cmd": "windows"}) or []
@@ -388,6 +418,75 @@ def scene_settings_input_methods(desk: Desk) -> None:
     as the image names it: the switch, off as shipped, the person's list and the key that switches. Where
     fcitx5 is not installed the page says that the device has no input method."""
     desk.run("boswas-control-center", "--page", "keyboard", "--section", "input-methods", wait=9)
+
+
+def scene_settings_colours(desk: Desk) -> None:
+    """Settings > Personalization > Colours: Onyx or Light, the accent colour, transparency."""
+    desk.run("boswas-control-center", "--page", "colours", wait=9)
+
+
+def scene_settings_taskbar(desk: Desk) -> None:
+    """Settings > Personalization > Taskbar: what the taskbar shows, where it is, whether it hides."""
+    desk.run("boswas-control-center", "--page", "taskbar", wait=9)
+
+
+def scene_settings_ai_agents(desk: Desk) -> None:
+    """Settings > Privacy & security > AI agents. Settings asks the installed `boswas` (/usr/bin/boswas) what
+    agents may do; a checkout has none there, and the page says that the connector is not installed."""
+    desk.run("boswas-control-center", "--page", "ai-agents", wait=9)
+
+
+def scene_store(desk: Desk) -> None:
+    """Boswas Store: Discover, with the collections it installs from. The card of the AI agents asks the
+    installed `boswas` as Settings does, and says so where it is not there."""
+    desk.run("boswas-store", wait=9)
+
+
+TOOLS_LIST = ("printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":"
+              "{\"protocolVersion\":\"2025-06-18\"}}' '{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}'"
+              " | boswas mcp | jq -r '.result.tools[]?.name'\n")
+
+
+def scene_terminal_agents(desk: Desk) -> None:
+    """Terminal: `boswas agents read` (the person's own choice, kept in the scene's home), then the tools the
+    Agent Connector offers at that level, asked for as an agent asks. The machine has no device policy
+    (/etc/boswas/agents.conf), and the answer says so. Only where jq is installed."""
+    if not shutil.which("jq"):
+        raise Skip("jq is not installed here")
+    desk.forget.append(Path(desk.env["HOME"]) / ".config/boswas/agents.json")
+    desk.run("boswas-terminal", wait=6)
+    desk.type("boswas agents read\n", wait=3)
+    desk.type(TOOLS_LIST, wait=4)
+
+
+def scene_terminal_build(desk: Desk) -> None:
+    """Terminal in the checkout: the first lines of `./build.sh --help`."""
+    desk.run("boswas-terminal", wait=6)
+    desk.type(f"cd {REPO}\n", wait=1)
+    desk.type("./build.sh --help | head -n 16\n", wait=2.5)
+
+
+def small_window(desk: Desk, x: float, y: float, width: float, height: float) -> dict:
+    """Make the active window small and put it at a place, the way a person does it from anywhere on a window:
+    Super and the right button for the size, Super and the left button for the place. A window does not get
+    smaller than its application lets it; what it got is returned."""
+    window = desk.active_window()
+    corner = (window["x"] + window["width"] - 30, window["y"] + window["height"] - 30)
+    desk.drag("right", corner, (window["x"] + width - 30, window["y"] + height - 30))
+    window = desk.active_window()
+    desk.drag("left", (window["x"] + 200, window["y"] + 100), (x + 200, y + 100))
+    return desk.active_window()
+
+
+def scene_window_frames(desk: Desk) -> None:
+    """Window frames: Text Editor behind and not active, Terminal in front and active, both made small and
+    moved with Super and the pointer's buttons, and the pointer on Terminal's close button. The two are
+    within 900 by 420 pixels from 200, 120."""
+    desk.run("boswas-text-editor", wait=6)
+    small_window(desk, 240, 160, 510, 290)
+    desk.run("boswas-terminal", wait=6)
+    front = small_window(desk, 560, 220, 510, 290)
+    desk.rest = (front["x"] + front["width"] - 23, front["y"] + 16)
 
 
 def scene_assistant(desk: Desk) -> None:
@@ -570,6 +669,21 @@ def scene_lock_keyboard(desk: Desk) -> None:
         desk.click(*lock_key(desk, 1 if units == 10.5 else 2, units), wait=0.3)
 
 
+def scene_lock(desk: Desk) -> None:
+    """The lock screen as it comes up: the clock and the date over the background. The session is locked
+    with the lock screen of the tree; nothing is typed and nothing is unlocked."""
+    agentdesk.send(desk.state, {"cmd": "lock"})
+    time.sleep(3.0)
+
+
+def scene_sign_in(desk: Desk) -> None:
+    """The login screen: the compositor with the shell as `--greeter`, as greetd starts the two on a device.
+    A click wakes it from the clock to the sign-in view, which lists the people of this machine
+    (/etc/passwd). No greetd answers here, so nobody can sign in, and nothing is typed."""
+    time.sleep(1.0)
+    desk.click(desk.width / 2, desk.height / 3, wait=1.5)
+
+
 def scene_taskbar_top(desk: Desk) -> None:
     """The desktop with the taskbar at the top edge: the icons begin under it."""
 
@@ -609,6 +723,10 @@ SCENES = {
     "settings-home": scene_settings_home, "settings-installed-app": scene_settings_installed_app,
     "settings-proxy": scene_settings_proxy, "settings-updates": scene_settings_updates,
     "settings-input-methods": scene_settings_input_methods,
+    "settings-colours": scene_settings_colours, "settings-taskbar": scene_settings_taskbar,
+    "settings-ai-agents": scene_settings_ai_agents, "store": scene_store,
+    "terminal-agents": scene_terminal_agents, "terminal-build": scene_terminal_build,
+    "window-frames": scene_window_frames,
     "assistant": scene_assistant,
     "notifications": scene_notifications, "quick-settings": scene_quick_settings,
     "taskbar-top": scene_taskbar_top, "taskbar-top-start": scene_taskbar_top_start,
@@ -616,9 +734,10 @@ SCENES = {
     "taskbar-top-notifications": scene_taskbar_top_notifications, "taskbar-top-menu": scene_taskbar_top_menu,
     "input-method": scene_input_method, "input-method-candidates": scene_input_method_candidates,
     "on-screen-keyboard": scene_on_screen_keyboard, "on-screen-keyboard-top": scene_on_screen_keyboard_top,
-    "lock-keyboard": scene_lock_keyboard,
+    "lock-keyboard": scene_lock_keyboard, "lock": scene_lock, "sign-in": scene_sign_in,
 }
 FAKE_SERVICES = ("quick-settings",)                 # scenes that only make sense with the simulated services
+GREETER = ("sign-in",)                              # scenes of the login screen: the shell runs as `--greeter`
 # Scenes with settings of their own (TOML, tables the compositor's configuration gets): each kind of desktop is
 # started once for the scenes that share it.
 TASKBAR_TOP = '[taskbar]\nposition = "top"\n'
@@ -636,6 +755,7 @@ SCENE_CONFIG["on-screen-keyboard"] = ON_SCREEN_KEYBOARD
 SCENE_CONFIG["on-screen-keyboard-top"] = ON_SCREEN_KEYBOARD + TASKBAR_TOP
 # A desktop of its own, with nothing more set: the scene leaves the session locked.
 SCENE_CONFIG["lock-keyboard"] = "# locked at the end\n"
+SCENE_CONFIG["lock"] = "# locked at the end, at the clock\n"
 OWN_TABLES = ("policy", "lock", "shell", "xwayland", "keyboard", "appearance")     # what CONFIG sets itself
 
 
@@ -696,13 +816,14 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         parser.error(f"--config: {exc}")
     # One desktop for each kind the chosen scenes need: the plain one first, in the order asked for.
-    kinds: dict[tuple[bool, str], list[str]] = {}
+    kinds: dict[tuple[bool, bool, str], list[str]] = {}
     for name in names:
-        kinds.setdefault((name in FAKE_SERVICES, SCENE_CONFIG.get(name, "")), []).append(name)
+        kinds.setdefault((name in FAKE_SERVICES, name in GREETER, SCENE_CONFIG.get(name, "")), []).append(name)
     failed = []
-    for (fake, own), chosen in sorted(kinds.items(), key=lambda kind: kind[0]):
+    for (fake, greeter, own), chosen in sorted(kinds.items(), key=lambda kind: kind[0]):
         root = Path(tempfile.mkdtemp(prefix="boswas-screens-", dir=base))
-        desk = Desk(root, args.size, args.scheme, fake_services=fake, config=merged_config(extra, own))
+        desk = Desk(root, args.size, args.scheme, fake_services=fake, config=merged_config(extra, own),
+                    greeter=greeter)
         try:
             desk.start()
             for name in chosen:
@@ -716,6 +837,7 @@ def main(argv: list[str] | None = None) -> int:
                 except agentdesk.DesktopError as exc:
                     failed.append(name)
                     print(f"{name}: FAILED: {exc}")
+                desk.rest = None
                 desk.keys("escape", wait=0.5)
                 desk.keys("escape", wait=0.5)
                 desk.close_windows()
@@ -725,6 +847,9 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             desk.stop()
             shutil.rmtree(root, ignore_errors=True)
+    for made in _WALLPAPERS.values():               # the default pictures computed for this run
+        shutil.rmtree(made.parent, ignore_errors=True)
+    _WALLPAPERS.clear()
     return 1 if failed else 0
 
 

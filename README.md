@@ -36,9 +36,11 @@
   <br><sub><b>3.0~alpha1</b> · The desktop in Platinum Lilac: rounded glass, lilac on Onyx, the Start button is the twin arcs</sub>
 </p>
 
-<sub>Every picture here is drawn by Boswas OS's own code in this repository (the desktop's, the
-boot screen's, Boswas Store's and Settings' picture tests) at version 3.0~alpha1. The person, the
-apps and the times in them are sample data, not a real device.</sub>
+<sub>Every picture here is drawn by Boswas OS's own code in this repository at version 3.0~alpha1:
+the real compositor, shell and apps of this tree on the compositor's headless back end
+(<code>tests/desktop/screens.py</code>), and the boot screen's own renderer. They were taken in a
+development container, not on a device: no graphics chip drew them and no system service
+answered, and the account, the machine's name and a few apps in Start are the container's.</sub>
 
 ---
 
@@ -74,7 +76,7 @@ the software renderer only (see [Status](#-status)); "Reduce motion" turns all o
     <td width="50%"><img src="docs/screenshots/3.0-alpha1/notification-centre.png" alt="The notification centre"></td>
   </tr>
   <tr>
-    <td><sub><b>3.0~alpha1</b> · Quick settings: Android-like pill tiles, split pills for Wi-Fi and Bluetooth, glass sliders</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Quick settings: Android-like pill tiles, split pills for Wi-Fi and Bluetooth, glass sliders (the network, the headphones, the music and the battery are the shell's simulated services, not a device's)</sub></td>
     <td><sub><b>3.0~alpha1</b> · The notification centre and calendar, on rounded glass</sub></td>
   </tr>
 </table>
@@ -118,7 +120,7 @@ for its kind. **Downloads** keeps what you got.
 
 <p align="center">
   <img src="docs/screenshots/3.0-alpha1/store-discover.png" alt="Boswas Store: Discover" width="100%">
-  <br><sub><b>3.0~alpha1</b> · Discover: AI agents first, then collections for developers, security, students and everyday use</sub>
+  <br><sub><b>3.0~alpha1</b> · Discover: AI agents first, then collections for developers, security, students and everyday use (taken in a checkout, where the Agent Connector isn't installed, and the card says so)</sub>
 </p>
 
 | You download | Boswas Store installs it with |
@@ -137,16 +139,10 @@ Agent Connector** they can also work with the device. **Off** until you turn it 
 (also changes, each with the administrator's password, the command shown). An agent never gets a
 password or a recovery key, and everything it asks for is logged.
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/3.0-alpha1/settings-ai-agents.png" alt="Settings: AI agents"></td>
-    <td width="50%"><img src="docs/screenshots/3.0-alpha1/ai-agents.png" alt="boswas agents and boswas mcp in Terminal"></td>
-  </tr>
-  <tr>
-    <td><sub><b>3.0~alpha1</b> · Settings › Privacy & security › AI agents</sub></td>
-    <td><sub><b>3.0~alpha1</b> · The same from the terminal (real output)</sub></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/screenshots/3.0-alpha1/ai-agents.png" alt="boswas agents and boswas mcp in Boswas Terminal" width="100%">
+  <br><sub><b>3.0~alpha1</b> · In Boswas Terminal: <code>boswas agents read</code>, then the tools the connector offers at Read (a checkout, so the device's policy file is missing and the answer says so). Settings › Privacy & security › AI agents sets the same</sub>
+</p>
 
 ```sh
 boswas agents admin                     # or: interact, read, off; --for 2h ends it by itself
@@ -178,7 +174,7 @@ screen too.
   </tr>
   <tr>
     <td><sub><b>3.0~alpha1</b> · The lock screen, on the Boswas Lilac wallpaper</sub></td>
-    <td><sub><b>3.0~alpha1</b> · Signing in, with the other accounts</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Signing in, with the other accounts (those of the container the picture was taken in)</sub></td>
   </tr>
 </table>
 
@@ -253,9 +249,8 @@ Settings. The notification centre keeps what it held when the desktop shell rest
   </tr>
 </table>
 
-<sub>These eight pictures were taken with <code>tests/desktop/screens.py</code>: the real compositor,
-shell and apps of this tree on the compositor's headless back end, without a graphics chip and
-without system services. They show the layout and the drawing, not a device.</sub>
+<sub>Like every picture here, these were taken with <code>tests/desktop/screens.py</code>, without a
+graphics chip and without system services. They show the layout and the drawing, not a device.</sub>
 
 ## ⌨️ Type in your language, with or without a keyboard
 
@@ -400,7 +395,7 @@ git clone https://github.com/DipakThakur13/Boswas-OS && cd Boswas-OS
 
 <p align="center">
   <img src="docs/screenshots/3.0-alpha1/build.png" alt="./build.sh --help in Terminal" width="90%">
-  <br><sub><b>3.0~alpha1</b> · Real output of <code>./build.sh --help</code>, drawn as Boswas Terminal</sub>
+  <br><sub><b>3.0~alpha1</b> · <code>./build.sh --help</code> in Boswas Terminal</sub>
 </p>
 
 | Output in `build/output/` | What it is |
