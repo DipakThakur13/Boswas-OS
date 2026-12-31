@@ -10,14 +10,19 @@ License: Expat
 Files: desktop/branding/source/*
 Copyright: 2026 Boswas Group
 License: LicenseRef-Boswas-Trademark
-Comment: The Boswas OS logo and the Boswas Group logo and wordmark, from
- which the Boswas mark and the brand artwork are traced.
+Comment: The first Boswas OS logo and the Boswas Group logo and wordmark,
+ kept for reference. The Boswas OS mark (the twin arcs) is drawn by
+ desktop/branding/tools/build_mark.py and is a trademark of Boswas Group
+ like the names. The wordmarks are outlines of Inter (Debian's fonts-inter,
+ SIL OFL 1.1), drawn by desktop/branding/tools/build_wordmarks.py; the font
+ itself is not shipped by this package.
 
 Files: desktop/fonts/orbitron/*
 Copyright: 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron)
 License: OFL-1.1
-Comment: Orbitron, the Boswas OS brand typeface, installed unmodified in
- /usr/share/fonts/truetype/orbitron/. Reserved Font Name: "Orbitron".
+Comment: Orbitron, the display typeface of the earlier Boswas OS brand,
+ installed unmodified in /usr/share/fonts/truetype/orbitron/.
+ Reserved Font Name: "Orbitron".
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a

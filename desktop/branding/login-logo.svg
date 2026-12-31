@@ -1,8 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="470" height="100" viewBox="0 0 469.67 100">
-  <title>Boswas OS horizontal lockup (login screen logo; inlined by the boswas-branding build)</title>
-  <!-- The mark's ink starts at x = 0 (its 256-unit box has 10 units of margin); the wordmark ("BOSWAS"
-       white, "OS" signal grey, Orbitron, tracked +8 %) is 0.36 of the mark's ink high, 0.24 of it away,
-       centred on it. Brand colours from desktop/ui/tokens.json. -->
-  <image x="-3.91" y="0" width="100" height="100" href="boswas-os-mark.svg"/>
-  <image x="114.31" y="33.41" width="355.36" height="33.19" href="wordmark-boswas-os.svg"/>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="276" height="40" viewBox="0 0 275.63 40.16">
+  <title>Boswas OS horizontal lockup for dark backgrounds (inlined by the boswas-branding build)</title>
+  <!-- The twin arcs and the wordmark stand on one line: the wordmark's baseline is the line of the
+       arches' left feet. The mark's ink starts at x = 0 and y = 0 (its 256-unit box is drawn 100 wide);
+       the wordmark ("BOSWAS" Pearl White, "OS" grey, Inter, tracked +30 %) has capitals 0.36 of the
+       mark's ink high and stands 0.5 of it away. Brand colours from desktop/ui/tokens.json (ADR-0106). -->
+  <image x="-4.69" y="-30.04" width="100" height="100" href="boswas-os-mark.svg"/>
+  <image x="110.58" y="25.35" width="165.05" height="14.81" href="wordmark-boswas-os.svg"/>
 </svg>

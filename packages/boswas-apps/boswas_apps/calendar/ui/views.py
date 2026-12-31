@@ -67,7 +67,7 @@ def _paint_bar(painter: QPainter, rect: QRectF, occurrence: model.Occurrence, te
     fill, stripe = calendar_colors(calendar.color if calendar else "")
     radius = fluent.theme().radius("control")
     if filled or selected:
-        fluent.paint.rounded_rect(painter, rect, radius, fill, "accent" if selected else None, 1.5)
+        fluent.paint.rounded_rect(painter, rect, radius, fill, "accent-text" if selected else None, 1.5)
         if not open_left:
             _paint_stripe(painter, rect, stripe)
         text_rect = rect.adjusted(8, 0, -4, 0)
@@ -83,7 +83,7 @@ def _paint_bar(painter: QPainter, rect: QRectF, occurrence: model.Occurrence, te
 
 
 def _paint_stripe(painter: QPainter, rect: QRectF, colour: QColor) -> None:
-    """The mark of an event's calendar along its left edge: a rounded bar (NEW ERA: nothing is square)."""
+    """The mark of an event's calendar along its left edge: a rounded bar (nothing is square)."""
     fluent.paint.rounded_rect(painter, QRectF(rect.left() + 2, rect.top() + 3, 3, max(2.0, rect.height() - 6)), 1.5,
                               colour)
 
@@ -318,7 +318,7 @@ class MonthView(EventView):
                 if drag_days is not None and drag_days[0] <= day <= drag_days[1]:
                     fluent.paint.rounded_rect(painter, tile, radius, "accent-subtle")
                 if interactive and day == self.anchor:
-                    fluent.paint.rounded_rect(painter, tile, radius, None, "accent", 1.5)
+                    fluent.paint.rounded_rect(painter, tile, radius, None, "accent-text", 1.5)
                 number = str(day.day) if day.day != 1 else f"{day.day} {textfmt.MONTHS_SHORT[day.month - 1]}"
                 number_rect = QRectF(cell.left() + 6, cell.top() + 4,
                                      max(22.0, metrics.horizontalAdvance(number) + 10), day_line - 6)
@@ -710,7 +710,7 @@ class _WeekGrid(QWidget):
             minutes = slot.hour * 60 + slot.minute
             fluent.paint.rounded_rect(painter, QRectF(area.left() + gutter + column * width + 2, y_of(minutes) + 1,
                                                       width - 4, hour / 2 - 2), fluent.theme().radius("control"),
-                                      "accent-subtle", "accent", 1.5)
+                                      "accent-subtle", "accent-text", 1.5)
         drag = self._drag if interactive else None
         if drag is not None and drag["kind"] == "range" and drag["end"] != drag["start"]:
             begin, finish = sorted((drag["start"], drag["end"]))
@@ -720,7 +720,7 @@ class _WeekGrid(QWidget):
                 bottom = y_of((finish - dt.datetime.combine(begin.date(), dt.time())).total_seconds() / 60)
                 fluent.paint.rounded_rect(painter, QRectF(area.left() + gutter + column * width + 2, top,
                                                           width - 4, max(4.0, bottom - top)),
-                                          fluent.theme().radius("control"), "accent-subtle", "accent", 1.5)
+                                          fluent.theme().radius("control"), "accent-subtle", "accent-text", 1.5)
         hits: list[tuple[QRectF, model.Occurrence]] = []
         for column, day in enumerate(days):
             for block in layout.day_blocks(occurrences, day):
@@ -753,9 +753,9 @@ class _WeekGrid(QWidget):
             if area.top() <= y <= area.bottom():
                 left = area.left() + gutter + days.index(today) * width
                 painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-                painter.setPen(QPen(fluent.qcolor("accent"), 2))
+                painter.setPen(QPen(fluent.qcolor("accent-text"), 2))
                 painter.drawLine(QPointF(left, y), QPointF(left + width, y))
-                painter.setBrush(fluent.qcolor("accent"))
+                painter.setBrush(fluent.qcolor("accent-text"))
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.drawEllipse(QPointF(left, y), 4.5, 4.5)
         if interactive:
@@ -768,7 +768,7 @@ class _WeekGrid(QWidget):
         fill, stripe = calendar_colors(calendar.color if calendar else "")
         selected = interactive and view.key_of(occurrence) == view.selected_key
         fluent.paint.rounded_rect(painter, rect, fluent.theme().radius("control"), fill,
-                                  "accent" if selected else "stroke-surface", 1.5 if selected else 1)
+                                  "accent-text" if selected else "stroke-surface", 1.5 if selected else 1)
         _paint_stripe(painter, rect, stripe)
         caption = fluent.font("caption")
         line = QFontMetricsF(caption).height()
@@ -1328,7 +1328,7 @@ class MiniMonth(QWidget):
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), str(day.day))
                 if day == self.selected and day != today:
-                    painter.setPen(QPen(fluent.qcolor("accent"), 1.5))
+                    painter.setPen(QPen(fluent.qcolor("accent-text"), 1.5))
                     painter.drawEllipse(circle)
 
     def mousePressEvent(self, event) -> None:

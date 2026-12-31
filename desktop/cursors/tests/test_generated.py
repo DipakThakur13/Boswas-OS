@@ -220,7 +220,7 @@ class DrawingTest(unittest.TestCase):
     def setUpClass(cls):
         cls.white = support.token_colour("white")
         cls.outline = support.token_colour("neutral.950")
-        cls.accent = support.token_colour("semantic.light.accent")
+        cls.accent = support.token_colour("semantic.light.accent-text")
         cls.files = sorted((support.SOURCE_DIR / "src").glob("*.svg"))
 
     def test_colours_come_from_the_tokens(self):
@@ -230,6 +230,17 @@ class DrawingTest(unittest.TestCase):
         self.assertEqual(generator.colour(generator.FILL_COLOUR), self.white)
         self.assertEqual(generator.colour(generator.OUTLINE_COLOUR), self.outline)
         self.assertEqual(generator.colour(generator.ACCENT_COLOUR), self.accent)
+        # The arc turns on a white track: it is the accent as ink, which shows there (3:1, as a part of a
+        # control), and it is the brand's lilac, not the green of the brand before it (ADR-0106).
+        self.assertEqual(generator.ACCENT_COLOUR, "semantic.light.accent-text")
+        red, green, blue = channels(self.accent)
+        self.assertTrue(blue > red > green, f"{self.accent} is a lilac")
+
+        def linear(channel: int) -> float:
+            c = channel / 255
+            return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        self.assertGreaterEqual(1.05 / (luminance + 0.05), 3.0, "the arc shows on the white ring")
 
     def test_static_shapes_are_white_with_a_dark_outline(self):
         for path in self.files:

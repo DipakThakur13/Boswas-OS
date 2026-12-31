@@ -94,7 +94,7 @@ class MainWindow(fluent.FluentWindow):
     def __init__(self, arguments: list[str] | None = None, *, backend: PlayerBackend | None = None,
                  grabber: FrameGrabber | None = None, mpris_connection=None, use_mpris: bool = True,
                  backend_info: Callable[[], dict] | None = None, scan: bool = True) -> None:
-        super().__init__(APP_ID, "Media Player", icon="multimedia-player", size=(1180, 760), minimum_size=(480, 420))
+        super().__init__(APP_ID, "Media Player", icon="boswas-media-player", size=(1180, 760), minimum_size=(480, 420))
         self.version = __version__
         self.setAcceptDrops(True)
         self._backend_info = backend_info

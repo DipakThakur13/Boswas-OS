@@ -113,6 +113,24 @@ test to match your machine.
   after the person's press on that command, never by the model, a timer or a setting. What is shown is what runs
   (`packages/boswas-apps/boswas_apps/assistant/jobs.py` refuses characters that cannot be seen), and the output
   reaches the model only in a message the person sends. The connector gets no tool for it.
+- **The look is one palette (ADR-0106).** Colours come from `desktop/ui/tokens.json` (Platinum Lilac: the ramps
+  `lilac`, `frost` and `onyx`), never from a literal. The accent has two roles: `accent` is a light **fill** with
+  `on-accent` (Carbon Black) on it, and `accent-text` is the accent as **ink** (a link, a focus ring, a mark, a
+  slider's filled part). Do not write text or draw a thin mark in `accent`, and do not put the text colour on an
+  accent fill. A pressed accent stays a light fill (hover mixed with `on-accent` by 14 %), by one rule in the Qt
+  toolkit and in `packages/boswas-desktop/crates/boswas-ui/src/tokens.rs`: change them together.
+- **The mark is one drawing (ADR-0106).** `desktop/branding/boswas-os-mark.svg` is written by
+  `desktop/branding/tools/build_mark.py`: a view box of 256, exactly two paths, the back arch then the front one,
+  flat fills. The boot screen's `build.rs`, the shell and the icon generator read it and stop on anything else.
+- **Other vendors keep their own icons (ADR-0106).** No icon pack of Boswas names, aliases or stands in for an
+  application of another vendor, and a Boswas application asks for its icon under its own name (`boswas-clock`),
+  not a generic one. The icons are generated: change `desktop/icons/tools/build_prism.py`, run it, then
+  `desktop/icons/tools/build_icons.py` (the earlier packs are written from the same drawings), and paste
+  `--table` into the README; the tests fail for a file that was edited by hand.
+- **Frames are the display's (ADR-0106).** No code assumes 60 Hz. An animation is a function of the time since it
+  began, drawn once per frame callback; the shell keeps no timer for frames, and a transition's only deadline is
+  its end. Durations come from the `motion` tokens (120, 180, 240 ms), and reduced motion turns every one off.
+  `packages/boswas-desktop/tools/frame_cost.py` measures what a change costs against the 8.33 ms of 120 Hz.
 - **Rust 1.85.** `rust-version = "1.85"`; code and dependencies must build with Debian 13's toolchain.
 - **New packages in the image** go into `docs/architecture/package-manifest.md`, with the reason.
 - **Version bumps** touch `config/boswas/release.conf`, every package's Debian changelog and

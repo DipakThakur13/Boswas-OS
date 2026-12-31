@@ -350,7 +350,9 @@ class TerminalPane(QWidget):
         box = self.rect()
         _frame(painter, box, margin, self.view.background())
         if self.marked:
-            _frame(painter, box, RING, fluent.qcolor("focus"))
+            # The text colour, not the focus ring's: since Platinum Lilac the ring is lilac, which does not
+            # have 7:1 on every colour scheme a terminal can have (One Half Dark, Solarized Light).
+            _frame(painter, box, RING, fluent.qcolor("text"))
             _frame(painter, box.adjusted(RING, RING, -RING, -RING), margin - RING, fluent.qcolor("background"))
 
     # --- search ---

@@ -6,7 +6,7 @@
 #   desktop/ui/         Boswas UI tokens and the Prism colour schemes
 #   desktop/ui/qt/      boswas_fluent, the Qt toolkit of the Boswas applications
 #                       (to the private module directory /usr/lib/boswas/python)
-#   desktop/presets/    the ten presets: colour schemes, wallpapers,
+#   desktop/presets/    the eleven presets: colour schemes, wallpapers,
 #                       boswas-preset (install.sh)
 #   desktop/icons/      the Boswas Prism icon pack and the earlier Boswas
 #                       icon themes (install.sh)
@@ -60,8 +60,10 @@ override_dh_auto_install:
 	install -D -m 0644 $(B)/boswas-os-mark.svg $(BRAND)/boswas-os-mark.svg
 	install -D -m 0644 $(B)/boswas-login-logo.svg $(BRAND)/boswas-login-logo.svg
 	install -D -m 0644 $(B)/boswas-logo.svg $(SHARE)/icons/hicolor/scalable/apps/boswas-logo.svg
-	# Brand typeface: Orbitron (SIL OFL 1.1, not packaged by Debian). The static
-	# instances only; the variable font would duplicate the family in font pickers.
+	# Orbitron (SIL OFL 1.1, not packaged by Debian), the display typeface of the
+	# earlier brand: the brand's lettering is Inter now (ADR-0106), and the font
+	# stays installed for what still names it. The static instances only; the
+	# variable font would duplicate the family in font pickers.
 	for weight in $(ORBITRON); do \
 		install -D -m 0644 $(DESK)/fonts/orbitron/static/Orbitron-$$weight.ttf \
 			$(SHARE)/fonts/truetype/orbitron/Orbitron-$$weight.ttf || exit 1; \
@@ -76,7 +78,7 @@ override_dh_auto_install:
 	install -d -m 0755 $(FLUENT) $(FLUENT)/widgets
 	install -m 0644 $(DESK)/ui/qt/boswas_fluent/*.py $(FLUENT)/
 	install -m 0644 $(DESK)/ui/qt/boswas_fluent/widgets/*.py $(FLUENT)/widgets/
-	# The ten presets (colour schemes, wallpapers, lock-screen art,
+	# The eleven presets (colour schemes, wallpapers, lock-screen art,
 	# boswas-preset) and the icon themes: Boswas Prism (the default) and the
 	# earlier Boswas themes
 	sh $(DESK)/presets/install.sh $(CURDIR)/$(PKG)

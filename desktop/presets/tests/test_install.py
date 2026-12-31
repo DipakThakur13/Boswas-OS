@@ -48,6 +48,9 @@ class InstallScriptTest(unittest.TestCase):
         self.assertIn("\nset -eu\n", text)
         self.assertIn('inline="$repo/build/scripts/inline-svg.py"', text)
         self.assertIn("rsvg-convert", text)
+        # Lilac's pictures are computed, not rendered from the sketch.
+        self.assertIn('python3 "$here/tools/lilac_wallpaper.py" --presets "$here/presets.json"', text)
+        self.assertIn('compute "$primary" "$stage/lock.png" 3840x2160 --lock', text)
         self.assertIn("install -D -m 0644", text)
         self.assertIn('install -D -m 0755 "$here/bin/boswas-preset" "$dest/usr/bin/boswas-preset"', text)
         self.assertIn("build_presets.py\" --check", text)

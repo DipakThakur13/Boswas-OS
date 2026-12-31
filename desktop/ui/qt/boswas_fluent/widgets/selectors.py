@@ -265,7 +265,7 @@ class Pivot(_Selector):
     def paintEvent(self, _event) -> None:
         rect = self.indicator_rect()
         if rect is not None:
-            paint.rounded_rect(QPainter(self), rect, 1.5, "accent" if self.isEnabled() else "text-disabled")
+            paint.rounded_rect(QPainter(self), rect, 1.5, "accent-text" if self.isEnabled() else "text-disabled")
 
 
 class SegmentedControl(_Selector):
@@ -291,19 +291,23 @@ class SegmentedControl(_Selector):
         if enabled and not item.isChecked() and (item.isDown() or item.underMouse()):
             box = QRectF(item.rect()).adjusted(2, 2, -2, -2)
             paint.rounded_rect(painter, box, box.height() / 2, "fill-subtle-pressed" if item.isDown() else "fill-subtle-hover")
-        item.paint_content(painter, "text" if enabled else "text-disabled")
+        # The ink of the accent where the pill lies now (while it slides, that is not yet the chosen segment).
+        pill = self.indicator_rect()
+        covered = pill is not None and pill.contains(QRectF(item.geometry()).center())
+        item.paint_content(painter, "text-disabled" if not enabled else ("on-accent" if covered else "text"))
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        # A pill track with the selected segment a raised pill in it (NEW ERA).
+        # A pill track with the chosen segment a pill in it: the soft selection on Light (Platinum Lilac), the
+        # accent on Onyx, with the ink of the accent on it (ADR-0106).
         paint.rounded_rect(painter, self.rect(), self.height() / 2, "fill-control", "stroke-control")
         rect = self.indicator_rect()
         if rect is not None:
-            # The selected segment is raised: lighter than the track in both schemes.
-            raised = "fill-control-hover" if current_theme().is_dark else "surface"
-            paint.rounded_rect(painter, rect, rect.height() / 2, raised, "stroke-surface")
-            pill = QRectF(rect.center().x() - 7.5, rect.bottom() - 2.5, 16, 3)
-            paint.rounded_rect(painter, pill, 1.5, "accent" if self.isEnabled() else "text-disabled")
+            inner = rect.adjusted(3, 3, -3, -3)
+            if self.isEnabled():
+                paint.rounded_rect(painter, inner, inner.height() / 2, "accent-selected")
+            else:
+                paint.rounded_rect(painter, inner, inner.height() / 2, "fill-control-hover", "stroke-surface")
 
 
 # --- breadcrumb ---------------------------------------------------------------------------------------------

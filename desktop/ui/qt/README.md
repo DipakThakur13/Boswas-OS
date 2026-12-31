@@ -3,7 +3,7 @@
 The PySide6 (Qt 6 Widgets) toolkit of Boswas OS applications. It makes a
 Qt application look and behave like the rest of the Boswas desktop: Fluent
 layout, geometry and motion, with the colours, radii, type and durations of
-[`../tokens.json`](../tokens.json), the Boswas Prism icons and Inter, and
+[`../tokens.json`](../tokens.json) (Platinum Lilac, ADR-0106), the Boswas icons and Inter, and
 Boswas glass: windows show the desktop background, blurred and tinted, under
 translucent panes, cards, menus and dialogs ([Glass](#glass-glass)).
 
@@ -112,7 +112,10 @@ manage their windows themselves (Files, Text Editor, Terminal).
 
 1. **No colour, radius, font size or duration of your own.** Take them from
    the theme: `fluent.theme().color("accent")`, `fluent.qcolor("fill-control")`,
-   `fluent.font("subtitle")`, `fluent.duration("fast")`. No `setStyleSheet`
+   `fluent.font("subtitle")`, `fluent.duration("fast")`. The accent is a
+   **fill**: what is drawn on it is `on-accent`. A line, a mark or a text in
+   the accent's hue is `accent-text`; a selected row lies on `accent-soft`
+   ([The accent](#the-accent)). No `setStyleSheet`
    on widgets: standard widgets are styled by the application style sheet,
    and a widget that needs another look paints itself with `fluent.paint`.
    The tests of the library fail if one of its modules contains a colour
@@ -324,7 +327,7 @@ named there, and the gallery passes.
 
 | Name | What it does |
 |------|--------------|
-| `Theme(scheme="dark", tokens=None, *, accent=None, text_scale=100, contrast=None)` | The tokens through one scheme (with `contrast`, a theme of `CONTRAST_THEMES`: its system colours replace the roles, `system_colour(key)` gives them, and it brings its own scheme), with the desktop's accent colour (a hue of `ACCENTS`: `green`, the default, `iris`, `azure`, `sky`, `mint`, `sun`, `coral`, `orchid`, `slate`) and text size (100 to 225 percent of the type ramp). `color(name)` → `#RRGGBB` for a role (`accent`, `text-secondary`, ...), a derived colour (`layer`, `card`, `flyout`, `warning-tint`, `success-text`, `accent-fill-hover`, ...) or a palette reference (`green.500`); `rgba(name)` → (colour, opacity) for the layers `fill-control[-hover/-pressed]`, `fill-subtle-hover/-pressed`, `fill-disabled`, `stroke-control/-surface/-divider/-window`, `stroke-strong`, `text-disabled`, `accent-disabled`, `smoke` and the glass layers `glass-backdrop`, `glass-pane`, `glass-card`, `glass-flyout`, `glass-highlight[-hover]`, `glass-glow`, `glass-shadow`; `over(layer, base)`, `css(name)`, `radius(name)`, `spacing(steps)`, `type(name)` → `TypeStyle(size, line_height, weight)`, `families`, `duration(name)`, `curve(name)`, `elevation(name)`, `is_dark`; `has_glass`, `glass(key)` (a value of `material.glass` for the scheme), `glass_floor()` |
+| `Theme(scheme="dark", tokens=None, *, accent=None, text_scale=100, contrast=None)` | The tokens through one scheme (with `contrast`, a theme of `CONTRAST_THEMES`: its system colours replace the roles, `system_colour(key)` gives them, and it brings its own scheme), with the desktop's accent colour (a hue of `ACCENTS`: `lilac`, the default, `green`, `iris`, `azure`, `sky`, `mint`, `sun`, `coral`, `orchid`, `slate`) and text size (100 to 225 percent of the type ramp). `color(name)` → `#RRGGBB` for a role (`accent`, `text-secondary`, ...), a derived colour (`layer`, `card`, `flyout`, `warning-tint`, `success-text`, `accent-fill-hover`, ...) or a palette reference (`green.500`); `rgba(name)` → (colour, opacity) for the layers `fill-control[-hover/-pressed]`, `fill-subtle-hover/-pressed`, `fill-disabled`, `stroke-control/-surface/-divider/-window`, `stroke-strong`, `text-disabled`, `accent-disabled`, `smoke` and the glass layers `glass-backdrop`, `glass-pane`, `glass-card`, `glass-flyout`, `glass-highlight[-hover]`, `glass-glow`, `glass-shadow`; `over(layer, base)`, `css(name)`, `radius(name)`, `spacing(steps)`, `type(name)` → `TypeStyle(size, line_height, weight)`, `families`, `duration(name)`, `curve(name)`, `elevation(name)`, `is_dark`; `has_glass`, `glass(key)` (a value of `material.glass` for the scheme), `glass_floor()` |
 | `fluent.theme()` | The current `Theme` |
 | `fluent.apply(app=None, *, scheme=None, watch=True)` | Style the application: Fusion as base, palette, generated style sheet, Inter at the body size, icon theme `Boswas-Prism` / `Boswas-Prism-Light` (fallback Breeze), focus ring, round popups; then follow the desktop. Returns the manager. `FluentWindow` and `run` call it for you |
 | `fluent.manager()` | The `ThemeManager`: `scheme`, `theme`, `reduced_motion`, `always_show_scrollbars`, `glass`, `wallpaper`, `high_contrast`, `follows_desktop`, `applied`, `font_family()`, `set_scheme("dark"/"light"/None)`, `set_reduced_motion(bool/None)`, `set_glass(bool/None)`, `reload()`, signal `changed(Theme)` |
@@ -332,7 +335,7 @@ named there, and the gallery passes.
 | `fluent.grown(pixels, style="body")`, `fluent.scaled(pixels)` | A fixed height that holds a line of text, and a fixed width that holds text, at the desktop's text size: `pixels` at 100 % (ADR-0102). For the text size of now: a widget that keeps the value takes it again in `fluent_text_size_changed()` |
 | `fluent.set_font(widget, font)` | `widget.setFont(font)` that lasts, for a widget that was shown before: under the style sheet Qt puts the font of the first show back whenever the application is styled again, so a font set later with `setFont` alone is gone at the next change of the scheme or the text size. `Label.set_style` uses it |
 | `fluent.qcolor(name)` | QColor of a colour or layer (with its opacity) |
-| `fluent.duration(name)`, `fluent.easing(name)` | `fast` 150, `normal` 200, `slow` 250 ms (0 with reduced motion); `decelerate`, `accelerate`, `standard` as QEasingCurve |
+| `fluent.duration(name)`, `fluent.easing(name)` | `fast`, `normal` and `slow` in milliseconds, as the token file's `motion` gives them (0 with reduced motion); `decelerate`, `accelerate`, `standard` as QEasingCurve |
 | `fluent.repolish(widget)` | After changing a dynamic property that the style sheet looks at |
 | `read_appearance()`, `Appearance` | The desktop's look: `scheme`, `reduced_motion`, `accent`, `wallpaper` and `transparency` of `[appearance]`; `text_scale`, `always_show_scrollbars` and `contrast_theme` (as `contrast`, "" for none) of `[accessibility]`; `high_contrast`, true while the preset recorded in `~/.config/boswasrc` is a high-contrast one (`HIGH_CONTRAST_PRESETS`: Carbon) or a contrast theme is chosen |
 
@@ -340,19 +343,23 @@ The scheme comes from the `[appearance]` table the compositor reads:
 `/usr/share/boswas/compositor/compositor.toml`, `/etc/boswas/compositor.toml`,
 `~/.config/boswas/compositor.toml`, then `~/.config/boswas/appearance.toml`
 (written by `boswas-preset`). The two user files are watched; a change
-re-styles every open window. Dark is the default.
+re-styles every open window. Dark (Onyx) is the default.
 
 The same files give the rest of what Settings changes for every
 application (`boswas-compositor(1)`):
 
 * **Accent colour** (`[appearance] accent`, Personalization > Colours).
-  The roles `accent`, `accent-hover` and `accent-pressed` take the same
-  shades of the chosen hue as the token file's accent takes of green;
-  `accent` is moved towards the text colour just far enough for
-  `on-accent` text to keep 4.5:1, and every colour derived from it
-  (`accent-text`, `accent-fill-*`, ...) is derived as before.
-  `tests/test_contrast.py` checks every rule for every accent in both
-  schemes.
+  The roles `accent`, `accent-hover`, `accent-text` and `focus` take the
+  same shades of the chosen hue as the token file gives them of lilac (300
+  and 400 for the fill; 700 on Light and 300 on Onyx for the ink and the
+  ring). The pressed fill is computed, the same for every hue, lilac too:
+  the hover fill moved 14 % towards `on-accent` (a family's shade 500 can
+  be a deep colour, as green's is, and the accent stays a light fill). A
+  colour that would leave text under 4.5:1 is moved just far enough (the
+  hover and pressed fills of slate, the ink of sun on Light), and
+  every colour derived from them (`accent-fill-*`, `accent-soft`, ...) is
+  derived as before. `tests/test_contrast.py` checks every rule for every
+  accent in both schemes.
 * **Text size** (`[accessibility] text_scale`, Accessibility > Text size):
   every step of the type ramp, and with it `fluent.font(...)`, the
   application font and the style sheet's font sizes, is that much larger.
@@ -568,7 +575,7 @@ icons are drawn from pixmaps kept per size.
 
 | Name | What it does |
 |------|--------------|
-| `fluent.icon(name, *fallbacks, color=None, symbolic=None)` | A freedesktop icon name from Boswas Prism, then the icon a program installed for itself in `hicolor` (so another program shows its own icon, not Breeze's drawing of it; Qt's own loader would search `hicolor` last), then Qt's icon theme. `*-symbolic` icons are painted in the text colour of the current scheme (disabled: the disabled colour; `color="accent"`: a token colour) and follow a scheme change. `"go-next"` finds `go-next-symbolic` when there is no coloured icon of that name; `symbolic=True` prefers the symbolic one |
+| `fluent.icon(name, *fallbacks, color=None, symbolic=None)` | A freedesktop icon name from the Boswas pack, then the icon a program installed for itself in `hicolor` (so another program shows its own icon, not Breeze's drawing of it and not a glyph of the pack that has its name: ADR-0106; Qt's own loader would search `hicolor` last), then the pack's symbolic glyph of that name, then Qt's icon theme. `*-symbolic` icons are painted in the text colour of the current scheme (disabled: the disabled colour; `color="accent"`: a token colour) and follow a scheme change. `"go-next"` finds `go-next-symbolic` when neither the pack nor a program has a coloured icon of that name; `symbolic=True` prefers the symbolic one |
 | `fluent.glyph_icon(glyph, color="text-secondary")` | The toolkit's own glyphs: `chevron-down/up/left/right`, `check`, `dash`, `close`, `more`, `restore`, `grip` |
 | `fluent.pixmap(icon_or_name, size, *, color=None, enabled=True, ratio=1.0)` | A rendered pixmap (does not follow a scheme change: prefer `IconWidget`) |
 | `fluent.icons.cached_pixmap(qicon, size, ratio=1.0, enabled=True)` | The same, kept (the last 256 renderings; emptied when the theme is applied again): for icons drawn at many sizes |
@@ -612,7 +619,7 @@ Constructor arguments after `*` are keyword-only. Every widget takes
 | `PasswordBox(parent=None, *, placeholder="", reveal_button=True)` | QLineEdit; `password()`, `set_revealed(bool)`, `is_revealed()` |
 | `NumberBox(parent=None, *, value=0, minimum=0, maximum=100, step=1, decimals=0, suffix="")` | QDoubleSpinBox; `int_value()`; signal `valueChanged(float)` |
 | `ToggleSwitch(name="", parent=None, *, checked=False, on_text="On", off_text="Off", show_state=True)` | QAbstractButton: `isChecked()`, `setChecked()`, signal `toggled(bool)` |
-| `Button(text="", parent=None, *, icon=None, accent=False, subtle=False)` | QPushButton, a pill (NEW ERA); `set_accent(bool)`, `set_subtle(bool)` |
+| `Button(text="", parent=None, *, icon=None, accent=False, subtle=False)` | QPushButton, a pill; `set_accent(bool)`, `set_subtle(bool)`. An icon given by its name is drawn in the accent's ink (`on-accent`) while the button is filled with the accent (an accent button, a checked one), in the text colour otherwise; an icon given as a QIcon stays as it is |
 | `IconButton(icon=None, tooltip="", parent=None, *, size=32, icon_size=16, checkable=False)` | QToolButton with an icon only. A `size` under 32 is the size it has (the dynamic property `fluentSize` tells the style sheet, whose least size for a tool button is 32) |
 | `HyperlinkButton(text="", url=None, parent=None)` | Opens `url` with `open_url` when clicked |
 | `ProgressRing(parent=None, *, size=32, stroke=None, indeterminate=True)` | `set_value(0..100)`, `set_indeterminate(bool)`; spins only while visible |
@@ -621,7 +628,7 @@ Constructor arguments after `*` are keyword-only. Every widget takes
 | `StatusIcon(kind="info", size=16, parent=None)` | `info`, `success`, `warning`, `danger`, `attention`, `neutral`, `busy`: a shape per state |
 | `Badge(text="", parent=None, *, kind="neutral", icon=None)`, `InfoBadge(value=None, parent=None, *, kind="attention")` | A word in a pill; a dot or a count |
 | `TagChip(text="", parent=None, *, icon=None, closable=False, checkable=False)` | Signals `toggled(bool)`, `removed` |
-| `Avatar(name="", parent=None, *, size=32, picture=None)` | Picture, else initials on an icon hue |
+| `Avatar(name="", parent=None, *, size=32, picture=None)` | Picture, else initials on a tone of the palette (the lilac, silver and carbon of the icon pack: `AVATAR_TONES`), else a figure |
 | `ListItem(title="", subtitle="", icon=None, trailing=None, parent=None, *, clickable=True)` | A row for widget lists: `set_leading(w)`, `set_trailing(w)`, `set_selected(bool)`, `set_icon(icon, size=None)`, `set_icon_magnification(m)`; signal `clicked` |
 | `EmptyState(title="", text="", icon=None, action_text=None, parent=None)` | Signal `action_triggered`; `action_button` |
 | `Skeleton(parent=None, *, width=None, height=16, radius=None)`, `Separator(orientation=Qt.Horizontal, parent=None)` | A loading placeholder; a divider |
@@ -670,15 +677,40 @@ style sheet (which makes their own background transparent then and draws
 their outline with a white top edge), and the backdrop under a `QDialog`
 that is a window of its own.
 
+### The accent
+
+Platinum Lilac (ADR-0106) uses its signature hue in two ways, and the
+toolkit keeps them apart by name:
+
+| Name | What it is | Light | Onyx |
+|------|------------|-------|------|
+| `accent`, `accent-fill-hover`, `accent-fill-pressed` | A **fill** that carries text or a glyph: an accent button, a checked box or radio button, a switch that is on, a checked chip, a badge, the selection of text | Pastel Indigo `#C6A1FF`, then `lilac.400` `#B088F8`, then that moved 14 % towards the ink, `#9B78D9` | the same |
+| `on-accent` | What is drawn on that fill | Carbon Black `#18181B` | the same |
+| `accent-text` | The accent as **ink**: a link, the selection pill, a progress bar and ring, the filled part of a slider and the dot of its thumb, the underline of a focused text box, the cursor of a list in icon mode | `lilac.700` `#6540B8` | Pastel Indigo |
+| `focus` | The focus ring | `lilac.700` | Pastel Indigo |
+| `accent-soft` | A soft selection behind the text colours: a selected row of a list, a tree, a table, the navigation pane, a `ListItem` | Platinum Lilac `#E8DAFE` (for another hue, the accent at 40 % over the surface) | the accent at 22 % over the surface |
+| `accent-selected` | The chosen segment of a `SegmentedControl`, behind `on-accent` | Platinum Lilac | Pastel Indigo |
+| `accent-subtle` (a layer) | A selected range that keeps the text colour | the accent at 40 % | at 26 % |
+
+The three signature lilacs are too light to be a line on white (Pastel
+Indigo has 2.1:1 on Pure White): never draw a line, a mark or text with
+`accent`, and never white text on it. The status fills (`info-fill`,
+`success-fill`, ...) carry `on-accent` too and are the light tone of the
+status in both schemes; the glyph inside a status icon is `on-status`.
+
 ### Contrast
 
 `tests/test_contrast.py` holds text to 4.5:1 on every surface and state
-layer of both schemes, and control boundaries, marks and the focus ring to
-3:1. Exempt, as in WCAG: disabled controls; placeholder text is held to
-3:1. Where a token colour misses 4.5:1 as text (today: `success` in the
-light scheme, white on `accent-hover` in the light scheme), the derived
-colours `*-text`, `*-fill` and `accent-fill-hover/-pressed` move it just far
-enough towards the text colour; widgets use those. On glass the same holds
+layer of both schemes, and control boundaries, marks (the accent as ink)
+and the focus ring to 3:1; what is drawn on the accent's fill has 4.5:1 as
+text and tells the state of a control that is filled with it (the check,
+the dot, the thumb of a switch). Exempt, as in WCAG: disabled controls;
+placeholder text is held to 3:1. The accent's fill itself is not held to
+3:1 against the page since ADR-0106: on Light it is a soft fill, and no
+state is told by its edge alone. Where a token colour misses 4.5:1 as text
+(today: `success` in the light scheme, the pressed fill of some hues), the
+derived colours `*-text`, `*-fill` and `accent-fill-hover/-pressed` move it
+just far enough; widgets use those. On glass the same holds
 on every picture: the backdrop's tint is raised where needed
 ([Glass](#glass-glass)), and `tests/test_glass.py` checks it for black,
 white and saturated pictures in both schemes.

@@ -62,7 +62,7 @@ def build_palette(theme: Theme) -> QPalette:
         roles.Window: "background", roles.WindowText: "text", roles.Base: "surface",
         roles.AlternateBase: "surface-raised", roles.Text: "text", roles.Button: "surface",
         roles.ButtonText: "text", roles.BrightText: "on-accent", roles.Highlight: "accent",
-        roles.HighlightedText: "on-accent", roles.Link: "accent", roles.LinkVisited: "accent-pressed",
+        roles.HighlightedText: "on-accent", roles.Link: "accent-text", roles.LinkVisited: "accent-text-strong",
         roles.ToolTipBase: "tooltip", roles.ToolTipText: "text", roles.PlaceholderText: "text-muted",
         roles.Light: "surface-hover", roles.Midlight: "surface-raised", roles.Mid: "border",
         roles.Dark: "chrome", roles.Shadow: "black",

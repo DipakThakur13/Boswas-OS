@@ -32,7 +32,7 @@ class _Delegate(QStyledItemDelegate):
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         painter.save()
         if selected:
-            paint.rounded_rect(painter, box, radius, "fill-control-hover", "accent")
+            paint.rounded_rect(painter, box, radius, "fill-control-hover", "accent-text")
         elif hovered:
             paint.rounded_rect(painter, box, radius, "fill-subtle-hover")
         icon = uiicons.named(volume.icon, "drive-harddisk")
@@ -53,7 +53,7 @@ class _Delegate(QStyledItemDelegate):
             paint.rounded_rect(painter, bar, pill, "fill-control-hover", "stroke-control")
             used = max(0.0, min(1.0, volume.used / volume.total))
             if used > 0:
-                fill = "danger" if volume.free / volume.total < 0.1 else "accent"
+                fill = "danger" if volume.free / volume.total < 0.1 else "accent-text"
                 paint.rounded_rect(painter, QRectF(bar.left(), bar.top(), max(bar.height(), bar.width() * used),
                                                    bar.height()), pill, fill)
             text_y = rect.top() + 54

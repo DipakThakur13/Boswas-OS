@@ -57,7 +57,7 @@ class ClockWindow(fluent.FluentWindow):
     def __init__(self, arguments: list[str] | None = None, *, store: ClockStore | None = None,
                  settings: SettingsStore | None = None, now: Callable[[], model.Now] = model.system_now,
                  zone: Callable[[], dt.tzinfo] = timeutil.system_zone, service=None) -> None:
-        super().__init__(APP_ID, "Clock", navigation=True, icon="preferences-system-time", size=(1000, 680),
+        super().__init__(APP_ID, "Clock", navigation=True, icon="boswas-clock", size=(1000, 680),
                          minimum_size=(420, 420))
         self.store = store if store is not None else ClockStore(now=now)
         self.settings = settings if settings is not None else SettingsStore()

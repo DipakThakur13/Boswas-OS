@@ -57,6 +57,24 @@ class BasicTest(Base):
         self.assertEqual(accent.height(), 32)
         self.assertEqual(accent.grab().toImage().pixelColor(8, 16).name().upper(), fluent.theme().color("accent"))
         self.assertNotEqual(plain.grab().toImage().pixelColor(8, 16).name().upper(), fluent.theme().color("accent"))
+        # An icon given by its name is drawn in the ink of the accent on an accent button, in the text colour
+        # on a plain one (on Onyx the text colour is white: it would not show on Pastel Indigo).
+        ink, text = fluent.theme().color("on-accent").lower(), fluent.theme().color("text").lower()
+
+        def drawn(button) -> set[str]:
+            image = button.icon().pixmap(QSize(32, 32)).toImage()
+            return {image.pixelColor(x, y).name() for x in range(image.width()) for y in range(image.height())
+                    if image.pixelColor(x, y).alpha() == 255}
+        named = self.keep(fluent.Button("New", icon="list-add-symbolic", accent=True))
+        self.assertEqual(drawn(named), {ink})
+        named.set_accent(False)
+        self.assertEqual(drawn(named), {text})
+        check = self.keep(fluent.Button("Bold", icon="list-add-symbolic"))
+        check.setCheckable(True)
+        check.setChecked(True)
+        self.assertEqual(drawn(check), {ink}, "a checked button is filled with the accent")
+        check.setChecked(False)
+        self.assertEqual(drawn(check), {text})
         plain.set_accent(True)
         testing.process()
         self.assertEqual(plain.grab().toImage().pixelColor(8, 16).name().upper(), fluent.theme().color("accent"))
@@ -196,7 +214,17 @@ class BasicTest(Base):
         avatar = self.show(fluent.Avatar("Ada Lovelace", size=40))
         self.assertEqual((avatar.accessibleName(), avatar.size()), ("Ada Lovelace", QSize(40, 40)))
         self.assertEqual(avatar.hue(), fluent.Avatar("Ada Lovelace").hue(), "the hue of a name is stable")
-        self.assertIn(avatar.hue(), fluent.theme().tokens["icon"]["hues"])
+        # The palette's tones (ADR-0106): lilac, silver and carbon, never one of the old icon hues; the initials
+        # are readable on each.
+        tones = avatar.tones()
+        self.assertEqual(set(tones), {"lilac", "lilac-light", "lilac-deep", "silver", "silver-light", "carbon"})
+        self.assertIn(avatar.hue(), tones)
+        theme = fluent.theme()
+        for name, (fill, text) in tones.items():
+            self.assertRegex(fill, r"^(lilac|frost|onyx|white)", name)
+            self.assertGreaterEqual(fluent.contrast(theme.color(text), theme.color(fill)), 4.5, name)
+        self.assertGreater(len({fluent.Avatar(person).hue() for person in
+                                ("Ada", "Grace", "Linus", "Guest", "Build tools", "Git", "Mira", "Tao")}), 2)
         corner = avatar.grab().toImage().pixelColor(0, 0)
         centre = avatar.grab().toImage().pixelColor(4, 20)
         self.assertNotEqual(corner, centre, "it is a circle")
@@ -436,7 +464,7 @@ class CardTest(Base):
         self.assertTrue(item.is_selected())
         after = item.grab().toImage()
         self.assertNotEqual(before, after)
-        self.assertEqual(after.pixelColor(1, 28).name().upper(), fluent.theme().color("accent"), "the pill")
+        self.assertEqual(after.pixelColor(1, 28).name().upper(), fluent.theme().color("accent-text"), "the pill")
         item.set_subtitle("")
         self.assertEqual(item.height(), 40)
         item.set_leading(fluent.Avatar("Ada"))

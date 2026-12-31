@@ -14,8 +14,9 @@ from ...reminders import textfmt
 
 
 def display_font(style: str = "title-large") -> QFont:
-    """The display face of the brand (``type.display-family`` of the token file: Orbitron SemiBold) at a step of
-    the type ramp, for the big times of Clock; Inter where Orbitron is not installed."""
+    """The display face of the brand (``type.display-family`` of the token file: Inter since Platinum Lilac,
+    ADR-0106) in SemiBold at a step of the type ramp, for the big times of Clock; the interface's families
+    where that face is not installed."""
     font = QFont(fluent.font(style))
     theme = fluent.theme()
     family = theme.tokens.get("type", {}).get("display-family")
@@ -40,7 +41,7 @@ class DisplayLabel(fluent.Label):
 
 
 class RoundButton(fluent.IconButton):
-    """An icon button drawn as a circle (NEW ERA: round icon buttons): the accent colour for the main action
+    """An icon button drawn as a circle (round icon buttons): the accent colour for the main action
     (``accent``), else the control fill with its outline. Hover and press are the layers of the scheme."""
 
     def __init__(self, icon: QIcon | str | None = None, tooltip: str = "", parent: QWidget | None = None, *,
@@ -168,7 +169,7 @@ class RingProgress(QWidget):
                      side - 2 * stroke, side - 2 * stroke)
         painter.setPen(QPen(fluent.qcolor("stroke-strong" if self._state != "idle" else "stroke-surface"), stroke))
         painter.drawEllipse(box)
-        colour = {"paused": "text-secondary", "done": "success"}.get(self._state, "accent")
+        colour = {"paused": "text-secondary", "done": "success"}.get(self._state, "accent-text")
         if self._state == "done":
             painter.setPen(QPen(fluent.qcolor(colour), stroke))
             painter.drawEllipse(box)

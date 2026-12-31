@@ -300,6 +300,53 @@ widgets board and the clipboard and emoji panels the icon under the pointer
 grows like a dock's (its neighbours a little), within its cell, unless
 motion is reduced. With \fB[appearance] transparency = false\fR or a
 high-contrast preset every surface is its opaque tint.
+.SH COLOURS AND MOTION
+The colours are the design tokens' (Platinum Lilac): two schemes, Light
+(Frost White, Pure White, Silver Grey, Carbon Black) and Onyx, the dark one
+(Obsidian, Graphite, Gunmetal, Pearl White), and the accent the person
+chose, lilac unless another is set. The accent is used in two ways. As a
+fill it is a light colour with Carbon Black on it, the same in both
+schemes: a primary button, a tile of quick settings or a switch that is on,
+today in the calendar, a badge, a held key of the on-screen keyboard, the
+arrow that sends a password. As ink on the shell's own surfaces it is that
+colour on Onyx and a deep shade of the hue on Light, where the light fill
+would not be seen: the mark of the active application and of an open
+flyout, the ring of a text box that has the keyboard and the focus ring,
+the filled part of a slider and of a progress bar, the icon of a connected
+network or device, the outline of a key that waits for the next one. The
+Start button shows the Boswas mark, the twin arcs. A name on the desktop
+is dark where the wallpaper under it is light and white with a shadow where
+it is not. The display face is Inter, also for the lock screen's clock.
+.PP
+With no wallpaper set
+.RB ( "[appearance] wallpaper"
+empty), the background is the system's default wallpaper: in each
+directory of
+.B XDG_DATA_DIRS
+in order (\fI/usr/local/share:/usr/share\fR when it is unset or empty;
+entries that are not absolute are skipped) the file
+\fIwallpapers/Boswas/contents/images_dark/3840x2160.png\fR in the dark
+scheme and \fIwallpapers/Boswas/contents/images/3840x2160.png\fR in the
+light one; the first that is a regular file of at most 64 MiB and decodes
+is shown, scaled to cover the screen, and it changes with the scheme. The
+lock screen and the sign-in screen show the dark one in both schemes. Where
+there is no such file the shell draws a plain background in the palette's
+colours. A wallpaper that is set is shown as it is, everywhere.
+.PP
+What moves is short and never bounces: a flyout, a menu, a toast or a
+dialog takes 180 ms to appear and slows into place, and 120 ms to leave;
+.BR boswas-compositor (1)
+fades and slides the flyouts with the drawing the shell sent once. The
+layer of light under the pointer is there in the frame the pointer arrives
+in, at a part of its strength, and settles in 120 ms; a pressed control
+shows at once. The button of an application that was just started shows
+a faint mark until its window is there (8 seconds at most), so that the
+click is answered before the window comes. Every transition is a function
+of the time since it began and is drawn when the compositor asks for a
+frame, at the pace of the display the surface is on: the shell keeps no
+clock of its own for frames, and while nothing changes it draws nothing and
+does not wake. With \fB[appearance] reduced_motion = true\fR none of it
+moves: surfaces and layers are there or not.
 .SH ON-SCREEN KEYBOARD
 A keyboard on the screen, for typing with the pointer or with fingers on a
 touch screen. It is shown from sign-in on with \fB[accessibility]

@@ -1,7 +1,8 @@
 """The look of the desktop (colour mode, background, motion) and two rows about time without input.
 
 Category "Personalization":
-  Colour mode   (page colours) Dark or Light: [appearance] scheme. When the
+  Colour mode   (page colours) Onyx (the dark one) or Light: [appearance]
+                scheme, "dark" or "light". When the
                 background is a Boswas wallpaper, its artwork for the other
                 mode is chosen with it, as a preset does.
   Background    (page background) the Boswas wallpapers and the pictures of
@@ -135,7 +136,7 @@ class Tile(QAbstractButton):
             painter.fillRect(box, fluent.qcolor("fill-subtle-pressed" if self.isDown() else "fill-subtle-hover"))
         painter.restore()
         if self.isChecked():
-            fluent.paint.rounded_rect(painter, box.adjusted(-2, -2, 2, 2), 8, None, "accent", 2)
+            fluent.paint.rounded_rect(painter, box.adjusted(-2, -2, 2, 2), 8, None, "accent-text", 2)
             mark = QRectF(box.right() - 24, box.top() + 6, 18, 18)
             fluent.paint.rounded_rect(painter, mark, 9, "accent", "surface", 1.5)
             fluent.paint.glyph(painter, mark, "check", "on-accent", 10)
@@ -264,7 +265,7 @@ class ColourModeSection(ConfigSection):
     page = "colours"
     title = "Colour mode"
     order = 10
-    keywords = ("dark mode", "light mode", "colour mode", "color mode", "theme", "appearance", "night")
+    keywords = ("dark mode", "light mode", "colour mode", "color mode", "theme", "appearance", "night", "onyx")
     reports_files = True
 
     def __init__(self, parent: QWidget | None = None, *, config: cc.Settings | None = None,
@@ -279,7 +280,7 @@ class ColourModeSection(ConfigSection):
         row.setSpacing(16)
         self.group = QButtonGroup(self)
         self.tiles = {}
-        for scheme, name in (("dark", "Dark"), ("light", "Light")):
+        for scheme, name in (("dark", "Onyx"), ("light", "Light")):
             tile = SchemeTile(scheme, name, card)
             tile.clicked.connect(lambda _on=False, scheme=scheme: self.choose(scheme))
             self.group.addButton(tile)

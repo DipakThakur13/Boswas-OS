@@ -155,7 +155,7 @@ fn code(f: &mut Frame, rect: Rect, text: &str, entered: Option<usize>) {
     let theme = f.theme();
     f.card(rect, boswas_ui::tokens::tokens().radius_control);
     let style = ramp("title", theme.text);
-    let accent = ramp("title", theme.accent);
+    let accent = ramp("title", theme.accent_text);
     let width = f.res.text.measure(text, &style).0;
     let mut cx = rect.x + (rect.w - width) / 2.0;
     let top = rect.y + (rect.h - style.line_height()) / 2.0;

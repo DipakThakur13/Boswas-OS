@@ -187,6 +187,18 @@ impl Frame {
         Layout::new(self.width, self.height)
     }
 
+    /// The pixels of `rect` in the flat colours of the mark's two arches:
+    /// its solid ink. (The light behind the arches is not ink of the mark.)
+    pub fn arches(&self, rect: &Rect) -> usize {
+        assets::MARK.shapes.iter().map(|shape| self.count(rect, shape.colour)).sum()
+    }
+
+    /// Whether the mark is drawn whole in `rect`, its box: two crescents, a
+    /// good tenth of the box in solid ink.
+    pub fn mark_shown(&self, rect: &Rect) -> bool {
+        self.arches(rect) > (rect.area() / 10) as usize
+    }
+
     /// Whether the unlock screen is shown, the glide to it over: the accent
     /// line of its text box, in place and fully faded in.
     pub fn prompt_shown(&self) -> bool {

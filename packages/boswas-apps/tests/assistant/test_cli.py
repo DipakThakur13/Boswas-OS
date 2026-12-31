@@ -79,7 +79,10 @@ class CommandLineTest(unittest.TestCase):
         self.assertTrue(text.startswith("#!/usr/bin/python3 -IB\n"))
         self.assertIn('sys.path.insert(0, "/usr/lib/boswas/python")', text)
         self.assertIn("from boswas_apps.assistant.__main__ import main", text)
-        self.assertTrue(os.access(launcher, os.X_OK))
+        # The package gives the launcher its mode, not the checkout: the package build stages every source
+        # file as 0644 (build/scripts/build-packages.sh), so the file's own mode says nothing there.
+        rules = (APPS / "debian" / "rules").read_text(encoding="utf-8")
+        self.assertIn('for program in bin/*; do \\\n\t\tinstall -m 0755 "$$program" $(PKG)/usr/bin/; \\\n', rules)
         entry = (APPS / "data" / "assistant" / "com.boswas.Assistant.desktop").read_text(encoding="utf-8")
         for line in ("Name=Boswas AI", "Exec=boswas-assistant", "Icon=boswas-assistant", "Terminal=false",
                      "StartupWMClass=com.boswas.Assistant", "Categories=Utility;Qt;"):

@@ -129,8 +129,9 @@ def typography_page() -> QWidget:
     flow.setContentsMargins(0, 0, 0, 0)
     flow.setSpacing(8)
     for index, name in enumerate(("background", "layer", "surface", "surface-raised", "surface-hover", "chrome",
-                                  "accent", "accent-hover", "accent-pressed", "success", "warning", "danger",
-                                  "info", "success-tint", "warning-tint", "danger-tint")):
+                                  "accent", "accent-hover", "accent-pressed", "accent-text", "accent-soft",
+                                  "success", "warning", "danger", "info", "success-tint", "warning-tint",
+                                  "danger-tint")):
         flow.addWidget(Swatch(name), index // 6, index % 6)
     flow.setColumnStretch(6, 1)
     icon_names = ("go-previous", "go-next", "go-up", "go-down", "view-refresh", "system-search", "list-add",

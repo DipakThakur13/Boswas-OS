@@ -54,24 +54,67 @@ class WallpaperPackageTest(unittest.TestCase):
                 for ref in re.findall(r"url\(#([^)]+)\)", path.read_text(encoding="utf-8")):
                     self.assertIn(ref, ids)
                 images = list(root.iter(SVG + "image"))
+                if p["id"] == "lilac":
+                    self.assertEqual(images, [], "Lilac is drawn from the arches themselves: no small mark")
+                    continue
                 self.assertEqual(len(images), 1, "the mark, once")
                 href = images[0].get("href")
-                self.assertRegex(href, r"^\.\./\.\./\.\./branding/boswas-os-mark(-mono|-light)?\.svg$")
+                # In one tone of the look's own: the brand's lilacs belong to Lilac.
+                self.assertRegex(href, r"^\.\./\.\./\.\./branding/boswas-os-mark-mono\.svg$")
                 self.assertTrue((path.parent / href).resolve().is_file())
-                if images[0].get("data-fill"):
-                    self.assertRegex(images[0].get("data-fill"), support.HEX)
+                self.assertRegex(images[0].get("data-fill"), support.HEX)
                 self.assertLessEqual(float(images[0].get("opacity")), 0.35, "the mark stays subtle")
                 self.assertLessEqual(float(images[0].get("height")), 600)
 
-    def test_brand_geometry(self):
-        """Every wallpaper carries the orbit (rings), the dot and the blade."""
+    def test_the_earlier_looks_keep_their_orbit(self):
+        """Each of the ten earlier looks carries the orbit (rings), the dot and the blade: their own geometry."""
         for p, path in sources():
+            if p["id"] == "lilac":
+                continue
             text = path.read_text(encoding="utf-8")
             with self.subTest(file=str(path.relative_to(support.PRESETS_DIR))):
                 self.assertGreaterEqual(len(re.findall(r'<circle cx="[^"]+" cy="[^"]+" r="[^"]+" stroke-opacity', text)), 3)
                 self.assertRegex(text, r'<circle [^>]*r="1[0-9](\.\d+)?" fill="#')  # the dot
                 if path.name != "lock.svg":
                     self.assertRegex(text, r'd="M[\d.]+ [\d.]+A[\d.]+ [\d.]+ 0 0 1 ')  # the blade
+
+    def test_lilacs_sources_are_a_sketch_of_its_picture(self):
+        """Lilac's pictures are computed (tools/lilac_wallpaper.py, test_lilac_wallpaper.py); the three SVG
+        files are a sketch of the same picture for the preview: the ground, the glow, and for each arch its
+        light, kept inside the arch, and its crest line. No orbit, no dot, no hill."""
+        generator = support.load_module("build_presets", support.PRESETS_DIR / "tools" / "build_presets.py")
+        lilac = support.presets()[0]
+        wp = lilac["wallpaper"]
+        for name in ("dark.svg", "light.svg", "lock.svg"):
+            path = wallpaper_dir(lilac) / name
+            text = path.read_text(encoding="utf-8")
+            variant = "light" if name == "light.svg" else "dark"
+            with self.subTest(file=name):
+                root = ET.parse(path).getroot()
+                self.assertIn("a sketch", root.find(SVG + "title").text)
+                self.assertEqual(list(root.iter(SVG + "circle")), [], "no orbit and no dot")
+                self.assertEqual(len(list(root.iter(SVG + "clipPath"))), 2, "the inside of each arch")
+                self.assertEqual(len(list(root.iter(SVG + "mask"))), 2)
+                self.assertEqual(len(list(root.iter(SVG + "radialGradient"))), 1, "one glow")
+                self.assertIn(f'<rect width="3840" height="2160" fill="{wp[variant]["ground"]}"/>', text)
+                # Nothing is filled but the ground and the glow: the arches are strokes of their crests.
+                # (The one black path is in the back arch's mask: where the front arch hides it.)
+                fills = re.findall(r'<path d="[^"]+" fill="([^"]+)"', text)
+                self.assertEqual(sorted(set(fills)), ["#000000", "none"])
+                self.assertEqual(fills.count("#000000"), 1)
+                self.assertRegex(text, r'<mask [^>]*>(?:(?!</mask>).)*fill="#000000"/></mask>')
+                crests = re.findall(r'<path d="(M[^"]+)" fill="none" stroke="(#[0-9A-F]{6})"', text)
+                self.assertEqual([colour for _, colour in crests], [wp[variant]["back"]["line"],
+                                                                     wp[variant]["front"]["line"]])
+                # The crests are the mark's arch, a step apart, where presets.json puts them.
+                back_left, front_left, base, k = generator.LILAC.layout(wp, lock=name == "lock.svg")
+                feet = [tuple(float(n) for n in re.match(r"M(-?[\d.]+) (-?[\d.]+)C", d).groups()) for d, _ in crests]
+                self.assertAlmostEqual(feet[0][0], back_left, delta=0.01)
+                self.assertAlmostEqual(feet[1][0], front_left, delta=0.01)
+                self.assertAlmostEqual(feet[1][0] - feet[0][0], generator.LILAC.ARCH_STEP * k, delta=0.02)
+                self.assertEqual(feet[0][1], feet[1][1])
+                self.assertAlmostEqual(feet[0][1], base, delta=0.01)
+                self.assertGreater(base, 2160, "the feet stand below the picture")
 
     def test_previews(self):
         for p in support.presets():

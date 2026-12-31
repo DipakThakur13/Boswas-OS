@@ -16,8 +16,9 @@ and the device agent. `touch ~/.config/boswas/no-welcome` turns the summary off.
   panes: the pane you are in).
 - `Ctrl+Tab` and `Ctrl+Shift+Tab` go to the next and previous tab; `Alt+1` to `Alt+8` go to a tab by its place.
 - A **profile** holds a colour scheme, a font and what is started. `Ctrl+Shift+Space` opens the menu of
-  profiles; `Ctrl+Shift+1` to `9` open a tab with that profile. Colour schemes follow the desktop's dark or light
-  mode.
+  profiles; `Ctrl+Shift+1` to `9` open a tab with that profile. The colour scheme "Boswas" follows the desktop:
+  it is Boswas Onyx in the dark mode and Boswas Light in the light one. The prompt shows your name and the
+  computer's in lilac.
 
 ## Panes
 

@@ -1,6 +1,6 @@
 """boswas-preset: list and apply the Boswas OS visual presets.
 
-A preset is one of the ten looks of desktop/presets. Applying one sets
+A preset is one of the eleven looks of desktop/presets. Applying one sets
 light or dark for the Boswas desktop (shell, window frames, lock screen),
 the wallpaper, and the colour scheme of KDE applications the user may have
 installed. The Boswas Control Center calls this tool; its interface is a
@@ -15,8 +15,8 @@ contract:
   boswas-preset [--json] apply <id>
       applies the preset for the signed-in user; --json: {"applied": "<id>"}
   boswas-preset [--json] reset
-      returns to the default look, Boswas Prism, which is no preset;
-      --json: {"reset": true, "default": "Boswas Prism"}
+      returns to the default look, Boswas Lilac, as the desktop starts with it;
+      --json: {"reset": true, "default": "Boswas Lilac"}
 
 apply changes three files of the user, in this order, and then asks the
 running compositor to re-read its configuration:
@@ -75,9 +75,11 @@ ACCENT = re.compile(r"^#[0-9A-Fa-f]{6}$")
 # copy colours from (a colour scheme).
 MAX_FILE = 1024 * 1024
 
-# The look the desktop starts with and `reset` returns to: Boswas UI "Prism"
-# (desktop/ui), which is no preset of its own.
-DEFAULT_LOOK = "Boswas Prism"
+# The look the desktop starts with and `reset` returns to: Boswas Lilac, the
+# palette Platinum Lilac (ADR-0106) as the shell draws it without an appearance
+# file. Its colour scheme for KDE applications is desktop/ui's, whose file is
+# still called BoswasPrism.colors.
+DEFAULT_LOOK = "Boswas Lilac"
 DEFAULT_SCHEME = "BoswasPrism"
 
 # The user's files, as (directories below <config>, file name).
@@ -568,8 +570,8 @@ def apply_steps(env: Mapping[str, str], preset: dict) -> list[Step]:
 
 def reset_steps(env: Mapping[str, str]) -> list[Step]:
     """Back to the default look: no appearance file (the compositor and the
-    shell fall back to Prism), the Prism colours for KDE applications, and
-    no recorded preset."""
+    shell fall back to Boswas Lilac), the default colours for KDE applications,
+    and no recorded preset."""
     def appearance() -> Callable[[], None]:
         check_user_file(env, APPEARANCE)
         return lambda: remove_user_file(env, APPEARANCE)

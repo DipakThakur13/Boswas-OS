@@ -111,6 +111,9 @@ pub struct Resources {
     /// What a drawing collects for the accessibility tree (a11y.rs), while
     /// a screen reader listens.
     pub access: crate::a11y::Collect,
+    /// How bright the wallpaper is, place by place, for what is drawn
+    /// straight on it (wallpaper.rs); `None` until it was painted.
+    pub wallpaper_brightness: Option<std::rc::Rc<crate::wallpaper::Brightness>>,
 }
 
 /// What a planned drawing needed and did not find kept: made on another
@@ -255,6 +258,7 @@ impl Resources {
             magnifying: Vec::new(),
             planned: None,
             access: crate::a11y::Collect::default(),
+            wallpaper_brightness: None,
         }
     }
 
@@ -811,17 +815,53 @@ impl Frame<'_> {
         self.canvas.copy_rows_from_full(panel, first, last);
     }
 
+    /// How much of the hover layer of the control in `rect` shows now (0.0
+    /// to 1.0): it fades in and out (fade.rs), and while it is on its way
+    /// the control is drawn again on the next frame. A contrast theme shows
+    /// an outline in place of the layer and does not fade.
+    pub fn hover_level(&mut self, rect: Rect, hovered: bool) -> f32 {
+        if self.theme().is_contrast() {
+            return if hovered { 1.0 } else { 0.0 };
+        }
+        let key = crate::fade::key(self.origin, rect);
+        let (level, moving) = crate::fade::level(key, hovered, Instant::now(), self.res.reduced_motion);
+        if moving {
+            self.res.magnifying.push(rect);
+        }
+        level
+    }
+
+    /// A row that can be the selected one of its list (the chosen screen
+    /// mode, the default sound output, a search result): selected, it lies
+    /// on the soft selection fill (Platinum Lilac on Light, the accent at
+    /// 22 % over the surface on Onyx, as in the Qt toolkit), with the text
+    /// colours on it; the caller draws its pill in the accent's ink. The
+    /// hover and pressed layers lie over either. A contrast theme marks a
+    /// selection with its outline, as before.
+    pub fn selectable_row(&mut self, rect: Rect, radius: f32, touch: Touch, selected: bool) {
+        let contrast = self.theme().is_contrast();
+        if selected && !contrast {
+            let soft = self.theme().accent_soft;
+            self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, soft);
+        }
+        self.state_layer(rect, radius, touch, selected && contrast);
+    }
+
     /// The hover and pressed layer of a control without a fill of its own.
+    /// The pressed layer shows at once; the hover layer fades.
     pub fn state_layer(&mut self, rect: Rect, radius: f32, touch: Touch, selected: bool) {
-        let kind = if touch.pressed {
-            Some("subtle-pressed")
-        } else if touch.hovered || selected {
-            Some("subtle-hover")
+        let hover = self.hover_level(rect, touch.hovered && !touch.pressed && !selected);
+        let (kind, strength) = if touch.pressed {
+            (Some("subtle-pressed"), 1.0)
+        } else if selected {
+            (Some("subtle-hover"), 1.0)
+        } else if hover > 0.0 {
+            (Some("subtle-hover"), hover)
         } else {
-            None
+            (None, 0.0)
         };
         if let Some(kind) = kind {
-            let color = self.res.fill(kind);
+            let color = self.res.fill(kind).alpha(strength);
             self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, color);
             // A contrast theme draws no translucent layer: hover and the
             // selection are an outline in its selected background.
@@ -867,7 +907,7 @@ impl Frame<'_> {
         let t = tokens();
         let (w, h) = t.shell_size("taskbar-indicator-active");
         let (cx, _) = rect.center();
-        let accent = self.theme().accent;
+        let accent = self.theme().accent_text;
         self.canvas.fill_rounded_rect(cx - w / 2.0, crate::taskbar::mark_y(rect, h, edge), w, h, h / 2.0, accent);
     }
 
@@ -910,16 +950,17 @@ impl Frame<'_> {
             self.inert(rect, crate::a11y::Kind::Button, label);
         }
         let mut color = theme.text;
+        // A filled button moves to its hover fill as a layer fades in; the
+        // pressed fill shows at once.
+        let hover = if enabled && kind != ButtonKind::Subtle { self.hover_level(rect, touch.hovered && !touch.pressed) } else { 0.0 };
         match kind {
             ButtonKind::Accent => {
                 let fill = if !enabled {
                     self.res.fill("disabled")
                 } else if touch.pressed {
                     theme.accent_pressed
-                } else if touch.hovered {
-                    theme.accent_hover
                 } else {
-                    theme.accent
+                    theme.accent.mix(theme.accent_hover, hover)
                 };
                 self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, fill);
                 // On glass the accent pill is lit from the top too.
@@ -931,15 +972,13 @@ impl Frame<'_> {
                 color = if enabled { theme.on_accent } else { theme.text_muted };
             }
             ButtonKind::Standard => {
-                let fill = self.res.fill(if !enabled {
-                    "disabled"
+                let fill = if !enabled {
+                    self.res.fill("disabled")
                 } else if touch.pressed {
-                    "control-pressed"
-                } else if touch.hovered {
-                    "control-hover"
+                    self.res.fill("control-pressed")
                 } else {
-                    "control"
-                });
+                    self.res.fill("control").mix(self.res.fill("control-hover"), hover)
+                };
                 let stroke = self.res.stroke("control");
                 self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, fill);
                 self.canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, 1.0, stroke);
@@ -1034,7 +1073,10 @@ impl Frame<'_> {
         let knob = x0 + (x1 - x0) * value;
         let rail = self.res.stroke("window").alpha(2.2);
         self.canvas.fill_rounded_rect(x0, cy - 2.0, x1 - x0, 4.0, 2.0, rail);
-        let fill = if enabled { theme.accent } else { theme.text_muted };
+        // The filled part of the track and the knob's dot are thin marks
+        // on the panel, with nothing written on them: the accent as ink,
+        // so that the value keeps 3:1 against the panel in both schemes.
+        let fill = if enabled { theme.accent_text } else { theme.text_muted };
         self.canvas.fill_rounded_rect(x0, cy - 2.0, (knob - x0).max(0.0), 4.0, 2.0, fill);
         self.canvas.fill_circle(knob, cy, 10.0, theme.surface_hover);
         self.canvas.stroke_circle(knob, cy, 9.5, 1.0, self.res.stroke("control"));
@@ -1062,7 +1104,7 @@ impl Frame<'_> {
         let fill = if focused { theme.background.alpha(0.55) } else { self.res.fill("control") };
         self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, fill);
         if focused {
-            self.canvas.stroke_rounded_rect(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0, radius - 1.0, 2.0, theme.accent);
+            self.canvas.stroke_rounded_rect(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0, radius - 1.0, 2.0, theme.accent_text);
         } else {
             let stroke = theme.text_muted.alpha(if theme.is_contrast() { 1.0 } else { 0.45 });
             self.canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, 1.0, stroke);
@@ -1277,7 +1319,10 @@ pub fn navigate(hits: &[Hit], current: Option<&Action>, nav: Nav) -> Option<Acti
     }
 }
 
-/// A timed transition from 0 to 1.
+/// A timed transition from 0 to 1: a function of the time since it began
+/// ([`Anim::presence`]), never of a number of frames, so it takes the same
+/// time at every refresh rate. What enters takes the normal duration of the
+/// motion tokens, what leaves the fast one.
 #[derive(Clone, Copy, Debug)]
 pub struct Anim {
     start: Instant,
@@ -1305,6 +1350,14 @@ impl Anim {
 
     pub fn done(&self, now: Instant) -> bool {
         now.saturating_duration_since(self.start) >= self.duration
+    }
+
+    /// The moment the transition ends. Its frames are drawn when the
+    /// compositor asks for them (frame callbacks, at the pace of the display
+    /// the surface is on, whatever that is); the only thing that has to
+    /// happen by the clock is its end.
+    pub fn end(&self) -> Instant {
+        self.start + self.duration
     }
 
     /// The presence to draw the surface with at `now` while the transition
@@ -1661,6 +1714,48 @@ mod tests {
         assert!(reduced.done(now));
         assert_eq!(reduced.presence(now), 1.0);
         assert_eq!(Anim::closing(now, true).presence(now), 0.0);
+        assert_eq!((reduced.end(), reduced.frame(now)), (now, None), "reduced motion: over as it begins, no frame of it drawn");
+    }
+
+    #[test]
+    fn a_transition_is_a_function_of_time_whatever_the_refresh_rate() {
+        // The same transition sampled at the frame times of a 60, a 120 and
+        // a 240 Hz display: every display sees the same curve (the value at
+        // a moment does not depend on how many frames came before), it ends
+        // at the same moment, and it never leaves the range from 0 to 1
+        // (nothing overshoots).
+        let t = tokens();
+        let start = Instant::now();
+        for (anim, ms) in [(Anim::opening(start, false), t.motion_normal_ms), (Anim::closing(start, false), t.motion_fast_ms)] {
+            assert_eq!(anim.end() - start, Duration::from_millis(u64::from(ms)), "what leaves is faster than what enters");
+            let at = |micros: u64| anim.presence(start + Duration::from_micros(micros));
+            let mut frames_of = Vec::new();
+            for hz in [60u64, 120, 240] {
+                let frame = 1_000_000 / hz;
+                let mut last = at(0);
+                let mut frames = 0;
+                let mut time = 0;
+                while !anim.done(start + Duration::from_micros(time)) {
+                    let value = at(time);
+                    assert!((0.0..=1.0).contains(&value), "{hz} Hz at {time} us: {value}");
+                    assert!(if anim.closing { value <= last + 1e-4 } else { value >= last - 1e-4 }, "{hz} Hz: it only goes one way");
+                    last = value;
+                    frames += 1;
+                    time += frame;
+                }
+                frames_of.push(frames);
+            }
+            // Twice the refresh rate draws twice the frames of the same
+            // transition, in the same time.
+            assert!(frames_of[1] >= 2 * frames_of[0] - 2 && frames_of[2] >= 2 * frames_of[1] - 2, "{frames_of:?}");
+            // The moment decides the value: a 120 Hz display's every second
+            // frame shows what the 60 Hz display shows.
+            for frame in 0..frames_of[0] {
+                let micros = frame as u64 * (1_000_000 / 60);
+                assert_eq!(at(micros), anim.presence(start + Duration::from_micros(micros)));
+            }
+        }
+        assert!(t.motion_fast_ms < t.motion_normal_ms);
     }
 
     #[test]

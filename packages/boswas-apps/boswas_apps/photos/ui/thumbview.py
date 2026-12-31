@@ -247,7 +247,7 @@ class Filmstrip(QWidget):
             else:
                 draw_placeholder(painter, rect, radius, self._provider.has_failed(item.path, item.mtime))
             if index == self._current:
-                paint.rounded_rect(painter, rect.adjusted(-3, -3, 3, 3), radius + 3, None, "accent", 2)
+                paint.rounded_rect(painter, rect.adjusted(-3, -3, 3, 3), radius + 3, None, "accent-text", 2)
             elif index == self._hover:
                 paint.rounded_rect(painter, rect, radius, "fill-subtle-hover", "stroke-strong")
 
@@ -669,7 +669,7 @@ class ThumbGrid(QWidget):
             chosen = index in self._selected
             hovered = index == self._hover
             if chosen:
-                paint.rounded_rect(painter, rect, radius, "accent-subtle", "accent", 2)
+                paint.rounded_rect(painter, rect, radius, "accent-subtle", "accent-text", 2)
             elif hovered:
                 paint.rounded_rect(painter, rect, radius, "fill-subtle-hover", "stroke-strong")
             if chosen or hovered or self._selected:

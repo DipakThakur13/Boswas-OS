@@ -26,5 +26,5 @@
   <path d="M2694.17 865.86A373.34 373.34 0 0 1 3096.63 719.38" fill="none" stroke="url(#w-lin9)" stroke-width="5" stroke-linecap="round"/>
   <circle cx="3096.63" cy="719.38" r="84" fill="url(#w-rad10)"/>
   <circle cx="3096.63" cy="719.38" r="12" fill="#DCD0FF" fill-opacity="0.75"/>
-  <image x="2816" y="896" width="368" height="368" href="../../../branding/boswas-os-mark.svg" opacity="0.15"/>
+  <image x="2816" y="896" width="368" height="368" href="../../../branding/boswas-os-mark-mono.svg" data-fill="#D9D1FF" opacity="0.15"/>
 </svg>

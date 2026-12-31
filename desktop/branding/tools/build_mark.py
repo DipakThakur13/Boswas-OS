@@ -1,47 +1,55 @@
 #!/usr/bin/env python3
 """Draw the Boswas OS mark and write its files.
 
-The mark (Boswas OS final logo, concept B4) is the Boswas Group gear and arc
-holding a command prompt whose cursor carries the colour of the OS, terminal
-green. It is drawn here from first principles, as filled outlines of four
-parts, in the 256 x 256 view box (y down), centre (128, 128):
+The mark (the twin arcs, Platinum Lilac, ADR-0106) is two arches that rise
+and fall like two hills, one behind the other. Each is a crescent: thin at
+its feet, thickest at its crown, leaning a little to the right (it rises
+slowly and falls faster, and its right foot stands higher than its left).
+The two are the same arch: the front one stands STEP to the right of the
+back one, is the deeper in colour and covers the back one's right side.
 
-  gear     an outline of eight teeth: the stroke's centre line runs on the
-           body circle (radius 92) and over each tooth (radius 112), the
-           tooth 28 degrees wide at its foot and 18 at its tip; the stroke
-           is 12 wide, so the ink reaches radius 118, 10 from the edge
-  arc      a circle of radius 56 (stroke 12, round ends), open on the right
-           between -52 and +52 degrees: the "C" of the Boswas Group mark
-  prompt   ">": from (100, 104) to the tip (124, 128) and back to
-           (100, 152), stroke 12 with round ends
-  cursor   "_": a bar from x 140 to 178 on y 150, 12 high, round ends, in
-           terminal green; it runs out through the arc's opening
+It is drawn here from first principles, in the 256 x 256 view box (y down):
 
-The simplified mark (for 47 pixels and less, as the usage guide says: "the
-arc drops out and the prompt grows") has the gear with a 16 wide stroke and
-a larger prompt and cursor, and no arc.
+  an arch   two cubic curves between the same two feet, SPAN apart: the
+            outer edge from the left foot over the crown to the right foot,
+            and the inner edge back. A cut (FULL, SIMPLE) gives the control
+            points of both, measured from the left foot (x to the right, y
+            up), and how much higher the right foot stands
+  front     the whole arch
+  back      the same arch STEP to the left, as far as it shows: its two
+            edges end where they pass under the front arch. In the colour
+            mark they end on the middle line of the front arch's band, so
+            the cut lies hidden under it. Where both arches have one colour
+            or are small (the one-colour mark, the simplified mark) the
+            back arch stops short of the front one and leaves a gap of
+            constant width along its outer edge, so the two still read as
+            one arch in front of the other
+  placing   the ink of both is centred in the view box
+
+The simplified mark (for 47 pixels and less) is the same construction with
+taller and thicker crescents and the gap.
 
 Colours are the brand colours of desktop/ui/tokens.json ("brand"): on dark
-backgrounds the gear, arc and prompt are white and the cursor terminal green;
-on light backgrounds they are boot black and the cursor deep green, so it
-stays visible. The gear is never green, never rotated and never stretched.
+backgrounds the back arch is Platinum Lilac and the front arch Pastel
+Indigo; on light backgrounds the back arch is Pastel Indigo and the front
+arch deep lilac. The front arch is always the deeper of the two.
 
-Outputs (committed; the format of boswas-os-mark.svg is a contract that
+Outputs (committed; the format of the mark files is a contract that
 desktop/icons/tools/build_prism.py and packages/boswas-bootsplash/build.rs
-rely on: viewBox 0 0 256 256, then <path> elements only, with d, fill and
-fill-rule, the path data in absolute M, L, C and Z; the parts in the order
-gear, arc, prompt, cursor):
+rely on: viewBox 0 0 256 256, then <path> elements only, with fill and d,
+the path data in absolute M, L, C and Z; the parts in the order back arch,
+front arch):
 
   desktop/branding/boswas-os-mark.svg             full colour, for dark backgrounds
   desktop/branding/boswas-os-mark-light.svg       full colour, for light backgrounds
-  desktop/branding/boswas-os-mark-mono.svg        every part white, for recolouring
-                                                  with data-fill (inline-svg.py)
+  desktop/branding/boswas-os-mark-mono.svg        both arches white, with the gap, for
+                                                  recolouring with data-fill (inline-svg.py)
   desktop/branding/boswas-os-mark-flat.svg        the simplified mark, for dark
                                                   backgrounds and small sizes
   desktop/branding/boswas-os-mark-flat-light.svg  the same, for light backgrounds
-  desktop/branding/boswas-app-icon.svg            the mark on a boot-black tile
+  desktop/branding/boswas-app-icon.svg            the mark on an Obsidian tile
                                                   (the application icon, 128)
-  control-plane/dashboard/favicon.svg             the simplified mark on a boot-black
+  control-plane/dashboard/favicon.svg             the simplified mark on an Obsidian
                                                   tile, with no references (the
                                                   dashboard's tests forbid href and url())
 
@@ -64,42 +72,44 @@ REPO = BRANDING.parents[1]
 TOKENS = REPO / "desktop" / "ui" / "tokens.json"
 NOTICE = "Generated by desktop/branding/tools/build_mark.py from desktop/ui/tokens.json; do not edit by hand."
 
+Point = tuple[float, float]
+Cubic = tuple[Point, Point, Point, Point]
+
 # --------------------------------------------------------------------------
 # Construction
 # --------------------------------------------------------------------------
 VIEW = 256.0
-CX = CY = VIEW / 2
-TEETH = 8
-BODY, TIP = 92.0, 112.0            # centre line of the gear's stroke: body circle and tooth tips
-FOOT, CREST = 28.0, 18.0           # a tooth's width at its foot and at its tip, in degrees
-ARC_R, ARC_OPEN = 56.0, 52.0       # the arc's radius and half its opening, in degrees
-STROKE = 12.0
+SPAN = 160.0                # an arch, from its left foot to its right foot
+STEP = 72.0                 # the front arch stands this far to the right of the back one
+MARGIN = (VIEW - SPAN - STEP) / 2      # 12: the feet's distance from the left and right edges
 
-# The parts as centre lines. The simplified mark has a heavier gear, no arc and a larger prompt.
+# A cut of the mark. The control points of an arch's two edges are measured from its left foot, x to the
+# right and y up; "lift" is how much higher the right foot stands; "gap" is the clear space between the
+# back arch's end and the front arch (0: the back arch runs under the front one).
 FULL = {
-    "stroke": STROKE,
-    "gear": STROKE,
-    "arc": True,
-    "prompt": [(100.0, 104.0), (124.0, 128.0), (100.0, 152.0)],
-    "cursor": (140.0, 178.0, 150.0),         # x from, x to, y of the bar's centre line
+    "outer": ((48.0, 124.0), (128.0, 142.0)),
+    "inner": ((48.0, 70.0), (100.0, 128.0)),
+    "lift": 16.0,
+    "gap": 0.0,
 }
+MONO = dict(FULL, gap=5.0)
 SIMPLE = {
-    "stroke": 18.0,
-    "gear": 16.0,
-    "arc": False,
-    "prompt": [(92.0, 94.0), (126.0, 128.0), (92.0, 162.0)],
-    "cursor": (138.0, 182.0, 158.0),
+    "outer": ((48.0, 136.0), (128.0, 154.0)),
+    "inner": ((54.0, 50.0), (100.0, 120.0)),
+    "lift": 18.0,
+    "gap": 8.0,
 }
-GEOMETRY = {"view": VIEW, "centre": (CX, CY), "teeth": TEETH, "body": BODY, "tip": TIP, "foot": FOOT,
-            "crest": CREST, "arc": (ARC_R, ARC_OPEN), "stroke": STROKE, "full": FULL, "simple": SIMPLE}
+GEOMETRY = {"view": VIEW, "span": SPAN, "step": STEP, "margin": MARGIN, "full": FULL, "mono": MONO,
+            "simple": SIMPLE}
 
-# Brand colours (tokens.json "brand"): parts other than the cursor, and the cursor.
+# Brand colours (tokens.json "brand"): the back arch, the front arch.
 SCHEMES = {
-    "dark": ("white", "terminal-green"),
-    "light": ("boot-black", "deep-green"),
+    "dark": ("platinum-lilac", "pastel-indigo"),
+    "light": ("pastel-indigo", "deep-lilac"),
     "mono": ("white", "white"),
 }
-TILE = "boot-black"
+TILE = "obsidian"
+STEPS = 256                 # an edge is followed in this many steps where two edges are compared
 
 
 def num(value: float) -> str:
@@ -107,153 +117,173 @@ def num(value: float) -> str:
     return "0" if text in ("-0", "") else text
 
 
-def pt(p: tuple[float, float]) -> str:
+def pt(p: Point) -> str:
     return f"{num(p[0])} {num(p[1])}"
 
 
-def polar(r: float, degrees: float) -> tuple[float, float]:
-    """A point at radius r and an angle in degrees, counted from the top, clockwise (screen y down)."""
-    a = math.radians(degrees)
-    return CX + r * math.sin(a), CY - r * math.cos(a)
+# --------------------------------------------------------------------------
+# Cubic curves
+# --------------------------------------------------------------------------
+def at(curve: Cubic, t: float) -> Point:
+    u = 1.0 - t
+    a, b, c, d = u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t
+    return (a * curve[0][0] + b * curve[1][0] + c * curve[2][0] + d * curve[3][0],
+            a * curve[0][1] + b * curve[1][1] + c * curve[2][1] + d * curve[3][1])
+
+
+def direction(curve: Cubic, t: float) -> Point:
+    """The unit tangent of the curve at t."""
+    u = 1.0 - t
+    x = 3 * (u * u * (curve[1][0] - curve[0][0]) + 2 * u * t * (curve[2][0] - curve[1][0])
+             + t * t * (curve[3][0] - curve[2][0]))
+    y = 3 * (u * u * (curve[1][1] - curve[0][1]) + 2 * u * t * (curve[2][1] - curve[1][1])
+             + t * t * (curve[3][1] - curve[2][1]))
+    length = math.hypot(x, y)
+    return x / length, y / length
+
+
+def head(curve: Cubic, t: float) -> Cubic:
+    """The part of the curve from 0 to t (de Casteljau)."""
+    def mix(p: Point, q: Point) -> Point:
+        return p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t
+    a, b, c = mix(curve[0], curve[1]), mix(curve[1], curve[2]), mix(curve[2], curve[3])
+    d, e = mix(a, b), mix(b, c)
+    return curve[0], a, d, mix(d, e)
+
+
+def polyline(curve: Cubic, steps: int = STEPS) -> list[Point]:
+    return [at(curve, i / steps) for i in range(steps + 1)]
+
+
+def nearest(line: list[Point], p: Point) -> tuple[float, float]:
+    """(distance, position) of the point of the polyline nearest to p; the position counts segments."""
+    best = (math.inf, 0.0)
+    for i in range(len(line) - 1):
+        (x0, y0), (x1, y1) = line[i], line[i + 1]
+        dx, dy = x1 - x0, y1 - y0
+        s = ((p[0] - x0) * dx + (p[1] - y0) * dy) / (dx * dx + dy * dy)
+        s = min(1.0, max(0.0, s))
+        d = math.hypot(p[0] - x0 - s * dx, p[1] - y0 - s * dy)
+        if d < best[0]:
+            best = (d, i + s)
+    return best
+
+
+def side(line: list[Point], p: Point) -> float:
+    """Positive when p lies to the right of the polyline's direction at its nearest point (y down: below
+    an edge that runs from left to right)."""
+    _, position = nearest(line, p)
+    i = min(int(position), len(line) - 2)
+    (x0, y0), (x1, y1) = line[i], line[i + 1]
+    return (x1 - x0) * (p[1] - y0) - (y1 - y0) * (p[0] - x0)
+
+
+def first(curve: Cubic, reached) -> float:
+    """The first t, going along the curve, at which reached(point) holds (found by steps, then halving)."""
+    before = 0.0
+    for i in range(1, STEPS + 1):
+        t = i / STEPS
+        if reached(at(curve, t)):
+            low, high = before, t
+            for _ in range(48):
+                middle = (low + high) / 2
+                if reached(at(curve, middle)):
+                    high = middle
+                else:
+                    low = middle
+            return high
+        before = t
+    raise SystemExit("build_mark: the back arch does not meet the front arch")
 
 
 # --------------------------------------------------------------------------
-# Outlines: every stroke becomes a filled shape (the contract has no strokes)
+# The arches
 # --------------------------------------------------------------------------
-def arc_curves(cx: float, cy: float, r: float, start: float, end: float) -> list[str]:
-    """Cubic curves along a circle from angle `start` to `end` (radians, standard orientation in screen
-    coordinates: x = cx + r cos a, y = cy + r sin a), in pieces of at most 45 degrees."""
-    pieces = max(1, math.ceil(abs(end - start) / (math.pi / 4) - 1e-9))
-    step = (end - start) / pieces
-    k = 4 / 3 * math.tan(step / 4)
-    out = []
-    a = start
-    for _ in range(pieces):
-        b = a + step
-        p0 = (cx + r * math.cos(a), cy + r * math.sin(a))
-        p3 = (cx + r * math.cos(b), cy + r * math.sin(b))
-        c1 = (p0[0] - k * r * math.sin(a), p0[1] + k * r * math.cos(a))
-        c2 = (p3[0] + k * r * math.sin(b), p3[1] - k * r * math.cos(b))
-        out.append(f"C {pt(c1)} {pt(c2)} {pt(p3)}")
-        a = b
-    return out
+def arch(cut: dict, left: float, base: float) -> tuple[Cubic, Cubic]:
+    """The outer and the inner edge of an arch whose left foot is at (left, base), both from the left foot
+    to the right one, in view box coordinates (y down)."""
+    def place(p: Point) -> Point:
+        return left + p[0], base - p[1]
+    feet = place((0.0, 0.0)), place((SPAN, cut["lift"]))
+    outer = (feet[0], place(cut["outer"][0]), place(cut["outer"][1]), feet[1])
+    inner = (feet[0], place(cut["inner"][0]), place(cut["inner"][1]), feet[1])
+    return outer, inner
 
 
-def gear_line(points_per_gap: int = 6) -> list[tuple[float, float]]:
-    """The gear's centre line, a closed polygon: over each tooth, then along the body to the next one."""
-    line = []
-    pitch = 360.0 / TEETH
-    for tooth in range(TEETH):
-        centre = tooth * pitch
-        line.append(polar(BODY, centre - FOOT / 2))
-        line.append(polar(TIP, centre - CREST / 2))
-        line.append(polar(TIP, centre + CREST / 2))
-        line.append(polar(BODY, centre + FOOT / 2))
-        start, end = centre + FOOT / 2, centre + pitch - FOOT / 2
-        for step in range(1, points_per_gap):
-            line.append(polar(BODY, start + (end - start) * step / points_per_gap))
-    return line
+def outlines(cut: dict, base: float = 0.0) -> dict:
+    """Both arches of a cut with the left feet on y = base (not yet centred): for each its edges as cubic
+    curves, in the order they are drawn."""
+    back_outer, back_inner = arch(cut, MARGIN, base)
+    front_outer, front_inner = arch(cut, MARGIN + STEP, base)
+    outer_line = polyline(front_outer)
+    gap = cut["gap"]
+    if gap > 0:
+        # The back arch stops `gap` short of the front arch's outer edge. Its end follows that edge.
+        def reached(p: Point) -> bool:
+            return nearest(outer_line, p)[0] <= gap or side(outer_line, p) > 0
+        ends = []
+        for edge in (back_outer, back_inner):
+            t = first(edge, reached)
+            p = at(edge, t)
+            ends.append((t, p, direction(front_outer, nearest(outer_line, p)[1] / STEPS)))
+        (t_outer, p, d_outer), (t_inner, q, d_inner) = ends
+        reach = math.hypot(q[0] - p[0], q[1] - p[1]) / 3
+        # From the outer edge's end back down to the inner edge's: against the front edge's direction.
+        closing = (p, (p[0] - d_outer[0] * reach, p[1] - d_outer[1] * reach),
+                   (q[0] + d_inner[0] * reach, q[1] + d_inner[1] * reach), q)
+    else:
+        # The back arch runs under the front one, as far as the middle line of the front arch's band.
+        middle = polyline(tuple(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)          # type: ignore[arg-type]
+                                for a, b in zip(front_outer, front_inner)))
+        t_outer = first(back_outer, lambda p: side(middle, p) > 0)
+        t_inner = first(back_inner, lambda p: side(middle, p) > 0)
+        closing = None
+    return {
+        "back": {"outer": head(back_outer, t_outer), "closing": closing, "inner": head(back_inner, t_inner)},
+        "front": {"outer": front_outer, "inner": front_inner},
+    }
 
 
-def offset_closed(line: list[tuple[float, float]], d: float) -> list[tuple[float, float]]:
-    """The closed polygon `line` moved `d` to the left of its direction (mitred corners)."""
-    n = len(line)
-    out = []
-    for i in range(n):
-        prev, here, nxt = line[i - 1], line[i], line[(i + 1) % n]
-        out.append(_mitre(prev, here, nxt, d))
-    return out
+def _moved(curve: Cubic | None, dy: float) -> Cubic | None:
+    return None if curve is None else tuple((x, y + dy) for x, y in curve)      # type: ignore[return-value]
 
 
-def _normal(a, b):
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    length = math.hypot(dx, dy)
-    return -dy / length, dx / length
+def mark(cut: dict) -> dict:
+    """Both arches of a cut, the ink centred in the view box. The ink reaches from the crowns to the left
+    feet; both arches have the same crown height, so the front arch's outer edge gives it (and the cut of
+    the back arch, which lies below its crown, does not change it)."""
+    outer, _ = arch(cut, MARGIN + STEP, 0.0)
+    heights = [p[1] for p in polyline(outer, 4096)]
+    dy = VIEW / 2 - (min(heights) + max(heights)) / 2
+    return {name: {edge: _moved(curve, dy) for edge, curve in part.items()}
+            for name, part in outlines(cut).items()}
 
 
-def _mitre(prev, here, nxt, d):
-    n1, n2 = _normal(prev, here), _normal(here, nxt)
-    bx, by = n1[0] + n2[0], n1[1] + n2[1]
-    length = math.hypot(bx, by)
-    bx, by = bx / length, by / length
-    scale = d / max(bx * n1[0] + by * n1[1], 0.2)
-    return here[0] + bx * scale, here[1] + by * scale
+def _curve(curve: Cubic) -> str:
+    return f"C {pt(curve[1])} {pt(curve[2])} {pt(curve[3])}"
 
 
-def polygon(points: list[tuple[float, float]]) -> str:
-    return "M " + pt(points[0]) + " " + " ".join("L " + pt(p) for p in points[1:]) + " Z"
+def _back(curve: Cubic) -> Cubic:
+    return curve[3], curve[2], curve[1], curve[0]
 
 
-def gear_path(width: float) -> str:
-    """The gear's stroke as a ring: the outer outline, then the inner one (fill-rule evenodd)."""
-    line = gear_line()
-    # The centre line runs clockwise on screen; its left is the inside.
-    return polygon(offset_closed(line, -width / 2)) + " " + polygon(offset_closed(line, width / 2))
-
-
-def arc_path(width: float) -> str:
-    """The arc's stroke with round ends: outer arc the long way round, end cap, inner arc back, start cap."""
-    h = width / 2
-    # Standard angles in screen coordinates (y down): the opening is centred on angle 0 (the right).
-    a0, a1 = math.radians(ARC_OPEN), math.radians(360 - ARC_OPEN)
-    outer = arc_curves(CX, CY, ARC_R + h, a0, a1)
-    end = (CX + ARC_R * math.cos(a1), CY + ARC_R * math.sin(a1))
-    cap_end = arc_curves(end[0], end[1], h, a1, a1 + math.pi)
-    inner = arc_curves(CX, CY, ARC_R - h, a1, a0)
-    start = (CX + ARC_R * math.cos(a0), CY + ARC_R * math.sin(a0))
-    cap_start = arc_curves(start[0], start[1], h, a0 + math.pi, a0 + 2 * math.pi)
-    first = (CX + (ARC_R + h) * math.cos(a0), CY + (ARC_R + h) * math.sin(a0))
-    return " ".join(["M " + pt(first), *outer, *cap_end, *inner, *cap_start, "Z"])
-
-
-def round_polyline(points: list[tuple[float, float]], width: float) -> str:
-    """An open polyline's stroke with round ends and mitred bends, as one closed outline."""
-    h = width / 2
-    left = [_side(points, i, h) for i in range(len(points))]
-    right = [_side(points, i, -h) for i in range(len(points))]
-    first, last = points[0], points[-1]
-    a_last = math.atan2(last[1] - points[-2][1], last[0] - points[-2][0])
-    a_first = math.atan2(points[1][1] - first[1], points[1][0] - first[0])
-    parts = ["M " + pt(left[0])]
-    parts += ["L " + pt(p) for p in left[1:]]
-    # Round ends. "Left" here is the normal (-dy, dx), at a + 90 degrees in screen coordinates: the end
-    # cap turns from a + 90 over the tip (a) to a - 90; the start cap from a - 90 over the back to a + 90.
-    parts += arc_curves(last[0], last[1], h, a_last + math.pi / 2, a_last - math.pi / 2)
-    parts += ["L " + pt(p) for p in reversed(right[:-1])]
-    parts += arc_curves(first[0], first[1], h, a_first - math.pi / 2, a_first - 3 * math.pi / 2)
-    parts.append("Z")
-    return " ".join(parts)
-
-
-def _side(points, i, d):
-    """Point i moved d to the left of the polyline (mitred at bends)."""
-    if i == 0:
-        n = _normal(points[0], points[1])
-        return points[0][0] + n[0] * d, points[0][1] + n[1] * d
-    if i == len(points) - 1:
-        n = _normal(points[-2], points[-1])
-        return points[-1][0] + n[0] * d, points[-1][1] + n[1] * d
-    return _mitre(points[i - 1], points[i], points[i + 1], d)
-
-
-def capsule(x0: float, x1: float, y: float, height: float) -> str:
-    """A horizontal bar with fully round ends."""
-    r = height / 2
-    return " ".join(["M " + pt((x0, y - r)), "L " + pt((x1, y - r)),
-                     *arc_curves(x1, y, r, -math.pi / 2, math.pi / 2),
-                     "L " + pt((x0, y + r)),
-                     *arc_curves(x0, y, r, math.pi / 2, 3 * math.pi / 2), "Z"])
-
-
-def parts(spec: dict) -> list[tuple[str, str, bool]]:
-    """(part, path data, cursor?) in the contract's order: gear, arc, prompt, cursor."""
-    out = [("gear", gear_path(spec["gear"]), False)]
-    if spec["arc"]:
-        out.append(("arc", arc_path(spec["stroke"]), False))
-    out.append(("prompt", round_polyline(spec["prompt"], spec["stroke"]), False))
-    x0, x1, y = spec["cursor"]
-    out.append(("cursor", capsule(x0, x1, y, spec["stroke"]), True))
-    return out
+def parts(cut: dict, x: float = 0.0, y: float = 0.0, size: float = VIEW) -> list[tuple[str, str]]:
+    """(part, path data) in the contract's order: back arch, front arch. Each outline starts at the left
+    foot, follows the outer edge and comes back along the inner one. With x, y and size the mark is drawn
+    in the square of that size at (x, y) instead of the view box (for a tile; no nested <svg>, which Qt's
+    SVG renderer skips)."""
+    scale = size / VIEW
+    shape = {name: {edge: None if curve is None else tuple((x + px * scale, y + py * scale) for px, py in curve)
+                    for edge, curve in part.items()} for name, part in mark(cut).items()}
+    back, front = shape["back"], shape["front"]
+    d_back = ["M " + pt(back["outer"][0]), _curve(back["outer"])]
+    if back["closing"] is None:
+        d_back.append("L " + pt(back["inner"][3]))
+    else:
+        d_back.append(_curve(back["closing"]))
+    d_back += [_curve(_back(back["inner"])), "Z"]
+    d_front = ["M " + pt(front["outer"][0]), _curve(front["outer"]), _curve(_back(front["inner"])), "Z"]
+    return [("back", " ".join(d_back)), ("front", " ".join(d_front))]
 
 
 # --------------------------------------------------------------------------
@@ -290,46 +320,50 @@ def svg_open(description: str) -> str:
             f"  <!-- {description} -->\n  <!-- {NOTICE} -->\n")
 
 
-def shapes(tokens: dict, spec: dict, scheme: str, indent: str = "  ") -> str:
-    ink, cursor = (brand(tokens, name) for name in SCHEMES[scheme])
-    out = []
-    for name, d, is_cursor in parts(spec):
-        rule = ' fill-rule="evenodd"' if name == "gear" else ""
-        out.append(f'{indent}<path fill="{cursor if is_cursor else ink}"{rule} d="{d}"/>\n')
-    return "".join(out)
+def shapes(tokens: dict, cut: dict, scheme: str, place: tuple[float, float, float] = (0.0, 0.0, VIEW)) -> str:
+    fills = dict(zip(("back", "front"), (brand(tokens, name) for name in SCHEMES[scheme])))
+    return "".join(f'  <path fill="{fills[name]}" d="{d}"/>\n' for name, d in parts(cut, *place))
+
+
+VARIANTS = {
+    "dark": ("The Boswas OS mark, full colour, for dark backgrounds.", FULL, "dark"),
+    "light": ("The Boswas OS mark, full colour, for light backgrounds.", FULL, "light"),
+    "mono": ("The Boswas OS mark in one colour (white), for recolouring.", MONO, "mono"),
+    "flat": ("The simplified Boswas OS mark (47 pixels and less), for dark backgrounds.", SIMPLE, "dark"),
+    "flat-light": ("The simplified Boswas OS mark (47 pixels and less), for light backgrounds.", SIMPLE, "light"),
+}
 
 
 def mark_svg(tokens: dict, variant: str) -> str:
-    description, spec, scheme = {
-        "dark": ("The Boswas OS mark, full colour, for dark backgrounds.", FULL, "dark"),
-        "light": ("The Boswas OS mark, full colour, for light backgrounds.", FULL, "light"),
-        "mono": ("The Boswas OS mark in one colour (white), for recolouring.", FULL, "mono"),
-        "flat": ("The simplified Boswas OS mark (47 pixels and less), for dark backgrounds.", SIMPLE, "dark"),
-        "flat-light": ("The simplified Boswas OS mark (47 pixels and less), for light backgrounds.", SIMPLE,
-                       "light"),
-    }[variant]
-    return svg_open(description) + shapes(tokens, spec, scheme) + "</svg>\n"
+    description, cut, scheme = VARIANTS[variant]
+    return svg_open(description) + shapes(tokens, cut, scheme) + "</svg>\n"
+
+
+APP_ICON = {"size": 128.0, "tile": (2.0, 124.0, 30.0), "mark": (16.0, 18.0, 96.0)}     # tile: x = y, side, radius
+FAVICON = {"size": 64.0, "tile": (0.0, 64.0, 14.0), "mark": (5.0, 5.5, 54.0)}
 
 
 def app_icon_svg(tokens: dict) -> str:
-    """The mark on a boot-black tile with round corners, a thin light edge: the application icon."""
+    """The mark on an Obsidian tile with round corners and a thin lilac edge: the application icon. The
+    mark sits a little below the middle of the tile, because its weight is in its crowns."""
+    at_, side_, radius = APP_ICON["tile"]
     return ('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">\n'
-            "  <!-- The Boswas OS application icon: the mark on a boot-black tile. -->\n"
+            "  <!-- The Boswas OS application icon: the mark on an Obsidian tile. -->\n"
             f"  <!-- {NOTICE} -->\n"
-            f'  <rect x="2" y="2" width="124" height="124" rx="30" fill="{brand(tokens, TILE)}"/>\n'
-            '  <rect x="2.5" y="2.5" width="123" height="123" rx="29.5" fill="none" stroke="#FFFFFF"'
-            ' stroke-opacity="0.12"/>\n'
-            '  <svg x="22" y="22" width="84" height="84" viewBox="0 0 256 256">\n'
-            f"{shapes(tokens, FULL, 'dark', '    ')}  </svg>\n</svg>\n")
+            f'  <rect x="{num(at_)}" y="{num(at_)}" width="{num(side_)}" height="{num(side_)}" rx="{num(radius)}"'
+            f' fill="{brand(tokens, TILE)}"/>\n'
+            f'  <rect x="{num(at_ + 0.5)}" y="{num(at_ + 0.5)}" width="{num(side_ - 1)}" height="{num(side_ - 1)}"'
+            f' rx="{num(radius - 0.5)}" fill="none" stroke="{brand(tokens, "platinum-lilac")}" stroke-opacity="0.16"/>\n'
+            f"{shapes(tokens, FULL, 'dark', APP_ICON['mark'])}</svg>\n")
 
 
 def favicon_svg(tokens: dict) -> str:
     """The simplified mark on a 64 x 64 tile; no references of any kind."""
+    _, side_, radius = FAVICON["tile"]
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Boswas">\n'
             f"  <!-- {NOTICE} -->\n"
-            f'  <rect width="64" height="64" rx="14" fill="{brand(tokens, TILE)}"/>\n'
-            '  <svg x="8" y="8" width="48" height="48" viewBox="0 0 256 256">\n'
-            f"{shapes(tokens, SIMPLE, 'dark', '    ')}  </svg>\n</svg>\n")
+            f'  <rect width="{num(side_)}" height="{num(side_)}" rx="{num(radius)}" fill="{brand(tokens, TILE)}"/>\n'
+            f"{shapes(tokens, SIMPLE, 'dark', FAVICON['mark'])}</svg>\n")
 
 
 def outputs(tokens: dict) -> dict[str, str]:

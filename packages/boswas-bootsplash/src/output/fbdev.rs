@@ -8,7 +8,11 @@
 //! graphics driver loads, and its memory then belongs to that driver. The
 //! kernel answers every call on the old device with an error from then on;
 //! [`FbOutput::alive`] asks before each frame, so nothing is written into
-//! the old mapping and the daemon looks for the new device. Hiding needs
+//! the old mapping and the daemon looks for the new device. A frame buffer
+//! that reports the timings of its mode tells its refresh rate with them
+//! ([`refresh`]), and the animation is paced to it; the firmware frame
+//! buffers and the kernel's emulation on a DRM driver report none, and get
+//! the daemon's fallback pace. Hiding needs
 //! nothing here: the kernel's console repaints the frame buffer itself when
 //! the daemon puts the console back into text mode. There is no way to
 //! leave a frame for the next program ([`Output::retain`] stays false), so
@@ -100,6 +104,36 @@ pub fn geometry(var: &FbVarScreeninfo, fix: &FbFixScreeninfo) -> Result<Geometry
     Ok(Geometry { width: var.xres, height: var.yres, stride, offset, format, length })
 }
 
+/// `FB_VMODE_INTERLACED`, `FB_VMODE_DOUBLE` and `FB_VMODE_MASK`.
+const FB_VMODE_INTERLACED: u32 = 1;
+const FB_VMODE_DOUBLE: u32 = 2;
+const FB_VMODE_MASK: u32 = 255;
+
+/// The refresh rate a frame buffer reports through the timings of its mode,
+/// in millihertz: the pixel clock (its period, in picoseconds) over the
+/// pixels of a whole frame with its margins and sync lengths, twice that
+/// for an interlaced mode (two fields a frame), half for a double-scanned
+/// one. `None` when the device reports no pixel clock (`efifb`, `vesafb`,
+/// `simplefb` and the kernel's frame buffer emulation on a DRM driver
+/// report zero) or the timings make no sense.
+pub fn refresh(var: &FbVarScreeninfo) -> Option<u32> {
+    let htotal =
+        u128::from(var.xres) + u128::from(var.left_margin) + u128::from(var.right_margin) + u128::from(var.hsync_len);
+    let vtotal =
+        u128::from(var.yres) + u128::from(var.upper_margin) + u128::from(var.lower_margin) + u128::from(var.vsync_len);
+    let frame = u128::from(var.pixclock) * htotal * vtotal; // picoseconds
+    if frame == 0 {
+        return None;
+    }
+    let mut millihertz = (1_000_000_000_000_000 + frame / 2) / frame;
+    match var.vmode & FB_VMODE_MASK {
+        FB_VMODE_INTERLACED => millihertz *= 2,
+        FB_VMODE_DOUBLE => millihertz /= 2,
+        _ => {}
+    }
+    u32::try_from(millihertz).ok().filter(|rate| *rate > 0)
+}
+
 /// Convert one row of XRGB8888 pixels into the device format.
 pub fn convert_row(row: &[u32], format: PixelFormat, out: &mut [u8]) {
     match format {
@@ -122,6 +156,8 @@ pub fn convert_row(row: &[u32], format: PixelFormat, out: &mut [u8]) {
 #[derive(Debug)]
 pub struct FbOutput {
     geometry: Geometry,
+    /// The refresh rate the device reported when it was opened, if any.
+    refresh: Option<u32>,
     map: Mapping,
     file: File,
 }
@@ -137,7 +173,7 @@ impl FbOutput {
         let fix = sys::fb_fix_screeninfo(file.as_fd())?;
         let geometry = geometry(&var, &fix).map_err(|why| io::Error::new(io::ErrorKind::Unsupported, why))?;
         let map = Mapping::new(file.as_fd(), geometry.length)?;
-        Ok(FbOutput { geometry, map, file })
+        Ok(FbOutput { geometry, refresh: refresh(&var), map, file })
     }
 
     /// Whether the device is still registered and still has the size and
@@ -158,6 +194,11 @@ impl Output for FbOutput {
 
     fn sizes(&self) -> Vec<(u32, u32)> {
         vec![(self.geometry.width, self.geometry.height)]
+    }
+
+    /// The rate the device's timings give, where it reports any.
+    fn refresh_millihertz(&self) -> Option<u32> {
+        self.refresh
     }
 
     fn present(&mut self, _index: usize, canvas: &Canvas, damage: &[Rect]) -> io::Result<()> {
@@ -280,6 +321,41 @@ mod tests {
     }
 
     #[test]
+    fn the_refresh_rate_comes_from_the_timings_where_the_device_reports_them() {
+        // The firmware frame buffers and the emulation on a DRM driver
+        // report no pixel clock: no rate, the daemon's fallback pace.
+        assert_eq!(refresh(&var32()), None);
+        let timed = |xres, yres, pixclock, (left, right, hsync), (upper, lower, vsync)| FbVarScreeninfo {
+            xres,
+            yres,
+            pixclock,
+            left_margin: left,
+            right_margin: right,
+            hsync_len: hsync,
+            upper_margin: upper,
+            lower_margin: lower,
+            vsync_len: vsync,
+            ..var32()
+        };
+        let hz = |var: &FbVarScreeninfo| refresh(var).map(|rate| (rate + 500) / 1000);
+        // 1080p at 60 Hz (148.5 MHz: a period of 6734 ps) and at 120 Hz
+        // (297 MHz), 2200 by 1125 in all; VGA at 59.94 Hz (25.175 MHz).
+        let full_hd = timed(1920, 1080, 6734, (148, 88, 44), (36, 4, 5));
+        assert_eq!(hz(&full_hd), Some(60));
+        assert!(refresh(&full_hd).is_some_and(|rate| (59_990..=60_010).contains(&rate)), "{:?}", refresh(&full_hd));
+        assert_eq!(hz(&timed(1920, 1080, 3367, (148, 88, 44), (36, 4, 5))), Some(120));
+        assert_eq!(refresh(&timed(640, 480, 39_721, (48, 16, 96), (33, 10, 2))).map(|rate| rate / 10), Some(5994));
+        // Two fields a frame when interlaced, half the rate when double-scanned.
+        assert_eq!(hz(&FbVarScreeninfo { vmode: FB_VMODE_INTERLACED, ..full_hd }), Some(120));
+        assert_eq!(hz(&FbVarScreeninfo { vmode: FB_VMODE_DOUBLE, ..full_hd }), Some(30));
+        // Nonsense is no rate, and never an overflow.
+        assert_eq!(refresh(&FbVarScreeninfo { xres: 0, yres: 0, pixclock: 6734, ..var32() }), None);
+        let huge = timed(u32::MAX, u32::MAX, u32::MAX, (u32::MAX, u32::MAX, u32::MAX), (u32::MAX, u32::MAX, u32::MAX));
+        assert_eq!(refresh(&huge), None);
+        assert_eq!(refresh(&timed(1, 1, 1, (0, 0, 0), (0, 0, 0))), None, "faster than any number that fits");
+    }
+
+    #[test]
     fn a_missing_device_is_an_error() {
         assert!(FbOutput::open(Path::new("/nonexistent/fb0")).is_err());
         assert!(FbOutput::open(Path::new("/dev/null")).is_err());
@@ -299,7 +375,7 @@ mod tests {
         .unwrap();
         file.set_len(geometry.length as u64).unwrap();
         let map = Mapping::new(file.as_fd(), geometry.length).unwrap();
-        let mut output = FbOutput { geometry, map, file };
+        let mut output = FbOutput { geometry, refresh: None, map, file };
         assert_eq!(output.sizes(), [(8, 4)]);
         assert!(!output.alive(), "the device no longer answers");
         let mut canvas = Canvas::new(8, 4);

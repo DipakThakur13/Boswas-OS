@@ -134,7 +134,8 @@ fn builtin_arrow() -> Frame {
     }
     pb.close();
     if let Some(path) = pb.finish() {
-        canvas.fill_path(&path, Rgba::rgb(0x12, 0x10, 0x1C));
+        // Carbon Black with a white outline, as the cursor theme's arrow.
+        canvas.fill_path(&path, boswas_ui::Theme::light().text);
         canvas.stroke_path(&path, 1.5, Rgba::WHITE);
     }
     let mut bytes = vec![0u8; 24 * 24 * 4];

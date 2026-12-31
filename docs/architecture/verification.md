@@ -988,6 +988,95 @@ the figure to trust. Not measured: a real GPU or OpenGL ES, the DRM back
 end, more than one output, the time from input to commit during the
 preparation, the three-minute releases end to end.
 
+Measured on 2026-12-31 for ADR-0106 (frames at the display's pace) with
+`packages/boswas-desktop/tools/frame_cost.py`, which starts the headless
+compositor with the real shell, drives it through the control socket and
+reads the same statistics: release builds of the finished round, the
+output at 120 Hz, at 1920x1080 and at 3840x2160 (scale 1), each action
+once unmeasured and then three times. The machine is the development
+container: 4 shared cores of an Intel Xeon at 2.3 GHz, no graphics chip,
+so everything is drawn in software with pixman. **These are not frame
+times of a graphics chip**, and the headless back end has no vertical
+blank (a timer stands in for it). A refresh at 120 Hz is 8.33 ms. Per
+cell: how many frames (the shell: drawings), then median / 95th / 99th
+percentile / worst in ms, then how many were over 8.33 ms.
+
+1920x1080:
+
+| Action | Compositor's frames | Screen drawn per frame | Shell's drawings |
+|--------|---------------------|------------------------|------------------|
+| Start opened and closed | 232: 1.4 / 2.4 / 3.2 / 3.7; 0 over | 39 % | 253: 0.0 / 0.9 / 2.2 / 2.7; 0 over |
+| Hovering in Start | 1,012: 0.1 / 1.6 / 2.2 / 2.5; 0 over | 5 % | 457: 0.1 / 0.5 / 1.1 / 2.9; 0 over |
+| Hovering on the taskbar | 903: 0.1 / 0.1 / 0.1 / 0.2; 0 over | under 1 % | 1,572: 0.1 / 0.4 / 0.5 / 0.9; 0 over |
+| Quick settings opened and closed | 235: 0.2 / 0.5 / 0.6 / 0.7; 0 over | 6 % | 257: 0.0 / 0.8 / 0.9 / 0.9; 0 over |
+| The notification centre opened and closed | 231: 0.8 / 1.2 / 1.5 / 2.0; 0 over | 20 % | 254: 0.0 / 0.9 / 1.2 / 1.2; 0 over |
+| A toast (in, three seconds, out) | 116: 0.2 / 0.3 / 0.4 / 0.4; 0 over | 2 % | 121: 1.3 / 1.9 / 2.2 / 3.2; 0 over |
+| A selection band dragged on the desktop | 723: 0.1 / 0.2 / 1.4 / 2.4; 0 over | 1 % | 726: 0.2 / 0.5 / 0.7 / 4.9; 0 over |
+| Task View opened and closed | 308: 6.5 / 7.7 / 8.5 / 9.0; 4 over | 100 % | none |
+| A window minimised and brought back | 474: 2.2 / 3.0 / 4.3 / 5.4; 0 over | 36 % | 18: 0.9 / 1.0 / 1.3 / 1.3; 0 over |
+| A window dragged | 718: 0.1 / 0.2 / 0.3 / 2.0; 0 over | 1 % | 726: 0.1 / 0.3 / 0.4 / 4.8; 0 over |
+| Typing on the on-screen keyboard | 98: 0.1 / 0.2 / 0.2 / 0.2; 0 over | 1 % | 140: 2.1 / 2.7 / 3.3 / 3.4; 0 over |
+
+3840x2160:
+
+| Action | Compositor's frames | Screen drawn per frame | Shell's drawings |
+|--------|---------------------|------------------------|------------------|
+| Start opened and closed | 230: 3.4 / 4.1 / 4.3 / 4.7; 0 over | 13 % | 247: 0.0 / 2.0 / 2.9 / 3.7; 0 over |
+| Hovering in Start | 1,010: 0.1 / 3.2 / 3.6 / 4.2; 0 over | 1 % | 124: 0.0 / 1.5 / 2.9 / 3.8; 0 over |
+| Hovering on the taskbar | 903: 0.1 / 0.1 / 0.1 / 0.2; 0 over | under 1 % | 669: 0.3 / 0.6 / 0.7 / 4.3; 0 over |
+| Quick settings opened and closed | 231: 0.4 / 0.6 / 0.8 / 1.0; 0 over | 2 % | 254: 0.0 / 1.4 / 1.5 / 1.6; 0 over |
+| The notification centre opened and closed | 231: 1.6 / 2.3 / 2.8 / 2.9; 0 over | 10 % | 253: 0.0 / 1.6 / 2.0 / 7.5; 0 over |
+| A toast | 116: 0.2 / 0.3 / 0.6 / 0.9; 0 over | 1 % | 121: 1.3 / 1.8 / 2.0 / 2.1; 0 over |
+| A selection band dragged on the desktop | 723: 0.2 / 0.4 / 1.7 / 2.7; 0 over | 1 % | 721: 0.6 / 1.4 / 1.9 / 22.5; 6 over |
+| Task View opened and closed | 100: 25.0 / 32.1 / 38.2 / 39.1; 94 over | 100 % | none |
+| A window minimised and brought back | 465: 2.4 / 7.1 / 9.3 / 13.3; 9 over | 15 % | 19: 1.6 / 2.1 / 2.3 / 2.3; 0 over |
+| A window dragged | 719: 0.1 / 0.2 / 0.2 / 1.9; 0 over | under 1 % | 723: 0.1 / 0.3 / 0.3 / 15.2; 6 over |
+| Typing on the on-screen keyboard | 74: 0.1 / 0.2 / 0.2 / 0.2; 0 over | under 1 % | 75: 0.6 / 3.9 / 4.5 / 5.4; 0 over |
+
+What the numbers say. In software, on this machine, every action but two
+stays within a refresh of a 120 Hz display at both sizes, at the 99th
+percentile. The two that do not:
+
+- **Task View** fades the whole screen (a dimming layer and one picture
+  of the cards over the windows), so every frame of its 240 ms draws all
+  of the output: 6.5 ms at 1920x1080 (four frames of 308 over a refresh)
+  and 25 ms at 3840x2160, where it shows about ten frames of the thirty
+  the display has in that time. That is what a full-screen blend costs
+  without a graphics chip; it draws what changes, and it was left as it
+  is. It was not measured with OpenGL ES.
+- **A window going to the taskbar and back** at 3840x2160: 9 of 465
+  frames over a refresh (99th percentile 9.3 ms), the frames in which the
+  picture of the window is still large.
+
+One defect was found with the tool and corrected: dragging a selection
+band over the desktop drew the whole background again for every motion of
+the pointer (the shell: median 2.0 ms at 1920x1080 and 12.6 ms at
+3840x2160, all 356 drawings over a refresh there); now only the band and
+the icons it takes or lets go are drawn (0.2 and 0.6 ms). The single
+drawings of 15 and 22 ms in the two drag rows are the first after the
+press, on a shared machine; the percentiles are the figures to read.
+
+Also for ADR-0106, by tests and not by measurement: the shell's own
+16 ms timers for transitions and sliding toasts are gone (a 60 Hz clock
+on every display); `crates/boswas-shell/tests/frames.rs` runs the real
+compositor and shell at 120 Hz and found, in debug builds, a still
+desktop drawing nothing with 2 or 3 wake-ups of the shell's main thread
+in two seconds, a banner's and Start's frames 8.3 ms apart, a hover on
+the taskbar sending 1 % of it, and with reduced motion 9 frames for three
+openings and closings of Start where motion takes 115. The compositor's
+check for frames that are reported too early now compares the times the
+frames were shown (the kernel's time stamp of the vertical blank), not
+the moments their events were handled; that is a unit test of the rule
+(`a_vertical_blank_is_never_early_however_late_its_event_was_handled`)
+and reasoning about the DRM back end, not an observation.
+
+Not measured, and so not known: any frame time with a graphics chip or
+with OpenGL ES, live blur included; the DRM back end and a real vertical
+blank; whether the early-frame correction changes what a 120 or 144 Hz
+monitor shows; more than one output; a 60 Hz and a 120 Hz monitor side by
+side; variable refresh rate; scales other than 1 in this round; the
+applications' own frames (the Qt toolkit).
+
 ## Glass, measured
 
 For ADR-0063, on the build machine (4 cores, no GPU). **Contrast** of
@@ -1145,6 +1234,73 @@ Suites: Boswas AI 150, Boswas Docs 59, Terminal 349 (one failed in this
 container and is not about the change: it looks for `/dev/ptmx`, which
 Docker names `/dev/pts/ptmx`), boswas-cli 266, the toolkit and the icon
 pack whole, and the static checks.
+
+## Round 11: Platinum Lilac (ADR-0106)
+
+What ran, where: the development container (as root; Python 3.13,
+PySide6-Essentials 6.8.3 on Qt's offscreen platform; Rust 1.97 for the
+tests and 1.85.1 for a check of both workspaces; 4 shared cores, no
+graphics chip). The pictures were taken as an ordinary user on the
+compositor's headless back end. The fifteen packages were built in the
+same container (Ubuntu 24.04 with its debhelper 13.14 and lintian 2.117,
+not Debian 13's). No image was built and nothing was booted.
+
+| What | How it was checked | Not checked |
+|------|--------------------|-------------|
+| The palette | The token file's tests and both bindings (Rust and Qt): every text role at 4.5:1 on every surface it is drawn on, in both schemes and the contrast themes; `on-accent` at 4.5:1 on the accent, its hover and its pressed fill for all ten accents; the pressed rule holds the same nine values in Rust and in the toolkit. Windows of Settings and of every application looked at in Onyx and in Light, two of them at 200 % text and in one contrast theme | The nine other accents by eye; a display's own rendering of the colours |
+| The mark and the wordmark | The generators' `--check`; the contract of the mark (two paths, back then front) read by the boot screen's build, the shell and the icon generator; the mark looked at from 256 to 16 pixels on both grounds, the lockups, the boot menu's art and fonts rendered by `build/scripts/render-branding.sh` (GRUB names the fonts as the theme expects) | The boot menu on firmware; the Debian Installer's banner in the installer |
+| The Lilac wallpaper | 18 tests of the picture (calm areas, nothing filled, the same bytes every time); looked at behind windows in both schemes, and at twenty times the contrast at 1:1 and at seven scaled sizes: no rings | The shell's own scaler at sizes other than the pictures taken; a real panel |
+| The default look | The shell's and the toolkit's tests of the rule (a picture per scheme, the change of scheme, a broken file, a relative directory, a chosen wallpaper wins); the desktop, Start and the lock screen looked at in both schemes with the computed picture | An installed image, where `desktop/presets/install.sh` puts the pictures; the lock screen's first frame in Light, which decodes the dark picture, was not timed |
+| The icons | 60 tests: every name, no other vendor's name in any pack, the earlier packs equal to Prism file by file, the one-colour icons' canvas, centre and radii; contact sheets looked at, coloured and one-colour, at 16 to 256 pixels | KDE's and GTK's loaders with the packs on a device |
+| Other vendors' icons | The toolkit's test (a program's own `hicolor` icon wins over a glyph of the pack with its name) and three of the shell's (the first theme that has an icon gives it; another vendor's application keeps its own; the packs draw none of 34 vendor names) | Real third-party packages on the image |
+| The boot screen | 209 tests, among them a boot at 60 and at 120 frames a second compared frame for frame, and the back arch's end never seen bare; 118 review frames at 1920x1080 and 1024x768; frame costs in a release build | A display, a DRM device, an initramfs boot; the new mode rule and the frame buffer's rate are arithmetic only |
+| Motion and frames | `crates/boswas-shell/tests/frames.rs` at 120 Hz (see [Frame cost, measured](#frame-cost-measured)); the software frame costs of eleven actions at two sizes; reduced motion in unit tests and end to end | Any graphics chip, a real vertical blank, a display of 120 or 144 Hz, two monitors, variable refresh rate |
+| Boswas AI in the palette | Its 150 tests; the real window in both schemes | A model answering |
+
+Suites on the finished tree: the desktop workspace 927 Rust tests (15
+ignored) and the boot screen 209, both checked with Rust 1.85.1; the
+toolkit 324, Control Center 981, the Compatibility Manager 119,
+boswas-cli 266, sysops 273, the device agent 130, compat 132, android
+109, the Control Plane 124, `desktop/ui` 14, the presets 94, the icons
+60, the cursors 82, the branding 26, the desktop's tools 11, and the
+applications 2,930 in 18 suites; the static stage 99 checks.
+
+The package stage, for the first time outside the builder: all fifteen
+packages built from a tree staged as `build/scripts/build-packages.sh`
+stages it (the two Rust packages with Rust 1.85.1; `boswas-apps` and
+`boswas-device-agent` with `nocheck`, the first for want of QtPdf on the
+build's path, its 17 suites having passed in the staged tree, the second
+because two of its tests start a process as another user that could not
+read the stage's directory, 128 of 130 passing in an earlier build);
+lintian with `--fail-on error,warning` clean on all fifteen; and
+`tests/packages/test_packages.sh` against them: 151 passed, none failed,
+2 skipped (the two AppArmor profile compile checks, which need Debian's
+feature file). The checks that still held the old look were rewritten to
+hold the new one at least as strictly (the mark's two paths and fills in
+the three installed files, the default look and its wallpaper, no icon
+named after another vendor's application, every desktop entry of Boswas
+with a `boswas-` icon that both Prism themes draw), and each was seen to
+fail on a package spoiled for it (19 mutations). Four things came out
+that were wrong before this round and are corrected: the check of the
+sysops policy did not know that `install-file` and `restore-file` ask for
+the administrator every time (the stricter value, in the policy since
+ADR-0090 and ADR-0091); a comment in the boot menu's configuration held
+the very text a check forbids in it; a test of Boswas AI needed a file
+mode a staged build does not have; and four man pages with tables lacked
+the line that tells `man` to run `tbl`, which lintian reports.
+
+The boot test's picture classes (`tests/boot/qemu_boot_test.py`) still
+looked for the navy and gold of the first look and would have stopped
+every scenario at its first check. They now know Onyx and the mark's
+lilacs, and were tried without a virtual machine: against 232 frames of
+the boot screen at four sizes, the real boot menu picture with its text
+and countdown bar drawn on, the installer's banner on a simulated page
+and fresh pictures of the desktop. That is rendered art, not GRUB's or
+QEMU's own output.
+
+Not run: Debian 13's own debhelper and lintian, the image, the installer,
+the security stage and the boots. Media Player and Camera were seen with
+their suites' stand-ins only (no QtMultimedia here).
 
 ## Not verified
 

@@ -163,7 +163,7 @@ class _Stage(QWidget):
 
 class CameraWindow(fluent.FluentWindow):
     def __init__(self, arguments: list[str] | None = None, *, backend: CameraBackend | None = None) -> None:
-        super().__init__(APP_ID, "Camera", icon="camera-photo", size=(1040, 680), minimum_size=(520, 400))
+        super().__init__(APP_ID, "Camera", icon="boswas-camera", size=(1040, 680), minimum_size=(520, 400))
         self.settings_path = fluent.config_dir(APP_ID) / "settings.json"
         self.settings = Settings.load(self.settings_path)
         if backend is None:

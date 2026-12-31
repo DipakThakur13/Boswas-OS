@@ -10,6 +10,14 @@
 //! console) is remembered and put back when the boot screen is hidden or
 //! quits, as Plymouth does.
 //!
+//! A display keeps the mode it already shows (no mode switch, no flicker),
+//! and the animation is paced to that mode's refresh rate. A display that
+//! shows nothing yet gets its native size at the highest refresh rate it
+//! offers there, the mode the desktop will set (see [`native_fastest`]), so
+//! a display of 120 or 144 Hz is not started at the 60 Hz its preferred
+//! mode often has; should the driver refuse that mode, the preferred one is
+//! set instead.
+//!
 //! A buffer is filled before it is put on its display, and filled again
 //! right after: some drivers move a buffer to video memory when it is first
 //! shown and what was written into it before is then gone (seen with
@@ -48,6 +56,9 @@ struct Head {
     crtc: crtc::Handle,
     connector: connector::Handle,
     mode: Mode,
+    /// The mode to set if the driver refuses `mode`: the display's
+    /// preferred one, of the same size, where `mode` is a faster one.
+    fallback: Option<Mode>,
     framebuffer: framebuffer::Handle,
     buffer: DumbBuffer,
     mapping: DumbMapping<'static>,
@@ -110,16 +121,76 @@ fn frame_rects(screen: Rect, damage: &[Rect], first_shown: bool) -> Vec<Rect> {
     damage.iter().map(|rect| rect.intersect(&screen)).filter(|rect| !rect.is_empty()).collect()
 }
 
-/// The mode to use on a connector: what the display already shows if that is
-/// one of its modes (no mode switch, no flicker), else the preferred mode,
-/// else the first.
-fn choose_mode(modes: &[Mode], current: Option<Mode>) -> Option<Mode> {
-    if let Some(current) = current {
-        if modes.iter().any(|m| m.size() == current.size() && m.vrefresh() == current.vrefresh()) {
-            return Some(current);
+/// What the choice between a display's modes looks at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModeFacts {
+    pub size: (u16, u16),
+    /// Its refresh rate from its timings ([`mode_refresh`]).
+    pub millihertz: Option<u32>,
+    /// The display flags it as the mode it prefers.
+    pub preferred: bool,
+    pub interlaced: bool,
+}
+
+impl ModeFacts {
+    fn of(mode: &Mode) -> Self {
+        Self {
+            size: mode.size(),
+            millihertz: refresh_of(mode),
+            preferred: mode.mode_type().contains(ModeTypeFlags::PREFERRED),
+            interlaced: mode.flags().contains(ModeFlags::INTERLACE),
         }
     }
-    modes.iter().find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).or(modes.first()).copied()
+
+    /// Whether the mode may be chosen for its speed: progressive, with a
+    /// refresh rate a display can have (1 to 1000 Hz).
+    fn usable(&self) -> bool {
+        !self.interlaced && self.millihertz.is_some_and(|rate| (1_000..=1_000_000).contains(&rate))
+    }
+}
+
+/// The mode a display prefers, else its first: its native size, and on
+/// most displays with a high refresh rate its 60 Hz mode.
+pub fn preferred_mode(modes: &[ModeFacts]) -> Option<usize> {
+    modes.iter().position(|mode| mode.preferred).or(if modes.is_empty() { None } else { Some(0) })
+}
+
+/// The mode to set on a display that shows none of its modes yet: its
+/// native size (that of the mode it prefers) at the highest refresh rate it
+/// offers there; between equal rates the preferred mode, then the first.
+/// This is the rule of the desktop's compositor (`default_mode` in
+/// boswas-compositor's `backend/udev.rs`), so the hand-over to the login
+/// screen needs no second mode switch, and a display of 120 Hz shows the
+/// boot screen at 120 frames a second. Only modes the display reports are
+/// considered; interlaced modes and timings that make no sense never are.
+/// Without a usable mode of the native size: the preferred mode as it is
+/// (the compositor looks for another size then; the boot screen does not).
+pub fn native_fastest(modes: &[ModeFacts]) -> Option<usize> {
+    let preferred = preferred_mode(modes)?;
+    let native = modes[preferred].size;
+    modes
+        .iter()
+        .enumerate()
+        .filter(|(_, mode)| mode.size == native && mode.usable())
+        .min_by_key(|(_, mode)| (std::cmp::Reverse(mode.millihertz), !mode.preferred))
+        .map(|(index, _)| index)
+        .or(Some(preferred))
+}
+
+/// The mode to use on a connector, and the one to fall back on if the
+/// driver refuses it: what the display already shows if that is one of its
+/// modes (no mode switch, no flicker), else [`native_fastest`], with the
+/// preferred mode behind it where that is another one.
+fn choose_mode(modes: &[Mode], current: Option<Mode>) -> Option<(Mode, Option<Mode>)> {
+    if let Some(current) = current {
+        if modes.iter().any(|m| m.size() == current.size() && m.vrefresh() == current.vrefresh()) {
+            return Some((current, None));
+        }
+    }
+    let facts: Vec<ModeFacts> = modes.iter().map(ModeFacts::of).collect();
+    let chosen = native_fastest(&facts)?;
+    let fallback = preferred_mode(&facts).filter(|&index| index != chosen && facts[index].size == facts[chosen].size);
+    Some((modes[chosen], fallback.map(|index| modes[index])))
 }
 
 /// The refresh rate of a mode in millihertz, from its timings: the pixel
@@ -221,8 +292,8 @@ impl DrmOutput {
                 let Some(crtc_handle) = crtc_handle else { continue };
                 let previous = card.get_crtc(crtc_handle).ok();
                 let current_mode = previous.as_ref().and_then(|p| p.mode());
-                let Some(mode) = choose_mode(info.modes(), current_mode) else { continue };
-                match Self::create_head(card, crtc_handle, handle, mode, previous) {
+                let Some((mode, fallback)) = choose_mode(info.modes(), current_mode) else { continue };
+                match Self::create_head(card, crtc_handle, handle, mode, fallback, previous) {
                     Ok(head) => {
                         taken.push(crtc_handle);
                         heads.push(head);
@@ -246,6 +317,7 @@ impl DrmOutput {
         crtc: crtc::Handle,
         connector: connector::Handle,
         mode: Mode,
+        fallback: Option<Mode>,
         previous: Option<crtc::Info>,
     ) -> io::Result<Head> {
         let (width, height) = mode.size();
@@ -282,6 +354,7 @@ impl DrmOutput {
             crtc,
             connector,
             mode,
+            fallback,
             framebuffer,
             buffer,
             mapping,
@@ -321,7 +394,8 @@ impl Output for DrmOutput {
     }
 
     /// The rate of the mode each head shows (the one the CRTC already had,
-    /// as a rule), the fastest of them.
+    /// as a rule; else its native size at its highest rate), the fastest of
+    /// them.
     fn refresh_millihertz(&self) -> Option<u32> {
         self.heads.iter().filter_map(|head| refresh_of(&head.mode)).max()
     }
@@ -337,7 +411,18 @@ impl Output for DrmOutput {
             // The buffer holds a complete frame before it goes on screen, so
             // no half-drawn picture is ever visible...
             copy_xrgb(canvas, &screen, &mut head.mapping, head.stride);
-            card.set_crtc(head.crtc, Some(head.framebuffer), (0, 0), &[head.connector], Some(head.mode))?;
+            let set =
+                |mode: Mode| card.set_crtc(head.crtc, Some(head.framebuffer), (0, 0), &[head.connector], Some(mode));
+            if let Err(refused) = set(head.mode) {
+                // The faster mode of the native size was refused: the mode
+                // the display prefers, of the same size, from now on.
+                let Some(mode) = head.fallback else { return Err(refused) };
+                if set(mode).is_err() {
+                    return Err(refused);
+                }
+                head.mode = mode;
+                head.fallback = None;
+            }
             head.shown = true;
             // ...and is filled once more below, now that it is on screen.
             first_shown = true;
@@ -467,6 +552,48 @@ mod tests {
         assert_eq!(frame_rects(screen, &[ring], true), [screen]);
         assert_eq!(frame_rects(screen, &[], true), [screen]);
         assert_eq!(frame_rects(screen, &[screen], true), [screen]);
+    }
+
+    #[test]
+    fn a_display_that_shows_nothing_yet_gets_its_native_size_at_its_highest_rate() {
+        let mode = |w: u16, h: u16, hz: u32, preferred: bool| ModeFacts {
+            size: (w, h),
+            millihertz: Some(hz * 1000),
+            preferred,
+            interlaced: false,
+        };
+        // A 165 Hz monitor: its preferred mode is its 60 Hz one. Its native
+        // size at the highest rate, not a smaller size at a higher one.
+        let monitor = [
+            mode(2560, 1440, 60, true),
+            mode(2560, 1440, 144, false),
+            mode(2560, 1440, 165, false),
+            mode(2560, 1440, 120, false),
+            mode(1920, 1080, 240, false),
+            mode(1920, 1080, 60, false),
+        ];
+        assert_eq!(native_fastest(&monitor), Some(2));
+        assert_eq!(preferred_mode(&monitor), Some(0), "and its preferred mode is what to fall back on");
+        // A laptop panel of 120 Hz that prefers its 120 Hz mode, and an
+        // office monitor that has 60 Hz only: the preferred mode itself.
+        assert_eq!(native_fastest(&[mode(2880, 1800, 120, true), mode(2880, 1800, 60, false)]), Some(0));
+        assert_eq!(native_fastest(&[mode(1920, 1080, 60, true), mode(1280, 720, 60, false)]), Some(0));
+        // Between equal rates the preferred mode, then the first.
+        assert_eq!(native_fastest(&[mode(1920, 1080, 60, false), mode(1920, 1080, 60, true)]), Some(1));
+        assert_eq!(native_fastest(&[mode(1920, 1080, 75, false), mode(1920, 1080, 75, false)]), Some(0));
+        // No preferred mode: the first one's size is the native size.
+        assert_eq!(native_fastest(&[mode(1024, 768, 60, false), mode(1024, 768, 75, false)]), Some(1));
+        // Interlaced modes and timings that make no sense are never chosen
+        // for their speed; with nothing usable, the preferred mode as it is.
+        let odd = [
+            mode(1920, 1080, 60, true),
+            ModeFacts { interlaced: true, ..mode(1920, 1080, 120, false) },
+            ModeFacts { millihertz: None, ..mode(1920, 1080, 0, false) },
+            ModeFacts { millihertz: Some(5_000_000), ..mode(1920, 1080, 0, false) },
+        ];
+        assert_eq!(native_fastest(&odd), Some(0));
+        assert_eq!(native_fastest(&[ModeFacts { millihertz: None, ..mode(800, 600, 0, false) }]), Some(0));
+        assert_eq!((native_fastest(&[]), preferred_mode(&[])), (None, None));
     }
 
     #[test]

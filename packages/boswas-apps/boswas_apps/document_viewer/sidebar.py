@@ -184,7 +184,7 @@ class _ThumbnailDelegate(QStyledItemDelegate):
             painter.drawRoundedRect(target, radius, radius)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         if page == model.current:
-            painter.setPen(QPen(fluent.qcolor("accent"), 2))
+            painter.setPen(QPen(fluent.qcolor("accent-text"), 2))
             painter.drawRoundedRect(target.adjusted(-2, -2, 2, 2), radius + 2, radius + 2)
         else:
             painter.setPen(QPen(fluent.qcolor("stroke-surface"), 1))
@@ -319,11 +319,12 @@ class _NoteDelegate(QStyledItemDelegate):
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         painter.save()
-        if selected or hovered:
-            fluent.paint.rounded_rect(painter, cell, fluent.theme().radius("control"),
-                                      "fill-subtle-pressed" if selected and hovered else "fill-subtle-hover")
         if selected:
-            fluent.paint.rounded_rect(painter, QRectF(cell.left(), cell.center().y() - 8, 3, 16), 1.5, "accent")
+            fluent.paint.rounded_rect(painter, cell, fluent.theme().radius("control"), "accent-soft")
+        if hovered:
+            fluent.paint.rounded_rect(painter, cell, fluent.theme().radius("control"), "fill-subtle-hover")
+        if selected:
+            fluent.paint.rounded_rect(painter, QRectF(cell.left(), cell.center().y() - 8, 3, 16), 1.5, "accent-text")
         fonts = self._fonts()
         left = cell.left() + self._MARGIN
         top = cell.top() + self._MARGIN - 2

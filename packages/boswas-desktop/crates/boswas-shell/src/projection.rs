@@ -106,12 +106,12 @@ pub fn draw(f: &mut Frame, st: &crate::state::State, panel: Rect) {
         let rect = Rect::new(panel.x + 8.0, y, panel.w - 16.0, ROW_H);
         let enabled = mode.possible(p.outputs);
         let touch = if enabled { f.hit(rect, Action::Projection(Act::Choose(mode))) } else { Default::default() };
-        f.state_layer(rect, radius, touch, mode == p.current);
+        f.selectable_row(rect, radius, touch, mode == p.current);
         if mode == p.current {
-            f.canvas.fill_rounded_rect(rect.x, rect.y + (rect.h - 16.0) / 2.0, 3.0, 16.0, 1.5, theme.accent);
+            f.canvas.fill_rounded_rect(rect.x, rect.y + (rect.h - 16.0) / 2.0, 3.0, 16.0, 1.5, theme.accent_text);
         }
         let ink = if enabled { theme.text } else { theme.text_muted };
-        draw_screens(f, mode, Rect::new(rect.x + 14.0, rect.y + 12.0, 44.0, 32.0), ink, theme.accent, enabled);
+        draw_screens(f, mode, Rect::new(rect.x + 14.0, rect.y + 12.0, 44.0, 32.0), ink, theme.accent_text, enabled);
         f.text_left(mode.label(), Rect::new(rect.x + 72.0, rect.y, rect.w - 84.0, rect.h), &ramp("body", ink));
         y += ROW_H + 4.0;
     }

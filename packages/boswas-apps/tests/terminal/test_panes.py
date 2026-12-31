@@ -478,7 +478,7 @@ class Marking(PaneCase):
         for scheme in ("dark", "light"):
             testing.set_scheme(scheme)
             testing.process(20)
-            ring, inner = fluent.qcolor("focus").name(), fluent.qcolor("background").name()
+            ring, inner = fluent.qcolor("text").name(), fluent.qcolor("background").name()
             self.assertNotEqual(ring, inner)
             for current, other in ((second, first), (first, second)):
                 window.trigger("Alt+Left" if current is first else "Alt+Right")
@@ -515,7 +515,7 @@ class Marking(PaneCase):
         themes += [fluent.Theme("dark", contrast=name) for name in CONTRAST_THEMES]
         self.assertEqual(len(themes), 6)
         for theme in themes:
-            ring, inner = theme.color("focus"), theme.color("background")
+            ring, inner = theme.color("text"), theme.color("background")
             for key, _name in schemes.names():
                 scheme = schemes.get(key, theme.scheme, theme)
                 where = (theme.scheme, theme.contrast, key)

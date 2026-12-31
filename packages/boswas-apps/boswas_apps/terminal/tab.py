@@ -19,7 +19,7 @@ The lines between panes are the handles of the splitters, one pixel wide
 with the pointer and moved from the keyboard with ``move_border``. A line
 is drawn half-way between the background and the text colour of the current
 terminal, so it shows on every colour scheme, dark or light, under every
-theme (on Boswas Prism with at least 3:1, in the contrast themes too).
+theme (on the Boswas schemes with at least 3:1, in the contrast themes too).
 """
 
 from __future__ import annotations

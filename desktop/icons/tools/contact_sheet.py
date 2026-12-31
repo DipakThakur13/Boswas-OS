@@ -2,28 +2,34 @@
 """Render a contact sheet of a Boswas icon theme, for review.
 
 Usage: contact_sheet.py OUTPUT.png [--theme DIR] [--light] [--aliases]
-                        [--columns N] [--sizes 128,48,32]
+                        [--columns N] [--sizes 128,48,32] [--renderer rsvg|qt]
        contact_sheet.py OUTPUT.png --prism [--contexts apps,places,...]
                         [--names NAME,...] [--light] [--aliases] [--columns N]
-                        [--sizes 128,48,32]
+                        [--sizes 128,48,32] [--renderer rsvg|qt]
 
-Without --prism the sheet shows the legacy Boswas theme (build_icons.py).
+Without --prism the sheet shows the earlier Boswas theme (build_icons.py).
 With --prism it shows Boswas Prism (build_prism.py): every context, or the
 ones named by --contexts, or only the icons named by --names (theme names,
 aliases included, in the order given); --light takes the symbolic icons
 from Boswas-Prism-Light and puts everything on a light background.
 
 Each icon is shown at the given sizes (largest first) with its theme name.
-The sheet is composed as SVG (OUTPUT.svg, kept next to the PNG) and rendered
-with rsvg-convert. Labels use <text>; that is fine here because the sheet is
-a review aid, never shipped. Write previews outside the repository: the tool
-refuses an OUTPUT inside it.
+Two renderers: with rsvg-convert the sheet is composed as SVG (OUTPUT.svg,
+kept next to the PNG) and rendered as a whole; labels use <text>, which is
+fine here because the sheet is a review aid, never shipped. With Qt
+(PySide6, the renderer the Boswas toolkit draws icons with) every icon is
+rendered by itself at its exact pixel size, which is what shows how a
+hairline falls at 16 and 24 px. Without --renderer the tool takes
+rsvg-convert where it is installed, else Qt. Write previews outside the
+repository: the tool refuses an OUTPUT inside it.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -43,6 +49,45 @@ def symbol(svg_text: str, sym_id: str) -> str:
     return body.replace("</svg>", "</symbol>")
 
 
+def render_with_qt(output: Path, entries: list[Path], sizes: list[int], cols: int, cell_w: int, cell_h: int,
+                   bg: str, fg: str) -> None:
+    """The sheet drawn with Qt's SVG renderer: each icon by itself, at each size."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter
+    from PySide6.QtSvg import QSvgRenderer
+    app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
+    big = sizes[0]
+    rows = (len(entries) + cols - 1) // cols
+    sheet = QImage(cols * cell_w, max(rows, 1) * cell_h, QImage.Format.Format_ARGB32)
+    sheet.fill(QColor(bg))
+    painter = QPainter(sheet)
+    font = QFont("sans-serif")
+    font.setPixelSize(13)
+    painter.setFont(font)
+    for i, path in enumerate(entries):
+        renderer = QSvgRenderer(str(path))
+        x0 = (i % cols) * cell_w + PAD
+        y0 = (i // cols) * cell_h + PAD
+        x = x0
+        for s in sizes:
+            tile = QImage(s, s, QImage.Format.Format_ARGB32_Premultiplied)
+            tile.fill(Qt.GlobalColor.transparent)
+            brush = QPainter(tile)
+            brush.setRenderHint(QPainter.RenderHint.Antialiasing)
+            renderer.render(brush, QRectF(0, 0, s, s))
+            brush.end()
+            painter.drawImage(x, y0 + big - s, tile)
+            x += s + 8
+        painter.setPen(QColor(fg))
+        painter.drawText(x0, y0 + big + 17, path.stem)
+    painter.end()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if not sheet.save(str(output)):
+        raise SystemExit(f"contact_sheet: cannot write {output}")
+    del app
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("output", type=Path)
@@ -55,6 +100,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--aliases", action="store_true", help="also show alias files")
     parser.add_argument("--columns", type=int, default=6)
     parser.add_argument("--sizes", default="128,48,32")
+    parser.add_argument("--renderer", choices=("rsvg", "qt"), default=None,
+                        help="rsvg-convert (the whole sheet as one SVG) or Qt (each icon at its exact size); "
+                             "default: rsvg-convert where it is installed, else Qt")
     args = parser.parse_args(argv)
 
     output = args.output.resolve()
@@ -97,10 +145,14 @@ def main(argv: list[str]) -> int:
     cols = args.columns
     rows = (len(entries) + cols - 1) // cols
     width, height = cols * cell_w, rows * cell_h
-    if args.prism:
-        bg, fg = ("#F6F4FC", "#332E48") if args.light else ("#12101C", "#A7A2BF")
-    else:
-        bg, fg = ("#EFF1F5", "#232A36") if args.light else ("#111A2B", "#A8B3C7")
+    # The backgrounds of the two schemes (Frost White, Obsidian); a review aid's own colours.
+    bg, fg = ("#FAF9FC", "#52525B") if args.light else ("#0C0C0E", "#ACACB4")
+
+    renderer = args.renderer or ("rsvg" if shutil.which("rsvg-convert") else "qt")
+    if renderer == "qt":
+        render_with_qt(output, entries, sizes, cols, cell_w, cell_h, bg, fg)
+        print(f"{len(entries)} icons -> {output} (Qt)")
+        return 0
 
     defs, uses = [], []
     for i, path in enumerate(entries):

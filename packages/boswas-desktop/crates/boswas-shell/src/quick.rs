@@ -510,7 +510,7 @@ fn draw_wifi(f: &mut Frame, st: &State, panel: Rect) {
             (_, _, _, true) => "Secured",
             _ => "Open",
         };
-        let color = if ap.connected { theme.accent } else { theme.text_muted };
+        let color = if ap.connected { theme.accent_text } else { theme.text_muted };
         f.text_left(status, Rect::new(head.x + 40.0, head.y + 25.0, head.w - 52.0, 18.0), &ramp("caption", color));
         y += LIST_ROW;
         if !expanded {
@@ -606,7 +606,7 @@ fn draw_bluetooth(f: &mut Frame, st: &State, panel: Rect) {
         if let (true, Some(battery)) = (device.connected, device.battery) {
             status.push_str(&format!(" · Battery {battery}%"));
         }
-        let color = if device.connected { theme.accent } else { theme.text_muted };
+        let color = if device.connected { theme.accent_text } else { theme.text_muted };
         f.text_left(&status, Rect::new(head.x + 40.0, head.y + 25.0, head.w - 52.0, 18.0), &ramp("caption", color));
         y += LIST_ROW;
         if !expanded {
@@ -644,7 +644,7 @@ fn draw_vpn(f: &mut Frame, st: &State, panel: Rect) {
             break;
         }
         let row = Rect::new(panel.x + 8.0, y, panel.w - 16.0, LIST_ROW - 4.0);
-        f.glyph(Glyph::Shield, Rect::new(row.x + 12.0, row.y + (row.h - 16.0) / 2.0, 16.0, 16.0), if vpn.active { theme.accent } else { theme.text });
+        f.glyph(Glyph::Shield, Rect::new(row.x + 12.0, row.y + (row.h - 16.0) / 2.0, 16.0, 16.0), if vpn.active { theme.accent_text } else { theme.text });
         let button_w = 104.0;
         f.text_left(&vpn.name, Rect::new(row.x + 40.0, row.y + 2.0, row.w - button_w - 56.0, 20.0), &ramp("body", theme.text));
         let status = if vpn.active {
@@ -654,7 +654,7 @@ fn draw_vpn(f: &mut Frame, st: &State, panel: Rect) {
         } else {
             vpn.kind.clone()
         };
-        let color = if vpn.active { theme.accent } else { theme.text_muted };
+        let color = if vpn.active { theme.accent_text } else { theme.text_muted };
         f.text_left(&status, Rect::new(row.x + 40.0, row.y + 22.0, row.w - button_w - 56.0, 18.0), &ramp("caption", color));
         let button = Rect::new(row.right() - button_w - 4.0, row.y + (row.h - 32.0) / 2.0, button_w, 32.0);
         let (label, kind) = if vpn.active || vpn.connecting { ("Disconnect", ButtonKind::Standard) } else { ("Connect", ButtonKind::Accent) };
@@ -678,9 +678,9 @@ fn draw_outputs(f: &mut Frame, st: &State, panel: Rect) {
         }
         let row = Rect::new(panel.x + 8.0, y, panel.w - 16.0, LIST_ROW - 4.0);
         let touch = f.hit(row, Action::Quick(Act::Output(device.id)));
-        f.state_layer(row, radius, touch, device.is_default);
+        f.selectable_row(row, radius, touch, device.is_default);
         if device.is_default {
-            f.canvas.fill_rounded_rect(row.x, row.y + (row.h - 16.0) / 2.0, 3.0, 16.0, 1.5, theme.accent);
+            f.canvas.fill_rounded_rect(row.x, row.y + (row.h - 16.0) / 2.0, 3.0, 16.0, 1.5, theme.accent_text);
         }
         f.icon("audio-volume-high-symbolic", row.x + 14.0, row.y + (row.h - 16.0) / 2.0, 16.0);
         f.text_left(&device.name, Rect::new(row.x + 42.0, row.y, row.w - 54.0, row.h), &ramp("body", theme.text));

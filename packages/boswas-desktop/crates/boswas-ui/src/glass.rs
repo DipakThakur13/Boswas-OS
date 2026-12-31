@@ -368,11 +368,20 @@ pub fn grey_of_luminance(luminance: f32, at_most: bool) -> Rgba {
 
 /// Whether text keeps 4.5:1 on `surface` and on the glass and state layers
 /// that lie on it: body text (`text`, `text_secondary`) on all of them,
-/// muted text on the surface and on cards; and whether the accent keeps
-/// 3:1 there, as a mark (WCAG 2.1, 1.4.11: indicators, toggles, the open
-/// and active marks) and for large text. The shell draws no small text in
-/// the accent.
+/// muted text on the surface and on cards; and whether the accent as ink
+/// (`accent_text`) keeps 3:1 there, as a mark (WCAG 2.1, 1.4.11:
+/// indicators, the open and active marks, the filled part of a slider) and
+/// for large text. The shell draws no small text in the accent. The accent
+/// as a fill is not asked: its own ink is what is read on it.
 pub fn legible(theme: &Theme, glass: &Glass, surface: Rgba) -> bool {
+    legible_as(theme, glass, Kind::Backdrop, surface)
+}
+
+/// [`legible`] for a kind of glass. The taskbar draws its text in the text
+/// and secondary colours only; the muted colour is there the mark of a
+/// running application that is not the active one, which keeps the 3:1 of
+/// a mark, not the 4.5:1 of text.
+pub fn legible_as(theme: &Theme, glass: &Glass, kind: Kind, surface: Rgba) -> bool {
     let t = tokens();
     let card = blend(surface, glass.card_tint, glass.card);
     let layers = |base: Rgba| {
@@ -388,8 +397,8 @@ pub fn legible(theme: &Theme, glass: &Glass, surface: Rgba) -> bool {
     }
     let body = [theme.text, theme.text_secondary];
     body.iter().all(|text| all.iter().all(|s| text.contrast(*s) >= TEXT_CONTRAST))
-        && surfaces.iter().all(|s| theme.text_muted.contrast(*s) >= TEXT_CONTRAST)
-        && surfaces.iter().all(|s| theme.accent.contrast(*s) >= MARK_CONTRAST)
+        && surfaces.iter().all(|s| theme.text_muted.contrast(*s) >= if kind == Kind::Taskbar { MARK_CONTRAST } else { TEXT_CONTRAST })
+        && surfaces.iter().all(|s| theme.accent_text.contrast(*s) >= MARK_CONTRAST)
 }
 
 /// The opacity of a kind's tint over backdrops whose extreme colours are
@@ -399,7 +408,7 @@ pub fn legible_opacity(theme: &Theme, glass: &Glass, kind: Kind, extremes: &[Rgb
     let (tint, minimum) = glass.layer(kind);
     let mut alpha = minimum.clamp(0.0, 1.0);
     while alpha < 1.0 {
-        if extremes.iter().all(|e| legible(theme, glass, blend(*e, tint, alpha))) {
+        if extremes.iter().all(|e| legible_as(theme, glass, kind, blend(*e, tint, alpha))) {
             return (alpha * 10000.0).round() / 10000.0;
         }
         alpha = (alpha + LEGIBILITY_STEP).min(1.0);
@@ -455,9 +464,20 @@ pub fn draw_edges(canvas: &mut Canvas, x: f32, y: f32, w: f32, h: f32, radius: f
 /// it. Only those rows are shaded, in tiles of [`GLOW_TILE`] logical pixels
 /// across that start on whole device pixels, so that a part of a wide
 /// surface drawn again (a hover on the taskbar) shades only its own tiles.
+///
+/// A corner rounder than half the glow's height (a pill, a large disc such
+/// as the account picture's tile on the lock screen) is still followed: the
+/// shaded shape is then as high as two corner radii, and clear below `reach`. A shape only as high
+/// as the glow would be a slab with small corners that shows beside the
+/// disc's shoulders.
 fn draw_glow(canvas: &mut Canvas, x: f32, y: f32, w: f32, reach: f32, radius: f32, glow: f32) {
     let colour = Rgba::WHITE.alpha(glow);
-    let stops = [(0.0, colour), (1.0, colour.alpha(0.0))];
+    let clear = colour.alpha(0.0);
+    // A rounded rectangle's corners are cut to half its height: the shaded
+    // shape is as high as two corner radii where that is more than the glow.
+    let rows = reach.max(2.0 * radius);
+    let stops: Vec<(f32, Rgba)> = if rows > reach { vec![(0.0, colour), (reach / rows, clear), (1.0, clear)] } else { vec![(0.0, colour), (1.0, clear)] };
+    let reach = rows;
     let scale = canvas.scale();
     let snap = |v: f32| (v * scale).round() / scale;
     let tiles = (w / GLOW_TILE).ceil().max(1.0) as usize;
@@ -551,7 +571,7 @@ mod tests {
                     let (tint, minimum) = g.layer(kind);
                     assert!(alpha >= minimum);
                     for e in extremes {
-                        assert!(alpha >= 1.0 || legible(theme, &g, blend(e, tint, alpha)), "{kind:?} {e:?} {alpha}");
+                        assert!(alpha >= 1.0 || legible_as(theme, &g, kind, blend(e, tint, alpha)), "{kind:?} {e:?} {alpha}");
                     }
                 }
             }
@@ -583,6 +603,23 @@ mod tests {
         let max = a.data().chunks_exact(4).map(|p| p[3]).max().unwrap();
         assert!(max > 0 && max <= 7, "specks of at most twice the opacity: {max}");
         assert!(a.data().chunks_exact(4).all(|p| p[0] <= p[3]), "premultiplied");
+    }
+
+    #[test]
+    fn the_glow_of_a_disc_stays_inside_the_disc() {
+        // A disc of 120 pixels (the account picture's tile): the glow under
+        // its top edge follows the circle. Beside the disc's shoulders,
+        // inside its bounding square, nothing is drawn.
+        let theme = Theme::light();
+        let g = Glass::of(theme).unwrap();
+        let mut canvas = Canvas::new(140.0, 140.0, 1.0).unwrap();
+        draw_edges(&mut canvas, 10.0, 10.0, 120.0, 120.0, 60.0, &g, Kind::Card, false);
+        let alpha = |x: u32, y: u32| canvas.pixmap().pixel(x, y).unwrap().alpha();
+        assert!(alpha(70, 14) > 0, "the glow under the top edge");
+        for (x, y) in [(14, 14), (125, 14), (18, 22), (121, 22), (12, 34), (127, 34)] {
+            assert_eq!(alpha(x, y), 0, "outside the circle at ({x}, {y})");
+        }
+        assert_eq!(alpha(70, 60), 0, "and gone below its reach");
     }
 
     #[test]

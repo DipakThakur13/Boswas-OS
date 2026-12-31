@@ -33,8 +33,8 @@ PATH = "/org/freedesktop/Notifications"
 INTERFACE = "org.freedesktop.Notifications"
 TIMEOUT_MS = notifications.TIMEOUT_MS
 APPS = {
-    messages.CLOCK: ("Clock", "com.boswas.Clock", "preferences-system-time"),
-    messages.CALENDAR: ("Calendar", "com.boswas.Calendar", "office-calendar"),
+    messages.CLOCK: ("Clock", "com.boswas.Clock", "boswas-clock"),
+    messages.CALENDAR: ("Calendar", "com.boswas.Calendar", "boswas-calendar"),
 }
 
 

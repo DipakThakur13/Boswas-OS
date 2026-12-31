@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Boswas Group"
+            }
+        ],
+        "Id": "Boswas-Lilac",
+        "License": "MIT",
+        "Name": "Boswas Lilac"
+    }
+}

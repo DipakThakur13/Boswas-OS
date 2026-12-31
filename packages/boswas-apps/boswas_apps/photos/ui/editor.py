@@ -30,10 +30,10 @@ PANEL_WIDTH = 316
 HANDLE = 14                    # reach of a crop handle, logical pixels
 ASPECTS = (("free", "Free", None), ("original", "Original", 0.0), ("1:1", "Square (1:1)", 1.0),
            ("4:3", "4:3", 4 / 3), ("3:2", "3:2", 3 / 2), ("16:9", "16:9", 16 / 9))
-# The first colour is the pen's at the start: the brand's green (its middle shade, which shows on light and on
+# The first colour is the pen's at the start: the brand's lilac (its middle shade, which shows on light and on
 # dark pictures). The others are the colours people mark things with.
-PEN_COLOURS = (("green.500", "Green"), ("coral.500", "Red"), ("sun.400", "Yellow"), ("azure.500", "Blue"),
-               ("iris.500", "Violet"), ("white", "White"), ("black", "Black"))
+PEN_COLOURS = (("lilac.500", "Lilac"), ("coral.500", "Red"), ("sun.400", "Yellow"), ("azure.500", "Blue"),
+               ("green.500", "Green"), ("white", "White"), ("black", "Black"))
 ADJUST_GROUPS = (
     ("Light", (("brightness", "Brightness"), ("exposure", "Exposure"), ("contrast", "Contrast"),
                ("highlights", "Highlights"), ("shadows", "Shadows"), ("vignette", "Vignette"))),
@@ -420,7 +420,7 @@ class ColourSwatch(QAbstractButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         centre = QPointF(self.width() / 2, self.height() / 2)
         if self.isChecked():
-            painter.setPen(QPen(fluent.qcolor("accent"), 2))
+            painter.setPen(QPen(fluent.qcolor("accent-text"), 2))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawEllipse(centre, 14, 14)
         painter.setPen(QPen(fluent.qcolor("stroke-strong"), 1))
@@ -465,7 +465,7 @@ class FilterButton(QAbstractButton):
         else:
             draw_cover(painter, box, self._picture, radius)
         if self.isChecked():
-            paint.rounded_rect(painter, box.adjusted(-3, -3, 3, 3), radius + 3, None, "accent", 2)
+            paint.rounded_rect(painter, box.adjusted(-3, -3, 3, 3), radius + 3, None, "accent-text", 2)
         elif self.underMouse():
             paint.rounded_rect(painter, box, radius, None, "stroke-strong")
         paint.elided(painter, QRectF(0, 70, self.width(), self.height() - 72), self.text(),

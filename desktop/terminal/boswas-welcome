@@ -27,15 +27,16 @@ if [ -r "$status" ]; then
 	agent="$(sed -n 's/.*"state": *"\([A-Z_]*\)".*/\1/p' "$status" | head -n 1)"
 fi
 
-# The brand's colours as the terminal's own (bold green, faint text for signal
-# grey), so that its colour scheme keeps them readable on dark and light.
+# The brand's colours as the terminal's own (bold magenta, which the Boswas
+# colour scheme draws as lilac; faint text for the labels), so that every
+# colour scheme keeps them readable on dark and light.
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; then
-	green="$(printf '\033[1;32m')" command="$(printf '\033[32m')" grey="$(printf '\033[2m')" off="$(printf '\033[0m')"
+	brand="$(printf '\033[1;35m')" command="$(printf '\033[35m')" grey="$(printf '\033[2m')" off="$(printf '\033[0m')"
 else
-	green="" command="" grey="" off=""
+	brand="" command="" grey="" off=""
 fi
 
-printf '\n  %sWelcome to %s%s %s%s%s\n' "$green" "$name" "$off" "$version" "${version_id:+ ($version_id)}" ""
+printf '\n  %sWelcome to %s%s %s%s%s\n' "$brand" "$name" "$off" "$version" "${version_id:+ ($version_id)}" ""
 printf '  %sKernel%s %s  %s|%s  %s\n' "$grey" "$off" "$(uname -r)" "$grey" "$off" "$(uname -m)"
 printf '  %sSession%s %s\n' "$grey" "$off" "$session"
 printf '  %sSecurity%s AppArmor %s%s\n' "$grey" "$off" "$apparmor" "${agent:+  |  device agent $agent}"

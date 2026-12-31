@@ -123,7 +123,7 @@ def targets() -> dict:
 
 
 def token_colour(ref: str) -> str:
-    """Resolve "white", "neutral.950" or "semantic.light.accent" against desktop/ui/tokens.json."""
+    """Resolve "white", "neutral.950" or "semantic.light.accent-text" against desktop/ui/tokens.json."""
     tokens = json.loads(TOKENS_FILE.read_text(encoding="utf-8"))
     if ref.startswith("semantic."):
         _, theme, role = ref.split(".", 2)

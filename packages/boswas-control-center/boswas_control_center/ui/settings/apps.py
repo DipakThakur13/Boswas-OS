@@ -131,7 +131,7 @@ class AppRow(fluent.SettingsCard):
         super().paintEvent(event)
         if self._marked:
             pill = QRectF(3, self.height() / 2 - 12, 3, 24)
-            fluent.paint.rounded_rect(QPainter(self), pill, 1.5, "accent")
+            fluent.paint.rounded_rect(QPainter(self), pill, 1.5, "accent-text")
 
 
 class InstalledAppsSection(_JobSection):

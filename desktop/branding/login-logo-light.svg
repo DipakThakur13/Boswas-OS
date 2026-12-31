@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="276" height="40" viewBox="0 0 275.63 40.16">
+  <title>Boswas OS horizontal lockup for light backgrounds (inlined by the boswas-branding build)</title>
+  <!-- The twin arcs and the wordmark stand on one line: the wordmark's baseline is the line of the
+       arches' left feet. The mark's ink starts at x = 0 and y = 0 (its 256-unit box is drawn 100 wide);
+       the wordmark ("BOSWAS" Carbon Black, "OS" grey, Inter, tracked +30 %) has capitals 0.36 of the
+       mark's ink high and stands 0.5 of it away. Brand colours from desktop/ui/tokens.json (ADR-0106). -->
+  <image x="-4.69" y="-30.04" width="100" height="100" href="boswas-os-mark-light.svg"/>
+  <image x="110.58" y="25.35" width="165.05" height="14.81" href="wordmark-boswas-os-light.svg"/>
+</svg>

@@ -6,27 +6,30 @@ boswas-bootsplashd \- the Boswas OS boot, disk-unlock and shutdown screen
 .RI [ OPTION ...]
 .SH DESCRIPTION
 .B boswas-bootsplashd
-shows the Boswas OS boot screen. While the system starts: the Boswas OS mark
-(the gear, the arc, the command prompt and its terminal-green cursor) on
-boot black, and close under it a progress ring in terminal green, an arc
-that lengthens and shortens while it turns (or fills with a reported
-percentage). At the start the mark draws itself: the gear fades in and
-settles, the arc is drawn from its upper end round to its lower end, the
-prompt slides in from the left, and the cursor comes on; then the ring
-fades in, and the cursor blinks like a terminal's while the system starts.
+shows the Boswas OS boot screen. While the system starts: the Boswas OS
+mark, the twin arcs (two lilac arches, one behind the other), on Obsidian,
+a soft light behind the arches that breathes slowly, and close under the
+mark a progress ring in Pastel Indigo, an arc that lengthens and shortens
+while it turns (or fills with a reported percentage). At the start the
+mark is drawn: the back arch from its left foot over its crown to its
+right, then the front arch the same way; the light comes up behind them
+and the ring fades in. Nothing blinks, turns or bounces.
 To unlock an encrypted disk the mark glides up and the prompt slides in:
 the words "Unlock your disk", the name of the disk and a text box that
 shows one dot for each character typed. While the system shuts down or
 restarts: the mark, the ring and one line, "Shutting down" or
-"Restarting"; the cursor blinks twice, then the mark signs off in the
-reverse of its intro. It is started from the initramfs and by systemd
-units, not by hand.
+"Restarting"; after about two seconds the mark signs off in the reverse of
+its intro. It is started from the initramfs and by systemd units, not by hand.
 .PP
 It draws directly on the display through kernel mode setting (or a legacy
 frame buffer), redraws only the part of the picture that changed, and reads
 the passphrase from the console keyboard with the keymap the console uses.
 Everything moves once per refresh of the display's mode, at most 240 times
-a second (60 times on a legacy frame buffer, which does not tell its rate).
+a second: 120 times on a display of 120 Hz (60 times on a frame buffer that
+does not tell its rate). How it moves depends on the time only, not on the
+number of frames, so the motion is the same on every display. A display
+keeps the mode it already shows; one that shows nothing yet is set to its
+native size at the highest refresh rate it offers there.
 The mark and the text are drawn from vector outlines built into the
 program, at the exact size of the display; it reads no image, font or theme
 file at run time.
@@ -38,10 +41,10 @@ The boot screen is shown only when the kernel command line contains
 .BR boswas.splash=off )
 turns it off;
 .B boswas.splash=static
-keeps the screen but stops the animation: the mark is shown whole at once
-and stays, its cursor does not blink, the ring stands still, the caret of
-the text box does not blink, nothing glides or fades, and the box does not
-shake when a passphrase is rejected.
+keeps the screen but stops the animation, a still picture: the mark is
+shown whole at once and stays, the light behind it does not breathe, the
+ring stands still, the caret of the text box does not blink, nothing glides
+or fades, and the box does not shake when a passphrase is rejected.
 When the boot screen does not run,
 or cannot start, the disk passphrase is asked for on the text console as
 usual.

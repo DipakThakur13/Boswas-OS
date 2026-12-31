@@ -222,16 +222,16 @@ class MainWindowTest(UiTestCase):
 
 
 class LookTest(UiTestCase):
-    """NEW ERA: what runs is shown in the accent colour (the brand's green) with a halo, not in blue."""
+    """What runs is shown in the accent colour as ink (the brand's lilac) with a halo, not in blue."""
 
     def test_the_running_dot_is_the_accent_with_a_halo(self):
         import boswas_fluent as fluent
         from PySide6.QtCore import QSize
         from boswas_manager.ui import common
         self.window()
-        self.assertEqual(common.DOT_COLOURS["active"], "accent")
+        self.assertEqual(common.DOT_COLOURS["active"], "accent-text")
         self.assertNotIn("info", common.DOT_COLOURS.values())
-        accent = fluent.qcolor("accent")
+        accent = fluent.qcolor("accent-text")
         image = common.status_dot("active", 12).pixmap(QSize(24, 24)).toImage()
         middle = image.pixelColor(image.width() // 2, image.height() // 2)
         halo = image.pixelColor(2, image.height() // 2)

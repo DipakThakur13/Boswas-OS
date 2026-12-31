@@ -595,14 +595,14 @@ class PdfView(QAbstractScrollArea):
                     mark(box(area))
         if self._current_hit is not None and self._current_hit[0] == page:
             painter.setBrush(_tint("accent", 0.42))
-            painter.setPen(QPen(fluent.qcolor("accent"), 1.5))
+            painter.setPen(QPen(fluent.qcolor("accent-text"), 1.5))
             for area in self._current_hit[1]:
                 mark(box(area).adjusted(-1, -1, 1, 1))
             painter.setPen(Qt.PenStyle.NoPen)
         if self._current_mark is not None and self._current_mark[0] == page:
             # The highlight or note that is selected: a ring around it; what it looks like is in the page image.
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(fluent.qcolor("accent"), 2))
+            painter.setPen(QPen(fluent.qcolor("accent-text"), 2))
             for area in self._current_mark[1]:
                 mark(box(area).adjusted(-2.5, -2.5, 2.5, 2.5))
             painter.setPen(Qt.PenStyle.NoPen)

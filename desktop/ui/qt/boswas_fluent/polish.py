@@ -204,7 +204,7 @@ class FocusRing(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         half = RING_WIDTH / 2
         outer = QRectF(self.rect()).adjusted(half, half, -half, -half)
-        # Around a pill (a push button, NEW ERA) the ring is a pill too.
+        # Around a pill (a push button) the ring is a pill too.
         pill = isinstance(self.target, QPushButton)
         radius = outer.height() / 2 if pill else theme.radius("control") + 2
         painter.setPen(QPen(_theme.qcolor("focus", theme), RING_WIDTH))
@@ -346,7 +346,7 @@ def pass_wheel_to_page(widget: QWidget, event: QWheelEvent) -> None:
 
 
 def round_icon_button(button: QToolButton) -> None:
-    """An icon-only tool button is round (NEW ERA: icon buttons are circles): its corners are half its height.
+    """An icon-only tool button is round (icon buttons are circles): its corners are half its height.
 
     A style sheet cannot say "half of the widget's own size", so the button gets the property ``fluentRadius``
     (half its height, 8 to 32) when it is polished and when its size changes, and the application style sheet
@@ -594,7 +594,7 @@ class TreeItemDelegate(QStyledItemDelegate):
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(_theme.qcolor("fill-subtle-hover", theme))
+            painter.setBrush(_theme.qcolor("accent-soft", theme))
             box = QRectF(cell.rect)
             if last:
                 painter.setClipRect(box)

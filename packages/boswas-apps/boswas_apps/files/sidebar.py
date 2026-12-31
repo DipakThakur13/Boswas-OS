@@ -51,10 +51,12 @@ class _Delegate(QStyledItemDelegate):
         box = rect.adjusted(_INSET, 2, -_INSET, -2)
         radius = fluent.theme().radius("control")
         if index.row() == view.drop_row:
-            paint.rounded_rect(painter, box, radius, "fill-control-hover", "accent")
+            paint.rounded_rect(painter, box, radius, "fill-control-hover", "accent-text")
         elif selected:
-            paint.rounded_rect(painter, box, radius, "fill-subtle-hover" if not hovered else "fill-control-hover")
-            paint.rounded_rect(painter, QRectF(box.left(), box.center().y() - 8, 3, 16), 1.5, "accent")
+            paint.rounded_rect(painter, box, radius, "accent-soft")
+            if hovered:
+                paint.rounded_rect(painter, box, radius, "fill-subtle-hover")
+            paint.rounded_rect(painter, QRectF(box.left(), box.center().y() - 8, 3, 16), 1.5, "accent-text")
         elif hovered:
             paint.rounded_rect(painter, box, radius, "fill-subtle-hover")
         icon = index.data(Qt.ItemDataRole.DecorationRole)

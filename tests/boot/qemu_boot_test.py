@@ -120,28 +120,33 @@ def read_ppm(path: Path) -> tuple[int, int, bytes]:
     return w, h, data[pos + 1:pos + 1 + w * h * 3]
 
 
-def is_navy(r: int, g: int, b: int) -> bool:
-    """Boswas navy family (backgrounds): dark and clearly bluish."""
-    return (299 * r + 587 * g + 114 * b) // 1000 < 70 and 4 <= b - r <= 60
+# The colours are those of Platinum Lilac (ADR-0106, desktop/ui/tokens.json). The classes below were
+# measured on the boot menu's picture as build/scripts/render-branding.sh renders it, on the boot screen's
+# review frames (packages/boswas-bootsplash, example "frames") and on pictures of the desktop and the lock
+# screen from tests/desktop/screens.py, at 1024x768, 1280x800 and 1920x1080; not yet on a booted image.
 
-
-def is_gold(r: int, g: int, b: int) -> bool:
-    """Warm gold and sun (the dot of the Boswas OS mark)."""
-    return r >= 120 and r - b >= 40 and g - b >= 20
+def is_onyx(r: int, g: int, b: int) -> bool:
+    """The Onyx backgrounds (Obsidian #0C0C0E, Graphite #171719, Gunmetal #303034) and the lilac light on
+    them: dark, a touch more blue than red and never more green than red. A black screen is not Onyx (its
+    luma is under 8), nor is a neutral grey or the green-black of the look before."""
+    return 8 <= (299 * r + 587 * g + 114 * b) // 1000 < 70 and 2 <= b - r <= 60 and 0 <= r - g <= 30
 
 
 def is_mark(r: int, g: int, b: int) -> bool:
-    """The colours of the Boswas OS mark and of the artwork that names the
-    product: its azure, sky and iris blues (also the boot menu's selection and
-    the installer banner's rule) and the sun of its dot."""
-    return (b >= 160 and b - r >= 70 and b - g >= 20) or is_gold(r, g, b)
+    """The deeper lilacs of the Boswas OS mark and of the artwork that names the product: Pastel Indigo
+    #C6A1FF (the front arch on dark, the back arch on light, also the boot menu's selection, the accent's
+    fill and the start of the installer banner's rule) and lilac.500 #9B6FF2 (the front arch on light).
+    Violet: blue above red above green. Lilac Mist and Platinum Lilac, of which the light wallpaper is
+    made, are too pale to count; lilac.700 #6540B8, in which the boot menu's countdown bar fills along the
+    bottom edge and the banner's rule ends, is too dark; and no blue counts (more green than red)."""
+    return b >= 200 and 40 <= b - r <= 100 and r - g >= 25
 
 
 def analyse(path: Path, region: tuple[int, int, int, int] | None = None) -> dict:
     """Palette statistics on a sample of pixels (optionally of a region x0, y0, x1, y1)."""
     w, h, px = read_ppm(path)
     x0, y0, x1, y1 = region or (0, 0, w, h)
-    total = black = navy = gold = mark = 0
+    total = black = onyx = mark = 0
     luma_sum = 0
     step = 7 if region is None else 1
     for y in range(max(0, y0), min(h, y1)):
@@ -152,35 +157,52 @@ def analyse(path: Path, region: tuple[int, int, int, int] | None = None) -> dict
             luma = (299 * r + 587 * g + 114 * b) // 1000
             luma_sum += luma
             black += luma < 8
-            navy += is_navy(r, g, b)
-            gold += is_gold(r, g, b)
+            onyx += is_onyx(r, g, b)
             mark += is_mark(r, g, b)
     total = total or 1
-    return {"w": w, "h": h, "black": black / total, "navy": navy / total, "gold": gold / total,
-            "mark": mark / total, "luma": luma_sum / total}
+    return {"w": w, "h": h, "black": black / total, "onyx": onyx / total, "mark": mark / total,
+            "luma": luma_sum / total}
 
 
-def is_iris(r: int, g: int, b: int) -> bool:
-    """The Boswas UI accent (iris, #9B8AFF and its neighbours): focus rings."""
-    return b >= 170 and b - r >= 60 and b - g >= 70
+def is_pastel_indigo(r: int, g: int, b: int) -> bool:
+    """Pastel Indigo (#C6A1FF) and its neighbours: the accent on Onyx, so the line under the boot
+    screen's text field, and the front arch of the mark. lilac.700, in which the boot menu's countdown
+    bar fills, is darker than this."""
+    return b >= 220 and 40 <= b - r <= 75 and 25 <= r - g <= 50
 
 
 def boswas_screen(stats: dict) -> bool:
-    """A Boswas-branded screen: a dark background with a cool tint (the boot
-    menu's and the boot screen's neutral.950) dominates and the colours of the
-    mark are present."""
-    return stats["navy"] > 0.45 and stats["mark"] > 0.0008 and stats["black"] < 0.5
+    """A Boswas-branded screen: an Onyx background (the boot menu's and the
+    boot screen's Obsidian with its lilac light) dominates and the lilac of
+    the mark is present."""
+    return stats["onyx"] > 0.45 and stats["mark"] > 0.0008 and stats["black"] < 0.5
+
+
+def longest_run(px: bytes, w: int, y: int) -> int:
+    """The longest unbroken run of Pastel Indigo in row Y."""
+    best = run = 0
+    for i in range(y * w, y * w + w):
+        if is_pastel_indigo(px[3 * i], px[3 * i + 1], px[3 * i + 2]):
+            run += 1
+            best = max(best, run)
+        else:
+            run = 0
+    return best
 
 
 def passphrase_prompt(path: Path) -> bool:
-    """The boot screen's disk-unlock prompt: the passphrase field's iris focus
-    ring is a long horizontal line below the mark (measured: 17 % of the
-    screen width; while booting, the progress arc covers about 1 %)."""
+    """The boot screen's disk-unlock prompt: the Pastel Indigo line under the
+    focused text field, one unbroken horizontal line below the mark (measured:
+    16 % of the screen width at 1920x1080 and 30 % at 1024x768, at 55 to 57 %
+    of its height; 26 and 48 % for the recovery key), with the front arch of
+    the mark above it (its widest unbroken row: 3 to 6 % of the width). While
+    booting there is no such line (the progress ring's rows are under 2 %), a
+    line of text is never unbroken, and the lock and login screens' field has
+    no mark above it."""
     w, h, px = read_ppm(path)
-    for y in range(int(h * 0.55), int(h * 0.95)):
-        row = y * w
-        if sum(is_iris(px[3 * i], px[3 * i + 1], px[3 * i + 2]) for i in range(row, row + w)) >= 0.10 * w:
-            return True
+    for y in range(int(h * 0.45), int(h * 0.95)):
+        if longest_run(px, w, y) >= 0.10 * w:
+            return any(0.02 * w <= longest_run(px, w, above) < 0.10 * w for above in range(int(h * 0.10), y - 8))
     return False
 
 
@@ -190,7 +212,7 @@ def desktop_screen(path: Path) -> bool:
     bottom edge)."""
     stats = analyse(path)
     panel = analyse(path, (0, stats["h"] - 64, stats["w"], stats["h"]))
-    return stats["black"] < 0.6 and stats["navy"] > 0.3 and panel["mark"] > 0.0015
+    return stats["black"] < 0.6 and stats["onyx"] > 0.3 and panel["mark"] > 0.0015
 
 
 def difference(a: Path, b: Path) -> float:
@@ -408,7 +430,7 @@ def scenario_uefi(iso: Path, workdir: Path, outdir: Path, timeout: float) -> Non
         start = time.time()
         menu = None
         log("uefi-secureboot: waiting for the Boswas boot menu")
-        # The Boswas boot menu: dark, with the mark and azure accents while GRUB counts down.
+        # The Boswas boot menu: Onyx, with the mark and its lilac while GRUB counts down.
         while time.time() - start < min(timeout, 600) and vm.alive():
             time.sleep(10)
             shot = vm.screendump(f"t{int(time.time() - start):04d}")
@@ -453,7 +475,7 @@ def scenario_uefi(iso: Path, workdir: Path, outdir: Path, timeout: float) -> Non
 # Installers, installation wizards and browsers that must not start on their own
 # (matched on the full command line: process names are truncated to 15 characters).
 INSTALLER_PROCS = "(^|/)(calamares|ubiquity|debian-installer|anaconda|plasma-welcome|firefox|firefox-esr|chromium|konqueror)( |$)"
-PRESET_IDS = ("prompt", "horizon", "midnight", "aurora", "slate", "carbon", "pearl", "ocean", "ember", "nebula",
+PRESET_IDS = ("lilac", "horizon", "midnight", "aurora", "slate", "carbon", "pearl", "ocean", "ember", "nebula",
               "classic")
 
 
@@ -531,12 +553,13 @@ def in_session(cmd: str, background: bool = False) -> str:
 
 
 def installer_banner(path: Path) -> bool:
-    """The Debian Installer screen with the Boswas OS banner: a dark band above the azure-to-iris rule."""
+    """The Debian Installer screen with the Boswas OS banner: an Onyx band above the rule that runs from
+    Pastel Indigo to lilac.700."""
     w, h, _ = read_ppm(path)
     for y in range(20, min(h, 200)):
         if analyse(path, (0, y, w, y + 1))["mark"] >= 0.4:
             band = analyse(path, (0, max(0, y - 55), w, max(1, y - 8)))
-            if band["navy"] >= 0.4:
+            if band["onyx"] >= 0.4:
                 return True
     return False
 
@@ -708,8 +731,9 @@ def scenario_usb(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
         check(sorted(presets) == sorted(PRESET_IDS), f"presets: eleven Boswas OS presets ({len(presets)})")
         previous = workdir / "usb-live-preset-previous.ppm"
         shutil.copyfile(shot, previous)
-        # Prompt is the default (its look is already on screen), so it goes last:
-        # then every preset, Prompt included, must visibly change the screen.
+        # Lilac is the default's look as a preset (much the same is already on
+        # screen), so it goes last: then every preset, Lilac included, must
+        # visibly change the screen.
         for preset in PRESET_IDS[1:] + PRESET_IDS[:1]:
             vm.nudge()
             rc, out = sh.run(in_session(f"boswas-preset apply {preset}") + " >/dev/null 2>&1; echo rc=$?; "
@@ -729,7 +753,7 @@ def scenario_usb(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
                   f"presets: {preset} applies in the live session (colour scheme {expected if expected in words else words[1:2]}; "
                   f"screen changed: {changed}; screenshot usb-live-preset-{preset}.png)")
             shutil.copyfile(shot, previous)
-        sh.run(in_session("boswas-preset apply prompt") + " >/dev/null 2>&1", timeout=300)
+        sh.run(in_session("boswas-preset apply lilac") + " >/dev/null 2>&1", timeout=300)
         vm.pump(20)
 
         # Lock and login screens. Locking is the one control command any
@@ -979,7 +1003,7 @@ def scenario_install(iso: Path, workdir: Path, outdir: Path, timeout: float, off
         shot = vm.screendump("login")
         to_png(shot, outdir / f"{name}-login-screen.png")
         stats = analyse(shot)
-        check(stats["navy"] > 0.4 and stats["black"] < 0.5,
+        check(stats["onyx"] > 0.4 and stats["black"] < 0.5,
               f"{what}: the Boswas OS login screen (no automatic sign-in; screenshot {name}-login-screen.png)")
         vm.send("tester\n")
         if vm.expect(rb"Password: ", 60):

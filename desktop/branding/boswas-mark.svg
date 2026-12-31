@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256">
   <title>Boswas OS icon (application launcher, icon theme name: boswas-logo)</title>
   <!-- Source: inlined into a self-contained SVG by build/scripts/inline-svg.py.
-       The mark alone, without a tile, like the objects of the Boswas Prism icons. -->
+       The mark alone (the twin arcs, for dark backgrounds), without a tile. -->
   <image x="0" y="0" width="256" height="256" href="boswas-os-mark.svg"/>
 </svg>

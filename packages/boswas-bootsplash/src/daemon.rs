@@ -32,7 +32,8 @@ use crate::tty::{Console, DEFAULT_TTY};
 /// a frame costs microseconds, but the machine is busy starting up.
 pub const MAX_FPS: u32 = 240;
 /// Animation frames a second where the display does not tell its refresh
-/// rate (the legacy frame buffer).
+/// rate (a firmware frame buffer, which reports no timings). Only the
+/// number of steps depends on it: the motion is a function of the time.
 pub const FALLBACK_FPS: u32 = 60;
 /// How often the loop looks at slow things while nothing moves: the Caps
 /// Lock state during a prompt, a display that went away.
@@ -603,7 +604,7 @@ impl Daemon {
         }
         let now = Instant::now();
         let clock = self.clock(now);
-        // Without animation nothing moves: the whole mark, its cursor on, a still
+        // Without animation nothing moves: the whole mark, its light up, a still
         // ring, a caret that stays and a box that does not shake.
         let animate = self.opts.animate;
         let caret = !animate || scene::caret_visible(now.duration_since(self.caret_from));
@@ -754,7 +755,8 @@ impl Daemon {
     }
 
     /// The fade at the end: everything to the background, or (`retain`)
-    /// everything but the mark. A frame per refresh for a fifth of a second;
+    /// everything but the mark. A frame per refresh for the time of the
+    /// fade (`motion::OUTRO`, under a fifth of a second);
     /// nothing when the screen does not animate or is not shown. A
     /// termination signal cuts it short.
     fn farewell(&mut self, retain: bool) {
@@ -1040,8 +1042,8 @@ impl Daemon {
             }
             Request::Mode(mode) => {
                 self.mode = mode;
-                // Shutting down, the mark signs off after a few blinks of
-                // its cursor (motion.rs); back on the boot screen, it stays.
+                // Shutting down, the mark signs off once it has been seen
+                // whole (motion.rs); back on the boot screen, it stays.
                 self.choreo.closing(mode != Mode::Boot, self.clock(Instant::now()));
                 Some(Response::Ok)
             }
@@ -1700,14 +1702,19 @@ mod tests {
         assert!(daemon.timeout() <= frame_interval(None), "the next frame is due within a sixtieth of a second");
         std::thread::sleep(Duration::from_millis(40));
         daemon.render();
-        assert_eq!(shared.lock().unwrap().damage, [layout.ring]);
+        // The ring, and nothing else but (when this frame happens to be a
+        // step of its breath) the light behind the mark, a rectangle of its
+        // own.
+        let damage = shared.lock().unwrap().damage.clone();
+        assert!(damage.contains(&layout.ring), "{damage:?}");
+        assert!(damage.iter().all(|d| *d == layout.ring || *d == layout.light), "{damage:?}");
         assert_eq!(shared.lock().unwrap().presents, 2);
         drop(daemon);
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
-    fn the_intro_draws_the_mark_then_the_ring_in_their_boxes() {
+    fn the_intro_draws_the_mark_its_light_and_the_ring_in_their_boxes() {
         let Rig { mut daemon, shared, dir, .. } = rig_with("intro", true);
         daemon.started = Instant::now(); // a boot screen that has just started
         let layout = crate::scene::Layout::new(640, 480);
@@ -1720,7 +1727,7 @@ mod tests {
             std::thread::sleep(daemon.timeout());
             daemon.render();
             let damage = shared.lock().unwrap().damage.clone();
-            let allowed = layout.mark.union(&layout.ring);
+            let allowed = layout.light.union(&layout.ring);
             assert!(damage.iter().all(|d| allowed.contains(d)), "{damage:?}");
             frames = shared.lock().unwrap().presents;
         }
@@ -1764,7 +1771,7 @@ mod tests {
 
     #[test]
     fn quitting_fades_out_first_unless_the_screen_is_still() {
-        // Animated: a fifth of a second of frames, the last of them the
+        // Animated: the fade's time of frames, the last of them the
         // background alone; with retain, the mark is left.
         for retain in [false, true] {
             let Rig { mut daemon, shared, dir, .. } = rig_with("farewell", true);
@@ -1821,15 +1828,16 @@ mod tests {
     }
 
     #[test]
-    fn told_it_is_a_shutdown_the_mark_signs_off_after_its_cursor_blinked() {
-        use crate::motion::BLINK_PERIOD;
+    fn told_it_is_a_shutdown_the_mark_signs_off_once_it_was_seen_whole() {
+        use crate::motion::SIGN_OFF_HOLD;
         let Rig { mut daemon, dir, .. } = rig_with("sign-off", true);
         assert_eq!(daemon.choreo.sign_off_at(), None, "the boot screen keeps its mark");
+        let before = daemon.clock(Instant::now());
         assert_eq!(daemon.handle(3, Request::Mode(Mode::Shutdown)), Some(Response::Ok));
         let now = daemon.clock(Instant::now());
         let at = daemon.choreo.sign_off_at().expect("the shutdown screen signs off");
-        let blinks = 2.0 * BLINK_PERIOD as f64;
-        assert!(at >= now + blinks && at < now + blinks + BLINK_PERIOD as f64 + 0.01, "{at} at {now}");
+        let hold = SIGN_OFF_HOLD as f64;
+        assert!(at >= before + hold && at <= now + hold, "{at} at {now}");
         // Restarting instead keeps the time; the boot screen again keeps its mark.
         daemon.handle(3, Request::Mode(Mode::Reboot));
         assert_eq!(daemon.choreo.sign_off_at(), Some(at));
@@ -1862,6 +1870,12 @@ mod tests {
         assert_eq!(hz(frame_interval(Some(165_000))), 165);
         assert_eq!(hz(frame_interval(Some(240_000))), 240);
         assert_eq!(hz(frame_interval(Some(24_000))), 24, "a slow display: one frame per refresh");
+        assert_eq!(hz(frame_interval(Some(120_000))), 120);
+        assert_eq!(
+            frame_interval(Some(120_000)),
+            Duration::from_nanos(8_333_333),
+            "a 120th of a second, to the nanosecond"
+        );
         // Faster displays: the ring is not drawn more than 240 times a second.
         assert_eq!(hz(frame_interval(Some(360_000))), MAX_FPS);
         // A display that does not say (the legacy frame buffer), or says nonsense: 60.
@@ -1885,7 +1899,7 @@ mod tests {
     fn the_ring_turns_once_per_refresh() {
         // Turns of the loop as the daemon runs them, for a third of a second
         // each. (The console stays open: a hung-up one would wake the loop.)
-        for (refresh, fps) in [(None, 60.0), (Some(144_000), 144.0), (Some(360_000), 240.0)] {
+        for (refresh, fps) in [(None, 60.0), (Some(120_000), 120.0), (Some(144_000), 144.0), (Some(360_000), 240.0)] {
             let Rig { mut daemon, shared, dir, master: _console } = rig_with("pace", true);
             shared.lock().unwrap().refresh = refresh;
             daemon.render();

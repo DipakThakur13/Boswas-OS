@@ -258,7 +258,7 @@ class Backend:
         return argv("boswas-preset", "apply", preset_id)
 
     def reset_look(self) -> None:
-        """Return to the default look, Boswas Prism, which is no preset."""
+        """Return to the default look, Boswas Lilac (the palette Platinum Lilac, in Onyx)."""
         command = argv("boswas-preset", "reset")
         result = self._run(command, PRESET_APPLY_TIMEOUT)
         if result.code != 0:

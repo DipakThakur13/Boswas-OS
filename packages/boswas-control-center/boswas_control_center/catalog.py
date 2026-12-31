@@ -220,10 +220,10 @@ PAGES = (
           ("preferences-desktop-wallpaper", "image-x-generic-symbolic"),
           ("wallpaper", "background", "desktop picture", "photo"),
           description="The picture behind your windows."),
-    _page("personalization", "colours", "Colours", "Dark and light mode, accent colour, transparency",
-          ("preferences-desktop-theme-global",), ("colour", "color", "colors", "dark", "light", "mode"),
-          heading="Colours", description="Dark or light, the accent colour, and whether the taskbar and flyouts "
-                                         "let the background show through."),
+    _page("personalization", "colours", "Colours", "Onyx or Light, accent colour, transparency",
+          ("preferences-desktop-theme-global",), ("colour", "color", "colors", "dark", "light", "mode", "onyx"),
+          heading="Colours", description="Onyx (dark) or Light, the accent colour, and whether the taskbar and "
+                                         "flyouts let the background show through."),
     _page("personalization", "themes", "Themes", "Boswas presets, desktop icons",
           ("preferences-desktop-theme-global", "boswas-os"),
           ("preset", "theme", "look", "style", "desktop icons", "desktop icon settings", "recycle bin"),
@@ -462,7 +462,7 @@ class Setting:
 
 
 SETTINGS = (
-    Setting("Dark mode", "colours", "colour-mode", ("dark theme", "night mode", "light mode")),
+    Setting("Onyx (dark mode)", "colours", "colour-mode", ("dark theme", "night mode", "light mode", "onyx")),
     Setting("Night light", "display", "night-light", ("blue light", "warm colours")),
     Setting("Screen resolution", "display", "monitors", ("resolution", "screen size")),
     Setting("Refresh rate", "display", "monitors", ("hz", "frame rate")),

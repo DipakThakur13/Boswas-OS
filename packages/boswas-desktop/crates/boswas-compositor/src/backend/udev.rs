@@ -192,7 +192,7 @@ struct Surface {
     /// A timer will send frame callbacks for a frame without damage.
     idle_callback_armed: bool,
     /// When the last frame was taken as shown (see `frame_finished`).
-    last_shown: Option<Instant>,
+    last_shown: Option<Duration>,
     /// On a device other than the primary: the frame the primary drew for
     /// this monitor, which this device shows (gpucopy.rs).
     copy: Option<CopyTarget>,
@@ -1416,9 +1416,30 @@ impl Udev {
         // allows, for frames nobody sees. A frame is therefore taken as
         // shown no sooner than one refresh after the last; on a display
         // with a real vertical blank they are that far apart anyway.
-        let now = Instant::now();
-        if let Some(due) = early_until(surface.last_shown, now, frame) {
-            let timer = Timer::from_duration(due.saturating_duration_since(now));
+        //
+        // What is compared is when the frames were shown, on the monotonic
+        // clock: the time the kernel stamps on the event (the vertical
+        // blank itself, where the display has one), not the moment this
+        // function happens to run. The two differ whenever the compositor
+        // was busy when the event came (a frame of another monitor, a
+        // burst of input). Until ADR-0106 the moments of handling were
+        // compared: an event handled a few milliseconds late made the next
+        // one, handled on time, look early, so that frame was held back by
+        // a timer, and so was every frame after it, each starting that much
+        // after its vertical blank with that much less time to be drawn,
+        // until one missed its refresh. At 120 Hz the allowance was 0.8 ms.
+        let now: Duration = self.clock.now().into();
+        let shown = metadata
+            .as_ref()
+            .and_then(|m| match m.time {
+                DrmEventTime::Monotonic(time) if !time.is_zero() => Some(time),
+                _ => None,
+            })
+            // A time from the future or from long ago is not the clock's.
+            .filter(|time| *time <= now && now - *time < Duration::from_secs(1))
+            .unwrap_or(now);
+        if let Some(due) = early_until(surface.last_shown, shown, frame) {
+            let timer = Timer::from_duration(due.saturating_sub(now));
             let inserted = state.loop_handle.insert_source(timer, move |_, _, state| {
                 let _ = with_udev(state, |udev, state| {
                     udev.frame_finished(state, id, crtc, &mut None);
@@ -1431,7 +1452,7 @@ impl Udev {
                 return;
             }
         }
-        surface.last_shown = Some(now);
+        surface.last_shown = Some(shown);
         surface.pending = false;
         let submitted = with_stack!(&mut device.gpu, stack => stack
             .outputs
@@ -1588,12 +1609,13 @@ fn load_gamma(drm: &DrmDevice, crtc: crtc::Handle, temperature: Option<u32>) {
     }
 }
 
-/// When a frame reported as shown at `now` is early, the moment it is to be
-/// taken as shown: one refresh (`frame`) after the last one, `last`. A
-/// tenth of a refresh is allowed for timing jitter.
-fn early_until(last: Option<Instant>, now: Instant, frame: Duration) -> Option<Instant> {
+/// When a frame reported as shown at `shown` is early, the moment it is to
+/// be taken as shown: one refresh (`frame`) after the last one, `last`
+/// (both on the monotonic clock). A tenth of a refresh is allowed for
+/// timing jitter.
+fn early_until(last: Option<Duration>, shown: Duration, frame: Duration) -> Option<Duration> {
     let due = last? + frame;
-    (now + frame / 10 < due).then_some(due)
+    (shown + frame / 10 < due).then_some(due)
 }
 
 /// How drawing a frame of an output went.
@@ -2098,7 +2120,7 @@ mod tests {
     #[test]
     fn frames_are_not_taken_as_shown_faster_than_the_display_refreshes() {
         let frame = Duration::from_micros(16_667);
-        let start = Instant::now();
+        let start = Duration::from_secs(1000);
         // The first frame, and one that arrives a refresh after the last.
         assert_eq!(early_until(None, start, frame), None);
         assert_eq!(early_until(Some(start), start + frame, frame), None);
@@ -2115,6 +2137,38 @@ mod tests {
         assert_eq!(early_until(Some(start), start + fast, fast), None);
         assert_eq!(early_until(Some(start), start + Duration::from_millis(1), fast), Some(start + fast));
         assert!(fast < Duration::from_millis(7));
+    }
+
+    #[test]
+    fn a_vertical_blank_is_never_early_however_late_its_event_was_handled() {
+        // A 120 Hz display: the kernel stamps each event with its vertical
+        // blank, a refresh after the last. The compositor handles one event
+        // 3 ms late (it was drawing another monitor) and the following ones
+        // on time. By the times the frames were shown none is early, so no
+        // frame is held back and each has its whole refresh to be drawn in.
+        let frame = super::super::refresh_interval(120_000);
+        let blank = |n: u32| Duration::from_secs(50) + frame * n;
+        let mut last = None;
+        for n in 0..240 {
+            assert_eq!(early_until(last, blank(n), frame), None, "frame {n}");
+            last = Some(blank(n));
+        }
+        // By the moments of handling (what was compared before), the frame
+        // after the late one counts as early and is held back by the
+        // lateness, and so is every one after it: the defect.
+        let late = Duration::from_millis(3);
+        let handled_late = blank(10) + late;
+        let held = early_until(Some(handled_late), blank(11), frame).expect("held back when handling times are compared");
+        assert_eq!(held, blank(11) + late);
+        assert_eq!(early_until(Some(held), blank(12), frame), Some(blank(12) + late), "and it never recovers");
+        // A display that skips a refresh (a frame that took too long) is
+        // not early either, and a variable refresh rate only ever shows
+        // frames further apart than its fastest refresh.
+        assert_eq!(early_until(Some(blank(20)), blank(22), frame), None);
+        assert_eq!(early_until(Some(blank(20)), blank(20) + frame * 3 / 2, frame), None);
+        // A device without a vertical blank stamps the moment the frame was
+        // queued: that one is early, and is held to the display's pace.
+        assert_eq!(early_until(Some(blank(30)), blank(30) + Duration::from_micros(300), frame), Some(blank(31)));
     }
 
     /// The kernel's `struct drm_mode_modeinfo` (include/uapi/drm/drm_mode.h),

@@ -66,6 +66,8 @@ assert info["os"]["build"]["id"] == latest["build_id"]' "$info" "$BOSWAS_REPO_RO
 for f in \
 	usr/lib/boswas/release usr/lib/boswas/image-info \
 	usr/share/wallpapers/Boswas/metadata.json usr/share/wallpapers/Boswas/contents/images/3840x2160.png \
+	usr/share/color-schemes/BoswasLilac.colors usr/share/wallpapers/Boswas-Lilac/contents/images_dark/3840x2160.png \
+	usr/share/boswas/presets/lock/lilac.png \
 	usr/share/color-schemes/BoswasHorizon.colors usr/share/color-schemes/BoswasPrism.colors \
 	usr/share/color-schemes/BoswasPrismLight.colors usr/share/boswas/ui/tokens.json \
 	usr/share/icons/Boswas-Prism/index.theme usr/share/icons/Boswas-Prism-Light/index.theme \
@@ -113,6 +115,13 @@ contains "os-release keeps ID_LIKE=debian for Debian tooling" "$root/etc/os-rele
 check "eleven Boswas OS presets installed (colour schemes and wallpapers)" \
 	bash -c "[ \$(ls '$root'/usr/share/color-schemes/Boswas*.colors | grep -vc 'BoswasPrism') -eq 11 ] &&
 		[ \$(ls -d '$root'/usr/share/wallpapers/Boswas-* | wc -l) -eq 11 ]"
+# Lilac is the default look (ADR-0106): the wallpaper "Boswas" and the login background are its pictures.
+check "the default preset is Lilac (the first of presets.json; Prompt is gone), and the wallpaper \"Boswas\" and the login background are Lilac's" \
+	bash -c "python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding=\"utf-8\"))
+assert d[\"default\"] == \"lilac\" == d[\"presets\"][0][\"id\"] and \"prompt\" not in [p[\"id\"] for p in d[\"presets\"]]' '$root/usr/share/boswas/presets/presets.json' &&
+		cmp -s '$root/usr/share/wallpapers/Boswas-Lilac/contents/images_dark/3840x2160.png' '$root/usr/share/wallpapers/Boswas/contents/images_dark/3840x2160.png' &&
+		cmp -s '$root/usr/share/boswas/presets/lock/lilac.png' '$root/usr/share/boswas/branding/login-background.png' &&
+		! test -e '$root/usr/share/wallpapers/Boswas-Prompt' && ! test -e '$root/usr/share/color-schemes/BoswasPrompt.colors'"
 check_not "no Debian branding in the console banners and message of the day" \
 	grep -qi debian "$root/etc/issue" "$root/etc/issue.net" "$root/etc/motd"
 check "live session: the live user is Boswas OS Live (not Debian Live user)" \

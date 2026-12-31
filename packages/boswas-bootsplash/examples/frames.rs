@@ -9,7 +9,8 @@
 //!     boot                    after the intro: the mark, the ring turning
 //!     boot-static             `boswas.splash=static`: the whole mark, a still ring
 //!     intro-T                 the intro T seconds in (0.00 to 1.40)
-//!     cursor-on, -fading, -off  the cursor's blink: on, half out, out
+//!     breath-full, -ebbing, -low  the light under the arches over half a
+//!                             breath: full, half-way down, at its low
 //!     ring-1 ... ring-6       the ring over one cycle, a sixth apart
 //!     ring-next-1 ... -3      three consecutive frames of the ring at 60 Hz
 //!     boot-message            a message under the ring
@@ -29,14 +30,14 @@
 //!     shutdown-fade-in        the shutdown screen a tenth of a second in
 //!     shutdown, reboot        the mark, the ring and the status line
 //!     sign-off-T              the mark signing off on the shutdown screen, T
-//!                             seconds into its sign-off (0.00 to 1.20)
+//!                             seconds into its sign-off (0.00 to 1.10)
 //!     shutdown-signed-off     after it: the ring and the status line
 //!     fade-1, fade-2          `quit`: a third and two thirds into the fade
 //!     fade-end                its last frame: the background
 //!     retain                  `quit --retain`: the last frame left behind
 //!     contact                 a contact sheet of the motion, frame by frame
-//!                             (the intro, the blink, the ring, the glide, the
-//!                             sign-off)
+//!                             (the intro, the breath, the ring, the glide,
+//!                             the sign-off)
 //!
 //! and `OUTDIR/WIDTHxHEIGHT-motion.gif`, an animated preview of a scripted
 //! boot at 25 frames a second (intro, ring, a passphrase typed, rejected
@@ -113,10 +114,11 @@ fn stills(dir: &Path, w: u32, h: u32) {
         scene.render(&at(&boot, t, Mode::Boot));
         save(scene.canvas(), dir, &format!("{tag}-intro-{t:.2}.png"));
     }
-    // The cursor's blink, a while after the intro: on, half out, out.
-    let on = (motion::CURSOR_ON + 8.0 * motion::BLINK_PERIOD) as f64;
-    let out = on + (motion::BLINK_HALF - motion::BLINK_EASE / 2.0) as f64;
-    for (name, t) in [("cursor-on", on), ("cursor-fading", out), ("cursor-off", on + 0.8)] {
+    // The breath of the light, a while after the intro: full, half-way
+    // down, at its low.
+    let full = (motion::INTRO + 2.0 * motion::BREATH) as f64;
+    let quarter = motion::BREATH as f64 / 4.0;
+    for (name, t) in [("breath-full", full), ("breath-ebbing", full + quarter), ("breath-low", full + 2.0 * quarter)] {
         scene.render(&at(&boot, t, Mode::Boot));
         save(scene.canvas(), dir, &format!("{tag}-{name}.png"));
     }
@@ -216,7 +218,7 @@ fn stills(dir: &Path, w: u32, h: u32) {
     scene.render(&view);
     save(scene.canvas(), dir, &format!("{tag}-reboot.png"));
     let off = down.sign_off_at().expect("the shutdown screen signs off");
-    for t in [0.0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.2] {
+    for t in [0.0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.1] {
         scene.render(&at(&down, off + t, Mode::Shutdown));
         save(scene.canvas(), dir, &format!("{tag}-sign-off-{t:.2}.png"));
     }
@@ -242,7 +244,7 @@ fn stills(dir: &Path, w: u32, h: u32) {
 fn crop(w: u32, h: u32) -> Rect {
     let l = scene::Layout::new(w, h);
     let all = l.mark.union(&l.prompt_mark).union(&l.prompt_second_line).union(&l.busy_message).union(&l.field);
-    let margin = (l.mark.h as f32 * 0.5) as i32;
+    let margin = (l.mark.h as f32 * 0.6) as i32;
     let (cw, ch) = (((all.w + margin * 2) / 2 * 2).min(w as i32), ((all.h + margin * 2) / 2 * 2).min(h as i32));
     let x = (all.x + all.w / 2 - cw / 2).clamp(0, w as i32 - cw);
     let y = (all.y + all.h / 2 - ch / 2).clamp(0, h as i32 - ch);
@@ -266,10 +268,10 @@ fn sheet(dir: &Path, w: u32, h: u32) {
         t += 0.1;
     }
     for n in 0..6 {
-        let on = (motion::CURSOR_ON + 8.0 * motion::BLINK_PERIOD) as f64;
-        let t = on + n as f64 * motion::BLINK_PERIOD as f64 / 6.0;
+        let full = (motion::INTRO + 2.0 * motion::BREATH) as f64;
+        let t = full + n as f64 * motion::BREATH as f64 / 6.0;
         scene.render(&at(&boot, t, Mode::Boot));
-        frames.push((format!("blink {:.2} s", t - on), copy(scene.canvas(), area)));
+        frames.push((format!("breath {:.2} s", t - full), copy(scene.canvas(), area)));
     }
     for n in 0..8 {
         let t = 9.0 + n as f64 * motion::RING_SECS as f64 / 8.0;

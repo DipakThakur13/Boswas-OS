@@ -648,7 +648,7 @@ class _SelectionPill(QWidget):
         self.hide()
 
     def paintEvent(self, _event) -> None:
-        paint.rounded_rect(QPainter(self), self.rect(), 1.5, "accent" if self.isEnabled() else "text-disabled")
+        paint.rounded_rect(QPainter(self), self.rect(), 1.5, "accent-text" if self.isEnabled() else "text-disabled")
 
 
 class ListItem(QFrame):
@@ -797,7 +797,7 @@ class ListItem(QFrame):
 
     def paintEvent(self, _event) -> None:
         if self._selected:
-            paint.rounded_rect(QPainter(self), self.rect(), current_theme().radius("control"), "fill-subtle-hover")
+            paint.rounded_rect(QPainter(self), self.rect(), current_theme().radius("control"), "accent-soft")
 
 
 class EmptyState(QWidget):

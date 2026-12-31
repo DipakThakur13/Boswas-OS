@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         return MainWindow(arguments)
 
     return fluent.run(APP_ID, factory, argv=[argv[0] if argv else "boswas-media-player", *qt_options, *items],
-                      display_name="Media Player", version=__version__, icon="multimedia-player")
+                      display_name="Media Player", version=__version__, icon="boswas-media-player")
 
 
 if __name__ == "__main__":

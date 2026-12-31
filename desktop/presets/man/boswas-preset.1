@@ -19,8 +19,8 @@ boswas-preset \- list and switch the Boswas OS desktop presets
 .RB [ \-\-json ]
 .B reset
 .SH DESCRIPTION
-Boswas OS ships eleven presets of one design system: Prompt (the default,
-in the brand's colours), Horizon, Midnight, Aurora, Slate, Carbon, Pearl,
+Boswas OS ships eleven presets: Lilac (the default, in the brand's
+colours, Platinum Lilac), Horizon, Midnight, Aurora, Slate, Carbon, Pearl,
 Ocean, Ember, Nebula and Classic. Each is
 light or dark and brings a wallpaper and a colour scheme for KDE
 applications.
@@ -32,7 +32,8 @@ the shell, the window frames and the lock screen; the wallpaper; and, for
 KDE applications that are installed, their colours. The accent colour of
 the shell, the icon theme, the panel and the background of the lock and
 login screens do not change. A user who has not applied a preset has the
-Boswas Prism look, which is not one of the ten.
+default look, Boswas Lilac, as the shell draws it; the first preset, Lilac,
+is that look with its wallpaper as a picture.
 .PP
 The command writes the files named below itself and starts no other
 program. Boswas Control Center (Personalization) uses it.
@@ -59,9 +60,11 @@ the look applies at the next login). Runs as the desktop user; refused for
 root.
 .TP
 .B reset
-Return to the default look, Boswas Prism, which is no preset: remove
+Return to the default look, Boswas Lilac: remove
 .IR ~/.config/boswas/appearance.toml ,
-merge the Boswas Prism colours into
+merge the default colours for KDE applications
+.RI ( /usr/share/color-schemes/BoswasPrism.colors )
+into
 .IR ~/.config/kdeglobals ,
 clear the recorded preset and ask the running compositor to reload. Runs as
 the desktop user; refused for root.
@@ -76,7 +79,7 @@ prints {"current": ...},
 .B apply
 prints {"applied": "\fIPRESET\fR"},
 .B reset
-prints {"reset": true, "default": "Boswas Prism"}, and an error prints its
+prints {"reset": true, "default": "Boswas Lilac"}, and an error prints its
 message, the exit status and the step that failed.
 .SH EXIT STATUS
 0 success, 1 a step failed (the message names it:

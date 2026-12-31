@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Every start is its own calculator, as in Windows: there is no single instance to hand over to.
     return fluent.run(APP_ID, window, argv=[argv[0] if argv else "boswas-calculator", *rest],
-                      display_name=DISPLAY_NAME, version=_version(), icon="accessories-calculator",
+                      display_name=DISPLAY_NAME, version=_version(), icon="boswas-calculator",
                       single_instance=False)
 
 

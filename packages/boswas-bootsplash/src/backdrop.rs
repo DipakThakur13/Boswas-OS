@@ -1,7 +1,6 @@
-//! The background: the brand's boot black (`brand.boot-black`) with a faint
-//! bloom of the brand's greens behind the mark, as on the boot menu
-//! (`desktop/branding/boot-splash.svg`): terminal green up and to the left of
-//! the mark, where the light comes from, and deep green below it to the
+//! The background: Obsidian (`brand.obsidian`) with a faint bloom of lilac
+//! behind the mark: Pastel Indigo up and to the left of the
+//! mark, where the light comes from, and a deeper lilac below it to the
 //! right.
 //!
 //! Each bloom fades smoothly from its centre to nothing at its edge. The
@@ -10,7 +9,7 @@
 //! fixed pattern of noise of less than half a step is added before the
 //! colour is rounded (dithering). The noise depends on the pixel only, so
 //! any part of the background is painted the same every time, and a flat
-//! area stays exactly boot black.
+//! area stays exactly Obsidian.
 //!
 //! The background is painted once with the first frame; after that only
 //! the parts under things that change are painted again.
@@ -18,14 +17,13 @@
 use crate::assets;
 use crate::gfx::{Canvas, Rect, Rgb};
 
-/// Peak opacity of the terminal-green and the deep-green bloom, their
-/// distance from the mark's centre and their radius, in sides of the mark's
-/// square box (the boot menu's proportions, with the terminal green raised
-/// a little towards the light). Half the boot menu's strength: the screen
-/// reads as boot black, with a breath of green behind the mark, and the
-/// cursor's light stands out from it.
-const GREEN: Bloom = Bloom { peak: 0.05, at: (-0.5, -0.2), radius: 3.75 };
-const DEEP: Bloom = Bloom { peak: 0.065, at: (0.8, 0.68), radius: 3.4 };
+/// Peak opacity of the Pastel Indigo and the deeper lilac bloom, their
+/// distance from the mark's centre and their radius, in sizes of the mark
+/// (the longer side of its ink). Faint: the screen reads as Obsidian, with a
+/// breath of lilac behind the mark, and the light behind the arches stands
+/// out from it.
+const LIGHT: Bloom = Bloom { peak: 0.03, at: (-0.44, -0.2), radius: 3.0 };
+const DEEP: Bloom = Bloom { peak: 0.04, at: (0.6, 0.5), radius: 2.7 };
 
 #[derive(Clone, Copy)]
 struct Bloom {
@@ -80,7 +78,7 @@ pub struct Backdrop {
 /// White noise in 0..1 from the pixel's position alone (an integer hash):
 /// a fixed pattern without structure, so that it shows no moiré even when a
 /// picture of the screen is scaled down.
-fn noise(x: i32, y: i32) -> f32 {
+pub(crate) fn noise(x: i32, y: i32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841);
     h ^= h >> 15;
     h = h.wrapping_mul(0x2c1b_3c6d);
@@ -91,14 +89,14 @@ fn noise(x: i32, y: i32) -> f32 {
 }
 
 impl Backdrop {
-    /// The background behind the mark's box, `side` pixels square and
-    /// centred at `centre`.
-    pub fn new(centre: (f32, f32), side: f32) -> Self {
+    /// The background behind the mark, whose ink is `size` pixels on its
+    /// longer side and centred at `centre`.
+    pub fn new(centre: (f32, f32), size: f32) -> Self {
         Self {
             base: assets::BACKGROUND,
             lights: [
-                Light::new(GREEN, centre, side, assets::BLOOM_GREEN),
-                Light::new(DEEP, centre, side, assets::BLOOM_DEEP),
+                Light::new(LIGHT, centre, size, assets::BLOOM_LIGHT),
+                Light::new(DEEP, centre, size, assets::BLOOM_DEEP),
             ],
         }
     }
@@ -164,7 +162,7 @@ mod tests {
     use super::*;
 
     fn backdrop() -> Backdrop {
-        Backdrop::new((960.0, 475.0), 190.0)
+        Backdrop::new((960.0, 475.0), 216.0)
     }
 
     #[test]
@@ -173,12 +171,12 @@ mod tests {
         for (x, y) in [(0, 0), (1919, 0), (0, 1079), (1919, 1079), (100, 540)] {
             assert_eq!(b.pixel(x, y), assets::BACKGROUND, "{x},{y}");
         }
-        // Behind the mark: a little brighter, and green, never far from
-        // boot black.
+        // Behind the mark: a little brighter, and lilac (most in blue, then
+        // red, least in green), never far from Obsidian.
         let p = b.pixel(900, 450);
         let bg = assets::BACKGROUND;
-        assert!(p.g > bg.g + 6 && p.g > p.r + 4 && p.g > p.b + 2 && p.r >= bg.r, "{p:?}");
-        assert!(p.g < 40 && p.r < 20 && p.b < 30, "faint: {p:?}");
+        assert!(p.b > bg.b + 6 && p.b > p.r + 2 && p.r > p.g && p.g >= bg.g, "{p:?}");
+        assert!(p.b < 40 && p.r < 32 && p.g < 28, "faint: {p:?}");
     }
 
     #[test]

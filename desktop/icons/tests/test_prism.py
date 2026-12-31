@@ -34,10 +34,10 @@ SYMBOLIC = ("status", "actions")
 CONTEXT_NAMES = {"apps": "Applications", "places": "Places", "devices": "Devices",
                  "mimetypes": "MimeTypes", "status": "Status", "actions": "Actions"}
 
-# Icon names the image, the Boswas components and the native shell rely on.
-# Kept here, not taken from the generator, so that dropping an icon there
-# fails a test. The application names include every name of the legacy pack
-# except those of other programs (THIRD_PARTY).
+# Every icon name of the pack: the names the image, the Boswas components and
+# the native shell rely on. Kept here, not taken from the generator, so that
+# dropping an icon there fails a test, and so that a new name is written down
+# where it is read: the pack holds these names and no others (Names).
 REQUIRED = {
     "apps": """
 preferences-system boswas-hardware utilities-terminal system-file-manager utilities-system-monitor
@@ -60,6 +60,8 @@ boswas-windows-application boswas-windows-installer boswas-compat-status
 boswas-repair boswas-sandbox boswas-app-policy boswas-scanner boswas-web-app boswas-docs boswas-assistant
 boswas-launcher boswas-shell boswas-lock boswas-files boswas-terminal
 boswas-photos boswas-document-viewer boswas-snipping-tool boswas-weather
+boswas-calculator boswas-text-editor boswas-task-manager boswas-archive-manager boswas-calendar
+boswas-clock boswas-media-player boswas-camera boswas-reminders
 """.split(),
     "places": """
 folder folder-open user-home user-desktop folder-documents folder-download folder-downloads
@@ -148,16 +150,44 @@ transform-crop-symbolic draw-arrow-symbolic draw-rectangle-symbolic draw-text-sy
 """.split(),
 }
 
-# Icon names of other programs (their desktop entries ask for them). Boswas
-# Prism drew its own icons under these names until the pack left every
-# application its own icon: none of them may come back, and a Boswas program
-# must not ask for one (it asks for a Boswas or a generic name instead).
+# Icon names of other vendors' programs (their desktop entries ask for
+# them): what Boswas Prism drew under such names until ADR-0052, and the
+# programs of the image and the best-known ones beside them. The pack never
+# draws one of these names, and a Boswas program never asks for one (it asks
+# for a Boswas or a generic name instead): such a program shows the icon its
+# own package installs (ADR-0106).
 THIRD_PARTY = set("""
 systemsettings hwinfo org.kde.konsole org.kde.dolphin org.kde.plasma-systemmonitor firefox-esr konqueror
 org.kde.kcalc kwrite org.kde.kwrite kate org.kde.kate gvim gwenview org.kde.gwenview okular org.kde.okular
 ark org.kde.ark spectacle org.kde.spectacle org.kde.khelpcenter kfind kwalletmanager partitionmanager
 kmenuedit htop wine wine-stable
+firefox firefox-nightly org.mozilla.firefox org.mozilla.Firefox chromium chromium-browser google-chrome
+org.chromium.Chromium thunderbird org.mozilla.Thunderbird libreoffice-startcenter libreoffice-writer
+libreoffice-calc libreoffice-impress libreoffice-draw libreoffice-base libreoffice-math libreoffice-main
+org.libreoffice.LibreOffice gimp org.gimp.GIMP inkscape org.inkscape.Inkscape vlc org.videolan.VLC mpv
+steam com.valvesoftware.Steam org.gnome.Nautilus org.gnome.Terminal org.gnome.Settings org.gnome.Calculator
+org.gnome.TextEditor org.kde.discover org.kde.systemsettings code com.visualstudio.code
+cups orca fcitx org.fcitx.Fcitx5 pavucontrol pavucontrol-qt
 """.split())
+# Words that name another vendor, its desktop or its program. No icon name
+# holds one of them as a word (the words of a name are what stands between
+# its hyphens, dots and underscores). Two kinds of name are apart: the file
+# types (a MIME type is named by who registered the format, and the pack
+# draws the type, not a program), and the slots a launcher gives the
+# distributor's logo (DISTRIBUTOR_SLOTS).
+VENDOR_WORDS = set("""
+firefox mozilla chromium chrome google thunderbird libreoffice openoffice soffice gimp inkscape krita vlc
+videolan mpv steam valvesoftware discord slack spotify telegram skype vscode visualstudio
+microsoft apple android ubuntu fedora kde plasma gnome xfce lxqt lxde cinnamon konsole dolphin kate
+kwrite okular gwenview ark spectacle kcalc konqueror khelpcenter kfind kwalletmanager kmenuedit
+partitionmanager systemsettings nautilus gedit evince eog totem epiphany wine winetricks lutris blender
+audacity obs kdenlive htop gvim vim emacs hwinfo breeze adwaita
+""".split())
+DISTRIBUTOR_SLOTS = {"start-here", "start-here-kde", "start-here-kde-plasma", "distributor-logo"}
+# How the name of a file type's icon begins: the media types, and the generic
+# names of shared-mime-info.
+MIME_NAME = re.compile(r"^(application|audio|font|image|inode|text|video)-[a-z0-9.+-]+$|^x-office-[a-z]+$|"
+                       r"^package-x-generic$|^unknown$")
 # The application icons the pack may draw that are not named boswas-*: the
 # generic names of the icon naming specification and of the desktops (what a
 # desktop entry without an icon of its own falls back to, and what settings
@@ -180,6 +210,16 @@ start-here start-here-kde start-here-kde-plasma distributor-logo
 # longer side (build_prism.fit()), and the margin to the edge of the canvas.
 OBJECT_SIZE = (0.88, 0.94)
 EDGE = 2
+# The four materials the coloured icons are drawn in (`icon.materials`), and
+# the icons that keep another colour because it carries a meaning: the hue
+# (`icon.hues`) and what it says.
+MATERIALS = ("lilac", "silver", "carbon", "white")
+MEANING = {
+    "utilities-system-monitor": ("coral", "the end of the gauge's scale: the limit"),
+    "boswas-task-manager": ("coral", "the end of the gauge's scale: the limit"),
+    "boswas-compat-status": ("mint", "the check mark's badge: it works"),
+}
+OUT = 3           # the outline of a part, in the units of the drawing (before it is fitted)
 
 # The retired teal accent, as hex and as RGB triplets. Assembled from parts so
 # that this file does not match the repository-wide teal check itself.
@@ -193,10 +233,13 @@ ALLOWED_ELEMENTS = {"svg", "title", "defs", "linearGradient", "radialGradient", 
 GRADIENTS = (f"{SVG_NS}linearGradient", f"{SVG_NS}radialGradient")
 GLYPH_MIN = 3.0   # a symbol against the deeper end of the colour it is drawn on
 SW = 16           # stroke width of the symbolic icons (1 px at 16 px)
-# The icons that show the Boswas OS mark, and those that are the mark alone.
+# The icons that show the Boswas OS mark, and those that are the application
+# icon alone (the mark on its tile). The mark is the branding's cut for small
+# sizes: most of these icons are drawn small (the Start button).
 MARK_ICONS = ("boswas-logo", "boswas-os", "start-here", "start-here-kde", "start-here-kde-plasma",
               "distributor-logo", "boswas-install")
 MARK_ALONE = MARK_ICONS[:-1]
+MARK_SOURCE = REPO / "desktop/branding/boswas-os-mark-flat.svg"
 
 
 def colour(ref: str) -> str:
@@ -216,8 +259,7 @@ def token_palette() -> set[str]:
 
 def mark_colours() -> set[str]:
     """The colours of the Boswas OS mark (its gradient stops and solid fills)."""
-    text = (REPO / "desktop/branding/boswas-os-mark.svg").read_text(encoding="utf-8")
-    return colours_in(text)
+    return colours_in(MARK_SOURCE.read_text(encoding="utf-8"))
 
 
 def icon_roles() -> dict:
@@ -344,24 +386,76 @@ class SourceTree(unittest.TestCase):
 
 
 class Names(unittest.TestCase):
-    """The pack draws Boswas programs and generic names only: every other
-    application keeps the icon it installs."""
+    """The pack draws Boswas's own programs and the system's places, devices,
+    file types, statuses and actions: every other application keeps the icon
+    it installs. No file, alias or link of the pack is named after another
+    vendor's program, and none stands in for one."""
+
+    def pack(self) -> list[tuple[str, str, str]]:
+        """Every icon file of the pack as (theme, context, name)."""
+        return [(theme.name, path.parent.name, path.stem) for theme in (DARK, LIGHT) for path in svg_files(theme)]
+
+    def test_the_pack_holds_the_listed_names_and_no_others(self):
+        # Every name is written down in REQUIRED: a name that comes into the
+        # generator's lists (an alias as much as a design) fails here until
+        # it is added there, where it is read.
+        for context, names in REQUIRED.items():
+            self.assertEqual(len(names), len(set(names)), context)
+            found = sorted(p.stem for p in (DARK / "scalable" / context).glob("*.svg"))
+            self.assertEqual(found, sorted(names), context)
+            if context in SYMBOLIC:
+                self.assertEqual(sorted(p.stem for p in (LIGHT / "scalable" / context).glob("*.svg")), found)
+        rows = generator().icons()
+        drawn = [(context, name) for context, design, _t, _g, aliases, _f in rows for name in (design, *aliases)]
+        self.assertEqual(len(drawn), len(set(drawn)), "a name is given to two designs")
+        self.assertEqual(sorted(drawn), sorted((c, n) for c, names in REQUIRED.items() for n in names))
 
     def test_no_icon_is_named_after_another_program(self):
-        for theme in (DARK, LIGHT):
-            for path in svg_files(theme):
-                with self.subTest(icon=path.name):
-                    self.assertNotIn(path.stem, THIRD_PARTY)
-        for path in svg_files(DARK, ("apps",)):
-            with self.subTest(icon=path.name):
+        for theme, context, name in self.pack():
+            with self.subTest(theme=theme, icon=name):
+                self.assertNotIn(name, THIRD_PARTY)
+                self.assertNotIn(name.removesuffix("-symbolic"), THIRD_PARTY)
+                if context == "mimetypes":
+                    # A file type: named by its MIME type, as the icon naming specification says.
+                    self.assertRegex(name, MIME_NAME)
+                    continue
                 # A reverse-DNS desktop file id (org.kde.dolphin) is a program's own name.
-                self.assertNotIn(".", path.stem)
-                self.assertTrue(path.stem.startswith("boswas-") or path.stem in GENERIC_APPS,
-                                "an application icon is a Boswas program or a generic name")
+                self.assertNotIn(".", name)
+                self.assertRegex(name, r"^[a-z0-9]+(-[a-z0-9]+)*$")
+                if name not in DISTRIBUTOR_SLOTS:
+                    self.assertEqual(set(re.split(r"[-._]", name)) & VENDOR_WORDS, set())
+                if context == "apps":
+                    self.assertTrue(name.startswith("boswas-") or name in GENERIC_APPS,
+                                    "an application icon is a Boswas program or a generic name")
+                else:
+                    self.assertFalse(name.startswith("boswas-"), "a Boswas program's icon is an application icon")
 
-    def test_required_names_are_boswas_or_generic(self):
+    def test_the_lists_of_names_agree(self):
         self.assertEqual(set(REQUIRED["apps"]) & THIRD_PARTY, set())
         self.assertLessEqual({name for name in REQUIRED["apps"] if not name.startswith("boswas-")}, GENERIC_APPS)
+        self.assertLessEqual(DISTRIBUTOR_SLOTS, GENERIC_APPS)
+        self.assertEqual(GENERIC_APPS & THIRD_PARTY, set())
+        for name in GENERIC_APPS - DISTRIBUTOR_SLOTS:
+            self.assertEqual(set(re.split(r"[-._]", name)) & VENDOR_WORDS, set(), name)
+
+    def test_no_links_and_nothing_but_icons(self):
+        # A link would be a second name for an icon that no list shows.
+        for theme in (DARK, LIGHT):
+            for path in theme.rglob("*"):
+                self.assertFalse(path.is_symlink(), path)
+                if path.is_file():
+                    self.assertTrue(path.name == "index.theme" or path.suffix == ".svg", path)
+
+    def test_the_theme_names_no_other_vendors_icons(self):
+        # Nothing in an index but the theme itself and its own directories;
+        # the themes it inherits are named there, hicolor (the applications'
+        # own icons) first.
+        for theme in (DARK, LIGHT):
+            index = read_theme(theme / "index.theme")
+            self.assertEqual(index["Icon Theme"]["Inherits"].split(",")[0], "hicolor")
+            for section in index.sections():
+                for key in index[section]:
+                    self.assertNotIn(key, ("Icon", "Hidden", "Alias"), (section, key))
 
 
 class SvgFiles(unittest.TestCase):
@@ -440,36 +534,71 @@ class SvgFiles(unittest.TestCase):
                     self.assertLessEqual(refs, set(ids), refs - set(ids))
 
     def test_logo_icons_copy_the_mark(self):
-        """The mark's paths and gradients are copied, never redrawn; the Start
-        button (boswas-logo and its aliases) is the mark on its boot-black tile."""
-        mark = ET.parse(REPO / "desktop/branding/boswas-os-mark.svg").getroot()
-        paths = [(p.get("fill"), p.get("d")) for p in mark.iter(f"{SVG_NS}path")]
-        self.assertGreaterEqual(len(paths), 2)
-        mark_grads = gradients(mark)
+        """The mark's two arches are copied (path data and fill), never
+        redrawn: one group places and scales them, and holds nothing else.
+        The application icon (boswas-logo and its aliases) is the mark,
+        centred, on a carbon tile."""
+        mark = ET.parse(MARK_SOURCE).getroot()
+        self.assertEqual(mark.get("viewBox"), "0 0 256 256")
+        paths = [(p.get("fill").upper(), p.get("d")) for p in mark.iter(f"{SVG_NS}path")]
+        self.assertEqual(len(paths), 2, "the back arch, then the front arch")
+        extent = generator().extent
+        ink = [extent(d) for _fill, d in paths]
+        ink = (min(b[0] for b in ink), min(b[1] for b in ink), max(b[2] for b in ink), max(b[3] for b in ink))
+        carbon = {colour(TOKENS["icon"]["materials"]["carbon"][key]) for key in ("to", "deep")}
         for name in MARK_ICONS:
             with self.subTest(icon=name):
-                text = (DARK / "scalable/apps" / f"{name}.svg").read_text(encoding="utf-8")
-                root = ET.fromstring(text)
-                prefix = id_prefix(name)
-                drawn = [(p.get("fill"), p.get("d")) for p in root.iter(f"{SVG_NS}path")]
-                copied = [(fill.replace("url(#", f"url(#{prefix}"), d) for fill, d in paths]
-                for item in copied:
-                    self.assertIn(item, drawn)
-                grads = gradients(root)
-                for ident, (grad, stops) in mark_grads.items():
-                    self.assertIn(prefix + ident, grads)
-                    mine, my_stops = grads[prefix + ident]
-                    self.assertEqual(mine.tag, grad.tag)
-                    self.assertEqual(my_stops, stops)
-                    for attr in ("x1", "y1", "x2", "y2", "cx", "cy", "r", "fx", "fy"):
-                        self.assertEqual(mine.get(attr), grad.get(attr), attr)
+                root = ET.fromstring((DARK / "scalable/apps" / f"{name}.svg").read_text(encoding="utf-8"))
+                groups = root.findall(f"{SVG_NS}g")
+                self.assertEqual(len(groups), 1)
+                self.assertEqual([(p.get("fill"), p.get("d")) for p in groups[0]], paths)
+                self.assertEqual([p.attrib.keys() - {"d", "fill"} for p in groups[0]], [set(), set()])
+                m = re.fullmatch(r"translate\(([-\d.]+) ([-\d.]+)\) scale\(([\d.]+)\)", groups[0].get("transform"))
+                tx, ty, k = (float(v) for v in m.groups())
+                # The tile is the first part after the contact shadow, in the deep carbon.
+                tile = [el for el in root if el.tag == f"{SVG_NS}path"][1]
+                _grad, stops = gradients(root)[re.fullmatch(r"url\(#([^)]+)\)", tile.get("fill")).group(1)]
+                self.assertEqual({c for _o, c, _a in stops}, carbon)
+                x0, y0, x1, y1 = extent(tile.get("d"))
+                self.assertAlmostEqual(x1 - x0, y1 - y0, delta=0.1)
+                self.assertAlmostEqual(tx + k * (ink[0] + ink[2]) / 2, (x0 + x1) / 2, delta=0.6)
+                self.assertAlmostEqual(ty + k * (ink[1] + ink[3]) / 2, (y0 + y1) / 2, delta=0.6)
+                self.assertAlmostEqual(k * (ink[2] - ink[0]) / (x1 - x0), 0.74, delta=0.01)
                 if name in MARK_ALONE:
-                    # The application icon of the usage guide: the boot-black tile, its faint edge, then
-                    # the mark, placed and scaled in one group.
-                    boot_black = TOKENS["brand"]["boot-black"].upper()
-                    self.assertEqual(drawn[0][0], boot_black)
-                    self.assertEqual(drawn[2:], copied)
-                    self.assertIsNotNone(root.find(f"{SVG_NS}g"))
+                    # Nothing after the mark: the tile and the mark are the icon.
+                    self.assertIs(list(root)[-1], groups[0])
+
+    def test_the_mark_file_is_a_contract(self):
+        """The generator stops on a mark file that is not what the branding
+        promises: the view box 0 0 256 256, then two paths (the back arch,
+        the front arch), each with d and a #RRGGBB fill and nothing else."""
+        good = MARK_SOURCE.read_text(encoding="utf-8")
+        self.assertIn('viewBox="0 0 256 256"', good)
+        path = re.search(r"<path [^>]*/>", good).group(0)
+        bad = {
+            "view box": good.replace('viewBox="0 0 256 256"', 'viewBox="0 0 128 128"'),
+            "another element": good.replace("</svg>", '<circle cx="8" cy="8" r="4"/></svg>'),
+            "a gradient": good.replace("</svg>", "<defs/></svg>"),
+            "an attribute": good.replace("<path ", '<path opacity="0.5" ', 1),
+            "a third path": good.replace("</svg>", path + "</svg>"),
+            "one path": good.replace(path, "", 1),
+            "a named colour": re.sub(r'fill="#[0-9A-Fa-f]{6}"', 'fill="white"', good, count=1),
+            "relative path data": re.sub(r' d="M ', ' d="m ', good, count=1),
+        }
+        spec = importlib.util.spec_from_file_location("build_prism_mark", GENERATOR)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as tmp:
+            module.MARK_FILE = Path(tmp) / "mark.svg"
+            module.MARK_FILE.write_text(good, encoding="utf-8")
+            self.assertEqual(len(module.load_mark()), 2)
+            for what, text in bad.items():
+                with self.subTest(wrong=what):
+                    self.assertNotEqual(text, good)
+                    module.MARK_FILE.write_text(text, encoding="utf-8")
+                    module._MARK.clear()
+                    with self.assertRaises(SystemExit):
+                        module.load_mark()
 
     def test_aliases_repeat_their_design(self):
         # Files with the same title are one design; apart from the id prefix
@@ -493,8 +622,45 @@ class SvgFiles(unittest.TestCase):
 
 
 class Objects(unittest.TestCase):
-    """Coloured icons: objects without a tile, lit from the top, with a
-    contact shadow, in the colour roles of the tokens."""
+    """Coloured icons: single objects without a tile, in four materials,
+    softly lit from the top, each part with a thin outline, on a low soft
+    shadow."""
+
+    def test_the_four_materials(self):
+        """Each material runs from light to deep (pale >= light >= from >= to
+        >= deep), keeps a symbol readable and names its outline; silver is
+        the brushed one, carbon the satin one (a dark face runs over its
+        whole range, to keep its shape on a dark panel), and only a dark
+        material has a rim of light."""
+        materials = TOKENS["icon"]["materials"]
+        for name in MATERIALS:
+            with self.subTest(material=name):
+                spec = materials[name]
+                steps = [luminance(colour(spec[key])) for key in ("pale", "light", "from", "to", "deep")]
+                self.assertEqual(steps, sorted(steps, reverse=True), "pale >= light >= from >= to >= deep")
+                self.assertGreaterEqual(contrast(colour(spec["glyph"]), colour(spec["to"])), GLYPH_MIN)
+                self.assertGreaterEqual(contrast(colour(spec["glyph"]), colour(spec["from"])), GLYPH_MIN)
+                colour(spec["accent"])
+                colour(spec["edge"])
+                self.assertEqual(spec["finish"], {"silver": "brushed", "carbon": "satin"}.get(name, "soft"))
+                self.assertEqual("rim" in spec, name == "carbon")
+        # The outline is Carbon Black on every light material; a dark part's
+        # outline is lighter than its face, most at the top, or the part
+        # would be lost on a dark panel.
+        outline = colour(TOKENS["icon"]["light"]["outline"])
+        self.assertEqual(outline, TOKENS["brand"]["carbon-black"].upper())
+        for name in ("lilac", "silver", "white"):
+            self.assertEqual(colour(materials[name]["edge"]), outline)
+            self.assertGreaterEqual(contrast(outline, colour(materials[name]["deep"])), 3.0, name)
+        carbon = materials["carbon"]
+        self.assertGreater(luminance(colour(carbon["edge"])), luminance(colour(carbon["from"])))
+        self.assertGreater(luminance(colour(carbon["rim"])), luminance(colour(carbon["edge"])))
+        self.assertGreaterEqual(contrast(colour(carbon["rim"]), colour(TOKENS["semantic"]["dark"]["background"])), 3.0)
+        # The lilac of the pack is the signature lilac of the palette.
+        self.assertEqual(colour(materials["lilac"]["to"]), TOKENS["brand"]["pastel-indigo"].upper())
+        self.assertEqual(colour(materials["lilac"]["light"]), TOKENS["brand"]["platinum-lilac"].upper())
+        self.assertEqual(colour(materials["lilac"]["pale"]), TOKENS["brand"]["lilac-mist"].upper())
+        self.assertEqual(colour(materials["silver"]["light"]), TOKENS["brand"]["silver-grey"].upper())
 
     def test_colour_roles_are_lit_from_the_top(self):
         for name, spec in icon_roles().items():
@@ -507,6 +673,36 @@ class Objects(unittest.TestCase):
         for key in ("highlight", "shade", "shadow"):
             colour(light[key])
             self.assertTrue(0 < light[f"{key}-opacity"] <= 1, key)
+        self.assertTrue(0 < light["streak-opacity"] <= 0.3, "the streaks of a brushed face are faint")
+
+    def test_four_materials_only(self):
+        """Every colour of a coloured icon is a tone of one of the four
+        materials (or of the light: highlight, shade, shadow, outline). A
+        colour of another hue is there only where it carries a meaning, in
+        the icons MEANING lists, and the mark brings its own lilac."""
+        icon = TOKENS["icon"]
+        allowed = {colour(icon["light"][key]) for key in ("highlight", "shade", "shadow", "outline")}
+        for name in MATERIALS:
+            allowed |= {colour(ref) for key, ref in icon["materials"][name].items() if key != "finish"}
+        families = "|".join(icon_roles())
+        ramp = re.compile(rf"-({families})-(pale|light|body|deep)(-\d+)?$")
+        mark = mark_colours()
+        seen = set()
+        for path in svg_files(DARK, COLOURED):
+            with self.subTest(icon=path.name):
+                text = path.read_text(encoding="utf-8")
+                extra = colours_in(text) - allowed - (mark if shows_mark(path.stem) else set())
+                used = {m.group(1) for ident in gradients(ET.fromstring(text)) if (m := ramp.search(ident))}
+                seen |= used
+                hue = MEANING.get(path.stem, (None, ""))[0]
+                self.assertLessEqual(used, set(MATERIALS) | ({hue} if hue else set()))
+                if hue:
+                    tones = {colour(ref) for ref in icon["hues"][hue].values()}
+                    self.assertTrue(extra, f"{path.stem} no longer uses {hue}: take it out of MEANING")
+                    self.assertLessEqual(extra, tones)
+                else:
+                    self.assertEqual(extra, set())
+        self.assertEqual(seen & set(MATERIALS), set(MATERIALS), "each of the four materials is used")
 
     def test_no_tile(self):
         for path in svg_files(DARK, COLOURED):
@@ -520,8 +716,6 @@ class Objects(unittest.TestCase):
         the shadow colour that fades out to its edge (no filter)."""
         shadow, strength = colour(TOKENS["icon"]["light"]["shadow"]), TOKENS["icon"]["light"]["shadow-opacity"]
         for path in svg_files(DARK, COLOURED):
-            if path.stem in MARK_ALONE:
-                continue
             with self.subTest(icon=path.name):
                 root = ET.fromstring(path.read_text(encoding="utf-8"))
                 first = next(el for el in root if el.tag == f"{SVG_NS}path")
@@ -536,28 +730,80 @@ class Objects(unittest.TestCase):
                 self.assertEqual((stops[-1][0], opacities[-1]), (1.0, 0.0))
 
     def test_parts_are_lit_from_the_top(self):
-        """Every part's gradient runs from the lighter colour at its top to the
-        deeper one at its bottom; highlights fade out downwards."""
+        """Every face's gradient runs from the lighter colour at its top to
+        the deeper one at its bottom; the highlight fades out downwards from
+        a top edge, the shade under a part upwards from its bottom edge, and
+        the streaks of a brushed face are level lines of light."""
+        light = TOKENS["icon"]["light"]
+        highlight, shade = colour(light["highlight"]), colour(light["shade"])
         families = "|".join(icon_roles())
-        ramp = re.compile(rf"-({families})-(light|body|deep|bright|full|rich)(-\d+)?$")
+        ramp = re.compile(rf"-({families})-(pale|light|body|deep)(-\d+)?$")
+
+        def named(ident: str, *names: str) -> bool:
+            return any(ident.endswith(f"-{name}") or re.search(rf"-{name}-\d+$", ident) for name in names)
         for path in svg_files(DARK, COLOURED):
             with self.subTest(icon=path.name):
                 root = ET.fromstring(path.read_text(encoding="utf-8"))
                 found = 0
                 for ident, (grad, stops) in gradients(root).items():
-                    if ident.startswith(id_prefix(path.stem) + "boswas-mark-"):
-                        continue
                     x1, y1, x2, y2 = (float(grad.get(k, "0")) for k in ("x1", "y1", "x2", "y2"))
                     if ramp.search(ident):
                         found += 1
                         self.assertGreater(y2 - y1, abs(x2 - x1), ident)
                         self.assertGreaterEqual(luminance(stops[0][1]), luminance(stops[-1][1]), ident)
-                    elif ident.endswith(("-sheen", "-glow")) or re.search(r"-(sheen|glow)-\d+$", ident):
+                    elif named(ident, "sheen"):
                         self.assertGreater(y2, y1, ident)
                         self.assertEqual(stops[-1][2], 0, ident)
-                        self.assertEqual({c for _o, c, _a in stops}, {colour(TOKENS["icon"]["light"]["highlight"])})
-                if path.stem not in MARK_ALONE:
-                    self.assertGreater(found, 0, "no lit part")
+                        self.assertEqual({c for _o, c, _a in stops}, {highlight})
+                    elif named(ident, "lip"):
+                        self.assertLess(y2, y1, ident)
+                        self.assertEqual(stops[-1][2], 0, ident)
+                        self.assertEqual({c for _o, c, _a in stops}, {shade})
+                    elif named(ident, "brush"):
+                        self.assertEqual((x1, x2), (x2, x1), ident)
+                        self.assertGreater(y2, y1, ident)
+                        self.assertEqual({c for _o, c, _a in stops}, {highlight})
+                        self.assertLessEqual(max(a for _o, _c, a in stops), light["streak-opacity"], ident)
+                    elif named(ident, "rim"):
+                        self.assertGreater(y2, y1, ident)
+                        self.assertGreater(luminance(stops[0][1]), luminance(stops[-1][1]), ident)
+                    else:
+                        self.assertTrue(named(ident, "shadow", "pencil"), ident)
+                self.assertGreater(found, 0, "no lit part")
+
+    def test_every_object_has_a_thin_outline(self):
+        """Parts are outlined in the outline colour (the rim of a dark part):
+        a line without a fill around a face, or the edge that shows around a
+        line or a softened shape drawn on a wider line. An outline is at most
+        1 px wide at 64 px, so that at 16 and 24 px it is a hairline and not
+        a border, and no thinner than a third of that."""
+        materials = TOKENS["icon"]["materials"]
+        edges = {colour(materials[name]["edge"]) for name in MATERIALS}
+        limit = OUT * 1.4   # fit() scales a drawing by at most about a third
+        for path in svg_files(DARK, COLOURED):
+            with self.subTest(icon=path.name):
+                root = ET.fromstring(path.read_text(encoding="utf-8"))
+                paths = list(root.iter(f"{SVG_NS}path"))
+
+                def is_edge(el) -> bool:
+                    stroke = el.get("stroke") or ""
+                    ref = re.fullmatch(r"url\(#([^)]+)\)", stroke)
+                    return el.get("fill") == "none" and (stroke in edges or bool(ref and "-rim" in ref.group(1)))
+                outlines = []
+                for i, el in enumerate(paths):
+                    if not is_edge(el):
+                        continue
+                    width = float(el.get("stroke-width"))
+                    if width <= limit:
+                        outlines.append(width)     # the outline of a face
+                        continue
+                    # A wider line in the edge colour: the next part with the same path lies on it.
+                    over = next((o for o in paths[i + 1:] if o.get("d") == el.get("d") and o.get("stroke")), None)
+                    if over is not None and not is_edge(over):
+                        outlines.append((width - float(over.get("stroke-width"))) / 2)
+                self.assertTrue(outlines, "no outline")
+                self.assertLessEqual(max(outlines), limit)
+                self.assertGreaterEqual(min(outlines), 1.5)
 
     def test_objects_fill_their_square(self):
         """The bounding box of every object, its contact shadow aside, is 88 to
@@ -565,8 +811,6 @@ class Objects(unittest.TestCase):
         low, and the object and its shadow stay inside the canvas."""
         low, high = (round(v * 256, 1) for v in OBJECT_SIZE)
         for path in svg_files(DARK, COLOURED):
-            if path.stem in MARK_ALONE:
-                continue    # the Boswas OS mark, exactly as drawn
             with self.subTest(icon=path.name):
                 shadow, drawn = drawn_boxes(ET.fromstring(path.read_text(encoding="utf-8")))
                 x0, y0 = min(b[0] for b in drawn), min(b[1] for b in drawn)
@@ -577,10 +821,39 @@ class Objects(unittest.TestCase):
                 self.assertGreaterEqual(min(x0, y0, shadow[0], shadow[1]), EDGE - 0.5)
                 self.assertLessEqual(max(x1, y1, shadow[2], shadow[3]), 256 - EDGE + 0.5)
 
+    def test_the_reference_icons(self):
+        """The eight icons of the owner's sheet are drawn in the materials the
+        sheet shows them in."""
+        reference = {
+            "boswas-files": ("silver", "white", "lilac"),          # a silver folder, a white sheet, a lilac front
+            "preferences-system": ("silver", "lilac", "carbon"),    # a silver gear, a lilac ring, a carbon centre
+            "boswas-control-center": ("silver", "lilac", "carbon"),
+            "boswas-terminal": ("carbon",),                         # a carbon slab (the prompt is white, the cursor lilac)
+            "boswas-store": ("lilac", "carbon"),                    # a lilac bag, carbon handles
+            "web-browser": ("lilac", "white", "carbon"),            # a lilac planet, a white cap, a carbon ring
+            "boswas-photos": ("white", "silver", "lilac"),          # two frames, lilac mountains
+            "accessories-calculator": ("carbon", "white", "lilac"), # a carbon body, white keys, a lilac key
+            "multimedia-player": ("carbon", "lilac"),               # a carbon note with lilac heads
+        }
+        ramp = re.compile(r"-(lilac|silver|carbon|white)-(pale|light|body|deep)(-\d+)?$")
+        for name, materials in reference.items():
+            with self.subTest(icon=name):
+                root = ET.fromstring((DARK / "scalable/apps" / f"{name}.svg").read_text(encoding="utf-8"))
+                used = {m.group(1) for ident in gradients(root) if (m := ramp.search(ident))}
+                self.assertEqual(used, set(materials))
+        # The lilac faces of the folder and of the bag carry the wave: two tones of lilac on one face.
+        for name, tones in (("boswas-files", {"light", "body"}), ("boswas-store", {"pale", "light", "body"})):
+            root = ET.fromstring((DARK / "scalable/apps" / f"{name}.svg").read_text(encoding="utf-8"))
+            lilac = {m.group(1) for ident in gradients(root) if (m := re.search(r"-lilac-(\w+?)(-\d+)?$", ident))}
+            self.assertEqual(lilac, tones, name)
+        terminal = (DARK / "scalable/apps/boswas-terminal.svg").read_text(encoding="utf-8")
+        self.assertIn(colour("white"), terminal)
+        self.assertIn(colour(TOKENS["icon"]["materials"]["carbon"]["accent"]), terminal)
+
 
 class Symbolic(unittest.TestCase):
     def test_one_flat_colour_per_theme(self):
-        for theme, ink in ((DARK, colour("cloud.50")), (LIGHT, colour("ink.900"))):
+        for theme, ink in ((DARK, colour("onyx.50")), (LIGHT, colour("frost.950"))):
             files = svg_files(theme, SYMBOLIC)
             self.assertEqual(len(files), len(REQUIRED["status"]) + len(REQUIRED["actions"]))
             for path in files:
@@ -592,7 +865,7 @@ class Symbolic(unittest.TestCase):
                     self.assertTrue(path.stem.endswith("-symbolic"))
 
     def test_themes_differ_only_in_the_ink(self):
-        dark_ink, light_ink = colour("cloud.50"), colour("ink.900")
+        dark_ink, light_ink = colour("onyx.50"), colour("frost.950")
         dark = {p.relative_to(DARK): p.read_text(encoding="utf-8") for p in svg_files(DARK, SYMBOLIC)}
         light = {p.relative_to(LIGHT): p.read_text(encoding="utf-8") for p in svg_files(LIGHT, SYMBOLIC)}
         self.assertEqual(sorted(dark), sorted(light))
@@ -600,8 +873,14 @@ class Symbolic(unittest.TestCase):
             self.assertEqual(text.replace(dark_ink, light_ink), light[key], key)
 
     def test_symbolic_ink_is_legible_on_its_panel(self):
-        self.assertGreaterEqual(contrast(colour("cloud.50"), colour("ink.900")), 7)
-        self.assertGreaterEqual(contrast(colour("ink.900"), colour("cloud.50")), 7)
+        # The ink of each theme is the text colour of its scheme: Pearl White
+        # on Onyx, Carbon Black on Light.
+        dark, light = TOKENS["semantic"]["dark"], TOKENS["semantic"]["light"]
+        self.assertEqual(colour("onyx.50"), colour(dark["text"]))
+        self.assertEqual(colour("frost.950"), colour(light["text"]))
+        for surface in ("background", "surface", "surface-raised"):
+            self.assertGreaterEqual(contrast(colour("onyx.50"), colour(dark[surface])), 7, surface)
+            self.assertGreaterEqual(contrast(colour("frost.950"), colour(light[surface])), 7, surface)
 
     def test_fluent_line_weight(self):
         """Lines are SW units wide (1 px at 16 px) with round caps and joins; a
@@ -624,6 +903,66 @@ class Symbolic(unittest.TestCase):
                         self.assertLess(width, SW)
                 filled = [el for el in root.iter(f"{SVG_NS}path") if el.get("fill") != "none"]
                 self.assertTrue(lines or filled)
+
+    def test_symbolic_icons_sit_in_their_canvas(self):
+        """One optical size: the ink of every symbolic icon, its strokes
+        included, lies inside the canvas with a pixel to spare at 16 px
+        (16 to 240 units) and is centred to half a pixel at 16 px. The few
+        that are not centred are named, with the reason."""
+        off_centre = {
+            "media-playback-start-symbolic": "a triangle is centred by its weight, not by its box",
+            "view-sort-ascending-symbolic": "the lines of a list begin at the left",
+            "view-sort-descending-symbolic": "the lines of a list begin at the left",
+            "object-rotate-right-symbolic": "the sheet lies under the start of the arrow",
+            "object-rotate-left-symbolic": "the sheet lies under the start of the arrow",
+            "document-preview-symbolic": "the magnifying glass hangs over the sheet's corner",
+            "weather-few-clouds-night-symbolic": "the moon is smaller than the sun with its rays, the cloud stays",
+        }
+        extent = generator().extent
+        sizes = []
+        for path in svg_files(DARK, SYMBOLIC):
+            with self.subTest(icon=path.name):
+                root = ET.fromstring(path.read_text(encoding="utf-8"))
+                boxes = []
+                for el in root.iter(f"{SVG_NS}path"):
+                    x0, y0, x1, y1 = extent(el.get("d"))
+                    half = float(el.get("stroke-width", "0")) / 2 if el.get("stroke") else 0
+                    boxes.append((x0 - half, y0 - half, x1 + half, y1 + half))
+                x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+                x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+                self.assertGreaterEqual(min(x0, y0), 15.5, (x0, y0))
+                self.assertLessEqual(max(x1, y1), 240.5, (x1, y1))
+                limit = 12.5 if path.stem in off_centre else 8.5
+                self.assertLessEqual(abs((x0 + x1) / 2 - 128), limit)
+                self.assertLessEqual(abs((y0 + y1) / 2 - 128), limit)
+                if path.stem in off_centre:
+                    self.assertGreater(max(abs((x0 + x1) / 2 - 128), abs((y0 + y1) / 2 - 128)), 8.5,
+                                       "centred now: take it out of the list")
+                sizes.append(max(x1 - x0, y1 - y0))
+        # Most icons are 12 to 14 px on their longer side at 16 px; none is larger.
+        sizes.sort()
+        self.assertTrue(192 <= sizes[len(sizes) // 2] <= 208, sizes[len(sizes) // 2])
+        self.assertLessEqual(sizes[-1], 224.5)
+
+    def test_boxes_have_the_corner_radii_of_the_coloured_icons(self):
+        """A box of a symbolic icon takes its corner radius from its size,
+        and the radii are those of the coloured icons (20, 12, 6): the
+        generator's symbolic drawings call rr() with a radius of their own
+        only for a pill."""
+        module = generator()
+        self.assertEqual((module.R, module.R2, module.R3), (20, 12, 6))
+        self.assertEqual([module.corner(w, h) for w, h in ((144, 96), (96, 200), (80, 56), (48, 72), (40, 144), (12, 40))],
+                         [20, 20, 12, 12, 6, 6])
+        source = GENERATOR.read_text(encoding="utf-8")
+        symbolic = source[source.index("# Symbolic status and action icons"):source.index("# The icon list: (context")]
+        self.assertGreater(symbolic.count("y_box("), 30)
+        for args in re.findall(r"\brr\(([^()]*)\)", symbolic):
+            parts = [part.strip() for part in args.split(",")]
+            try:
+                w, h, r = (float(v) for v in parts[2:5])
+            except ValueError:
+                continue      # a bar whose width is worked out (the charge of the battery)
+            self.assertGreaterEqual(r, min(w, h) / 2 - 2, f"rr({args}) is not a pill: use y_box()")
 
     def test_window_buttons_are_sharp_at_16px(self):
         """The caption buttons' straight lines lie on pixel centres at 16 px
@@ -779,7 +1118,7 @@ class Lookup(unittest.TestCase):
     icons win over both, and the generic action icons still come from
     Breeze."""
 
-    APPS = ("vlc", "gimp", "utilities-terminal") + tuple(sorted(THIRD_PARTY))
+    APPS = ("utilities-terminal",) + tuple(sorted(THIRD_PARTY))
 
     @classmethod
     def setUpClass(cls):
@@ -818,7 +1157,7 @@ class Lookup(unittest.TestCase):
                 with self.subTest(theme=theme, size=size):
                     self.assertEqual(self.find("vlc", size, theme), "hicolor/48x48/apps/vlc.png")
                     self.assertEqual(self.find("gimp", size, theme), "hicolor/scalable/apps/gimp.svg")
-                    for name in sorted(THIRD_PARTY):
+                    for name in sorted(THIRD_PARTY - {"gimp"}):
                         self.assertEqual(self.find(name, size, theme), f"hicolor/48x48/apps/{name}.png")
 
     def test_the_pack_draws_boswas_and_generic_names(self):

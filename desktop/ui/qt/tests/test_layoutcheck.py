@@ -474,7 +474,7 @@ class LargeTextTest(Base):
         self.assertIn("min-height: 30px;", self.app.styleSheet())
         testing.set_text_scale(200)
         sheet = self.app.styleSheet()
-        self.assertIn("QCheckBox, QRadioButton { color: #FFFFFF; spacing: 8px; background: transparent; "
+        self.assertIn("QCheckBox, QRadioButton { color: #FAFAFA; spacing: 8px; background: transparent; "
                       "min-height: 42px;", sheet)
         self.assertIn("min-height: 50px;", sheet)
         self.assertNotIn("min-height: 30px;", sheet)

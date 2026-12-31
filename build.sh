@@ -49,7 +49,7 @@ for arg in "$@"; do
 		--clean-cache) clean_cache=true ;;
 		--no-source) with_source=false ;;
 		--debs=?*) prebuilt_debs="${arg#--debs=}" ;;
-		-h|--help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) die "unknown option: $arg (see ./build.sh --help)" ;;
 	esac
 done

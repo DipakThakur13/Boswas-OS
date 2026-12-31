@@ -103,7 +103,7 @@ class RadixRow(QAbstractButton):
             fluent.paint.rounded_rect(painter, self.rect(), radius,
                                       "fill-subtle-pressed" if self.isDown() else "fill-subtle-hover")
         if self.isChecked():
-            fluent.paint.rounded_rect(painter, QRectF(0, (self.height() - 16) / 2, 3, 16), 1.5, "accent")
+            fluent.paint.rounded_rect(painter, QRectF(0, (self.height() - 16) / 2, 3, 16), 1.5, "accent-text")
         font = fluent.font("body-strong" if self.isChecked() else "body")
         painter.setFont(font)
         painter.setPen(fluent.qcolor("text" if self.isChecked() else "text-secondary"))

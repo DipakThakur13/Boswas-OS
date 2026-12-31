@@ -469,8 +469,24 @@ impl View {
 // Drawing
 // ---------------------------------------------------------------------------
 
-/// Text with a shadow, readable on any wallpaper.
+/// Whether the wallpaper under `rect` is light: a name there is dark
+/// (white on a light picture is only its shadow).
+fn on_light(f: &Frame, rect: Rect) -> bool {
+    let size = (f.canvas.width(), f.canvas.height());
+    f.res.wallpaper_brightness.as_ref().is_some_and(|b| b.under((rect.x, rect.y, rect.w, rect.h), size) > crate::wallpaper::DARK_INK_ABOVE)
+}
+
+/// Text readable on any wallpaper: white with a shadow on dark and middle
+/// tones, the light scheme's text colour with a faint light halo where the
+/// picture under it is light.
 fn shadowed(f: &mut Frame, text: &str, rect: Rect, style: &TextStyle) {
+    if on_light(f, rect) {
+        let halo = TextStyle { color: Rgba::WHITE.alpha(0.6), ..*style };
+        f.res.text.draw_centered(f.canvas, text, rect.x, rect.y + 1.0, rect.w, rect.h, &halo);
+        let ink = TextStyle { color: boswas_ui::Theme::light().text, ..*style };
+        f.res.text.draw_centered(f.canvas, text, rect.x, rect.y, rect.w, rect.h, &ink);
+        return;
+    }
     let shadow = TextStyle { color: Rgba::BLACK.alpha(0.75), ..*style };
     f.res.text.draw_centered(f.canvas, text, rect.x + 1.0, rect.y + 1.0, rect.w, rect.h, &shadow);
     let soft = TextStyle { color: Rgba::BLACK.alpha(0.35), ..*style };
@@ -506,10 +522,13 @@ pub fn draw(f: &mut Frame, st: &State, size: (f32, f32)) {
             f.canvas.fill_rounded_rect(body.x, body.y, body.w, body.h, radius, theme.accent.alpha(if target { 0.5 } else { 0.32 }));
             f.canvas.stroke_rounded_rect(body.x, body.y, body.w, body.h, radius, 1.0, theme.accent.alpha(0.7));
         } else if touch.hovered && desk.drag.is_none() {
-            f.canvas.fill_rounded_rect(body.x, body.y, body.w, body.h, radius, Rgba::WHITE.alpha(0.14));
+            // A layer of light on a dark picture, of shade on a light one.
+            let layer = if on_light(f, body) { Rgba::BLACK.alpha(0.06) } else { Rgba::WHITE.alpha(0.14) };
+            f.canvas.fill_rounded_rect(body.x, body.y, body.w, body.h, radius, layer);
         }
         if desk.keyboard && desk.cursor.as_deref() == Some(item.key.as_str()) {
-            f.canvas.stroke_rounded_rect(body.x + 1.0, body.y + 1.0, body.w - 2.0, body.h - 2.0, radius, 1.5, Rgba::WHITE.alpha(0.9));
+            let ring = if on_light(f, body) { boswas_ui::Theme::light().text.alpha(0.9) } else { Rgba::WHITE.alpha(0.9) };
+            f.canvas.stroke_rounded_rect(body.x + 1.0, body.y + 1.0, body.w - 2.0, body.h - 2.0, radius, 1.5, ring);
         }
         let faded = desk.cut.contains(&item.key) || dragged;
         draw_icon(f, st, item, entry, rect, view.grid.icon, trash_full, faded);
@@ -1078,8 +1097,10 @@ impl Shell {
             let Some((_, view)) = self.desk_view_now() else {
                 return;
             };
-            let touched = in_band(&view.visible(size), press.at, position);
+            let shown = view.visible(size);
+            let touched = in_band(&shown, press.at, position);
             let desk = &mut self.st.desk;
+            let before = desk.band;
             desk.band = Some((press.at, position));
             let mut selected = if press.ctrl || press.shift { desk.band_base.clone() } else { Vec::new() };
             for key in touched {
@@ -1087,8 +1108,23 @@ impl Shell {
                     selected.push(key);
                 }
             }
+            // What is drawn differently: the band as it was and as it is,
+            // and the icons it took or let go. Only that is drawn again,
+            // not the whole background (at 3840 by 2160 a drawing of all
+            // of it for every motion of the pointer took 12 ms, ADR-0106).
+            let mut changed: Vec<Rect> = [before, desk.band]
+                .into_iter()
+                .flatten()
+                .map(|(a, b)| Rect::new(a.0.min(b.0) - 2.0, a.1.min(b.1) - 2.0, (a.0 - b.0).abs() + 4.0, (a.1 - b.1).abs() + 4.0))
+                .collect();
+            changed.extend(shown.iter().filter(|(key, _)| desk.selected.contains(key) != selected.contains(key)).map(|(_, rect)| rect.inset(-2.0)));
             desk.selected = selected;
-            return self.mark(Role::Wallpaper);
+            if let Some(index) = self.desk_surface() {
+                for rect in changed {
+                    self.surfaces[index].touch_rect(rect);
+                }
+            }
+            return;
         }
         let Some(key) = press.key.clone() else {
             return;

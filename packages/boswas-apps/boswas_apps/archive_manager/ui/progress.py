@@ -38,7 +38,7 @@ class Task:
 
 class ProgressWindow(fluent.FluentWindow):
     def __init__(self, tasks: list[Task], *, close_when_done: bool = True) -> None:
-        super().__init__(APP_ID, DISPLAY_NAME, icon="utilities-file-archiver", size=(600, 380),
+        super().__init__(APP_ID, DISPLAY_NAME, icon="boswas-archive-manager", size=(600, 380),
                          minimum_size=(520, 340), remember_geometry=False)
         self.worker = fluent.Worker(self, max_threads=1)
         self.tasks = list(tasks)
@@ -322,7 +322,7 @@ class ProgressWindow(fluent.FluentWindow):
             self.exit_code = EXIT_PROBLEMS
         if self.exit_code == EXIT_OK and self.close_when_done:
             self.notify(self.lines[0] if len(self.lines) == 1 else f"{len(self.lines)} archives done",
-                        names.display(self._last_destination or ""), icon="utilities-file-archiver")
+                        names.display(self._last_destination or ""), icon="boswas-archive-manager")
             self.close()
             return
         if self._cancelled:

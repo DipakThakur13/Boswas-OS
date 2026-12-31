@@ -46,11 +46,13 @@ pub fn color_scheme(light: bool) -> &'static str {
 /// the hues of the palette's 500 shades are closest to these (iris, a
 /// blue violet at 252°, to purple at 285° rather than blue at 213°; sky, at
 /// 198°, to teal; orchid, a magenta at 305°, to pink, which keeps it apart
-/// from iris). GNOME has one green for two of the palette's: green, the
-/// default (the brand's terminal green, 145°), and mint (158°), which is
-/// still nearer to GNOME's green than to its teal.
+/// from iris). GNOME has one green for two of the palette's, green (145°)
+/// and mint (158°), which is still nearer to GNOME's green than to its
+/// teal; and one purple for two: lilac, the default (the brand's Pastel
+/// Indigo, a violet at 264°), and iris.
 pub fn accent_color(accent: &str) -> &'static str {
     match accent {
+        "green" => "green",
         "iris" => "purple",
         "azure" => "blue",
         "sky" => "teal",
@@ -59,8 +61,8 @@ pub fn accent_color(accent: &str) -> &'static str {
         "coral" => "red",
         "orchid" => "pink",
         "slate" => "slate",
-        // green, the default.
-        _ => "green",
+        // lilac, the default.
+        _ => "purple",
     }
 }
 
@@ -209,14 +211,16 @@ mod tests {
         for accent in crate::settings::ACCENTS {
             let name = accent_color(accent);
             assert!(gnome.contains(&name), "{accent} -> {name}");
-            // Only mint shares GNOME's green with the default, green.
-            assert!(!seen.contains(&name) || accent == "mint", "{accent}: two accents look the same to GNOME");
+            // Only mint shares GNOME's green with green, and iris GNOME's
+            // purple with the default, lilac.
+            assert!(!seen.contains(&name) || accent == "mint" || accent == "iris", "{accent}: two accents look the same to GNOME");
             seen.push(name);
         }
+        assert_eq!(accent_color("lilac"), "purple");
         assert_eq!(accent_color("green"), "green");
         assert_eq!(accent_color("iris"), "purple");
         assert_eq!(accent_color("azure"), "blue");
-        assert_eq!(accent_color("unknown"), "green", "the default accent's");
+        assert_eq!(accent_color("unknown"), "purple", "the default accent's");
     }
 
     #[test]

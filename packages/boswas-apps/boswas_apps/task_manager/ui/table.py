@@ -682,7 +682,8 @@ class TableView(QTreeView):
         self._theme = fluent.theme()
         self._text_colour = fluent.qcolor("text")
         self._layer = fluent.qcolor("fill-subtle-hover")
-        self._accent = fluent.qcolor("accent")
+        self._soft = fluent.qcolor("accent-soft")
+        self._accent = fluent.qcolor("accent-text")            # the pill of the selected row
         self._radius = self._theme.radius("control")
         self._cell_radius = max(2, self._theme.radius("control") - 2)       # heat cells: inside the row's pill
         self._font = fluent.font("body")
@@ -704,8 +705,11 @@ class TableView(QTreeView):
         first = header.sectionViewportPosition(0)
         full = QRect(first, top, header.length(), height)
         selected = not row.header and self.selectionModel().isSelected(index)
-        if selected or (node.id == self._hover_id and not row.header):
-            # one pill per row under the pointer or selected, as the toolkit's trees draw it (NEW ERA)
+        # one pill per row under the pointer or selected, as the toolkit's trees draw it: the soft selection,
+        # and the hover layer under the pointer
+        if selected:
+            paint.rounded_rect(painter, QRectF(full).adjusted(2, 1, -2, -1), self._radius, self._soft)
+        if node.id == self._hover_id and not row.header:
             paint.rounded_rect(painter, QRectF(full).adjusted(2, 1, -2, -1), self._radius, self._layer)
         indent = 0
         if self._tree:

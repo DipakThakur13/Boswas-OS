@@ -1160,7 +1160,7 @@ def filter_apps(items: list[AppItem], text: object) -> list[AppItem]:
 
 PRESET_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 # The default look of the desktop (Boswas UI): no preset of its own; `boswas-preset reset` returns to it.
-DEFAULT_LOOK = "Boswas Prism"
+DEFAULT_LOOK = "Boswas Lilac"
 _ACCENT_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 PREVIEW_SUFFIXES = (".png", ".jpg", ".jpeg", ".svg", ".webp")
 VARIANT_LABELS = {"light": "Light", "dark": "Dark"}

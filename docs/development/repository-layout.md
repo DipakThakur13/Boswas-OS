@@ -29,17 +29,17 @@ created by the milestone that implements them.
 │   │                                       exclusion pins, boot menu, hooks
 │   └── apt/                                Boswas repository template (disabled)
 ├── desktop/
-│   ├── branding/                           Boswas OS logo (source/), traced mark,
-│   │                                       Orbitron wordmarks, boot menu, login logo,
-│   │                                       tools
+│   ├── branding/                           the Boswas OS mark (the twin arcs) and its
+│   │                                       generator, Inter wordmarks, boot menu, lockups,
+│   │                                       the first logo (source/)
 │   ├── ui/                                 Boswas UI: tokens.json (the Fluent design
 │   │                                       language with the Prism colours; ADR-0033),
 │   │                                       the KDE colour schemes generated from it,
 │   │                                       tools, tests
 │   │   └── qt/                             boswas_fluent, the PySide6 toolkit of the
 │   │                                       Boswas applications (ADR-0039), its tests
-│   ├── fonts/orbitron/                     brand typeface (SIL OFL 1.1)
-│   ├── presets/                            the ten presets (colour schemes, wallpapers,
+│   ├── fonts/orbitron/                     display typeface of the earlier brand (SIL OFL 1.1)
+│   ├── presets/                            the eleven presets (colour schemes, wallpapers,
 │   │                                       Konsole; Plasma Global Themes, unused on the
 │   │                                       native desktop), boswas-preset
 │   ├── icons/                              Boswas-Prism and Boswas-Prism-Light (the

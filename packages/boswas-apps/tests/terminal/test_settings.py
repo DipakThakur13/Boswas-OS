@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 from boswas_fluent.tokens import Theme
+from boswas_fluent.tokens import contrast as tokens_contrast
 
 from boswas_apps.terminal import cli, ptyhost, schemes
 from boswas_apps.terminal import settings as settings_module
@@ -224,22 +225,28 @@ class Schemes(unittest.TestCase):
                 self.assertEqual(scheme.colors[8 + index].upper(), expected[f"Color{index}Intense"].upper())
 
     def test_prism_cursor_and_selection_are_the_accent(self):
-        """NEW ERA: the cursor is terminal green on dark and deep green on light, as the cursor of the mark."""
+        """Platinum Lilac: the cursor is the accent as ink (Pastel Indigo on Onyx, lilac.700 on Light), the
+        selection the accent's fill with its ink on it."""
         for mode in ("dark", "light"):
             theme = Theme(mode)
             scheme = schemes.prism(mode, theme)
-            self.assertEqual(scheme.cursor, theme.color("accent"))
+            self.assertEqual(scheme.cursor, theme.color("accent-text"))
             self.assertEqual(scheme.selection, theme.color("accent"))
             self.assertEqual(scheme.selection_text, theme.color("on-accent"))
-        self.assertEqual(schemes.prism("dark").cursor, Theme("dark").color("green.400"))
-        self.assertEqual(schemes.prism("light").cursor, Theme("light").color("green.600"))
+            # A block cursor shows the character under it in the background colour.
+            self.assertGreaterEqual(tokens_contrast(scheme.cursor, scheme.background), 4.5, mode)
+            self.assertGreaterEqual(tokens_contrast(scheme.selection_text, scheme.selection), 4.5, mode)
+        self.assertEqual(schemes.prism("dark").cursor, Theme("dark").color("lilac.300"))
+        self.assertEqual(schemes.prism("light").cursor, Theme("light").color("lilac.700"))
+        self.assertEqual((schemes.prism("dark").name, schemes.prism("light").name), ("Boswas Onyx", "Boswas Light"))
         # A scheme of the other mode keeps the accent colour the desktop chose.
         chosen = Theme("light", accent="iris")
-        self.assertEqual(schemes.prism("dark", chosen).cursor, Theme("dark", accent="iris").color("accent"))
+        self.assertEqual(schemes.prism("dark", chosen).cursor, Theme("dark", accent="iris").color("accent-text"))
 
     def test_boswas_prompt_and_welcome_use_the_colours_of_the_scheme(self):
         """The prompt and the welcome are in the terminal's own colours (they follow a dark or a light scheme),
-        in the brand's: bold green, faint text for signal grey, yellow for a failed command; NO_COLOR still works."""
+        in the brand's: bold magenta (lilac in the Boswas scheme), faint text for the folder, yellow for a failed
+        command; NO_COLOR still works."""
         folder = REPOSITORY / "desktop" / "terminal"
         bashrc, welcome = folder / "bashrc", folder / "boswas-welcome"
         if not bashrc.is_file() or not welcome.is_file():
@@ -258,7 +265,7 @@ class Schemes(unittest.TestCase):
                                         env=environ, capture_output=True, text=True, timeout=20, check=False)
                 return result.stdout.splitlines()[-1] if result.stdout else ""
             coloured = prompt()
-            self.assertIn(r"\[\e[1;32m\]\u@\h", coloured)
+            self.assertIn(r"\[\e[1;35m\]\u@\h", coloured)
             self.assertIn(r"\[\e[2m\]\w", coloured)
             self.assertIn(r"\[\e[33m\]$(__boswas_status)", coloured)
             self.assertEqual(prompt(("NO_COLOR", "1")), r"$(__boswas_status)\u@\h \w \$ ")

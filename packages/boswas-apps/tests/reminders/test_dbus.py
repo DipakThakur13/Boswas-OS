@@ -116,7 +116,7 @@ class DBusTest(unittest.TestCase):
         by_summary = {call["summary"]: call for call in self.calls()}
         tea = by_summary["Tea & <milk>"]
         self.assertEqual((tea["signature"], tea["app"], tea["icon"], tea["replaces"], tea["timeout"]),
-                         ("susssasa{sv}i", "Clock", "preferences-system-time", 0, 0))
+                         ("susssasa{sv}i", "Clock", "boswas-clock", 0, 0))
         self.assertEqual(tea["actions"], ["dismiss", "Dismiss", "restart", "Restart"])
         self.assertEqual(tea["hints"]["urgency"], ["y", messages.NORMAL])
         self.assertEqual(tea["hints"]["desktop-entry"], ["s", "com.boswas.Clock"])

@@ -4,10 +4,12 @@
 //! must cost next to nothing. While the system starts only the ring's
 //! rectangle is redrawn (its arc on the background) and copied to the
 //! display; during a prompt only the text box is. The ring turns at the
-//! display's refresh rate, up to 240 frames a second; a step of the
-//! cursor's blink redraws the cursor and the light round it. The intro, the
-//! glide to the unlock screen and the fade at the end redraw the mark's
-//! rectangle (and the prompt's) for a second and a half at most.
+//! display's refresh rate, up to 240 frames a second; a step of the breath
+//! of the light behind the mark redraws the light's rectangle, with the mark
+//! as it was last drawn, a few dozen times in the four seconds of a breath.
+//! The intro, the glide to the unlock screen and the fade at the end redraw
+//! the mark's and its light's rectangle (and the prompt's) for a second and
+//! a half at most.
 //!
 //! The time limits here are deliberately loose (they must hold in an
 //! unoptimised build on a slow build machine);
@@ -60,8 +62,8 @@ fn an_animation_frame_is_cheap() {
         let mut target = vec![0u8; (w * h * 4) as usize];
 
         // The intro, at the most frames a second: the first frame (the
-        // background and everything), then the mark's rectangle and, at the
-        // end, the ring's.
+        // background and everything), then the mark's rectangle, its
+        // light's and, at the end, the ring's.
         let started = Instant::now();
         let mut scene = Scene::new(w, h);
         let mut view = View { motion: motion::intro(0.0), ..View::new(Mode::Boot) };
@@ -79,8 +81,11 @@ fn an_animation_frame_is_cheap() {
             intro += took;
             intro_frames.push(took);
             intro_pixels = intro_pixels.max(pixels(scene.damage()));
-            let allowed = layout.mark.union(&layout.ring);
-            assert!(scene.damage().iter().all(|d| allowed.contains(d)), "the intro redraws the mark and the ring");
+            let allowed = layout.light.union(&layout.ring);
+            assert!(
+                scene.damage().iter().all(|d| allowed.contains(d)),
+                "the intro redraws the mark, its light and the ring"
+            );
         }
         let intro_share = intro_pixels as f64 * 100.0 / screen;
 
@@ -101,20 +106,27 @@ fn an_animation_frame_is_cheap() {
         let ring = layout.ring.area();
         let share = ring as f64 * 100.0 / screen;
 
-        // A step of the cursor's blink: the cursor and its light, a small
-        // rectangle of their own.
-        let glow = layout.mark_pose.glow().rect;
-        let mut blinks_of_the_cursor = Vec::new();
-        for i in 0..50 {
-            view.motion.cursor = motion::blink(i as f32 * 0.03);
+        // The breath of the light behind the mark, at the most frames a
+        // second for a whole breath: a step of it redraws the light's
+        // rectangle (the mark is in it, and is copied, not drawn again),
+        // and most frames have no step.
+        let light = layout.light;
+        let mut breaths = Vec::new();
+        let breath_frames = (motion::BREATH * fps) as u32;
+        for i in 0..breath_frames {
+            view.motion.light = motion::breath(i as f32 / fps);
             let took = frame(&mut scene, &view, &mut target);
             if !scene.damage().is_empty() {
-                assert_eq!(scene.damage(), [glow], "a step of the blink redraws the cursor and its light");
-                blinks_of_the_cursor.push(took);
+                assert_eq!(scene.damage(), [light], "a step of the breath redraws the light and nothing else");
+                breaths.push(took);
             }
         }
-        let cursor_step = median(blinks_of_the_cursor);
-        view.motion.cursor = 1.0;
+        let breath_steps = breaths.len();
+        let breath: Duration = breaths.iter().sum();
+        let breath_step = median(breaths);
+        let light_share = light.area() as f64 * 100.0 / screen;
+        view.motion.light = 1.0;
+        scene.render(&view);
 
         // The glide to the unlock screen, at the most frames a second.
         view.prompt = Some(PromptView::new(PROMPT));
@@ -161,11 +173,12 @@ fn an_animation_frame_is_cheap() {
             "{w}x{h}: first frame {first_frame:?}; intro {intro:?} for {} frames at {MAX_FPS} a second (median \
              {:?}, at most {intro_pixels} pixels, {intro_share:.2} % of the screen); ring frame {animation:?}, \
              slowest {slowest:?} ({ring} pixels, {share:.3} %), {second:?} a second at {MAX_FPS} frames a second; \
-             step of the cursor's blink {cursor_step:?} ({} pixels); glide {glide:?} ({glide_share:.2} %); keystroke {key:?}, \
-             caret {blink:?}, shake frame {shake:?} ({} pixels, {field_share:.3} %)",
+             step of the light's breath {breath_step:?} ({} pixels, {light_share:.2} %), {breath_steps} steps and \
+             {breath:?} in a breath of {breath_frames} frames; glide {glide:?} ({glide_share:.2} %); keystroke \
+             {key:?}, caret {blink:?}, shake frame {shake:?} ({} pixels, {field_share:.3} %)",
             (motion::INTRO * fps) as u32,
             median(intro_frames),
-            glow.area(),
+            light.area(),
             layout.field.area()
         );
         assert!(share < 0.25, "an animation frame touches under a quarter of a percent of the screen: {share}");
@@ -176,7 +189,16 @@ fn an_animation_frame_is_cheap() {
             second < Duration::from_millis(500),
             "a second of the ring at {MAX_FPS} frames takes {second:?} of processor time at {w}x{h}"
         );
-        assert!(cursor_step < Duration::from_millis(40), "a step of the blink took {cursor_step:?} at {w}x{h}");
+        assert!(light_share < 5.0, "a step of the breath touches under five percent of the screen: {light_share}");
+        assert!(breath_step < Duration::from_millis(60), "a step of the breath took {breath_step:?} at {w}x{h}");
+        assert!(
+            breath_steps >= 16 && breath_steps * 4 <= breath_frames as usize,
+            "a breath is {breath_steps} steps in {breath_frames} frames"
+        );
+        assert!(
+            breath < Duration::from_millis(1500),
+            "a breath of four seconds takes {breath:?} of processor time at {w}x{h}"
+        );
         assert!(key < Duration::from_millis(40), "keystroke redraw took {key:?} at {w}x{h}");
         assert!(blink < Duration::from_millis(40), "caret redraw took {blink:?} at {w}x{h}");
         assert!(shake < Duration::from_millis(40), "shake frame took {shake:?} at {w}x{h}");

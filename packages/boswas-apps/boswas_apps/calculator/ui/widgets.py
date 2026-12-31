@@ -19,7 +19,7 @@ PAGE_MARGIN = 8              # the keypad's distance from the window's edges
 
 
 def key_radius(box: QRectF | QRect) -> float:
-    """The corners of a key (NEW ERA: no square keys): a panel's radius (20), and a pill when the key is lower
+    """The corners of a key (no square keys): a panel's radius (20), and a pill when the key is lower
     than that allows."""
     return min(float(fluent.theme().radius("panel")), box.width() / 2, box.height() / 2)
 
@@ -126,7 +126,8 @@ class KeyButton(QAbstractButton):
         elif self.kind == SUBTLE and self.isChecked():
             # a switch that is on: a quiet fill and the accent pill under the word
             fluent.paint.rounded_rect(painter, box, radius, "fill-subtle-pressed" if pressed else "fill-subtle-hover")
-            fluent.paint.rounded_rect(painter, QRectF(box.center().x() - 8, box.bottom() - 3, 16, 3), 1.5, "accent")
+            fluent.paint.rounded_rect(painter, QRectF(box.center().x() - 8, box.bottom() - 3, 16, 3), 1.5,
+                                      "accent-text")
         elif self.kind == ACCENT or self.isChecked():
             fill = "accent-fill-pressed" if pressed else ("accent-fill-hover" if hovered else "accent")
             fluent.paint.rounded_rect(painter, box, radius, fill)

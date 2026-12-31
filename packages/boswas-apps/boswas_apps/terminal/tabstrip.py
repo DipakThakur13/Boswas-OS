@@ -232,7 +232,7 @@ class TabStrip(QWidget):
             if tab.indicator:
                 mark = QRectF(left, rect.center().y() - 3, 8, 8)
                 painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(fluent.qcolor("accent" if tab.indicator == "activity" else "warning"))
+                painter.setBrush(fluent.qcolor("accent-text" if tab.indicator == "activity" else "warning"))
                 if tab.indicator == "bell":
                     bell = QPainterPath()             # a small bell: a dome on a bar with a clapper
                     bell.moveTo(mark.left() + 1, mark.bottom() - 2)

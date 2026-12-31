@@ -39,10 +39,12 @@ fn control_requests_change_the_picture() {
     let screen = Rect::new(0, 0, 1280, 720);
     assert_eq!((frame.width, frame.height), (1280, 720));
     assert_eq!(frame.pixel(3, 3), assets::BACKGROUND);
-    // The boot screen: the mark, the ring, and nothing else on the bloom.
-    assert!(frame.ink(&l.mark) > (l.mark.area() / 4) as usize, "the mark is drawn");
+    // The boot screen: the mark with the light behind it, the ring, and
+    // nothing else on the bloom.
+    assert!(frame.mark_shown(&l.mark), "the mark is drawn");
+    assert!(frame.ink(&l.light) > frame.ink(&l.mark) && frame.ink(&l.mark) > frame.arches(&l.mark), "and its light");
     assert!(ring_shown(&frame));
-    assert_eq!(frame.ink(&screen), frame.ink(&l.mark) + frame.ink(&l.ring), "no wordmark, no text");
+    assert_eq!(frame.ink(&screen), frame.ink(&l.light) + frame.ink(&l.ring), "no wordmark, no text");
 
     // A message is one line under the ring, and goes away again.
     splash.ok(Request::Message { text: "cryptsetup: sda3_crypt: set up successfully".into() });
@@ -70,7 +72,7 @@ fn control_requests_change_the_picture() {
     let frame = splash.snapshot();
     assert!(frame.ink(&l.status) > 200, "shutdown shows its status line");
     assert!(frame.ring_pixels() >= 6, "and the ring above it");
-    let drawn = frame.ink(&l.mark) + frame.ink(&l.ring) + frame.ink(&l.status) + frame.ink(&l.busy_message);
+    let drawn = frame.ink(&l.light) + frame.ink(&l.ring) + frame.ink(&l.status) + frame.ink(&l.busy_message);
     assert_eq!(frame.ink(&screen), drawn, "and nothing else");
     splash.ok(Request::Mode(Mode::Reboot));
     assert_ne!(splash.snapshot().ink(&l.status), frame.ink(&l.status), "restart says something else");
@@ -78,8 +80,8 @@ fn control_requests_change_the_picture() {
     let frame = splash.snapshot();
     // Back to the boot screen: under the ring only the percentage again.
     assert_eq!(frame.ink(&l.boot_message), percentage);
-    assert_eq!(frame.ink(&screen), frame.ink(&l.mark) + frame.ink(&l.ring) + percentage);
-    assert!(frame.ink(&l.mark) > (l.mark.area() / 4) as usize && ring_shown(&frame));
+    assert_eq!(frame.ink(&screen), frame.ink(&l.light) + frame.ink(&l.ring) + percentage);
+    assert!(frame.mark_shown(&l.mark) && ring_shown(&frame));
 
     splash.ok(Request::Quit { retain: None });
     let status = splash.wait_exit(Duration::from_secs(5)).expect("the daemon exits when told to quit");
@@ -95,17 +97,18 @@ fn the_intro_and_the_ring_stay_in_their_boxes() {
     let mut last = splash.snapshot();
     let l = last.layout();
     assert!(l.ring.area() < 40 * 40, "the ring is small: {:?}", l.ring);
-    let glow = l.mark_pose.glow().rect;
-    // The intro: the mark draws itself in its box, then the ring fades in.
+    assert!(l.light.contains(&l.mark) && !l.light.intersects(&l.ring));
+    // The intro: the arches are drawn in the mark's box, the light comes up
+    // behind them, then the ring fades in.
     let (mut assembling, mut samples) = (0, 0);
     while started.elapsed() < Duration::from_secs_f32(motion::INTRO) {
         std::thread::sleep(Duration::from_millis(60));
         let frame = splash.snapshot();
         samples += 1;
         assert_eq!(
-            frame.changed_outside(&last, &[l.mark, l.ring]),
+            frame.changed_outside(&last, &[l.light, l.ring]),
             0,
-            "the intro stays in the mark's box and the ring's"
+            "the intro stays in the mark's box, its light's and the ring's"
         );
         assembling += usize::from(!frame.changed(&last).is_empty());
         last = frame;
@@ -114,20 +117,25 @@ fn the_intro_and_the_ring_stay_in_their_boxes() {
     // start-up eats into it): half of those taken must show it moving.
     assert!(assembling >= (samples / 2).min(8), "the mark changed in {assembling} of {samples} frames of the intro");
     // Then the ring turns: whatever changes between two frames is the ring
-    // (or the cursor blinking, in the light round it), and it does change.
+    // (or the light behind the mark, breathing), and it does change.
     std::thread::sleep(Duration::from_millis(100));
     let mut last = splash.snapshot();
     let mut moved = 0;
     for _ in 0..15 {
         std::thread::sleep(Duration::from_millis(100));
         let frame = splash.snapshot();
-        assert_eq!(frame.changed_outside(&last, &[l.ring, glow]), 0, "pixels changed outside the ring and the cursor");
+        assert_eq!(
+            frame.changed_outside(&last, &[l.ring, l.light]),
+            0,
+            "pixels changed outside the ring and the light"
+        );
         moved += usize::from(!l.ring.intersect(&frame.changed(&last)).is_empty());
         last = frame;
     }
     assert!(moved >= 12, "the ring moved in {moved} of 15 frames");
-    // Nothing but the mark and the ring is on the background.
-    assert_eq!(last.ink(&Rect::new(0, 0, 1024, 768)), last.ink(&l.mark) + last.ink(&l.ring));
+    // Nothing but the mark with its light and the ring is on the background.
+    assert!(last.mark_shown(&l.mark));
+    assert_eq!(last.ink(&Rect::new(0, 0, 1024, 768)), last.ink(&l.light) + last.ink(&l.ring));
 }
 
 #[test]
@@ -191,8 +199,8 @@ fn passphrase_through_the_plymouth_compatible_client() {
     // whole mark is above the prompt.
     std::thread::sleep(Duration::from_secs_f32(motion::INTRO));
     let later = splash.snapshot();
-    assert!(later.ink(&l.prompt_mark) > (l.prompt_mark.area() / 4) as usize, "the mark, above the prompt");
-    assert_eq!(later.changed_outside(&frame, &[l.prompt_mark, l.field]), 0, "and nothing else moved");
+    assert!(later.mark_shown(&l.prompt_mark), "the mark, above the prompt");
+    assert_eq!(later.changed_outside(&frame, &[l.prompt_light, l.field]), 0, "and nothing else moved");
     // (The text box covers part of where the ring was; with nothing typed
     // nothing of it is white.)
     assert_eq!(frame.ring_pixels(), 0, "the ring gives way to the prompt");
@@ -284,14 +292,15 @@ fn the_recovery_key_is_asked_for_when_the_tpm_did_not_unlock_the_disk() {
     let frame = splash.wait_for("the recovery prompt", |f| f.count(&l.recovery_box, assets::ACCENT) > 400);
     assert!(frame.ink(&l.title) > 300 && frame.ink(&l.detail) > 100, "title and key ID");
     assert!(frame.ink(&l.prompt_line) > 100 && frame.ink(&l.prompt_second_line) > 100, "why, and what to type");
-    // Pixels of the digits: bright, where the box's fill is dim.
+    // Pixels of the digits: bright and without a hue, where the box's fill
+    // is dim and its focus line lilac.
     let white = |f: &Frame| {
         let b = l.recovery_box;
         (b.y..b.bottom())
             .flat_map(|y| (b.x..b.right()).map(move |x| (x, y)))
             .filter(|&(x, y)| {
                 let p = f.pixel(x, y);
-                p.r.min(p.g).min(p.b) >= 0x90
+                p.r.min(p.g).min(p.b) >= 0x90 && p.r.max(p.g).max(p.b) - p.r.min(p.g).min(p.b) < 0x18
             })
             .count()
     };
@@ -390,10 +399,8 @@ fn a_rejected_passphrase_is_reported_and_the_picture_never_shows_what_was_typed(
     assert!(frame.ink(&l.prompt_second_line) > 100, "and the hint is under the error");
     // A short line: no wider than the box, where the script's own message
     // would run far beyond it.
-    if assets::TYPEFACE == "Inter" {
-        let beside = Rect::new(l.prompt_line.x, l.prompt_line.y, l.text_box.x - l.prompt_line.x, l.prompt_line.h);
-        assert!(beside.w > 100 && frame.ink(&beside) == 0);
-    }
+    let beside = Rect::new(l.prompt_line.x, l.prompt_line.y, l.text_box.x - l.prompt_line.x, l.prompt_line.h);
+    assert!(beside.w > 100 && frame.ink(&beside) == 0);
     // The box is where it was (no animation: it does not shake).
     assert!(l.prompt_line.union(&l.prompt_second_line).contains(&frame.changed(&empty)));
 

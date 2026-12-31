@@ -130,7 +130,7 @@ class AppDelegate(QStyledItemDelegate):
         fluent.paint.glass(painter, rect, "card", state=state)
         if selected:
             pill = QRectF(rect.left() + 1, rect.center().y() - 8, 3, 16)
-            fluent.paint.rounded_rect(painter, pill, 1.5, "accent" if enabled else "text-disabled")
+            fluent.paint.rounded_rect(painter, pill, 1.5, "accent-text" if enabled else "text-disabled")
         cell = self.cell()
         scale = self.magnifier.scale(index.row())
         side = self.ICON * scale

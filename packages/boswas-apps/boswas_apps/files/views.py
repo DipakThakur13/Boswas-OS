@@ -153,10 +153,11 @@ class ItemDelegate(QStyledItemDelegate):
         box = QRectF(rect).adjusted(2, 2, -2, -2)
         radius = fluent.theme().radius("control")
         if host.drop_row == index.row():
-            paint.rounded_rect(painter, box, radius, "fill-control-hover", "accent")
+            paint.rounded_rect(painter, box, radius, "fill-control-hover", "accent-text")
         elif selected:
-            paint.rounded_rect(painter, box, radius, "fill-control-hover" if not hovered else "fill-subtle-hover",
-                               "accent")
+            paint.rounded_rect(painter, box, radius, "accent-soft", "accent-text")
+            if hovered:
+                paint.rounded_rect(painter, box, radius, "fill-subtle-hover")
         elif hovered:
             paint.rounded_rect(painter, box, radius, "fill-subtle-hover")
         if cut:
@@ -231,7 +232,8 @@ class SelectionBand(QRubberBand):
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        paint.rounded_rect(painter, QRectF(self.rect()), fluent.theme().radius("control"), "accent-subtle", "accent")
+        paint.rounded_rect(painter, QRectF(self.rect()), fluent.theme().radius("control"), "accent-subtle",
+                           "accent-text")
 
 
 class _ViewBehaviour:
@@ -389,11 +391,13 @@ class DetailsView(_ViewBehaviour, QTreeView):
         radius = fluent.theme().radius("control")
         box = self._row_box(y, height)
         if row == self.host.drop_row:
-            paint.rounded_rect(painter, box, radius, "fill-control-hover", "accent")
+            paint.rounded_rect(painter, box, radius, "fill-control-hover", "accent-text")
         elif selected:
-            paint.rounded_rect(painter, box, radius, "fill-subtle-hover" if not hovered else "fill-control-hover")
+            paint.rounded_rect(painter, box, radius, "accent-soft")
+            if hovered:
+                paint.rounded_rect(painter, box, radius, "fill-subtle-hover")
             pill = QRectF(box.left(), box.center().y() - 8, 3, 16)
-            paint.rounded_rect(painter, pill, 1.5, "accent")
+            paint.rounded_rect(painter, pill, 1.5, "accent-text")
         elif hovered:
             paint.rounded_rect(painter, box, radius, "fill-subtle-pressed")
         header = self.header()
@@ -556,7 +560,7 @@ class GridView(_ViewBehaviour, QListView):
         band = self.band_rect()
         if not band.isEmpty():
             painter = QPainter(self.viewport())
-            paint.rounded_rect(painter, QRectF(band), fluent.theme().radius("control"), "accent-subtle", "accent")
+            paint.rounded_rect(painter, QRectF(band), fluent.theme().radius("control"), "accent-subtle", "accent-text")
             painter.end()
 
     def apply_mode(self, mode: str) -> None:

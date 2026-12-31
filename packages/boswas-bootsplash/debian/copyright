@@ -42,17 +42,6 @@ Comment: build.rs itself is a Boswas file. It is listed here because it
  distributed under the SIL Open Font License 1.1 without a Reserved Font
  Name.
 
-Files: desktop/fonts/orbitron/*
-Copyright: 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron)
-License: OFL-1.1
-Comment: Orbitron, the Boswas OS brand typeface, in the Boswas OS source
- repository (not in this package's directory). build.rs takes the glyph
- outlines from Orbitron-Medium.ttf and Orbitron-SemiBold.ttf instead of
- Inter when the build machine has no Inter. The build of this package
- refuses to do that (debian/rules), so the packaged programs contain no
- Orbitron glyphs; the paragraph is here for builds made by other means.
- Reserved Font Name: "Orbitron".
-
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal

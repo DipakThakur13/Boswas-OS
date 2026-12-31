@@ -31,14 +31,14 @@ TOOL_HINTS = {
     "crop": "Crop the snip (Enter applies, Esc cancels)",
 }
 # Token colours for the marks: the same in both schemes, because they become part of the picture. The first is
-# the pen's at the start: the brand's green (its middle shade, which shows on light and on dark screens); the
+# the pen's at the start: the brand's lilac (its middle shade, which shows on light and on dark screens); the
 # others are the colours people mark things with.
 COLOURS = (
-    ("green.500", "Green"),
+    ("lilac.500", "Lilac"),
     ("coral.500", "Red"),
     ("sun.400", "Yellow"),
     ("azure.500", "Blue"),
-    ("iris.500", "Violet"),
+    ("green.500", "Green"),
     ("orchid.500", "Pink"),
     ("black", "Black"),
     ("white", "White"),
@@ -80,7 +80,7 @@ class Swatch(QAbstractButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         centre = QPointF(self.width() / 2, self.height() / 2)
         if self.isChecked():
-            painter.setPen(QPen(fluent.qcolor("accent"), 2))
+            painter.setPen(QPen(fluent.qcolor("accent-text"), 2))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawEllipse(centre, 12, 12)
         elif self.underMouse():
@@ -116,7 +116,7 @@ class SizeButton(QAbstractButton):
             box = QRectF(self.rect()).adjusted(1, 1, -1, -1)
             paint.rounded_rect(painter, box, box.width() / 2,
                                "fill-subtle-pressed" if self.isChecked() else "fill-subtle-hover",
-                               "accent" if self.isChecked() else None, 2 if self.isChecked() else 1)
+                               "accent-text" if self.isChecked() else None, 2 if self.isChecked() else 1)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(fluent.qcolor("text" if self.isEnabled() else "text-disabled"))
         painter.drawEllipse(centre, self.DOTS[self.index], self.DOTS[self.index])

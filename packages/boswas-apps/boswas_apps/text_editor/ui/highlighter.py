@@ -61,7 +61,7 @@ BACKGROUND = "layer"            # what a tab paints behind its text (EditorTab.p
 # The colour of each kind as a name for Theme.color: in the dark scheme, in the light one, in a contrast theme.
 COLOURS = {
     syntax.COMMENT: ("text-muted", "text-muted", "text-muted"),
-    syntax.KEYWORD: ("orchid.300", "orchid.700", "text"),
+    syntax.KEYWORD: ("lilac.300", "lilac.700", "text"),
     syntax.STRING: ("green.300", "green.700", "info-text"),
     syntax.NUMBER: ("sun.400", "sun.800", "accent-text"),
     syntax.TYPE: ("mint.300", "mint.700", "accent-text"),
@@ -69,7 +69,7 @@ COLOURS = {
     syntax.VARIABLE: ("coral.300", "coral.700", "text"),
     syntax.PROPERTY: ("sky.300", "sky.700", "info-text"),
     syntax.TAG: ("coral.300", "coral.700", "text"),
-    syntax.META: ("iris.300", "iris.700", "text-muted"),
+    syntax.META: ("orchid.300", "orchid.700", "text-muted"),
     syntax.HEADING: ("azure.300", "azure.700", "text"),
     syntax.EMPHASIS: ("text", "text", "text"),
     syntax.STRONG: ("text", "text", "text"),

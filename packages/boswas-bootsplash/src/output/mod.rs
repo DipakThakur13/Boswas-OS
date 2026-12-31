@@ -25,8 +25,9 @@ pub trait Output {
     fn sizes(&self) -> Vec<(u32, u32)>;
 
     /// How often the display refreshes, in millihertz (the fastest head),
-    /// when the output knows: the animation is paced to it. `None` for the
-    /// legacy frame buffer, which does not say.
+    /// when the output knows: the animation is paced to it, a frame per
+    /// refresh. `None` for a frame buffer that reports no timings (the
+    /// firmware's) and for files.
     fn refresh_millihertz(&self) -> Option<u32> {
         None
     }

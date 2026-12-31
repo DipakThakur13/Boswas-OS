@@ -108,7 +108,7 @@ class PackagingTest(unittest.TestCase):
         entry = dict(line.split("=", 1) for line in lines[1:lines.index("")] if "=" in line)
         self.assertEqual(entry["Name"], "Archive Manager")
         self.assertEqual(entry["Exec"], "boswas-archive-manager %F")
-        self.assertEqual(entry["Icon"], "utilities-file-archiver")
+        self.assertEqual(entry["Icon"], "boswas-archive-manager")
         self.assertEqual(entry["StartupWMClass"], "com.boswas.ArchiveManager")
         mime = entry["MimeType"].rstrip(";").split(";")
         for wanted in ("application/zip", "application/x-tar", "application/gzip", "application/x-compressed-tar",

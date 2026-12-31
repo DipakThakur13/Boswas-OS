@@ -245,7 +245,7 @@ fn draw_card(f: &mut Frame, clip: &Clip, rect: Rect) {
     let touch = f.hit(pin, Action::Clip(Act::Pin(clip.id)));
     f.tip(if clip.pinned { "Unpin" } else { "Pin" });
     f.icon_look(pin, crate::ui::pill(pin), touch);
-    let color = if clip.pinned { theme.accent } else { theme.text_secondary };
+    let color = if clip.pinned { theme.accent_text } else { theme.text_secondary };
     // Pin and Delete magnify like a dock's icons, within their buttons.
     let most = crate::magnify::limit(16.0, 6.0, BUTTON - 4.0);
     let factor = f.magnify(crate::magnify::Key("clip-pin", clip.id as usize), pin, touch.focused, most, crate::magnify::Axis::Row);
@@ -697,8 +697,10 @@ mod tests {
     #[test]
     fn both_flyouts_draw_without_fonts_and_without_the_emoji_font() {
         use crate::emoji;
-        let repository_fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../desktop/fonts/orbitron/static");
-        for dirs in [Vec::new(), vec![repository_fonts]] {
+        // Inter as fonts-inter installs it (a build dependency); where it
+        // is not installed only the case without any font runs.
+        let inter: Vec<std::path::PathBuf> = ["/usr/share/fonts/opentype/inter", "/usr/share/fonts/truetype/inter"].into_iter().map(std::path::PathBuf::from).filter(|dir| dir.is_dir()).take(1).collect();
+        for dirs in [Vec::new(), inter] {
             for scheme in [Scheme::Dark, Scheme::Light] {
                 let resources = || {
                     let text = boswas_ui::text::TextEngine::from_font_dirs(&dirs);

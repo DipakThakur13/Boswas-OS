@@ -1,6 +1,6 @@
 [Icon Theme]
 Name=Boswas Prism
-Comment=Boswas OS icons in the Prism palette, for dark panels: coloured objects lit from the top for Boswas programs, folders, devices and file types, light line icons for status and actions; other applications keep their own icons, Breeze Dark draws everything else
+Comment=Boswas OS icons in Platinum Lilac, for dark panels: single objects in lilac, brushed silver, carbon and white for Boswas programs, folders, devices and file types, light line icons for status and actions; other applications keep their own icons, Breeze Dark draws everything else
 # hicolor first: an application's own icon (installed into hicolor) wins over
 # Breeze's drawing of it; Breeze Dark still gives the generic action icons.
 Inherits=hicolor,breeze-dark,breeze,Adwaita

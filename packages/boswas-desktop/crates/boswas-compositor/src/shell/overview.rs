@@ -730,6 +730,8 @@ impl Boswas {
         let size = card_size(key);
         let mut canvas = Canvas::new(size.w as f32, size.h as f32, key.scale as f32)?;
         tracing::trace!(target: "boswas_compositor::stats", "task view: a card drawn");
+        // The frame lies over the dimmed wallpaper, which is dark in both
+        // schemes: the accent's light fill colour shows there, not its ink.
         if key.selected || key.hovered {
             canvas.fill_rounded_rect(0.0, 0.0, w, h, t.radius_flyout, theme.fill("control-hover"));
             if theme.is_contrast() && !key.selected {
@@ -805,7 +807,7 @@ impl Boswas {
             if hovered {
                 canvas.fill_rounded_rect(x, y, tw, th, radius, theme.fill("control-hover"));
                 if theme.is_contrast() {
-                    canvas.stroke_rounded_rect(x + 3.0, y + 3.0, tw - 6.0, th - 6.0, radius - 3.0, 2.0, theme.accent);
+                    canvas.stroke_rounded_rect(x + 3.0, y + 3.0, tw - 6.0, th - 6.0, radius - 3.0, 2.0, theme.accent_text);
                 }
             }
             for [mx, my, mw, mh] in key.maps.get(index).map(Vec::as_slice).unwrap_or_default() {
@@ -816,7 +818,7 @@ impl Boswas {
                 canvas.stroke_rounded_rect(rx + 0.5, ry + 0.5, rw - 1.0, rh - 1.0, 1.5, 1.0, theme.stroke("surface"));
             }
             if index == key.active {
-                canvas.stroke_rounded_rect(x + 1.0, y + 1.0, tw - 2.0, th - 2.0, radius - 1.0, 2.0, theme.accent);
+                canvas.stroke_rounded_rect(x + 1.0, y + 1.0, tw - 2.0, th - 2.0, radius - 1.0, 2.0, theme.accent_text);
             } else {
                 canvas.stroke_rounded_rect(x + 0.5, y + 0.5, tw - 1.0, th - 1.0, radius - 0.5, 1.0, theme.stroke("surface"));
             }

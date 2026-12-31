@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     arguments = [argv[0]] + [os.path.abspath(argument) if not argument.startswith("-") else argument
                              for argument in argv[1:]]
     return fluent.run(APP_ID, CalendarWindow, argv=arguments, display_name="Calendar", version=VERSION,
-                      icon="office-calendar")
+                      icon="boswas-calendar")
 
 
 if __name__ == "__main__":

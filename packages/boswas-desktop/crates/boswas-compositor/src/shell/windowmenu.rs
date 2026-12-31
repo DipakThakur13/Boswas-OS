@@ -511,7 +511,7 @@ impl Boswas {
                 if hover == Some(index) {
                     canvas.fill_rounded_rect(x, y + 1.0, iw, ih - 2.0, t.radius_control, theme.fill("subtle-hover"));
                     if theme.is_contrast() {
-                        canvas.stroke_rounded_rect(x + 1.0, y + 2.0, iw - 2.0, ih - 4.0, t.radius_control, 2.0, theme.accent);
+                        canvas.stroke_rounded_rect(x + 1.0, y + 2.0, iw - 2.0, ih - 4.0, t.radius_control, 2.0, theme.accent_text);
                     }
                 }
                 let colour = if item.enabled { theme.text } else { theme.text_muted.alpha(0.55) };

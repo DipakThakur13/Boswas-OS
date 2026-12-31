@@ -1,7 +1,9 @@
 [Icon Theme]
 Name=Boswas
-Comment=Boswas OS icons for dark panels: brand tiles for applications and settings, Breeze Dark for everything else
-Inherits=breeze-dark,breeze,hicolor
+Comment=Boswas OS icons for dark panels, the earlier pack under its name: the Boswas Prism drawings of Boswas programs and settings; other applications keep their own icons, Breeze Dark draws everything else
+# hicolor first: an application's own icon (installed into hicolor) wins over
+# Breeze's drawing of it.
+Inherits=hicolor,breeze-dark,breeze
 Example=boswas-logo
 
 # Default sizes, as in Breeze, so switching icon theme does not resize the desktop

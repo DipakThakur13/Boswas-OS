@@ -103,10 +103,12 @@ impl Kind {
     fn icon(self) -> &'static str {
         match self {
             Kind::Weather => "boswas-weather",
-            Kind::Calendar => "office-calendar",
-            Kind::Clock => "preferences-system-time",
-            Kind::System => "utilities-system-monitor",
-            Kind::Media => "multimedia-player",
+            // The Boswas applications' own names (ADR-0106), not the
+            // generic ones another program's icon could answer to.
+            Kind::Calendar => "boswas-calendar",
+            Kind::Clock => "boswas-clock",
+            Kind::System => "boswas-task-manager",
+            Kind::Media => "boswas-media-player",
             Kind::Photos => "boswas-photos",
         }
     }
@@ -611,12 +613,12 @@ fn weather_icon(f: &mut Frame, name: &str, x: f32, y: f32, size: f32, color: Rgb
 
 /// A calendar's colour from the palette.
 fn calendar_color(st: &State, calendar: &str) -> Rgba {
-    let family = st.board.colors.iter().find(|(id, _)| id == calendar).map_or("green", |(_, c)| c.as_str());
+    let family = st.board.colors.iter().find(|(id, _)| id == calendar).map_or(crate::agenda::COLORS[0], |(_, c)| c.as_str());
     tokens().color(&format!("{family}.500")).unwrap_or(st_accent())
 }
 
 fn st_accent() -> Rgba {
-    tokens().color("green.500").unwrap_or(Rgba::WHITE)
+    tokens().color(&format!("{}.500", crate::agenda::COLORS[0])).unwrap_or(Rgba::WHITE)
 }
 
 /// "Today", "Tomorrow" or the weekday of an occurrence.
@@ -754,7 +756,7 @@ fn meter(f: &mut Frame, label: &str, value: &str, fraction: Option<f32>, area: R
     let rail = f.res.stroke("window").alpha(2.2);
     f.canvas.fill_rounded_rect(bar.x, bar.y, bar.w, bar.h, 2.0, rail);
     if let Some(fraction) = fraction {
-        let color = if fraction > 0.9 { theme.warning } else { theme.accent };
+        let color = if fraction > 0.9 { theme.warning } else { theme.accent_text };
         f.canvas.fill_rounded_rect(bar.x, bar.y, (bar.w * fraction.clamp(0.0, 1.0)).max(bar.h), bar.h, 2.0, color);
     }
     y + h + 14.0

@@ -340,11 +340,20 @@ class DataFilesTest(unittest.TestCase):
             self.assertEqual(chosen.default_for(["application/x-msdownload"]).app_id, self.RUN_ENTRY)
 
     def test_icon_is_self_contained(self):
+        """The icon the package installs into hicolor, for a desktop with another icon theme: Boswas Prism's
+        drawing of the same name (ADR-0106), in the palette and with nothing of the earlier looks."""
         svg = (PACKAGE / "data" / "boswas-compat-manager.svg").read_text(encoding="utf-8")
-        self.assertIn("#EBC786", svg)                     # brand gold (desktop/branding/README.md)
-        self.assertIn("#080C16", svg)                     # brand navy
+        self.assertIn("#C6A1FF", svg)                     # Pastel Indigo (desktop/ui/tokens.json)
+        self.assertIn("#18181B", svg)                     # Carbon Black, the outline
+        for old in ("#EBC786", "#080C16", "#39FF14"):     # the gold, the navy and the green of the earlier looks
+            self.assertNotIn(old, svg.upper())
         self.assertNotIn("href", svg)
         self.assertNotIn("<script", svg)
+        self.assertNotIn("<image", svg)
+        prism = PACKAGE.parents[1] / "desktop/icons/Boswas-Prism/scalable/apps/boswas-compat-manager.svg"
+        if prism.is_file():                               # not in a staged package build
+            self.assertEqual(svg, prism.read_text(encoding="utf-8"),
+                             "copy Boswas Prism's drawing again: desktop/icons/tools/build_prism.py changed it")
 
 
 if __name__ == "__main__":

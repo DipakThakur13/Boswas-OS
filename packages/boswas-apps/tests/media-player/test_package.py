@@ -21,7 +21,7 @@ class PackageTest(unittest.TestCase):
     def test_desktop_entry(self) -> None:
         entry = self.entry()
         self.assertEqual((entry["Type"], entry["Name"], entry["Icon"]), ("Application", "Media Player",
-                                                                          "multimedia-player"))
+                                                                          "boswas-media-player"))
         self.assertEqual(entry["Exec"], "boswas-media-player %U")
         self.assertEqual(entry["StartupWMClass"], "com.boswas.MediaPlayer")
         self.assertEqual(entry["Terminal"], "false")

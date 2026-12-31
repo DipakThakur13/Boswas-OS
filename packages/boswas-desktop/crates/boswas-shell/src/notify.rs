@@ -328,16 +328,15 @@ impl Notes {
         changed
     }
 
-    /// When [`Notes::tick`] next has something to do.
-    pub fn next_deadline(&self, now: Instant) -> Option<Instant> {
-        let animating = self.toasts.iter().any(|t| !t.anim.done(now));
-        let leaving = self.toasts.iter().any(|t| t.anim.closing);
-        let soonest = self.toasts.iter().filter_map(|t| t.deadline).min();
-        if animating || leaving {
-            Some(now + Duration::from_millis(16))
-        } else {
-            soonest
-        }
+    /// When [`Notes::tick`] next has something to do: a toast's time is
+    /// up, or a toast that is leaving has left. Nothing here keeps time for
+    /// the frames of a toast that slides: those are drawn when the
+    /// compositor asks for them, at the pace of the display (before
+    /// ADR-0106 this woke the shell every 16 ms while a toast moved, which
+    /// is a 60 Hz clock whatever the display is).
+    pub fn next_deadline(&self, _now: Instant) -> Option<Instant> {
+        let leaving = self.toasts.iter().filter(|t| t.anim.closing).map(|t| t.anim.end());
+        self.toasts.iter().filter_map(|t| t.deadline).chain(leaving).min()
     }
 
     /// Whether any toast is sliding in or out.
@@ -489,7 +488,7 @@ fn draw_card(f: &mut Frame, note: &Notification, card: Rect, toast: bool, now_se
     if let Some(progress) = note.progress {
         let rail = f.res.fill("control-hover");
         f.canvas.fill_rounded_rect(x, y + 6.0, w, 4.0, 2.0, rail);
-        f.canvas.fill_rounded_rect(x, y + 6.0, w * f32::from(progress.min(100)) / 100.0, 4.0, 2.0, theme.accent);
+        f.canvas.fill_rounded_rect(x, y + 6.0, w * f32::from(progress.min(100)) / 100.0, 4.0, 2.0, theme.accent_text);
         y += 14.0;
     }
     let actions = if live { buttons(note) } else { Vec::new() };
@@ -750,6 +749,42 @@ mod tests {
         assert!(notes.tick(later, true) || notes.toasts.len() == 2);
         assert_eq!(notes.toasts.iter().map(|t| t.note.id).collect::<Vec<_>>(), [4, 5]);
         assert_eq!(notes.history.len(), 5, "expired toasts stay in the centre");
+    }
+
+    #[test]
+    fn a_sliding_toast_sets_no_clock_of_its_own() {
+        // A toast that slides in is drawn when the compositor asks for a
+        // frame, at the display's pace. The only moments the shell has to
+        // wake for by itself are the toast's time running out and the end
+        // of its way out: nothing fires every 16 ms (a 60 Hz clock), and
+        // nothing fires at all for a toast that stays.
+        let now = Instant::now();
+        let mut notes = Notes::default();
+        notes.receive(note(1, "Mail", Urgency::Normal), now, false, false);
+        assert!(notes.animating(now), "it slides in");
+        let due = notes.next_deadline(now).expect("its time runs out");
+        assert!(due >= now + MIN_TIMEOUT, "no deadline before the toast's own: {:?}", due - now);
+        let moving = now + Duration::from_millis(50);
+        assert!(notes.animating(moving));
+        assert_eq!(notes.next_deadline(moving), Some(due), "the same deadline while it moves, whenever it is asked");
+        // Its time is up: it leaves, and the next wake is the end of that,
+        // one fast duration on (not sooner, and not a frame's time on).
+        assert!(notes.tick(due, false));
+        let gone = notes.next_deadline(due).expect("the end of its way out");
+        assert_eq!(gone - due, Duration::from_millis(u64::from(tokens().motion_fast_ms)));
+        assert!(!notes.tick(due + Duration::from_millis(30), false), "nothing to do in between");
+        assert!(notes.tick(gone, false) && notes.toasts.is_empty());
+        assert_eq!(notes.next_deadline(gone), None, "and then nothing");
+        // A critical toast stays: no deadline at all once it stands.
+        notes.receive(note(2, "Battery", Urgency::Critical), gone, false, false);
+        assert_eq!(notes.next_deadline(gone + Duration::from_secs(1)), None);
+        // With reduced motion a toast that leaves is gone at once.
+        let mut still = Notes::default();
+        still.receive(note(3, "Mail", Urgency::Normal), now, false, true);
+        assert!(!still.animating(now), "reduced motion: it is simply there");
+        let due = still.next_deadline(now).unwrap();
+        assert!(still.tick(due, true));
+        assert!(still.toasts.is_empty() || still.next_deadline(due) == Some(due));
     }
 
     #[test]

@@ -160,9 +160,9 @@ class PlayButton(QAbstractButton):
         if not self.isEnabled():
             fill = "accent-disabled"
         elif self.isDown():
-            fill = "accent-pressed"
+            fill = "accent-fill-pressed"
         elif self.underMouse():
-            fill = "accent-hover"
+            fill = "accent-fill-hover"
         else:
             fill = "accent"
         box = QRectF(self.rect()).adjusted(1, 1, -1, -1)

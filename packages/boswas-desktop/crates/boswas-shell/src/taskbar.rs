@@ -95,6 +95,11 @@ pub enum PreviewAct {
     Close(u64),
 }
 
+/// How long the button of an application that was started shows the faint
+/// mark of one that is starting, at most: until its first window, which
+/// shows the real mark, or this long when none comes.
+pub const STARTING_MARK: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// One button of the application group: a pinned application, a running
 /// one, or both.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -521,9 +526,9 @@ pub fn draw(f: &mut Frame, st: &State) {
     if st.flyout == Some(Flyout::Start) {
         f.open_mark(lay.start, edge);
     }
-    // The simplified Boswas OS mark (47 pixels and less): white with the
-    // cursor in terminal green on dark glass, boot black with deep green on
-    // light glass.
+    // The Boswas OS mark in its bolder cut (47 pixels and less): the twin
+    // arcs, Platinum Lilac and Pastel Indigo on dark glass, Pastel Indigo
+    // and a deeper lilac on light glass.
     let size = if touch.pressed { 22.0 } else { 26.0 };
     let (cx, cy) = lay.start.center();
     let logo = Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
@@ -601,8 +606,12 @@ pub fn draw(f: &mut Frame, st: &State) {
         if task.attention {
             f.canvas.fill_rounded_rect(cx - active_w / 2.0, mark, active_w, idle_h, idle_h / 2.0, theme.warning);
         } else if !task.windows.is_empty() {
-            let (pw, color) = if task.active { (active_w, theme.accent) } else { (idle_w, theme.text_muted) };
+            let (pw, color) = if task.active { (active_w, theme.accent_text) } else { (idle_w, theme.text_muted) };
             f.canvas.fill_rounded_rect(cx - pw / 2.0, mark, pw, idle_h, idle_h / 2.0, color);
+        } else if st.starting.iter().any(|(id, _)| *id == task.id) {
+            // Started a moment ago, no window yet: the mark of a running
+            // application, faint, from the click on (ADR-0106).
+            f.canvas.fill_rounded_rect(cx - idle_w / 2.0, mark, idle_w, idle_h, idle_h / 2.0, theme.text_muted.alpha(0.5));
         }
         let count = if st.desktop.taskbar.badges { badge_count(st, task) } else { 0 };
         if count > 0 {
@@ -641,7 +650,7 @@ pub fn draw(f: &mut Frame, st: &State) {
         let (cx, cy) = rect.center();
         let (factor, _, _) = f.growth(crate::magnify::Key("taskbar-agent", 0), Rect::new(cx - 7.0, cy - 7.0, 14.0, 14.0), *rect, touch.focused, crate::magnify::Axis::Row);
         // A ring in the accent colour, filled while a call runs.
-        f.canvas.fill_circle(cx, cy, 7.0 * factor, theme.accent);
+        f.canvas.fill_circle(cx, cy, 7.0 * factor, theme.accent_text);
         if st.agent.working.is_none() {
             f.canvas.fill_circle(cx, cy, 4.5 * factor, theme.background);
         }
@@ -746,7 +755,7 @@ pub fn draw(f: &mut Frame, st: &State) {
     // pointer.
     let touch = f.area(lay.show_desktop, Action::Taskbar(Act::ShowDesktop));
     f.tip("Show desktop");
-    let line_color = if touch.hovered { theme.accent } else { f.res.stroke("divider") };
+    let line_color = if touch.hovered { theme.accent_text } else { f.res.stroke("divider") };
     let line_w = if touch.hovered { 3.0 } else { 1.0 };
     f.canvas.fill_rounded_rect(lay.show_desktop.x, 14.0, line_w, h - 28.0, line_w / 2.0, line_color);
 }
@@ -1060,6 +1069,37 @@ mod tests {
     }
 
     #[test]
+    fn a_started_application_is_marked_before_its_window_comes() {
+        let mut st = State::for_tests();
+        st.apps = vec![app("firefox-esr", "Firefox"), app("org.kde.konsole", "Terminal")];
+        st.config.taskbar = vec!["firefox-esr".into(), "org.kde.konsole".into()];
+        st.windows = Vec::new();
+        let (w, h) = (1280.0, 48.0);
+        let render = |st: &State| crate::ui::testing::render(w, h, 1.0, boswas_ui::Scheme::Dark, None, None, |f| draw(f, st));
+        let (idle, hits) = render(&st);
+        let rect = hits.iter().find(|hit| hit.action == Action::Taskbar(Act::Task(0))).map(|hit| hit.rect).expect("the pinned application's button");
+        let (_, mark_h) = tokens().shell_size("taskbar-indicator");
+        let at = (rect.center().0 as u32, (mark_y(rect, mark_h, st.desktop.taskbar.edge) + mark_h / 2.0) as u32);
+        let pixel = |canvas: &boswas_ui::Canvas| {
+            let px = canvas.pixmap().pixel(at.0, at.1).unwrap();
+            [px.red(), px.green(), px.blue()]
+        };
+        // Started: a mark at once, fainter than a running application's.
+        st.starting.push(("firefox-esr".into(), std::time::Instant::now()));
+        let (starting, _) = render(&st);
+        assert_ne!(pixel(&starting), pixel(&idle), "the click is answered on the button");
+        st.windows = vec![window(1, "firefox-esr", false, st.workspace)];
+        let (running, _) = render(&st);
+        let light = |p: [u8; 3]| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]);
+        assert!(light(pixel(&running)) > light(pixel(&starting)) && light(pixel(&starting)) > light(pixel(&idle)), "idle, starting, running: each a step");
+        // Only its own button, and nothing else on the bar changes.
+        let other = hits.iter().find(|hit| hit.action == Action::Taskbar(Act::Task(1))).map(|hit| hit.rect).unwrap();
+        let there = (other.center().0 as u32, at.1);
+        assert_eq!(starting.pixmap().pixel(there.0, there.1), idle.pixmap().pixel(there.0, there.1));
+        assert!(STARTING_MARK >= std::time::Duration::from_secs(3) && STARTING_MARK <= std::time::Duration::from_secs(15));
+    }
+
+    #[test]
     fn the_mark_of_a_button_is_at_the_screens_edge() {
         use crate::edge::Edge;
         let button = Rect::new(100.0, 4.0, 40.0, 40.0);
@@ -1156,6 +1196,25 @@ mod tests {
         let all = tasks(&apps, &pinned, &windows, None, &[]);
         assert_eq!(all[0].windows, [4], "the window on desktop 2 is there too");
         assert_eq!(all.len(), list.len());
+    }
+
+    /// Other vendors' applications keep their own icons (ADR-0106): a
+    /// button's icon is the `Icon` of the application's desktop entry, or
+    /// for a window without an entry its application id as it is. Nothing
+    /// maps an application to an icon of the Boswas pack, and a window
+    /// without an entry gets no generic drawing in its place.
+    #[test]
+    fn a_button_shows_the_applications_own_icon_name() {
+        let mut firefox = app("firefox-esr", "Firefox");
+        firefox.icon = "firefox-esr".into();
+        let apps = vec![firefox];
+        let windows = vec![window(1, "firefox-esr", true, 0), window(2, "org.videolan.VLC", false, 0), window(3, "steam", false, 0)];
+        let list = tasks(&apps, &[], &windows, None, &[]);
+        let icon_of = |id: &str| list.iter().find(|task| task.id == id).map(|task| (task.icon.as_str(), task.app.is_some()));
+        assert_eq!(icon_of("firefox-esr"), Some(("firefox-esr", true)));
+        assert_eq!(icon_of("org.videolan.VLC"), Some(("org.videolan.VLC", false)), "the id itself, to be found in hicolor or not at all");
+        assert_eq!(icon_of("steam"), Some(("steam", false)));
+        assert!(list.iter().all(|task| !task.icon.starts_with("boswas-")), "no Boswas icon stands in: {list:?}");
     }
 
     #[test]
