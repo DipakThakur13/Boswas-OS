@@ -563,6 +563,17 @@ Verification status of the native desktop
     `docs/architecture/verification.md`), no graphics chip and no 120 Hz
     display has shown the desktop yet, and Task View's full-screen fade is
     over the 8.3 ms of a 120 Hz frame at 3840x2160 without a GPU.
+  - **What the package stage found.** The fifteen packages were built in
+    the development container for the first time, with lintian and the
+    package checks (151 passed). The checks that still held the old look
+    hold the new one now, and the boot test recognises its screens again
+    (it still looked for the first look's navy and gold). Corrected on
+    the way: the package check of the sysops policy did not know that
+    writing and restoring a system file ask for the administrator every
+    time; four man pages with tables lacked the line that runs `tbl`; a
+    comment in the boot menu's configuration held text a check forbids;
+    `./build.sh --help` printed one line of the script after its help;
+    the Compatibility Manager's own icon was still the first look's.
 - **Boswas AI looks and works as a chat, with small terminals in it**
   ([ADR-0105](docs/architecture/decisions.md#adr-0105-boswas-ai-as-a-chat-small-terminals-the-person-starts-and-its-own-mark)):
   - The chats of the window stand on the left, the person's messages are

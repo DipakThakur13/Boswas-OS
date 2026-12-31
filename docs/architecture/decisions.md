@@ -11880,18 +11880,22 @@ workspace's 927 Rust tests (15 ignored) and the boot screen's 209, both checked 
 26, the cursors 82 and the rest); the static stage's 99 checks; every generator's `--check`. The frames of eleven
 actions were measured with the software renderer at 120 Hz: within 8.33 ms at the 99th percentile for every action at
 1920x1080 except four frames of Task View's full-screen fade; at 3840x2160 that fade takes about 25 ms a frame, and a
-few frames of a window flying to the taskbar and single drawings of a selection band and of a dragged window are
-over (the tables are in `verification.md`). The real desktop,
-Settings and every application were looked at on the headless compositor in both schemes, the icons on contact sheets
-from 16 to 256 pixels, the wallpaper at twenty times the contrast, the boot screen in 118 frames. The checks of the
-package stage, which cannot run here, were read against the packaging and corrected where they held the old look.
+few frames of a window flying to the taskbar and single drawings of a selection band and of a dragged window are over
+(the tables are in `verification.md`). The real desktop, Settings and every application were looked at on the headless
+compositor in both schemes, the icons on contact sheets from 16 to 256 pixels, the wallpaper at twenty times the
+contrast, the boot screen in 118 frames. All fifteen packages were built in the container (with Ubuntu's debhelper and
+lintian, not Debian 13's), lintian found no error and no warning, and the package stage's checks passed against them
+(151, with 2 skipped for want of AppArmor's feature file), after those that still held the old look had been rewritten
+to hold the new one and each had been seen to fail on a spoiled package. The boot menu's art and fonts were rendered
+by the build's own script. The boot test's picture classes, which still looked for navy and gold, were rewritten and
+tried against rendered frames of the boot screen, the boot menu's picture and pictures of the desktop.
 
 **Not tested.** Nothing ran on a device or on graphics hardware: no frame time of a GPU, no display of 120 Hz, no
-initramfs boot, no boot menu on firmware (the GRUB fonts were not built with `grub-mkfont`), no Debian Installer. No
-package was built and lintian was not run; no image was built. Media Player and Camera were seen only with the
-stand-ins of their suites (this container has no QtMultimedia). The other nine accents were held by tests and not
-looked at one by one. The Lilac wallpaper was not seen through the shell's own scaler at sizes other than the pictures
-in `docs/screenshots`.
+initramfs boot, no boot menu on firmware, no Debian Installer. No image was built, and Debian 13's own debhelper and
+lintian did not run; the boot test's new picture classes have seen no real boot. Media Player and Camera were seen
+only with the stand-ins of their suites (this container has no QtMultimedia). The other nine accents were held by
+tests and not looked at one by one. The Lilac wallpaper was not seen through the shell's own scaler at sizes other
+than the pictures in `docs/screenshots`.
 
 **Revisit when** the desktop has run on a graphics chip and a display of 120 Hz or more: the frame times, the vertical
 blank's time stamps on DRM, and Task View's fade; and when the image is built: whether the earlier icon packs and the

@@ -446,7 +446,9 @@ for windows that follow a change of the text size while they are open
   external monitors, sleep and battery on real hardware are not tried yet. Boswas Store
   and the fixes since that run need a rebuilt image, and haven't been seen on the laptop yet.
 - **The Platinum Lilac look and 120 Hz:** the new palette, logo, icons, boot screen and motion
-  have run in tests and on a headless desktop with the software renderer only. No graphics chip,
+  have run in tests, in a package build in the development container (all fifteen packages, with
+  lintian and the package checks) and on a headless desktop with the software renderer only. No
+  image has been built with them. No graphics chip,
   no 120 Hz display and no real boot has shown them yet, so no frame rate is promised: a 60 Hz
   panel shows 60 frames a second. In the software measurements every measured action stayed
   inside the 8.3 ms of a 120 Hz frame at 1920x1080 except four frames of Task View's full-screen

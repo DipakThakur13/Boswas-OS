@@ -1241,13 +1241,14 @@ What ran, where: the development container (as root; Python 3.13,
 PySide6-Essentials 6.8.3 on Qt's offscreen platform; Rust 1.97 for the
 tests and 1.85.1 for a check of both workspaces; 4 shared cores, no
 graphics chip). The pictures were taken as an ordinary user on the
-compositor's headless back end. No package was built, no image, and
-nothing was booted.
+compositor's headless back end. The fifteen packages were built in the
+same container (Ubuntu 24.04 with its debhelper 13.14 and lintian 2.117,
+not Debian 13's). No image was built and nothing was booted.
 
 | What | How it was checked | Not checked |
 |------|--------------------|-------------|
 | The palette | The token file's tests and both bindings (Rust and Qt): every text role at 4.5:1 on every surface it is drawn on, in both schemes and the contrast themes; `on-accent` at 4.5:1 on the accent, its hover and its pressed fill for all ten accents; the pressed rule holds the same nine values in Rust and in the toolkit. Windows of Settings and of every application looked at in Onyx and in Light, two of them at 200 % text and in one contrast theme | The nine other accents by eye; a display's own rendering of the colours |
-| The mark and the wordmark | The generators' `--check`; the contract of the mark (two paths, back then front) read by the boot screen's build, the shell and the icon generator; the mark looked at from 256 to 16 pixels on both grounds, the lockups, the boot menu's theme as a file | The boot menu on firmware (the GRUB fonts were not built with `grub-mkfont`); the Debian Installer's banner in the installer |
+| The mark and the wordmark | The generators' `--check`; the contract of the mark (two paths, back then front) read by the boot screen's build, the shell and the icon generator; the mark looked at from 256 to 16 pixels on both grounds, the lockups, the boot menu's art and fonts rendered by `build/scripts/render-branding.sh` (GRUB names the fonts as the theme expects) | The boot menu on firmware; the Debian Installer's banner in the installer |
 | The Lilac wallpaper | 18 tests of the picture (calm areas, nothing filled, the same bytes every time); looked at behind windows in both schemes, and at twenty times the contrast at 1:1 and at seven scaled sizes: no rings | The shell's own scaler at sizes other than the pictures taken; a real panel |
 | The default look | The shell's and the toolkit's tests of the rule (a picture per scheme, the change of scheme, a broken file, a relative directory, a chosen wallpaper wins); the desktop, Start and the lock screen looked at in both schemes with the computed picture | An installed image, where `desktop/presets/install.sh` puts the pictures; the lock screen's first frame in Light, which decodes the dark picture, was not timed |
 | The icons | 60 tests: every name, no other vendor's name in any pack, the earlier packs equal to Prism file by file, the one-colour icons' canvas, centre and radii; contact sheets looked at, coloured and one-colour, at 16 to 256 pixels | KDE's and GTK's loaders with the packs on a device |
@@ -1264,11 +1265,42 @@ boswas-cli 266, sysops 273, the device agent 130, compat 132, android
 60, the cursors 82, the branding 26, the desktop's tools 11, and the
 applications 2,930 in 18 suites; the static stage 99 checks.
 
-Not run, because this container cannot: the package builds and lintian,
-the package stage's own checks (`tests/packages`, read against the
-packaging and corrected where they still held the old look), the image
-and its boots. Media Player and Camera were seen with their suites'
-stand-ins only (no QtMultimedia here).
+The package stage, for the first time outside the builder: all fifteen
+packages built from a tree staged as `build/scripts/build-packages.sh`
+stages it (the two Rust packages with Rust 1.85.1; `boswas-apps` and
+`boswas-device-agent` with `nocheck`, the first for want of QtPdf on the
+build's path, its 17 suites having passed in the staged tree, the second
+because two of its tests start a process as another user that could not
+read the stage's directory, 128 of 130 passing in an earlier build);
+lintian with `--fail-on error,warning` clean on all fifteen; and
+`tests/packages/test_packages.sh` against them: 151 passed, none failed,
+2 skipped (the two AppArmor profile compile checks, which need Debian's
+feature file). The checks that still held the old look were rewritten to
+hold the new one at least as strictly (the mark's two paths and fills in
+the three installed files, the default look and its wallpaper, no icon
+named after another vendor's application, every desktop entry of Boswas
+with a `boswas-` icon that both Prism themes draw), and each was seen to
+fail on a package spoiled for it (19 mutations). Four things came out
+that were wrong before this round and are corrected: the check of the
+sysops policy did not know that `install-file` and `restore-file` ask for
+the administrator every time (the stricter value, in the policy since
+ADR-0090 and ADR-0091); a comment in the boot menu's configuration held
+the very text a check forbids in it; a test of Boswas AI needed a file
+mode a staged build does not have; and four man pages with tables lacked
+the line that tells `man` to run `tbl`, which lintian reports.
+
+The boot test's picture classes (`tests/boot/qemu_boot_test.py`) still
+looked for the navy and gold of the first look and would have stopped
+every scenario at its first check. They now know Onyx and the mark's
+lilacs, and were tried without a virtual machine: against 232 frames of
+the boot screen at four sizes, the real boot menu picture with its text
+and countdown bar drawn on, the installer's banner on a simulated page
+and fresh pictures of the desktop. That is rendered art, not GRUB's or
+QEMU's own output.
+
+Not run: Debian 13's own debhelper and lintian, the image, the installer,
+the security stage and the boots. Media Player and Camera were seen with
+their suites' stand-ins only (no QtMultimedia here).
 
 ## Not verified
 
