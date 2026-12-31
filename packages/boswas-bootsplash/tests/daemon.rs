@@ -516,6 +516,13 @@ fn launcher_supervisor_and_worker() {
         stat.rsplit(')').next().unwrap().split_whitespace().nth(1).unwrap().parse().unwrap()
     };
 
+    // Ended, whether or not its parent has collected it: in a container the
+    // first process is not always one that does.
+    let ended = |pid: u32| {
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .map_or(true, |stat| stat.rsplit(')').next().is_some_and(|rest| rest.trim_start().starts_with('Z')))
+    };
+
     // The launcher returns once the boot screen is up.
     assert!(launch().success());
     assert!(boswas_bootsplash::client::ping(&socket));
@@ -533,9 +540,7 @@ fn launcher_supervisor_and_worker() {
     Command::new("kill").args(["-9", &worker.to_string()]).status().unwrap();
     wait_until("the supervisor to clean up", Duration::from_secs(5), || !exists(&socket) && !exists(&pid_file));
     wait_until("the console settings to return", Duration::from_secs(5), || pty.cooked());
-    wait_until("the supervisor to exit", Duration::from_secs(5), || {
-        !std::path::Path::new(&format!("/proc/{supervisor}")).exists()
-    });
+    wait_until("the supervisor to exit", Duration::from_secs(5), || ended(supervisor));
     assert!(!boswas_bootsplash::client::ping(&socket));
 
     // A clean quit: both processes leave, nothing stays behind.
@@ -543,10 +548,7 @@ fn launcher_supervisor_and_worker() {
     let worker = pid_of();
     let supervisor = parent_of(worker);
     assert_eq!(boswas_bootsplash::client::request(&socket, &Request::Quit { retain: None }).unwrap(), Response::Ok);
-    wait_until("the daemon to leave", Duration::from_secs(5), || {
-        !std::path::Path::new(&format!("/proc/{worker}")).exists()
-            && !std::path::Path::new(&format!("/proc/{supervisor}")).exists()
-    });
+    wait_until("the daemon to leave", Duration::from_secs(5), || ended(worker) && ended(supervisor));
     assert!(!exists(&socket) && !exists(&pid_file));
     assert!(pty.cooked());
 
