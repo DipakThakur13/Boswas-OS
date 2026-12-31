@@ -427,7 +427,7 @@ sources for quick test builds that stay with you. Details:
 | Design | Platinum Lilac: the twin arcs, Onyx and Light, a lilac accent, rounded glass, Inter, the Boswas Prism icons and cursors, all from one token file |
 
 Every decision, from the base to the last fix, is recorded in
-[docs/architecture/decisions.md](docs/architecture/decisions.md) (ADR-0001 to ADR-0106).
+[docs/architecture/decisions.md](docs/architecture/decisions.md) (ADR-0001 to ADR-0107).
 
 ## 🧭 Status
 
@@ -444,12 +444,11 @@ for windows that follow a change of the text size while they are open
 
 - **Hardware:** one laptop tried, from the Live USB only; installation, sound, the camera,
   external monitors, sleep and battery on real hardware are not tried yet. Boswas Store
-  and the fixes since that run need a rebuilt image, and haven't been seen on the laptop yet.
+  and the fixes since that run are in the new image, which the laptop hasn't started yet.
 - **The Platinum Lilac look and 120 Hz:** the new palette, logo, icons, boot screen and motion
-  have run in tests, in a package build in the development container (all fifteen packages, with
-  lintian and the package checks) and on a headless desktop with the software renderer only. No
-  image has been built with them. No graphics chip,
-  no 120 Hz display and no real boot has shown them yet, so no frame rate is promised: a 60 Hz
+  have run in tests and on a headless desktop with the software renderer only. An image with them
+  was built on 31 December 2026 in the Debian 13 builder container. No graphics chip and
+  no 120 Hz display has shown them yet, so no frame rate is promised: a 60 Hz
   panel shows 60 frames a second. In the software measurements every measured action stayed
   inside the 8.3 ms of a 120 Hz frame at 1920x1080 except four frames of Task View's full-screen
   fade; at 3840x2160 that fade took about 25 ms a frame, and a few frames of minimising a
@@ -457,8 +456,8 @@ for windows that follow a change of the text size while they are open
   ([the tables](docs/architecture/verification.md)).
 - **Since the last image:** the input method, the on-screen keyboard, recent files in Start, the
   taskbar at the top, the proxy, the pause for updates, Boswas AI's window and notes in PDF files
-  have run in tests and on a headless desktop only; no package and no image has been built with
-  them. The same goes for the on-screen keyboard of the lock and sign-in screens: a stand-in for
+  have run in tests and on a headless desktop only. They are in the image of 31 December 2026,
+  and nobody has used them on a device yet. The same goes for the on-screen keyboard of the lock and sign-in screens: a stand-in for
   the login service received the password typed on it, but no real sign-in or unlock has been
   done with it. The boot screen's prompt for a disk passphrase still needs a real keyboard.
 - **Releases:** the signing key ceremony and the update server are the owner's next steps.

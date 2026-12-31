@@ -11900,3 +11900,47 @@ than the pictures in `docs/screenshots`.
 **Revisit when** the desktop has run on a graphics chip and a display of 120 Hz or more: the frame times, the vertical
 blank's time stamps on DRM, and Task View's fade; and when the image is built: whether the earlier icon packs and the
 unused Orbitron font leave it.
+
+## ADR-0107 The image with the new look: the earlier icon themes and Orbitron leave, and the builder container runs through
+
+**Status:** Accepted (2026-12-31)
+
+**Context.** ADR-0106 left two questions for the day an image is built: whether the earlier icon themes, which held
+only Boswas Prism's drawings, and the Orbitron font, which nothing read, stay in it. The owner decided that both go,
+and asked for a tree that builds the ISO the next day. No image had been built since the round of 7 December, and
+never one with the new look. The package builds of ADR-0106 had run on Ubuntu, with a stand-in for Qt's PDF module and
+Rust from rustup.
+
+**Decision.**
+
+- **The earlier icon themes are gone.** `Boswas` and `Boswas-Light`, their generator and their tests left the tree;
+  `desktop/icons/install.sh` installs Boswas Prism and takes no pack name. A program that a person set to one of the
+  two finds `hicolor` and Breeze. Nothing of Boswas offered them.
+- **Orbitron is gone** from the tree, from `boswas-branding` and from the licence notes. The package stage, the static
+  checks and the image check (`0100-boswas-verify.hook.chroot`) refuse all three.
+- **The image is built where its builder is Debian 13:** the container of `build/container/Containerfile`, with
+  `build.sh` as it stands. That run found what stopped it:
+  - a test of Document Viewer took 1300 pixels for enough for its whole tool bar. With QtPrintSupport, which Debian's
+    packages have, there is a Print button more. The test asks the bar for its width and holds the edge;
+  - a test of Terminal looked for `/dev/ptmx`, which a container names `/dev/pts/ptmx`;
+  - a test held the longest slice of Start's preparation to 8 ms on the clock, and a busy machine took 9. The two
+    tests that hold a drawing to a limit measure the thread's processor time, with the same limits. The boot screen's
+    pacing test takes the best of a few tries for its lower bound, and never allows more frames than the display
+    shows;
+  - the boot screen's launcher test waited for a process to vanish that had ended and that nobody had collected.
+- **The build scripts set `umask 022`.** Tests that run during the package builds refuse directories others may write
+  to.
+- **The best match in Start keeps its size while it is only selected.** Its icon, large at rest, grew to 56 pixels and
+  lay against the bar and the name.
+
+**Rejected.** *Building the packages with `nocheck`*: it hides exactly what this run found. *Wider limits for the
+timing tests*: they would let a slow drawing through and still fail on a busier machine.
+
+**Tested.** `./build.sh --native --no-source` inside the builder container, from a clean clone: fifteen packages with
+their tests, then the ISO (3.3 GB, `BOS-3.0~alpha1-20261231T220127Z`), and the image check in it. Before that every
+Python suite on Debian 13's own Qt, and the Rust suites three times, twice with six busy loops beside them on four
+processors: 927 tests of the desktop and 209 of the boot screen. What the checks of the finished image and its boots
+showed is in `verification.md`.
+
+**Not tested.** The sources (`--no-source`: this machine has not the 60 GB they need), so the default `./build.sh` was
+not run to its end. The network went through this host's proxy. No real hardware.
