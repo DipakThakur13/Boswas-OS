@@ -346,9 +346,10 @@ Boswas AI is the assistant of Boswas OS (ADR-0099): a language model that
 runs on this computer answers in the terminal. Nothing leaves the
 computer: the model is asked on 127.0.0.1 and nowhere else, and there is
 no account and no network use. The same assistant has a window, Boswas AI
-in Start (`boswas-assistant`, in `boswas-apps`): the model's status, the
-conversation with a receipt for every tool call, Stop, and what the
-assistant may do and was told
+in Start (`boswas-assistant`, in `boswas-apps`): chats with a
+receipt for every tool call, Stop, small terminals for the commands the
+person chooses to run, the model's status, and what the assistant may do
+and was told
 ([Boswas applications](../experience/README.md#boswas-applications),
 `man boswas-assistant`). The window is this assistant with another face:
 what is said below of the access, of changes and of the notices on

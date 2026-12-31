@@ -1553,11 +1553,16 @@ def g_docs():
             small(circle(176, 166, 9), "lilac", "deep", 2.5, box))
 
 
-def spark(cx: float, cy: float, r: float, waist: float = 0.2) -> str:
-    """Four-pointed spark: its sides curve in towards the middle."""
-    q = r * waist
-    return (f"M{pt(cx, cy - r)}Q{pt(cx + q, cy - q)} {pt(cx + r, cy)}Q{pt(cx + q, cy + q)} {pt(cx, cy + r)}"
-            f"Q{pt(cx - q, cy + q)} {pt(cx - r, cy)}Q{pt(cx - q, cy - q)} {pt(cx, cy - r)}Z")
+def pill_ring(deg: float, half: float, r: float) -> str:
+    """The outline of an upright pill through the middle of the canvas, turned by `deg`: `half` from the middle
+    to the centre of each round end, `r` its radius."""
+    t = math.radians(deg)
+    ux, uy, vx, vy = math.sin(t), -math.cos(t), math.cos(t), math.sin(t)
+
+    def at(along: float, across: float) -> str:
+        return pt(128 + ux * along + vx * across, 128 + uy * along + vy * across)
+    return (f"M{at(-half, -r)}L{at(half, -r)}A{n(r)} {n(r)} 0 0 1 {at(half, r)}"
+            f"L{at(-half, r)}A{n(r)} {n(r)} 0 0 1 {at(-half, -r)}Z")
 
 
 def bubble(x: float, y: float, w: float, h: float, tail_left: bool = True, under: tuple | None = None) -> str:
@@ -1579,13 +1584,13 @@ def bubble(x: float, y: float, w: float, h: float, tail_left: bool = True, under
 
 
 def g_assistant():
-    """Lilac speech bubble with a wave, a white four-pointed spark and a smaller carbon one beside it."""
-    b = bubble(22, 34, 212, 150)
-    lower = bubble(22, 34, 212, 150, under=(152, 104, 18))
-    big = spark(112, 110, 54)
-    return ([shadow(112, 224, 84, 8)] +
-            obj(b, "lilac", "light", 14, (22, 34, 234, 210), waves=[wave(lower, "lilac", "body", b)]) +
-            [F(big, ink("carbon")), S(big, ink(), THIN), F(spark(186, 78, 24), ink())])
+    """The mark of Boswas AI: four lilac pills laced into a knot of eight lobes, the two upright ones in front
+    and lighter (the knot of ADR-0105, in the materials of the redrawn pack)."""
+    box = (12, 12, 244, 244)
+    back = "".join(pill_ring(deg, 64, 42) for deg in (45, 135))
+    front = "".join(pill_ring(deg, 64, 42) for deg in (0, 90))
+    return ([shadow(128, 240, 70, 7)] + bar(back, "lilac", 20, "body", box=box) +
+            bar(front, "lilac", 20, "light", box=box))
 
 
 def g_archive():

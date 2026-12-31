@@ -141,6 +141,9 @@ QToolButton:disabled { color: @text-disabled; background: transparent; }
 QToolButton[accent="true"] { background: @accent; color: @on-accent; }
 QToolButton[accent="true"]:hover { background: @accent-fill-hover; }
 QToolButton[accent="true"]:pressed { background: @accent-fill-pressed; color: @on-accent; }
+/* A round button of 32 px (property fluentRound): what sends a message. */
+QToolButton[fluentRound="true"] { border-radius: 16px; }
+QToolButton[fluentRound="true"][accent="true"]:disabled { background: @accent-disabled; }
 QToolButton[popupMode="1"] { padding-right: 20px; }
 QToolButton::menu-button {
     border: none;
@@ -209,6 +212,12 @@ QTextEdit:read-only:focus, QPlainTextEdit:read-only:focus { padding-bottom: 5px;
 /* An article: read-only rich text that lies on a card and has no box of its own (property fluentArticle). */
 QTextBrowser[fluentArticle="true"], QTextBrowser[fluentArticle="true"]:hover,
 QTextBrowser[fluentArticle="true"]:focus {
+    background: transparent;
+    border: none;
+    padding: 0;
+}
+/* A text box whose box another widget draws (property fluentBare): the message box of a conversation. */
+QPlainTextEdit[fluentBare="true"], QPlainTextEdit[fluentBare="true"]:hover, QPlainTextEdit[fluentBare="true"]:focus {
     background: transparent;
     border: none;
     padding: 0;

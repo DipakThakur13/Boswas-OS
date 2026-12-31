@@ -1126,6 +1126,26 @@ unit tests and 18 end to end (three of them `tests/signin.rs`), type-checked
 with Rust 1.85.1; the guide 59; the static checks 99. Nothing else of the
 tree changed.
 
+## Round 10, third part: Boswas AI as a chat, with small terminals (ADR-0105)
+
+A container of the image builder (Debian 13, as root; Python 3.13,
+PySide6 on Qt's offscreen platform). No package, no image, no boot, no
+model.
+
+| What | How it was checked | Not checked |
+|------|--------------------|-------------|
+| The window as it was promised | The tests of round 10 with what looks different now: the states of the model, a receipt per call in the connector's words, Allow before every change, Stop, a cut reply, nothing on a disk, nothing left running | A model; the password dialog after Allow |
+| Answers | The parser line by line; an answer with every mark in it laid out, copied as it was written; markup, links and images in it stay letters | What a real model writes |
+| Small terminals | Real programs on real pseudo-terminals: Run and nothing before it, a program that asks, a failure, Stop, a program that ignores Ctrl+C, a notice before the run, characters that cannot be seen, half a command, the output handed over without a credential, the steps of the setup, closing while something runs | `sudo` asking for a password; `boswas ai setup` itself |
+| Chats | Each with its own memory; deleted with what runs in them; a change that waits in another chat, or while a terminal has the keyboard | Many chats over a long day |
+| Layout | Fourteen states at 1024 by 720 and 1100 by 760, at 100, 150 and 200 % text, dark and light, and the open window following the text size: no findings; pictures looked at | Real displays; the screen reader |
+| The icon | The icon pack's suite; looked at from 220 down to 16 px on dark and light | The taskbar on a real screen |
+
+Suites: Boswas AI 150, Boswas Docs 59, Terminal 349 (one failed in this
+container and is not about the change: it looks for `/dev/ptmx`, which
+Docker names `/dev/pts/ptmx`), boswas-cli 266, the toolkit and the icon
+pack whole, and the static checks.
+
 ## Not verified
 
 Apart from the boots above, nothing below could be exercised in the build

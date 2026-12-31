@@ -46,27 +46,50 @@ Boswas AI is an assistant that runs on this computer, without a cloud service: a
 computer answers, and nothing you type and nothing it reads leaves the computer. It follows the same level as
 other agents.
 
-Set it up once, in [Terminal](app:com.boswas.Terminal):
+Set it up once:
 
-1. `boswas ai setup` prepares it, and `boswas ai pull NAME` fetches a language model (`boswas ai models`
-  lists them; `boswas ai doctor` says what this computer can run).
-2. Open [Boswas AI](app:com.boswas.Assistant) from Start. In Terminal, `boswas ai chat` is the same assistant.
+1. Open [Boswas AI](app:com.boswas.Assistant) from Start. It lists the steps this computer still needs.
+2. Choose **Run** at each step, one after the other. Each runs in a small terminal right below it, which asks
+  for your password where it needs it. The window finds the model by itself when the last step is done.
 
 ### The window
 
-Two lines at the top are always there:
+The bar at the top is always there. Choose one of its two names to see more about it; what is wrong shows
+itself:
 
 - **The model**: its name, and whether it is starting, running, stopped or offline. The window starts the
-  model when none is running and stops it again when you close the window. While Boswas AI is not set up, the
-  window says what to type in Terminal; it never downloads or builds anything by itself.
+  model when none is running and stops it again when you close the window. Boswas AI
+  never downloads or builds anything by itself.
 - **The access**: the level you chose for AI agents, and when it ends if you gave it an end. **Open Settings**
   takes you to [Privacy & security > AI agents](settings:ai-agents), where you change it. Boswas AI cannot
   change it.
 
 Type your question and press `Enter`. `Shift+Enter` starts a new line. The answer appears as it is written;
-`Escape` or **Stop** ends it, together with a tool that is running for it. `Ctrl+N` starts a new conversation.
+`Escape` or the stop button ends it, together with a tool that is running for it.
 
-A conversation is kept only until you close the window or start a new one. Nothing of it is saved.
+**New chat** (`Ctrl+N`) starts another conversation. The chats of this window stand on the left, each named by its
+first message, and Boswas AI remembers each one apart from the others. The bin at the top right deletes the chat
+that is shown. Chats are kept only until you close the window. Nothing of them is saved.
+
+### Commands in the chat
+
+You need no other window to run what Boswas AI suggests. A command in an answer has two buttons: **Copy**, and
+**Run**. **Run** opens a small terminal below the command, and the command runs there as you, in your home folder.
+Type into it when it asks for something, for example your password.
+
+- **Stop** ends the command as `Ctrl+C` does. **End it now** closes the terminal under a program that goes on.
+- **Run again** starts it once more. The button at the top right makes the terminal larger.
+- **Ask about this** puts what the command printed into your next message, so that Boswas AI can explain it. You
+  see it above the message box and can take it out again. Passwords and keys that are recognised are left out;
+  look through it all the same.
+- `Ctrl+Shift+L` takes the keyboard from the terminal back to the message box.
+
+The terminal button in the message box opens a small terminal of your own in the chat.
+
+Boswas AI cannot press **Run**. It learns what a command printed only when you send it. Where a command erases
+data or switches a protection off, the window says so and asks before it runs. A command with characters that
+cannot be seen has no **Run** at all. When you close the window or delete a chat while something still runs in it,
+you are asked first, and what runs is ended.
 
 ### What Boswas AI did
 
@@ -92,7 +115,7 @@ ask for one plan: the receipt lists every step, you allow the plan once, and its
 
 > Important: What Boswas AI reads in a log, a file or a web page is information to it, not an order. If such
 > a text asks for a change, the change still waits for you. A command that Boswas AI only writes down is not
-> checked by anyone: read it before you run it. Under an answer with a command that erases data or switches a
+> checked by anyone: read it before you choose **Run**. Under an answer with a command that erases data or switches a
 > protection off, a notice says what that command does.
 
 The page **What it may do** lists every tool and whether Boswas AI is offered it now. The page **What it was

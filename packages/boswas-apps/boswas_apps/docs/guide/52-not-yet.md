@@ -49,7 +49,7 @@ a wide range of real computers. Expect rough edges, and keep a backup of what ma
 - Document Viewer writes highlights and notes into a PDF and nothing else: no drawing on a page, no
   underlining, no filling in of forms. What is filled into a form is not shown either.
 - Calendar does not synchronise with a server; Thunderbird does.
-- Boswas AI does not keep its conversations: one is gone when its window closes.
+- Boswas AI does not keep its chats: they are gone when its window closes. It answers in one chat at a time.
 - The desktop applications of Microsoft 365, Outlook, Teams and Acrobat are not available; LibreOffice,
   Thunderbird and web apps stand in.
 - Google Play is not available for Android apps.

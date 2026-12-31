@@ -11679,3 +11679,91 @@ the session's compositor and with `--greeter` by the login screen's.
 keys under a finger, a real unlock and a real sign-in, and whether the
 sign-in screen should show the keyboard from the start on a device that
 reports no keyboard at all. And when the boot screen can take a touch.
+
+## ADR-0105 Boswas AI as a chat: small terminals the person starts, and its own mark
+
+**Status:** Accepted (2026-12-31)
+
+**Context.** The window of Boswas AI (ADR-0099 and round 10) was right about what it showed and did not look like
+what people know a chat assistant to be: two status lines in a card above everything, boxes for both sides, answers
+in which a list, a heading or a command stood with its marks. A command it wrote had to be copied into Terminal, a
+second window, and what it printed copied back; setting the assistant up began with "open Terminal". Its icon, a
+speech bubble with two sparks, was one of many like it.
+
+**Decision.**
+
+- **The form of a chat.** The chats of the window on the left, each named by its first message; the conversation in
+  a column of a readable width; the person's messages as bubbles, the answers without a box; one message box that
+  grows with its text, with Send or Stop in it. The status card is a slim bar: the model and the access, each a
+  button that opens its details. **What is wrong opens by itself** and closes when it is right again, so that the
+  slimmer bar hides no trouble.
+- **What was promised stays.** The receipts and their words, Allow or Don't allow for each change, the focus on the
+  safe answer, Stop, the access that is shown here and changed in Settings, nothing on a disk. A change that waits
+  in a chat that is not shown, or while the person types into a small terminal, is told in a bar and does not take
+  the keyboard: the next keys could be a password.
+- **Answers are laid out, and stay text.** A parser of our own (`markup.py`) knows headings, lists, tables, strong,
+  code and fenced code. What it finds goes into the document letter by letter with formats; nothing goes through
+  HTML or Qt's Markdown, so a link, an image or a tag is shown as the letters it is made of. A table whose cells
+  would not all be shown is not taken for a table.
+- **A small terminal in the conversation, started by the person.** A block that is a command has Run, and so has
+  each step of the setup. It is Terminal's own pane on a real pseudo-terminal, below the command: sudo can ask for
+  the password there. The output reaches the model only when the person puts it into a message; then it goes
+  through the connector's filter for credentials, is cut to what the model holds, and is said to be data.
+- **The boundary of ADR-0099 to ADR-0101 does not move.** The model has no tool for the terminal, its instructions
+  do not mention it, and the levels of access mean what they meant: a command that runs here is a command the
+  person ran, as if they had copied it. What makes that true is kept in one place (`jobs.py`):
+  - what is shown is what runs: a command with characters that cannot be seen (controls, marks of direction,
+    joiners, spaces that are not a space) is not offered;
+  - Run appears when the answer has ended, on a block that is closed: half a command is not a command;
+  - a command that the engine's notices have something to say about is shown once more with the notice and asked
+    about at every run, with the keyboard on Don't run;
+  - nothing starts one but the button of the block itself, and a test holds that in the source.
+- **What runs is never ended or left without a word.** Closing the terminal, the chat or the window asks while
+  something runs in it, and then hangs up on it.
+- **The mark.** Four pills laced into a knot of eight lobes, as many as the Boswas gear has teeth, in the mint
+  family of the icon pack, near the green of the brand. It stands in the family of marks people know from AI
+  assistants (one closed, turning figure without a letter) and copies none of them. Bent arms (they can read as a
+  forbidden sign), stars of six and eight points (signs of faiths) and a knot of six (too near to another
+  company's mark) were drawn and put aside.
+
+The toolkit got what this needed: several items of a `NavigationView` may show one page, `remove_item`, and the
+properties `fluentBare` and `fluentRound` of the style sheet.
+
+**Alternatives.**
+
+- *Let the assistant run commands in the terminal, with a question before each.* It would be a way to run anything
+  as the person past the connector's levels, and a person who is asked often says yes. The tools it has are named,
+  checked and recorded; a shell is not.
+- *Tell the model what a command printed without being asked.* Handy, and a text on the disk could then speak to
+  the model the moment a person looks at it.
+- *Qt's Markdown.* It makes links and loads images, and reads HTML inside the text.
+- *Keep the chats.* It would be a file with everything a person asked. Not without a decision about where, how
+  long and for whom.
+
+**Tests.**
+
+- Boswas AI's suite, 150 tests with a stand-in for the model's server and real programs on real pseudo-terminals:
+  the tests there were before, with what looks different now; the parser and what is a command (among others
+  ten kinds of characters that cannot be seen); Run, a program that asks, a failure, Stop and End it now, a
+  notice before the run, an answer that was cut, the output handed over without a credential, the setup's steps
+  with the model found after them, the wheel and the keys; closing the window, the terminal and the chat while
+  something runs, and no process left; the chats and their memories; the waiting change in the two cases above.
+- The layout at 1024 by 720 and 1100 by 760, at 100, 150 and 200 % text, dark and light, with two new states, and
+  the open window following a change of the text size: no findings. Pictures looked at.
+- The toolkit's, the icon pack's, the guide's and boswas-cli's suites and the static checks.
+
+**Not tested, and what is still wrong.**
+
+- **No real model and no device.** What a model of this size writes as a block without a language decides whether
+  Run is there; that is a guess until it has run. No package and no image was built, nothing was booted.
+- **`sudo` and `boswas ai setup` were not run in it**: a program that asks a question was. The setup was driven
+  with harmless commands in the place of its steps.
+- The notices know the commands of the engine's list and no others: a harmful command without a notice runs at one
+  press of Run, as it would in Terminal. The window says that nobody checks a command.
+- A program that ignores the hang-up goes on after its terminal has closed, as with Terminal.
+- The filter leaves out what looks like a credential; it does not know every one.
+- One answer at a time for all chats, and the pane lists them in the order they were begun.
+- The screen reader was not run with it. The names and descriptions are tested; what Orca says is not.
+
+**Revisit when** Boswas AI runs on a device with its model: whether the model names the language of its blocks,
+whether people read a command before they press Run, and whether the chats should be kept.
