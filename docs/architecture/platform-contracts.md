@@ -397,7 +397,7 @@ layers (the login screen uses `/usr/share/boswas/compositor/greeter.toml`).
 | `[switch_user]` | `command` (system files only; default `["/usr/bin/pkexec", "/usr/libexec/boswas/sysops", "switch-user"]`; empty turns Switch user off): what the compositor runs after the session is locked for Switch user (ADR-0071). The shell offers Switch user only when the command's program is a file and the session is not the login screen |
 | `[shortcuts]` | ADR-0071: one key per action, its value a combination (`"Super+E"`) or a list of up to four (`[]`: none). The 48 actions and their defaults are `TABLE` of `crates/boswas-compositor/src/shortcuts.rs` and are written out in the shipped file; key names as in `boswas-compositor(1)`. `lock` (`Super+L`) and `security_options` (`Ctrl+Alt+Delete`, `Ctrl+Alt+KeypadDelete`) cannot be changed and their combinations cannot be given to another action; Super alone, Super+1 to 9 with and without Shift, Alt+Tab and Alt+Shift+Tab and Ctrl+Alt+F1 to F12 are fixed and cannot be taken. A combination needs Super, Ctrl or Alt, except F1 to F24, Print, Pause and Scroll Lock. When two actions name one combination, the action set in the more specific file keeps it (the user's file, then `/etc`, then the shipped file, then the built-in defaults; within one file the table's order), the other loses it with a warning. An unknown action or a value of the wrong type makes the whole file ignored; a combination that cannot be read, is reserved or is taken is dropped with a warning. `[screen_reader] shortcut` and `[color_filter] shortcut` stay the switches of those two shortcuts; `screen_reader` and `color_filter` here choose their keys |
 | `[apps]` | `terminal`, `files`, `settings`, `task_manager` (argument lists for Ctrl+Alt+T, Super+E, Super+I and Ctrl+Shift+Esc) |
-| `[appearance]` | `scheme` (`"dark"` or `"light"`), `reduced_motion`, `wallpaper` (PNG or JPEG file; also the picture behind Boswas glass in the Qt applications, ADR-0057), `accent` (a hue of the palette: `"iris"`, the default, `"azure"`, `"sky"`, `"mint"`, `"sun"`, `"coral"`, `"orchid"`, `"slate"`), `transparency` (default `true`; `false` turns Boswas glass off everywhere: the shell's and the compositor's surfaces and the Qt applications are their opaque tints, no blur is offered and title bars lose their `mica` backdrop; a high-contrast preset recorded in `boswasrc` does the same, ADR-0057, ADR-0063) |
+| `[appearance]` | `scheme` (`"dark"` or `"light"`), `reduced_motion`, `wallpaper` (PNG or JPEG file; also the picture behind Boswas glass in the Qt applications, ADR-0057; empty, the default: the system's default wallpaper of the scheme, the first `wallpapers/Boswas/contents/images_dark/3840x2160.png`, in Light `images/`, under an absolute directory of `XDG_DATA_DIRS`, and where there is none the background the shell draws itself, ADR-0106), `accent` (a hue of the palette: `"lilac"`, the default, `"green"`, `"iris"`, `"azure"`, `"sky"`, `"mint"`, `"sun"`, `"coral"`, `"orchid"`, `"slate"`), `transparency` (default `true`; `false` turns Boswas glass off everywhere: the shell's and the compositor's surfaces and the Qt applications are their opaque tints, no blur is offered and title bars lose their `mica` backdrop; a high-contrast preset recorded in `boswasrc` does the same, ADR-0057, ADR-0063) |
 | `[accessibility]` | `text_scale` (percent of the type ramp, 100–225: the shell, the title bars and the Qt applications draw their text larger and nothing else), `always_show_scrollbars` (Qt applications show full scroll bars), `contrast_theme` (`"none"`, the default, or `"lagoon"`, `"dune"`, `"dusk"`, `"starlight"`: the theme's system colours of `tokens.json` replace the scheme in the shell, the compositor's own surfaces and the Qt applications, and glass is off; an unknown name is reported and means `"none"`; ADR-0068), `on_screen_keyboard` (default `false`: the shell shows its on-screen keyboard from sign-in on and when the setting changes, ADR-0103; the lock screen shows its own with the sign-in view while this or `[taskbar] keyboard_button` is true, and so does the login screen for the same keys in its own compositor file, `greeter.toml`, ADR-0104) |
 | `[screen_reader]` | `enabled` (the screen reader starts with the session; default `false`), `shortcut` (Super+Ctrl+Enter starts and stops it; default `true`), `command` (default `["/usr/bin/orca"]`; system files only: it is the one program allowed to use the keyboard monitor, see [Keyboard monitor for the screen reader](#keyboard-monitor-for-the-screen-reader); ADR-0068). `greeter.toml` has the same table, so the shortcut works on the login screen |
 | `[color_filter]` | `enabled`; `filter`: `"grayscale"` (default), `"inverted"`, `"grayscale_inverted"`, `"deuteranopia"`, `"protanopia"`, `"tritanopia"`; `shortcut` (Super+Ctrl+C switches the filter; default `false`). Drawn with OpenGL ES in a shader, and since ADR-0068 with pixman on the processor (the frame drawn into memory and every pixel filtered, whenever the output's picture changes) |
@@ -1117,8 +1117,14 @@ else the icon a program installed for itself in `hicolor`, else Breeze
 (Dark), else Adwaita (ADR-0052). Boswas Prism's application icons have
 Boswas names (`boswas-*`) or generic names of the icon naming
 specification and the desktops, never the name of another program, so a
-program's own icon is what shows for it. `desktop/icons/README.md` lists
-every name.
+program's own icon is what shows for it (ADR-0106: no pack of Boswas
+names, aliases or stands in for another vendor's application, and the
+tests of both generators and of the shell hold it). The Boswas
+applications ask for their icons under their own names
+(`boswas-calculator`, `boswas-clock`, ...), so that a generic name stays
+free for the program that owns it. The earlier packs `Boswas` and
+`Boswas-Light` hold the same drawings as Boswas Prism under their names.
+`desktop/icons/README.md` lists every name.
 
 - **GTK** follows `Inherits` as written.
 - **`boswas-ui`** (the shell, and the compositor's window frames, window
@@ -1129,9 +1135,12 @@ every name.
   then the `pixmaps` directories. SVG and PNG are read (the compositor
   gained PNG with ADR-0052).
 - **The toolkit's `fluent.icon()`** (the Boswas applications and Control
-  Center): Boswas Prism, then the program's own icon in `hicolor` (`apps`:
-  scalable, else PNG at 512 down to 16 pixels, from the first icon
-  directory that has the name), then Qt's icon theme. Qt's own loader, and
+  Center): Boswas Prism's coloured drawing of the name, then the program's
+  own icon in `hicolor` (`apps`: scalable, else PNG at 512 down to 16
+  pixels, from the first icon directory that has the name), then the
+  pack's one-colour glyph of the name, then Qt's icon theme: a program's
+  own icon wins over a glyph that happens to share its name (ADR-0106).
+  Asked for a symbolic icon, the glyph comes first. Qt's own loader, and
   KDE's, search `hicolor` last whatever `Inherits` says.
 
 ### The clipboard history's files

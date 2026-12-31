@@ -1,14 +1,17 @@
 //! The desktop background.
 //!
-//! The background the shell draws itself is the fallback, shown while no
-//! wallpaper is set: plain and quiet, in the brand's colours (Platinum
-//! Lilac, ADR-0106: Obsidian with a soft glow of deep lilac in the dark
-//! scheme, Frost White with a mist of Platinum Lilac in the light one),
-//! and nothing on it: no mark, no line. No image file is decoded, it is
-//! exact at every resolution, and it is rendered once per output size.
-//! The look of the product is a desktop preset's picture
-//! (`desktop/presets`), which is not copied here. A picture replaces the
-//! fallback when `[appearance] wallpaper`
+//! With no wallpaper set, the background is the system's default
+//! wallpaper (ADR-0106): the default look's picture, which
+//! `desktop/presets/install.sh` installs under the name "Boswas", one for
+//! the dark scheme and one for the light one ([`default_picture`]); the
+//! lock screen and the sign-in screen show the dark one in both schemes.
+//! Where that file is not there (a test machine, a broken installation)
+//! the shell draws a fallback itself: plain and quiet, in the brand's
+//! colours (Obsidian with a soft glow of deep lilac in the dark scheme,
+//! Frost White with a mist of Platinum Lilac in the light one), and
+//! nothing on it. The fallback decodes no file, is exact at every
+//! resolution and is rendered once per output size. A picture somebody
+//! chose replaces either when `[appearance] wallpaper`
 //! is set in the compositor configuration (a desktop preset writes it to
 //! `~/.config/boswas/appearance.toml`); the compositor passes the path on.
 
@@ -234,10 +237,60 @@ impl Brightness {
 /// ink does (it has 9:1 or more on what is this bright).
 pub const DARK_INK_ABOVE: f32 = 0.45;
 
+/// Largest wallpaper file that is read.
+const MAX_PICTURE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Where the system's default wallpaper is, under a data directory, for the
+/// dark and for the light scheme: the pictures `desktop/presets/install.sh`
+/// installs under the name "Boswas" (the default look's, Boswas Lilac).
+pub const DEFAULT_DARK: &str = "wallpapers/Boswas/contents/images_dark/3840x2160.png";
+pub const DEFAULT_LIGHT: &str = "wallpapers/Boswas/contents/images/3840x2160.png";
+
+/// The system's data directories as `XDG_DATA_DIRS` names them (`value`:
+/// the variable; unset or empty is `/usr/local/share:/usr/share`), in
+/// order, absolute entries only. The person's own data directory is not
+/// among them: the default look is the system's.
+pub fn system_data_dirs(value: Option<&str>) -> Vec<PathBuf> {
+    let value = value.filter(|v| !v.is_empty()).unwrap_or("/usr/local/share:/usr/share");
+    value.split(':').map(PathBuf::from).filter(|dir| dir.is_absolute()).collect()
+}
+
+/// The system's default wallpaper for a scheme, decoded: in each of `dirs`
+/// in order, [`DEFAULT_DARK`] or [`DEFAULT_LIGHT`]; the first that is a
+/// regular file of at most [`MAX_PICTURE_BYTES`] and decodes. `None` where
+/// there is none (a test machine, a broken installation): the background
+/// is then the drawn one.
+pub fn default_picture(dirs: &[PathBuf], light: bool) -> Option<Pixmap> {
+    let name = if light { DEFAULT_LIGHT } else { DEFAULT_DARK };
+    dirs.iter().filter(|dir| dir.is_absolute()).map(|dir| dir.join(name)).find_map(|file| {
+        std::fs::metadata(&file).ok().filter(|m| m.is_file() && m.len() <= MAX_PICTURE_BYTES)?;
+        std::fs::read(&file).ok().and_then(|bytes| boswas_ui::icons::decode_image(&bytes))
+    })
+}
+
+/// What the shared background reader brings: the background the desktop
+/// shared, and the dark default picture where the lock screen will need it
+/// in its place.
+type Read = (Option<(Pixmap, String, bool)>, Option<Pixmap>);
+
 /// The background for a surface of this size, rendered once and reused by
 /// the wallpaper, the lock screen and the greeter.
+///
+/// With no wallpaper set (an empty path), the background is the system's
+/// default wallpaper of the scheme ([`default_picture`], ADR-0106); the
+/// drawn glows ([`draw_default`]) show only where that file is not there.
+/// A wallpaper the person or a preset chose wins, as before.
 #[derive(Default)]
 pub struct Background {
+    /// Where the system's default wallpaper is looked for; empty (tests,
+    /// and until [`Background::use_system_default`]): never looked for.
+    data_dirs: Vec<PathBuf>,
+    /// The lock screen and the sign-in screen: with no wallpaper set they
+    /// show the dark default picture in both schemes.
+    always_dark: bool,
+    /// The system's default wallpaper as decoded last: which (`true`: the
+    /// light scheme's) and the picture (`None`: there is none).
+    system: std::cell::RefCell<Option<(bool, Option<std::rc::Rc<Pixmap>>)>>,
     cached: Option<(u32, u32, Pixmap)>,
     /// How bright `cached` is (see [`Brightness`]), measured when asked.
     brightness: Option<std::rc::Rc<Brightness>>,
@@ -255,10 +308,58 @@ pub struct Background {
     share: Option<PathBuf>,
     /// The shared background being read, on a thread of its own while the
     /// lock screen connects (see `settle`).
-    reading: Option<std::thread::JoinHandle<Option<(Pixmap, String, bool)>>>,
+    reading: Option<std::thread::JoinHandle<Read>>,
 }
 
 impl Background {
+    /// From now on an empty wallpaper setting shows the system's default
+    /// wallpaper, looked for in `dirs` ([`system_data_dirs`]). `always_dark`
+    /// (the lock screen and the sign-in screen): the dark scheme's picture
+    /// in both schemes, Obsidian with the arcs under white text, as the
+    /// boot screen before them; a wallpaper somebody chose is not affected.
+    pub fn use_system_default(&mut self, dirs: Vec<PathBuf>, always_dark: bool) {
+        self.data_dirs = dirs;
+        self.always_dark = always_dark;
+        *self.system.borrow_mut() = None;
+        if self.picture.is_none() && !self.undecoded {
+            self.cached = None;
+            self.brightness = None;
+        }
+    }
+
+    /// Which default picture a theme takes here (`true`: the light one).
+    fn default_is_light(&self, theme: &Theme) -> bool {
+        theme.scheme == boswas_ui::Scheme::Light && !self.always_dark
+    }
+
+    /// The theme the drawn fallback takes: the dark one on the lock and
+    /// sign-in screens, whatever the scheme.
+    fn fallback_theme(&self, theme: &'static Theme) -> &'static Theme {
+        if self.always_dark && !theme.is_contrast() {
+            Theme::dark()
+        } else {
+            theme
+        }
+    }
+
+    /// The system's default wallpaper for `theme`, decoded once per scheme
+    /// and kept; `None`: there is none, or it is not looked for.
+    fn system_picture(&self, theme: &Theme) -> Option<std::rc::Rc<Pixmap>> {
+        if self.data_dirs.is_empty() {
+            return None;
+        }
+        let light = self.default_is_light(theme);
+        let mut kept = self.system.borrow_mut();
+        match &*kept {
+            Some((which, picture)) if *which == light => picture.clone(),
+            _ => {
+                let picture = default_picture(&self.data_dirs, light).map(std::rc::Rc::new);
+                *kept = Some((light, picture.clone()));
+                picture
+            }
+        }
+    }
+
     /// Uses a picture instead of the drawn background.
     pub fn set_picture(&mut self, picture: Option<Pixmap>) {
         self.picture = picture;
@@ -268,9 +369,10 @@ impl Background {
         self.adopted = None;
     }
 
-    /// The scheme changed: the drawn background differs between the two
-    /// (a picture does not), so it is drawn again at the next paint, and
-    /// shared again for the lock screen.
+    /// The scheme changed: the default background differs between the two
+    /// (the system's default wallpaper has a picture for each, and so has
+    /// the drawn fallback; a chosen picture does not), so it is drawn again
+    /// at the next paint, and shared again for the lock screen.
     pub fn scheme_changed(&mut self) {
         if self.picture.is_none() && !self.undecoded {
             self.cached = None;
@@ -282,8 +384,7 @@ impl Background {
     /// `path` is empty or cannot be used. The file is decoded here, in the
     /// unprivileged shell, never in the compositor.
     pub fn load_picture(&mut self, path: &str) {
-        /// Largest wallpaper file that is read.
-        const MAX_BYTES: u64 = 64 * 1024 * 1024;
+        const MAX_BYTES: u64 = MAX_PICTURE_BYTES;
         self.settle();
         if self.adopted.as_ref().is_some_and(|(shared, _)| shared == path) {
             // The background the desktop shared is this picture, drawn.
@@ -314,25 +415,28 @@ impl Background {
 
     /// A reduced rendering of the background for an output of `width` x
     /// `height` logical pixels: what the materials are blurred from.
-    pub fn reduced(&self, theme: &Theme, width: f32, height: f32) -> Option<Pixmap> {
+    pub fn reduced(&self, theme: &'static Theme, width: f32, height: f32) -> Option<Pixmap> {
         let scale = (320.0 / width.max(1.0)).min(1.0);
         let mut canvas = Canvas::new(width, height, scale)?;
         let shared = self.cached.as_ref().filter(|_| self.undecoded).map(|(_, _, pixmap)| pixmap);
-        match self.picture.as_ref().or(shared) {
+        let system = if self.picture.is_none() && shared.is_none() { self.system_picture(theme) } else { None };
+        match self.picture.as_ref().or(shared).or(system.as_deref()) {
             Some(picture) => {
                 canvas.clear(theme.background);
                 draw_picture(&mut canvas, picture);
             }
-            None => draw_default(&mut canvas, theme),
+            None => draw_default(&mut canvas, self.fallback_theme(theme)),
         }
         Some(canvas.into_pixmap())
     }
 
     /// Fills the canvas with the background.
-    pub fn paint(&mut self, canvas: &mut Canvas, theme: &Theme) {
+    pub fn paint(&mut self, canvas: &mut Canvas, theme: &'static Theme) {
         self.settle();
         let (pw, ph) = canvas.pixel_size();
-        let light = theme.scheme == boswas_ui::Scheme::Light;
+        // Which default this is: the scheme's, or the dark one on the lock
+        // and sign-in screens. A shared background says which it was.
+        let light = self.default_is_light(theme);
         let sized = matches!(&self.cached, Some((w, h, _)) if (*w, *h) == (pw, ph));
         // A shared drawn background is of one scheme (a picture is the same
         // in both).
@@ -349,12 +453,13 @@ impl Background {
             let Some(mut whole) = Canvas::new(canvas.width(), canvas.height(), canvas.scale()) else {
                 return;
             };
-            match &self.picture {
+            let system = if self.picture.is_none() { self.system_picture(theme) } else { None };
+            match self.picture.as_ref().or(system.as_deref()) {
                 Some(picture) => {
                     whole.clear(theme.background);
                     draw_picture(&mut whole, picture);
                 }
-                None => draw_default(&mut whole, theme),
+                None => draw_default(&mut whole, self.fallback_theme(theme)),
             }
             let pixmap = whole.into_pixmap();
             if let Some(file) = &self.share {
@@ -378,9 +483,24 @@ impl Background {
     /// so that its first frame shows at once, without drawing the
     /// background or decoding the picture again. Used while its size and
     /// its wallpaper are those of the lock screen.
+    ///
+    /// Where the desktop shared the light default picture and this is the
+    /// lock screen, which shows the dark one, that picture is decoded on
+    /// the same thread, beside the connecting, not in the first frame.
     pub fn adopt_shared(&mut self, file: &Path) {
         let file = file.to_owned();
-        self.reading = std::thread::Builder::new().name("background".into()).spawn(move || shared::read(&file)).ok();
+        let (dirs, always_dark) = (self.data_dirs.clone(), self.always_dark);
+        self.reading = std::thread::Builder::new()
+            .name("background".into())
+            .spawn(move || {
+                let shared = shared::read(&file);
+                let dark = match &shared {
+                    Some((_, path, true)) if always_dark && path.is_empty() => default_picture(&dirs, false),
+                    _ => None,
+                };
+                (shared, dark)
+            })
+            .ok();
     }
 
     /// Takes the shared background once it is read (waiting for the read
@@ -390,7 +510,11 @@ impl Background {
         let Some(reading) = self.reading.take() else {
             return;
         };
-        if let Some((pixmap, path, light)) = reading.join().ok().flatten() {
+        let (shared, dark) = reading.join().unwrap_or((None, None));
+        if let Some(dark) = dark {
+            *self.system.borrow_mut() = Some((false, Some(std::rc::Rc::new(dark))));
+        }
+        if let Some((pixmap, path, light)) = shared {
             self.path = path.clone();
             self.undecoded = !path.is_empty();
             self.cached = Some((pixmap.width(), pixmap.height(), pixmap));
@@ -764,6 +888,178 @@ mod tests {
         lock.load_picture("/other.png");
         assert!(lock.adopted.is_none(), "another wallpaper: the shared one is dropped");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A data directory with the default wallpaper's two pictures: a dark
+    /// one (a deep violet) and a light one (a pale lilac), small.
+    fn data_dir_with_defaults(root: &Path) -> PathBuf {
+        let share = root.join("share");
+        for (name, colour) in [(DEFAULT_DARK, Rgba::rgb(20, 12, 40)), (DEFAULT_LIGHT, Rgba::rgb(240, 230, 255))] {
+            let file = share.join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let mut picture = Canvas::new(32.0, 18.0, 1.0).unwrap();
+            picture.clear(colour);
+            std::fs::write(&file, boswas_ui::icons::encode_png(picture.pixmap()).unwrap()).unwrap();
+        }
+        share
+    }
+
+    fn middle(background: &mut Background, theme: &'static Theme) -> (u8, u8, u8) {
+        let mut canvas = Canvas::new(64.0, 36.0, 1.0).unwrap();
+        background.paint(&mut canvas, theme);
+        let p = canvas.pixmap().pixel(32, 18).unwrap();
+        (p.red(), p.green(), p.blue())
+    }
+
+    #[test]
+    fn the_systems_data_directories_are_those_of_xdg_data_dirs() {
+        let standard = vec![PathBuf::from("/usr/local/share"), PathBuf::from("/usr/share")];
+        assert_eq!(system_data_dirs(None), standard, "unset");
+        assert_eq!(system_data_dirs(Some("")), standard, "empty");
+        assert_eq!(system_data_dirs(Some("/opt/look/share:/usr/share")), [PathBuf::from("/opt/look/share"), PathBuf::from("/usr/share")]);
+        // Entries that are not absolute are not looked in.
+        assert_eq!(system_data_dirs(Some("share:./x::/usr/share:../y")), [PathBuf::from("/usr/share")]);
+        assert!(system_data_dirs(Some("relative")).is_empty());
+    }
+
+    #[test]
+    fn with_no_wallpaper_set_the_background_is_the_systems_default_wallpaper() {
+        let root = tempfile_dir();
+        let share = data_dir_with_defaults(&root);
+        let (dark, light) = ((20, 12, 40), (240, 230, 255));
+        // A picture per scheme, and a change of scheme swaps it.
+        let mut background = Background::default();
+        background.use_system_default(vec![root.join("nothing-here"), share.clone()], false);
+        background.load_picture("");
+        assert_eq!(middle(&mut background, Theme::dark()), dark, "the dark scheme's picture, from the first directory that has it");
+        background.scheme_changed();
+        assert_eq!(middle(&mut background, Theme::light()), light, "the light scheme's picture");
+        background.scheme_changed();
+        assert_eq!(middle(&mut background, Theme::dark()), dark);
+        // It feeds the glass and the brightness map like any background.
+        let reduced = background.reduced(Theme::dark(), 64.0, 36.0).unwrap();
+        let p = reduced.pixel(reduced.width() / 2, reduced.height() / 2).unwrap();
+        assert_eq!((p.red(), p.green(), p.blue()), dark);
+        assert!(background.brightness().unwrap().under((0.0, 0.0, 64.0, 36.0), (64.0, 36.0)) < 0.05);
+        background.scheme_changed();
+        middle(&mut background, Theme::light());
+        assert!(background.brightness().unwrap().under((0.0, 0.0, 64.0, 36.0), (64.0, 36.0)) > DARK_INK_ABOVE, "names on the light picture are dark");
+        // The first directory wins.
+        let other = root.join("other");
+        let file = other.join(DEFAULT_DARK);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let mut picture = Canvas::new(8.0, 8.0, 1.0).unwrap();
+        picture.clear(Rgba::rgb(200, 0, 0));
+        std::fs::write(&file, boswas_ui::icons::encode_png(picture.pixmap()).unwrap()).unwrap();
+        let mut first = Background::default();
+        first.use_system_default(vec![other.clone(), share.clone()], false);
+        assert_eq!(middle(&mut first, Theme::dark()), (200, 0, 0));
+        // A wallpaper somebody chose wins over it, and going back to none
+        // shows it again.
+        let chosen = root.join("chosen.png");
+        picture.clear(Rgba::rgb(0, 120, 0));
+        std::fs::write(&chosen, boswas_ui::icons::encode_png(picture.pixmap()).unwrap()).unwrap();
+        first.load_picture(chosen.to_str().unwrap());
+        assert_eq!(middle(&mut first, Theme::dark()), (0, 120, 0));
+        first.load_picture("");
+        assert_eq!(middle(&mut first, Theme::dark()), (200, 0, 0));
+        // A file that is missing, broken, not a regular file or too large to
+        // be one, and a directory that is not absolute: the drawn glows.
+        let mut glows = Canvas::new(64.0, 36.0, 1.0).unwrap();
+        draw_default(&mut glows, Theme::dark());
+        let drawn = {
+            let p = glows.pixmap().pixel(32, 18).unwrap();
+            (p.red(), p.green(), p.blue())
+        };
+        std::fs::write(&file, b"this is not a picture").unwrap();
+        let mut broken = Background::default();
+        broken.use_system_default(vec![other.clone()], false);
+        assert_eq!(middle(&mut broken, Theme::dark()), drawn, "a broken file");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        broken.use_system_default(vec![other.clone()], false);
+        assert_eq!(middle(&mut broken, Theme::dark()), drawn, "a directory at the file's place");
+        let mut missing = Background::default();
+        missing.use_system_default(vec![root.join("nothing-here")], false);
+        assert_eq!(middle(&mut missing, Theme::dark()), drawn, "no file");
+        assert!(default_picture(&[PathBuf::from("share")], false).is_none(), "a relative directory is not looked in");
+        // A broken file in the first directory does not hide a good one in
+        // the next.
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::write(&file, b"broken").unwrap();
+        let mut second = Background::default();
+        second.use_system_default(vec![other, share.clone()], false);
+        assert_eq!(middle(&mut second, Theme::dark()), dark);
+        // Without directories (tests, and before the shell names them)
+        // nothing is looked for.
+        assert_eq!(middle(&mut Background::default(), Theme::dark()), drawn);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_lock_and_sign_in_screens_show_the_dark_default_in_both_schemes() {
+        let root = tempfile_dir();
+        let share = data_dir_with_defaults(&root);
+        let (dark, light) = ((20, 12, 40), (240, 230, 255));
+        let mut lock = Background::default();
+        lock.use_system_default(vec![share.clone()], true);
+        assert_eq!(middle(&mut lock, Theme::dark()), dark);
+        lock.scheme_changed();
+        assert_eq!(middle(&mut lock, Theme::light()), dark, "the dark picture under the light scheme too");
+        let reduced = lock.reduced(Theme::light(), 64.0, 36.0).unwrap();
+        let p = reduced.pixel(reduced.width() / 2, reduced.height() / 2).unwrap();
+        assert_eq!((p.red(), p.green(), p.blue()), dark, "and its glass is made from it");
+        // Without the file: the dark glows, in both schemes.
+        let mut bare = Background::default();
+        bare.use_system_default(vec![root.join("nothing-here")], true);
+        let mut expected = Canvas::new(64.0, 36.0, 1.0).unwrap();
+        draw_default(&mut expected, Theme::dark());
+        let mut shown = Canvas::new(64.0, 36.0, 1.0).unwrap();
+        bare.paint(&mut shown, Theme::light());
+        assert_eq!(shown.data(), expected.data());
+        // A wallpaper somebody chose is shown as it is, as before.
+        let chosen = root.join("chosen.png");
+        let mut picture = Canvas::new(8.0, 8.0, 1.0).unwrap();
+        picture.clear(Rgba::rgb(250, 250, 250));
+        std::fs::write(&chosen, boswas_ui::icons::encode_png(picture.pixmap()).unwrap()).unwrap();
+        lock.load_picture(chosen.to_str().unwrap());
+        assert_eq!(middle(&mut lock, Theme::light()), (250, 250, 250));
+        // What the desktop shared. In the dark scheme it is the dark
+        // default: taken as it is, nothing decoded or drawn again.
+        let file = root.join("boswas-shell-background");
+        let share_from = |theme: &'static Theme| {
+            let _ = std::fs::remove_file(&file);
+            let mut desktop = Background::default();
+            desktop.use_system_default(vec![share.clone()], false);
+            desktop.share_in(file.clone());
+            let colour = middle(&mut desktop, theme);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !file.exists() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            colour
+        };
+        assert_eq!(share_from(Theme::dark()), dark);
+        let mut lock = Background::default();
+        lock.use_system_default(vec![share.clone()], true);
+        lock.adopt_shared(&file);
+        lock.settle();
+        assert!(lock.cached.is_some() && lock.system.borrow().is_none(), "the shared drawing is taken, no picture decoded");
+        lock.load_picture("");
+        assert_eq!(middle(&mut lock, Theme::dark()), dark);
+        assert!(lock.system.borrow().is_none(), "still nothing decoded: the pixels are the desktop's");
+        // In the light scheme the desktop shared the light picture: the
+        // lock screen shows the dark one, decoded beside the reading.
+        assert_eq!(share_from(Theme::light()), light);
+        let mut lock = Background::default();
+        lock.use_system_default(vec![share.clone()], true);
+        lock.adopt_shared(&file);
+        lock.settle();
+        assert!(matches!(&*lock.system.borrow(), Some((false, Some(_)))), "the dark picture came with the reading");
+        lock.load_picture("");
+        assert_eq!(middle(&mut lock, Theme::light()), dark);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn tempfile_dir() -> PathBuf {

@@ -521,6 +521,48 @@ Verification status of the native desktop
   also dropped an administrator's stricter lock policy.
 
 ### Added
+- **Platinum Lilac: a new palette, a new logo, one icon style, and motion
+  for fast displays**
+  ([ADR-0106](docs/architecture/decisions.md#adr-0106-platinum-lilac-a-new-palette-the-twin-arcs-one-icon-style-and-motion-made-for-fast-displays)):
+  - **The palette.** Lilac Mist, Platinum Lilac and Pastel Indigo on Onyx
+    (the dark scheme: Obsidian, Graphite, Gunmetal, Pearl White) or on
+    Light (Frost White, Silver Grey, Carbon Black). Lilac is the default
+    accent, a light fill with dark ink on it; as text and as a mark it is
+    a deeper lilac on Light. The nine other accents stay. A pressed button
+    stays a light fill for every accent. Inter is the only typeface of
+    the interface.
+  - **The logo is the twin arcs**, two leaning arches, with a simpler cut
+    for small sizes, and the wordmark BOSWAS OS in Inter. Boot menu,
+    installer, boot screen, login, lock, About, the pointer's busy ring
+    and the Control Plane's dashboard follow.
+  - **The default look is Boswas Lilac**, with a wallpaper of the mark's
+    two arches made of light, in both schemes. A new account and "Reset
+    to Boswas Default" show it; it follows the scheme.
+  - **Every icon is redrawn in one style:** lilac, brushed silver, carbon
+    and white with a dark outline (322 designs). The one-colour icons
+    were brought to one canvas, three corner radii and a common centre.
+    The earlier packs `Boswas` and `Boswas-Light` are now the same
+    drawings. **Other vendors' applications keep their own icons:** no
+    pack of Boswas draws or stands in for one, and a program's own icon
+    wins over a glyph of the pack with its name.
+  - **The boot screen** draws the two arches in, with a soft light that
+    breathes while the system starts, at the display's refresh rate.
+  - **Motion** is one family (arriving 180 ms, leaving 120 ms, far travel
+    240 ms; nothing overshoots). Every animation is drawn once per frame
+    of the display: the shell's two 16 ms timers are gone. Hovering a row
+    or a button answers in the first frame, and a started application
+    shows a faint mark on the taskbar until its window appears.
+  - **Made for 120 Hz and more.** Each monitor runs at its highest
+    refresh rate and nothing assumes 60 Hz. Dragging a selection band on
+    the desktop redrew the whole background on every motion (12.6 ms a
+    drawing at 3840x2160); it now redraws the band. A frame "reported too
+    early" is judged by the display's own time stamp, which at 120 Hz
+    could otherwise hold every later frame back. **No frame rate is
+    promised:** the costs were measured with the software renderer only
+    (`packages/boswas-desktop/tools/frame_cost.py`; tables in
+    `docs/architecture/verification.md`), no graphics chip and no 120 Hz
+    display has shown the desktop yet, and Task View's full-screen fade is
+    over the 8.3 ms of a 120 Hz frame at 3840x2160 without a GPU.
 - **Boswas AI looks and works as a chat, with small terminals in it**
   ([ADR-0105](docs/architecture/decisions.md#adr-0105-boswas-ai-as-a-chat-small-terminals-the-person-starts-and-its-own-mark)):
   - The chats of the window stand on the left, the person's messages are
@@ -532,7 +574,7 @@ Verification status of the native desktop
     Terminal need not be opened. Only the person starts a command, one
     that destroys data or switches a protection off is asked about first,
     and the assistant sees the output only when the person sends it.
-  - A new icon: a mint knot of eight lobes.
+  - A new icon: a knot of eight lobes (lilac since ADR-0106).
 - **The on-screen keyboard on the lock screen and the sign-in screen**
   ([ADR-0104](docs/architecture/decisions.md#adr-0104-the-on-screen-keyboard-on-the-lock-screen-and-the-login-screen-drawn-by-them-typing-inside-them)):
   a device without a keyboard can be signed in to and unlocked. Touch

@@ -254,6 +254,9 @@ class FluentTestCase(unittest.TestCase):
             os.environ[name] = str(directory)
         # No session bus: notifications and the portal are out of reach, as on a build machine.
         os.environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
+        # No default wallpaper of the machine: the glass of a test lies on the background the shell draws.
+        from . import glass
+        self._data_dirs, glass.DATA_DIRS = glass.DATA_DIRS, ()
         self.app = app(self.scheme)
         polisher = _theme.manager()._polisher
         if polisher is not None:           # every test starts in pointer mode: no focus ring left over
@@ -274,6 +277,8 @@ class FluentTestCase(unittest.TestCase):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         QCoreApplication.processEvents()
         sys.excepthook = self._excepthook
+        from . import glass
+        glass.DATA_DIRS = self._data_dirs
         for name, value in self._environment.items():
             if value is None:
                 os.environ.pop(name, None)

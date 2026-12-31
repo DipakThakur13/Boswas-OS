@@ -110,10 +110,15 @@ Power on -> Boswas boot menu -> Boswas boot splash -> Boswas OS desktop (signed 
 compositor starts it over a trusted connection and restarts it if it
 exits; open windows are not affected. `boswas-shell(1)` is the reference.
 
-- **Background:** a desktop preset's wallpaper. Where none is set, the
-  shell draws a plain one from the palette, exact at every resolution:
-  Obsidian with a soft glow of deep lilac in Onyx, Frost White with a
-  mist of Platinum Lilac in Light, and nothing on it (ADR-0106). The
+- **Background:** the wallpaper you or a desktop preset chose. Where
+  none is set (a new account, "Reset to Boswas Default"), it is the
+  system's default wallpaper, the default look's picture, in the dark or
+  the light version with the scheme (ADR-0106); the lock screen and the
+  sign-in screen show its dark version in both schemes, under white
+  text, as the boot screen before them. Only where that picture is not
+  installed does the shell draw a plain one from the palette: Obsidian
+  with a soft glow of deep lilac in Onyx, Frost White with a mist of
+  Platinum Lilac in Light. The
   names of the desktop's icons take their ink from the
   picture under them: dark where it is light, white with a shadow where
   it is not.

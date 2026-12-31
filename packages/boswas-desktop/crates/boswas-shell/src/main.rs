@@ -826,6 +826,10 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
         }
     })?;
 
+    // With no wallpaper set, the background is the system's default
+    // wallpaper (the default look's picture, ADR-0106); the lock screen and
+    // the sign-in screen take its dark picture in both schemes.
+    shell.background.use_system_default(wallpaper::system_data_dirs(std::env::var("XDG_DATA_DIRS").ok().as_deref()), mode != Mode::Desktop);
     // The desktop shares the background it draws; the lock screen starts
     // from it (wallpaper.rs).
     if let Some(file) = wallpaper::shared_file() {

@@ -251,7 +251,7 @@ Logical pixels, shared by the shell and the compositor's window frames:
 | `start-height-fraction`, `start-max-height` | 0.85, 1200: Start's height as a share of the output's, and its limit |
 | `start-rows`, `start-recommended-rows` | 2, 2: rows of pins and of recommendations in the default layout |
 | `start-icon`, `start-list-icon` | 36, 24: pins and the grid; the list |
-| `flyout-margin`, `quick-settings-width`, `notification-width`, `toast-width` | 12, 360, 364, 364 |
+| `flyout-margin`, `quick-settings-width`, `notification-width`, `toast-width` | 12, 364, 364, 364 |
 | `titlebar-height`, `caption-button`, `window-border`, `resize-margin` | 32, 46 by 32, 1, 8 |
 | `caption-close-hover`, `caption-close-pressed` | `#C42B1C`, `#B02A1F`: the red of the close button, the only interface colours in the file that are not palette references |
 | `tooltip-delay-ms` | 500 |

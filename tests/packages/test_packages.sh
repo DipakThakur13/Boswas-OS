@@ -276,9 +276,37 @@ for d in "$debs"/*.deb "$server_deb"; do dpkg-deb -x "$d" "$extract"; done
 check_not "no private keys in packages" grep -rqE -- '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' "$extract"
 check "KDE icon is self-contained (no external <image> references)" \
 	bash -c "! grep -q '<image' '$extract/usr/share/icons/hicolor/scalable/apps/boswas-logo.svg'"
-check "branding: the Boswas OS mark (stem, bowl and dot gradients) is the launcher icon and About logo" \
-	bash -c "for f in usr/share/icons/hicolor/scalable/apps/boswas-logo.svg usr/share/boswas/branding/boswas-about-logo.svg \
-		usr/share/boswas/branding/boswas-os-mark.svg; do for g in stem bowl dot; do grep -q \"boswas-mark-\$g\" '$extract/'\$f || exit 1; done; done"
+# The mark of Platinum Lilac (ADR-0106): two arches and nothing else, the back one first, each one flat
+# fill. The outlines are those of the source the boot screen is built from.
+check "branding: the Boswas OS mark (the twin arcs: the back arch in Platinum Lilac, the front arch in Pastel Indigo, flat fills, no part of the mark before) is the launcher icon and About logo" \
+	python3 -B - "$BOSWAS_REPO_ROOT/desktop/branding/boswas-os-mark.svg" "$extract/usr/share/icons/hicolor/scalable/apps/boswas-logo.svg" \
+	"$extract/usr/share/boswas/branding/boswas-os-mark.svg" "$extract/usr/share/boswas/branding/boswas-about-logo.svg" <<'PYEOF'
+import sys
+import xml.etree.ElementTree as ET
+SVG = "{http://www.w3.org/2000/svg}"
+GRADIENTS = {SVG + "linearGradient", SVG + "radialGradient", SVG + "pattern"}
+
+
+def read(path):
+    root = ET.parse(path).getroot()
+    paths = [(e.get("fill"), " ".join(e.get("d").split()), e.get("stroke")) for e in root.iter(SVG + "path")]
+    return root, paths, open(path, encoding="utf-8").read()
+
+
+source, logo, mark, about = sys.argv[1:5]
+_, arches, _ = read(source)
+assert [fill for fill, _, _ in arches] == ["#E8DAFE", "#C6A1FF"], arches
+assert all(d.startswith("M ") and d.endswith(" Z") and stroke is None for _, d, stroke in arches), arches
+for path in (logo, mark, about):
+    root, paths, text = read(path)
+    assert paths == arches, path
+    assert "boswas-mark-" not in text and "<image" not in text and "<text" not in text, path
+    tags = {e.tag for e in root.iter()}
+    if path == about:
+        assert SVG + "rect" in tags, "the About logo sets the mark on its tile"
+    else:
+        assert not tags & GRADIENTS and "url(" not in text and SVG + "rect" not in tags, path
+PYEOF
 check "branding: Orbitron brand typeface shipped (6 static weights, 0644) with its SIL OFL 1.1 licence" \
 	bash -c "test \$(grep -cE '^-rw-r--r-- root/root .* \./usr/share/fonts/truetype/orbitron/Orbitron-(Regular|Medium|SemiBold|Bold|ExtraBold|Black)\.ttf$' <\"\$1\") -eq 6 &&
 		grep -q 'SIL OPEN FONT LICENSE Version 1.1' '$extract/usr/share/doc/boswas-branding/copyright' &&
@@ -434,18 +462,51 @@ check "desktop: KDE application defaults select the Prism colours and the Boswas
 		grep -qx 'ColorScheme=BoswasPrism' \$d/kdeglobals && ! grep -q LookAndFeelPackage \$d/kdeglobals &&
 		[ \"\$(ls \$d)\" = kdeglobals ] &&
 		test -s '$extract/usr/share/color-schemes/BoswasPrism.colors' && test -s '$extract/usr/share/boswas/ui/tokens.json'"
+# The Prism schemes are Platinum Lilac's (ADR-0106). A section of a scheme: from its heading to the next one.
+check "desktop: the Prism colours are Platinum Lilac (Onyx: Obsidian views, Pearl White text; Light: Frost White windows, Carbon Black text; in both the selection is Pastel Indigo with Carbon Black on it), in the defaults and in both schemes" \
+	bash -c "section() { sed -n \"/^\\[Colors:\$2\\]\$/,/^\\[/p\" \"\$1\"; }
+		for f in '$extract/usr/share/boswas/kde-settings/kdeglobals' '$extract/usr/share/color-schemes/BoswasPrism.colors'; do
+			section \$f View | grep -qx 'BackgroundNormal=12,12,14' && section \$f View | grep -qx 'ForegroundNormal=250,250,250' &&
+			section \$f Selection | grep -qx 'BackgroundNormal=198,161,255' &&
+			section \$f Selection | grep -qx 'ForegroundNormal=24,24,27' || exit 1; done
+		f='$extract/usr/share/color-schemes/BoswasPrismLight.colors'
+		section \$f Window | grep -qx 'BackgroundNormal=250,249,252' && section \$f Window | grep -qx 'ForegroundNormal=24,24,27' &&
+		section \$f Selection | grep -qx 'BackgroundNormal=198,161,255' && section \$f Selection | grep -qx 'ForegroundNormal=24,24,27'"
 check "presets: eleven colour schemes and eleven wallpapers (light and dark artwork) are shipped" \
 	bash -c "[ \$(ls '$extract'/usr/share/color-schemes/Boswas*.colors | grep -vc BoswasPrism) -eq 11 ] &&
 		[ \$(ls -d '$extract'/usr/share/wallpapers/Boswas-* | wc -l) -eq 11 ] &&
 		for w in '$extract'/usr/share/wallpapers/Boswas-*; do
 			test -s \$w/metadata.json && test -s \$w/contents/images/3840x2160.png && test -s \$w/contents/images_dark/3840x2160.png || exit 1
 		done"
+# Lilac is the default look (ADR-0106): the wallpaper package "Boswas" and the login background are copies
+# of its pictures, which are computed (3840x2160 PNG). Prompt, the default before, is not shipped any more.
+check "presets: Lilac is the first and the default preset; the wallpaper \"Boswas\" and the login background are its pictures; the preset Prompt is gone" \
+	bash -c "s='$extract/usr/share'; python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding=\"utf-8\"))
+ids = [p[\"id\"] for p in d[\"presets\"]]
+assert d[\"default\"] == \"lilac\" == ids[0] and \"prompt\" not in ids and len(ids) == len(set(ids)) == 11, ids
+assert d[\"presets\"][0][\"name\"] == \"Boswas Lilac\" and d[\"presets\"][0][\"variant\"] == \"dark\"' \$s/boswas/presets/presets.json &&
+		test -s \$s/color-schemes/BoswasLilac.colors &&
+		for i in contents/images/3840x2160.png contents/images_dark/3840x2160.png contents/screenshot.png; do
+			cmp -s \$s/wallpapers/Boswas-Lilac/\$i \$s/wallpapers/Boswas/\$i || exit 1; done &&
+		! cmp -s \$s/wallpapers/Boswas/contents/images/3840x2160.png \$s/wallpapers/Boswas/contents/images_dark/3840x2160.png &&
+		cmp -s \$s/boswas/presets/lock/lilac.png \$s/boswas/branding/login-background.png &&
+		for i in wallpapers/Boswas-Lilac/contents/images/3840x2160.png wallpapers/Boswas-Lilac/contents/images_dark/3840x2160.png \
+				boswas/presets/lock/lilac.png; do
+			python3 -c 'import struct, sys; h = open(sys.argv[1], \"rb\").read(24)
+assert h[:8] == b\"\\x89PNG\\r\\n\\x1a\\n\" and struct.unpack(\">II\", h[16:24]) == (3840, 2160)' \$s/\$i || exit 1; done &&
+		! ls \$s/color-schemes \$s/wallpapers \$s/boswas/presets/lock \$s/boswas/presets/previews | grep -qi prompt"
 check "icons: Boswas Prism and Boswas Prism Light are installed with the launcher, lock and panel status icons" \
 	bash -c "for t in Boswas-Prism Boswas-Prism-Light; do
 			for f in index.theme scalable/apps/boswas-logo.svg scalable/apps/boswas-control-center.svg scalable/places/folder.svg \
 				scalable/status/network-wired-symbolic.svg scalable/status/battery-full-symbolic.svg \
 				scalable/actions/system-search-symbolic.svg scalable/actions/system-shutdown-symbolic.svg; do
 				test -s '$extract/usr/share/icons/'\$t/\$f || exit 1; done; done"
+# Other vendors' applications keep the icons their own packages install (ADR-0106): no Boswas package installs
+# an icon, or a link to one, that is named after such an application (the words of a name are what stands
+# between its hyphens, dots and underscores; a file type is named by its MIME type and is not an application).
+check_not "icons: no Boswas package installs an icon named after another vendor's application (Firefox, Chromium, Thunderbird, LibreOffice, GIMP, VLC, Steam, KDE's and GNOME's programs)" \
+	bash -c "find '$extract/usr/share/icons' '$extract/usr/share/pixmaps' -path '*/Boswas-Cursors' -prune -o \\( -type f -o -type l \\) ! -path '*/mimetypes/*' -printf '%f\\n' 2>/dev/null |
+		grep -iE '(^|[-._])(firefox|mozilla|chromium|chrome|google|thunderbird|libreoffice|openoffice|soffice|gimp|inkscape|krita|vlc|videolan|mpv|steam|valvesoftware|konsole|dolphin|kate|kwrite|okular|gwenview|ark|spectacle|kcalc|konqueror|systemsettings|nautilus|gedit|evince|wine)([-._]|\$)'"
 check "pointer: Boswas-Cursors is shipped (XCursor files and the names toolkits ask for) and is the theme of the compositor, the login screen and the session" \
 	bash -c "t='$extract/usr/share/icons/Boswas-Cursors'; test -s \$t/index.theme &&
 		for n in default pointer text wait progress grab not-allowed ns-resize nwse-resize left_ptr xterm hand2 watch; do
@@ -556,11 +617,13 @@ check "apps: the weather update for the lock screen is a hardened user service, 
 		grep -qx 'WantedBy=boswas-session.target' \"\$u.timer\" &&
 		c=\$(mktemp -d) && dpkg-deb -e '$apps_deb' \"\$c\" &&
 		grep -q \"deb-systemd-helper --user enable 'boswas-weather-update.timer'\" \"\$c/postinst\"; r=\$?; rm -rf \"\$c\"; exit \$r" _ "$apps_listing"
-check "apps: desktop entries name icons of the Boswas Prism pack" \
-	bash -c "for f in '$extract'/usr/share/applications/com.boswas.*.desktop; do
-			icon=\$(sed -n 's/^Icon=//p' \"\$f\" | head -1); [ -n \"\$icon\" ] || continue
-			test -s '$extract/usr/share/icons/Boswas-Prism/scalable/apps/'\$icon.svg || { echo \"\$f: \$icon\"; exit 1; }
-		done"
+check "apps: every desktop entry of a Boswas application names an icon, one of its own (boswas-*), which the Boswas Prism pack draws in both of its themes" \
+	bash -c "n=0; for f in '$extract'/usr/share/applications/com.boswas.*.desktop; do
+			icon=\$(sed -n 's/^Icon=//p' \"\$f\" | head -1); n=\$((n + 1))
+			case \"\$icon\" in boswas-*) ;; *) echo \"\$f: \$icon\"; exit 1 ;; esac
+			for t in Boswas-Prism Boswas-Prism-Light; do
+				test -s '$extract/usr/share/icons/'\$t/scalable/apps/\$icon.svg || { echo \"\$f: \$icon\"; exit 1; }; done
+		done; [ \$n -ge 17 ]"
 check "apps: Scanner runs scanimage and Document Viewer hands office documents to LibreOffice, each by a fixed absolute path" \
 	bash -c "grep -qx 'SCANIMAGE = \"/usr/bin/scanimage\"' '$extract/usr/lib/boswas/python/boswas_apps/scanner/sane.py' &&
 		grep -qx 'LIBREOFFICE = \"/usr/bin/libreoffice\"' '$extract/usr/lib/boswas/python/boswas_apps/document_viewer/handoff.py' &&

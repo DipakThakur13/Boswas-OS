@@ -66,6 +66,9 @@ scheme = "{scheme}"
 SCHEME = '[appearance]\nscheme = "{scheme}"\n'
 
 
+_WALLPAPERS: dict[tuple[str, str], Path] = {}       # the default pictures made in this run, by size and variant
+
+
 class Desk:
     """One headless desktop: a session bus, the compositor, its shell, and the programs started in it."""
 
@@ -153,6 +156,7 @@ class Desk:
             subprocess.run(["sh", str(REPO / "desktop" / "icons" / "install.sh"), str(stage), "prism"], check=True,
                            stdout=subprocess.DEVNULL)
             (share / "icons").symlink_to(stage / "usr" / "share" / "icons")
+        self._default_wallpaper()
         for folder in LAUNCHERS:
             for launcher in sorted((REPO / folder).iterdir()):
                 match = re.search(r"^from (\S+) import main\b", launcher.read_text(encoding="utf-8"), re.MULTILINE)
@@ -162,6 +166,28 @@ class Desk:
                                        "from %s import main; sys.exit(main())' \"$@\"\n"
                                        % (launcher.name, match.group(1)))
                     wrapper.chmod(0o755)
+
+    def _default_wallpaper(self) -> None:
+        """The default look's two pictures where the shell looks for the system's default wallpaper
+        (`wallpapers/Boswas/contents/images{,_dark}/3840x2160.png` under a directory of XDG_DATA_DIRS, as
+        desktop/presets/install.sh installs them), so that a scene shows the real default look and not the
+        glows the shell draws where the picture is missing. Computed with the presets' own tool, once per run
+        and at the size of the scene (the name stays the installed one; the tool takes about nine seconds for
+        the installed size)."""
+        presets = REPO / "desktop" / "presets"
+        for variant, folder in (("dark", "images_dark"), ("light", "images")):
+            target = self.root / "share" / "wallpapers" / "Boswas" / "contents" / folder / "3840x2160.png"
+            if target.exists():
+                continue
+            made = _WALLPAPERS.get((self.size, variant))
+            if made is None:
+                made = Path(tempfile.mkdtemp(prefix="boswas-screens-wallpaper-")) / f"{variant}.png"
+                subprocess.run([sys.executable, "-B", str(presets / "tools" / "lilac_wallpaper.py"), "--presets",
+                                str(presets / "presets.json"), "--variant", variant, "--size", self.size, "-o",
+                                str(made)], check=True, stdout=subprocess.DEVNULL)
+                _WALLPAPERS[(self.size, variant)] = made
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(made, target)
 
     # --- acting ---
 

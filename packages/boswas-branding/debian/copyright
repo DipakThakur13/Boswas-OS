@@ -21,8 +21,8 @@ Files: desktop/fonts/orbitron/*
 Copyright: 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron)
 License: OFL-1.1
 Comment: Orbitron, the display typeface of the earlier Boswas OS brand,
- installed unmodified in /usr/share/fonts/truetype/orbitron/. Reserved Font
- Name: "Orbitron".
+ installed unmodified in /usr/share/fonts/truetype/orbitron/.
+ Reserved Font Name: "Orbitron".
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a

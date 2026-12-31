@@ -51,6 +51,7 @@ import os
 import random
 import time
 from collections import OrderedDict
+from collections.abc import Mapping
 
 from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QImageReader, QPainter, QPixmap
@@ -123,11 +124,43 @@ def read_picture(path: str, screen: QSize) -> QImage:
     return _cover(image, tiny)
 
 
+# The system's default wallpaper, the picture of the default look (desktop/presets/install.sh installs it under
+# the name "Boswas"): one file for each scheme, looked up as boswas-shell looks it up (ADR-0106).
+DEFAULT_WALLPAPER = "wallpapers/Boswas/contents/{images}/3840x2160.png"
+MAX_WALLPAPER_BYTES = 64 * 1024 * 1024
+# The directories the default wallpaper is looked for in. None: those of the environment. The toolkit's test case
+# sets an empty tuple, so that a test never shows the picture of the machine it runs on.
+DATA_DIRS: tuple[str, ...] | None = None
+
+
+def default_wallpaper(dark: bool, environ: Mapping[str, str] | None = None) -> str:
+    """The path of the system's default wallpaper for the scheme, or "" where it is not installed: the first
+    regular file of that name, of at most 64 MiB and with a picture's header, under an absolute directory of
+    XDG_DATA_DIRS (/usr/local/share and /usr/share when the variable is unset or empty); a file that is no
+    picture does not hide one in a later directory. It is the background where ``[appearance] wallpaper`` is
+    empty or names a picture that cannot be read."""
+    env = os.environ if environ is None else environ
+    name = DEFAULT_WALLPAPER.format(images="images_dark" if dark else "images")
+    directories = DATA_DIRS if DATA_DIRS is not None and environ is None else (
+        (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"))
+    for directory in directories:
+        if not directory.startswith("/"):
+            continue
+        path = os.path.join(directory, name)
+        try:
+            if (os.path.isfile(path) and os.path.getsize(path) <= MAX_WALLPAPER_BYTES
+                    and QImageReader(path).canRead()):
+                return path
+        except OSError:
+            continue
+    return ""
+
+
 def default_picture(theme: Theme, size: QSize) -> QImage:
-    """The default desktop background at ``size``, as boswas-shell draws it (``wallpaper.rs``, glows): the
-    scheme's background (Obsidian, Frost White) lit by four glows, a deep lilac rising from the lower left, a
-    softer one at the mark and a lift of Gunmetal (white in light) in the upper right. The shell also draws
-    the mark on it; hairlines that the glass blurs away, so they are left out here."""
+    """The background boswas-shell draws itself, at ``size`` (``wallpaper.rs``, glows): the scheme's background
+    (Obsidian, Frost White) lit by four glows, a deep lilac rising from the lower left, a softer one on the right
+    and a lift of Gunmetal (white in light) in the upper right. It is what shows where the system's default
+    wallpaper is not installed (``default_wallpaper``) or a chosen picture cannot be read."""
     width, height = size.width(), size.height()
     unit = max(width, height)
     dark = theme.is_dark
@@ -141,8 +174,8 @@ def default_picture(theme: Theme, size: QSize) -> QImage:
     if dark:
         glows = ((width * 0.08, height * 1.1, unit * 0.7, rgb("lilac.900"), 0.62),
                  (width * 0.98, height * -0.16, unit * 0.56, rgb("surface-raised"), 0.5),
-                 (fx, fy, unit * 0.36, rgb("lilac.800"), 0.2),
-                 (fx, fy, unit * 0.13, rgb("lilac.600"), 0.07))
+                 (fx, fy, unit * 0.4, rgb("lilac.800"), 0.16),
+                 (fx, fy, unit * 0.16, rgb("lilac.700"), 0.05))
     else:
         glows = ((width * 0.08, height * 1.1, unit * 0.7, rgb("lilac.200"), 0.5),
                  (width * 0.98, height * -0.16, unit * 0.56, rgb("white"), 0.8),
@@ -328,16 +361,26 @@ class Backdrop:
         return wallpaper, mtime, _tiny_size(screen).width(), _tiny_size(screen).height()
 
     def _picture(self, theme: Theme, wallpaper: str, screen: QSize) -> QImage | None:
-        """The tiny picture, or None while it loads. A picture that cannot be read is the default background."""
-        if not wallpaper:
-            return default_picture(theme, _tiny_size(screen))
-        key = self._picture_key(wallpaper, screen)
+        """The tiny picture, or None while it loads: the chosen wallpaper; with none chosen, or one that cannot
+        be read, the system's default wallpaper of the scheme; and where that is not installed, the background
+        the shell draws itself (the order of boswas-shell, ADR-0106)."""
+        for path in dict.fromkeys(path for path in (wallpaper, default_wallpaper(theme.is_dark)) if path):
+            picture = self._one(path, screen)
+            if picture is None:
+                return None
+            if picture is not False:
+                return picture
+        return default_picture(theme, _tiny_size(screen))
+
+    def _one(self, path: str, screen: QSize) -> QImage | None | bool:
+        """The tiny picture of one file; None while it loads; False for a file that is gone or cannot be read."""
+        key = self._picture_key(path, screen)
         if key in self._pictures:
             picture = self._pictures[key]
-            return picture if picture is not None else default_picture(theme, _tiny_size(screen))
-        if key[1] == -1:                     # gone or unreadable: the default background
+            return picture if picture is not None else False
+        if key[1] == -1:
             self._pictures[key] = None
-            return default_picture(theme, _tiny_size(screen))
+            return False
         if key not in self._loading:
             self._loading.add(key)
             from .worker import shared_worker
@@ -352,7 +395,7 @@ class Backdrop:
                 self._pictures[key] = None
                 self.notifier.changed.emit()
 
-            shared_worker().submit(read_picture, wallpaper, QSize(screen), on_done=done, on_error=failed)
+            shared_worker().submit(read_picture, path, QSize(screen), on_done=done, on_error=failed)
         return None
 
     def wait(self, timeout: float = 5.0) -> bool:

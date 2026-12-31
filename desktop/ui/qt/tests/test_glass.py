@@ -307,6 +307,68 @@ class BackdropTest(Base):
         missing = store.window(theme, str(self.tmp / "gone.png"), QSize(300, 200), 1.0, QSize(1920, 1080))
         self.assertIsNotNone(missing, "a missing file is the default background at once")
 
+    def default_wallpapers(self) -> Path:
+        """A data directory with the system's default wallpaper: blue for Onyx, a pale picture for Light."""
+        share = self.tmp / "share"
+        for images, colour in (("images_dark", "#102040"), ("images", "#F0E8FF")):
+            folder = share / "wallpapers" / "Boswas" / "contents" / images
+            folder.mkdir(parents=True)
+            image = QImage(320, 180, QImage.Format.Format_RGB32)
+            image.fill(QColor(colour))
+            image.save(str(folder / "3840x2160.png"))
+        return share
+
+    def test_the_default_wallpaper_is_found_as_the_shell_finds_it(self):
+        share = self.default_wallpapers()
+        env = {"XDG_DATA_DIRS": f"relative/share:{self.tmp / 'none'}:{share}"}
+        dark = glass.default_wallpaper(True, env)
+        self.assertEqual(dark, str(share / "wallpapers/Boswas/contents/images_dark/3840x2160.png"))
+        self.assertEqual(glass.default_wallpaper(False, env),
+                         str(share / "wallpapers/Boswas/contents/images/3840x2160.png"), "one picture per scheme")
+        self.assertEqual(glass.default_wallpaper(True, {"XDG_DATA_DIRS": str(self.tmp / "none")}), "")
+        relative = os.path.relpath(share)
+        self.assertEqual(glass.default_wallpaper(True, {"XDG_DATA_DIRS": relative}), "",
+                         "a directory that is not absolute is not looked in")
+        Path(dark).unlink()
+        Path(dark).mkdir()
+        self.assertEqual(glass.default_wallpaper(True, env), "", "only a regular file is a picture")
+        Path(dark).rmdir()
+        Path(dark).write_bytes(b"not a picture")
+        later = self.tmp / "later"
+        (later / "wallpapers/Boswas/contents/images_dark").mkdir(parents=True)
+        good = QImage(32, 18, QImage.Format.Format_RGB32)
+        good.fill(QColor("#102040"))
+        good.save(str(later / "wallpapers/Boswas/contents/images_dark/3840x2160.png"))
+        self.assertEqual(glass.default_wallpaper(True, {"XDG_DATA_DIRS": f"{share}:{later}"}),
+                         str(later / "wallpapers/Boswas/contents/images_dark/3840x2160.png"),
+                         "a file that is no picture does not hide one in a later directory")
+        self.assertEqual(glass.default_wallpaper(True), "", "a test never sees the machine's own picture")
+
+    def test_with_no_wallpaper_chosen_the_glass_lies_on_the_default_wallpaper(self):
+        share = self.default_wallpapers()
+        store = glass.backdrop()
+        screen = QSize(1920, 1080)
+        drawn = store._picture(Theme("dark"), "", screen)
+        self.assertTrue(close(rgb(drawn.pixelColor(2, 0)), hex_rgb(Theme("dark").color("background")), 24),
+                        "not installed: the background the shell draws itself")
+        glass.DATA_DIRS = (str(share),)
+        for scheme, colour in (("dark", "#102040"), ("light", "#F0E8FF")):
+            theme = Theme(scheme)
+            if store._picture(theme, "", screen) is None:
+                self.assertTrue(store.wait(5))
+            picture = store._picture(theme, "", screen)
+            self.assertIsNotNone(picture)
+            middle = picture.pixelColor(picture.width() // 2, picture.height() // 2)
+            self.assertTrue(close(rgb(middle), hex_rgb(colour), 6), f"{scheme}: the picture of its scheme")
+        theme = Theme("dark")
+        gone = str(self.tmp / "gone.png")
+        if store._picture(theme, gone, screen) is None:
+            self.assertTrue(store.wait(5))
+        picture = store._picture(theme, gone, screen)
+        middle = picture.pixelColor(picture.width() // 2, picture.height() // 2)
+        self.assertTrue(close(rgb(middle), hex_rgb("#102040"), 6),
+                        "a chosen wallpaper that cannot be read gives the default wallpaper, as in the shell")
+
     def test_the_default_background_is_the_shells(self):
         theme = Theme("dark")
         image = glass.default_picture(theme, QSize(96, 54))

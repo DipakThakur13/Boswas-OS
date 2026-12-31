@@ -32,8 +32,8 @@
 > update server is not set up. See [Status](#-status).
 
 <p align="center">
-  <img src="docs/screenshots/3.0-alpha1/desktop-start.png" alt="The Boswas OS desktop: Start open on the floating glass taskbar, the Prompt wallpaper" width="100%">
-  <br><sub><b>3.0~alpha1</b> · The NEW ERA desktop: rounded glass, terminal green, the Start button is the Boswas mark</sub>
+  <img src="docs/screenshots/3.0-alpha1/desktop-start.png" alt="The Boswas OS desktop in Onyx: Start open on the floating glass taskbar, the Boswas Lilac wallpaper" width="100%">
+  <br><sub><b>3.0~alpha1</b> · The desktop in Platinum Lilac: rounded glass, lilac on Onyx, the Start button is the twin arcs</sub>
 </p>
 
 <sub>Every picture here is drawn by Boswas OS's own code in this repository (the desktop's, the
@@ -52,14 +52,21 @@ apps and the times in them are sample data, not a real device.</sub>
 | 🛡️ **In security** | Nmap, Wireshark, John, hashcat, sqlmap, Gobuster, YARA and more in a collection. The OS itself has AppArmor, nftables, auditd, TPM disk encryption and Secure Boot, and `boswas status` checks it |
 | 🙂 **Everyone else** | It looks and works like Windows 11: Start, a taskbar with search, quick settings and Settings in familiar places. VLC, GIMP, OBS and KeePassXC are a click away, and nothing is sent anywhere without you |
 
-## 🖥️ The NEW ERA desktop
+## 🖥️ The desktop, in Platinum Lilac
 
-Boswas OS's own Wayland desktop, written in Rust, now speaks the brand. Everything is boot black
-with terminal green, and there are no squares anywhere: the taskbar floats as rounded glass,
-panels are rounded glass, buttons are pills and icon buttons are round. Quick settings use
-Android-like pill tiles. The lock screen's clock is set in Orbitron. Windows have rounded frames,
-and the focused one gets a green edge. The Start button is the Boswas mark itself. The layout
-follows Windows 11, with ideas from macOS, ChromeOS and Android.
+Boswas OS's own Wayland desktop, written in Rust, wears one palette: **Platinum Lilac**. The dark
+scheme is **Onyx** (Obsidian, Graphite and Gunmetal with Pearl White text), the light one is
+Frost White with Carbon Black, and the accent is Pastel Indigo, a light fill with dark ink on it.
+The logo is the **twin arcs**, two leaning arches, and the Start button is that mark. There are
+no squares anywhere: the taskbar floats as rounded glass, panels are rounded glass, buttons are
+pills and icon buttons are round. Every system icon is drawn in one style, in lilac, brushed
+silver, carbon and white; other vendors' applications keep their own icons. The typeface is Inter
+throughout. The layout follows Windows 11, with ideas from macOS, ChromeOS and Android.
+
+Motion is one family: things arrive in 180 ms and leave in 120, nothing overshoots, and every
+animation is drawn once per frame of the display, whatever its rate. Each monitor runs at its
+highest refresh rate, and no part of the desktop assumes 60 Hz. What that costs was measured with
+the software renderer only (see [Status](#-status)); "Reduce motion" turns all of it off.
 
 <table>
   <tr>
@@ -78,22 +85,22 @@ follows Windows 11, with ideas from macOS, ChromeOS and Android.
     <td width="50%"><img src="docs/screenshots/3.0-alpha1/window-frames.png" alt="Window frames"></td>
   </tr>
   <tr>
-    <td><sub><b>3.0~alpha1</b> · The light theme: deep green on white glass</sub></td>
-    <td><sub><b>3.0~alpha1</b> · Window frames: round corners, pill buttons (red to close), a green edge on the focused window</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Light: deep lilac ink on Frost White glass</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Window frames: round corners, pill buttons (red to close), a lilac edge on the focused window</sub></td>
   </tr>
 </table>
 
 
 ## ⚡ A boot screen drawn in code
 
-There's no picture file: the boot screen draws the Boswas mark from its geometry, at your
-display's own size. The gear settles in, the arc sweeps round, the prompt slides in, and the
-cursor blinks like a terminal's while the system starts. At shutdown the mark signs off. The
-disk unlock prompt keeps the same look.
+There's no picture file: the boot screen draws the twin arcs from their geometry, at your
+display's own size and at its refresh rate. Each arch is drawn from its left foot to its right,
+then a soft light behind them breathes while the system starts. At shutdown the mark leaves the
+way it came. The disk unlock prompt keeps the same look.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/3.0-alpha1/boot-animation.gif" alt="The boot animation: the gear, the arc, the prompt and the blinking cursor, then the sign-off"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/boot-animation.gif" alt="The boot animation: the two arches are drawn in, a soft light breathes, then the sign-off"></td>
     <td width="50%"><img src="docs/screenshots/3.0-alpha1/boot-unlock.png" alt="The disk unlock prompt"></td>
   </tr>
   <tr>
@@ -170,7 +177,7 @@ screen too.
     <td width="50%"><img src="docs/screenshots/3.0-alpha1/sign-in.png" alt="The sign-in screen"></td>
   </tr>
   <tr>
-    <td><sub><b>3.0~alpha1</b> · The lock screen: an Orbitron clock on the Prompt wallpaper</sub></td>
+    <td><sub><b>3.0~alpha1</b> · The lock screen, on the Boswas Lilac wallpaper</sub></td>
     <td><sub><b>3.0~alpha1</b> · Signing in, with the other accounts</sub></td>
   </tr>
 </table>
@@ -179,7 +186,7 @@ screen too.
 
 Laid out like Windows 11's Settings: networks, Bluetooth, printers and scanners, displays, sound,
 power, personalization, the taskbar and Start, apps and web apps, accounts, privacy and security,
-AI agents, accessibility and Boswas Update. Green is the default accent, and eight others are a
+AI agents, accessibility and Boswas Update. Lilac is the default accent, and nine others are a
 click away.
 
 <table>
@@ -422,10 +429,10 @@ sources for quick test builds that stay with you. Details:
 | Compatibility | Wine 10 (64- and 32-bit) in sandboxes, Flatpak from approved remotes, AppImage, Waydroid |
 | Management (optional) | `boswas-device-agent` and the Boswas Control Plane: enrollment, signed policies, inventory, typed remote commands, audit, a web dashboard with single sign-on |
 | AI | `boswas mcp`, the Boswas Agent Connector (MCP), off by default |
-| Design | NEW ERA: the Boswas mark (gear, arc and prompt), boot black and terminal green, rounded glass, Inter and Orbitron, the Boswas Prism icons and cursors, all from one token file |
+| Design | Platinum Lilac: the twin arcs, Onyx and Light, a lilac accent, rounded glass, Inter, the Boswas Prism icons and cursors, all from one token file |
 
 Every decision, from the base to the last fix, is recorded in
-[docs/architecture/decisions.md](docs/architecture/decisions.md) (ADR-0001 to ADR-0104).
+[docs/architecture/decisions.md](docs/architecture/decisions.md) (ADR-0001 to ADR-0106).
 
 ## 🧭 Status
 
@@ -441,9 +448,16 @@ for windows that follow a change of the text size while they are open
 **Still open:**
 
 - **Hardware:** one laptop tried, from the Live USB only; installation, sound, the camera,
-  external monitors, sleep and battery on real hardware are not tried yet. The NEW ERA look,
-  Boswas Store and the fixes since that run need a rebuilt image, and haven't been seen on the
-  laptop yet.
+  external monitors, sleep and battery on real hardware are not tried yet. Boswas Store
+  and the fixes since that run need a rebuilt image, and haven't been seen on the laptop yet.
+- **The Platinum Lilac look and 120 Hz:** the new palette, logo, icons, boot screen and motion
+  have run in tests and on a headless desktop with the software renderer only. No graphics chip,
+  no 120 Hz display and no real boot has shown them yet, so no frame rate is promised: a 60 Hz
+  panel shows 60 frames a second. In the software measurements every measured action stayed
+  inside the 8.3 ms of a 120 Hz frame at 1920x1080 except four frames of Task View's full-screen
+  fade; at 3840x2160 that fade took about 25 ms a frame, and a few frames of minimising a
+  window, of a selection band and of dragging a window ran over too
+  ([the tables](docs/architecture/verification.md)).
 - **Since the last image:** the input method, the on-screen keyboard, recent files in Start, the
   taskbar at the top, the proxy, the pause for updates, Boswas AI's window and notes in PDF files
   have run in tests and on a headless desktop only; no package and no image has been built with
@@ -477,7 +491,7 @@ The full account: [verification.md](docs/architecture/verification.md) and
 | The privileged helper | [docs/administration/sysops.md](docs/administration/sysops.md) |
 | Windows and Android apps | [docs/compatibility/README.md](docs/compatibility/README.md) · [docs/android/README.md](docs/android/README.md) |
 | Device management | [device-management/README.md](docs/device-management/README.md) · [control-plane.md](docs/device-management/control-plane.md) |
-| Design system (NEW ERA) | [desktop/ui/README.md](desktop/ui/README.md) · [the Qt toolkit](desktop/ui/qt/README.md) · [the boot screen](packages/boswas-bootsplash/README.md) |
+| Design system (Platinum Lilac) | [desktop/ui/README.md](desktop/ui/README.md) · [the Qt toolkit](desktop/ui/qt/README.md) · [the boot screen](packages/boswas-bootsplash/README.md) |
 | Changes | [CHANGELOG.md](CHANGELOG.md) |
 
 ## ⚖️ License
