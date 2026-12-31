@@ -11767,3 +11767,132 @@ properties `fluentBare` and `fluentRound` of the style sheet.
 
 **Revisit when** Boswas AI runs on a device with its model: whether the model names the language of its blocks,
 whether people read a command before they press Run, and whether the chats should be kept.
+
+## ADR-0106 Platinum Lilac: a new palette, the twin arcs, one icon style, and motion made for fast displays
+
+**Status:** Accepted (2026-12-31)
+
+**Context.** The owner set a new default palette for Boswas OS, Platinum Lilac, with a sheet that names its colours,
+and a sheet of eight system icons as the reference for a new logo and a new icon pack; the whole interface was to feel
+like a mature, professional system in every action, and to be built for displays of 120 frames a second and more. Two
+instructions followed during the work: applications of other vendors keep their own icons, and every icon pack that
+Boswas ships is drawn in the style of the sheet. The look until then was the one of ADR-0033 to ADR-0052: boot black
+and terminal green, a mark of a gear, an arc and a prompt, wordmarks in Orbitron, an icon pack of nine hues, and an
+earlier pack of navy tiles with gold accents that also drew icons for other vendors' applications.
+
+**Decision.**
+
+- **The palette.** The colours of the sheet are in the token file as they were given: Lilac Mist `#F2EAFF`, Platinum
+  Lilac `#E8DAFE`, Pastel Indigo `#C6A1FF`; for Light, Frost White `#FAF9FC`, Pure White `#FFFFFF`, Silver Grey
+  `#E5E5E7` and Carbon Black `#18181B`; for the dark scheme, which is named **Onyx**, Obsidian `#0C0C0E`, Graphite
+  `#171719`, Gunmetal `#303034` and Pearl White `#FAFAFA`. Around them stand three ramps (`color.lilac` from `#F2EAFF`
+  to `#32205E`, `color.frost`, `color.onyx`); every semantic role, stroke, fill, material and shadow is bound to them,
+  and the shadows are softer. A new account starts in Onyx with the accent lilac. The nine other accents stay.
+- **The accent has two roles.** Pastel Indigo is too light to be read as text on Frost White and too light to carry
+  white text. So `accent` is a **fill** with Carbon Black on it, in both schemes, and `accent-text` is the accent as
+  **ink**: `lilac.700` on Light, Pastel Indigo on Onyx. A link, a focus ring, the pill of a selected row and the
+  outline of a focused field take `accent-text`; a primary button, a switch that is on and a chosen segment take
+  `accent` with `on-accent`. A symbol on a filled accent button is drawn in `on-accent`, never in the text colour.
+- **A pressed accent stays light.** Hover is the family's shade 400, moved towards shade 300 in steps of 5 % until
+  `on-accent` has 4.5:1 on it; pressed is hover mixed with `on-accent` by 14 %, held to 4.5:1 the same way. The rule
+  is one for all ten accents and both schemes, in the Qt toolkit and in Rust; no fill is drawn with a family's shade
+  500 any more.
+- **Selections.** A selected row lies on a soft fill (Platinum Lilac on Light, the accent at 22 % over the surface on
+  Onyx) with the usual text colours and a pill in `accent-text`. In a contrast theme the selection is the theme's own,
+  as before.
+- **The typeface is Inter everywhere.** The display face is Inter SemiBold; Orbitron is read by nothing. The font
+  stays installed, unused, for documents that name it.
+- **The mark is the twin arcs:** two leaning arches, the back one lighter, the front one deeper, as on the sheet. It
+  is one drawing with a contract that its readers test: a view box of 256, exactly two paths, back then front, flat
+  fills, absolute commands. A second cut with a gap between the arches serves one colour and sizes under 48 pixels.
+  The wordmark is BOSWAS OS in Inter, capitals, tracked, "BOSWAS" SemiBold and "OS" Regular; the cursor after "OS" is
+  gone. Boot menu, installer, login, lock, About, the dashboard of the Control Plane and the pointer's busy ring
+  follow.
+- **The default look is Boswas Lilac**, the first of the eleven looks, in place of Prompt. Its wallpaper is the mark
+  at the size of the screen and made of light: the two arches, cut by the picture's edges, each a crest line with
+  light fading in under it. It is computed in floating point and rounded once with an ordered dither of two-pixel
+  thresholds, because `rsvg-convert` rounds every layer to 8 bits and a slow gradient then shows rings.
+- **One icon style.** The Prism pack is redrawn after the sheet: four materials (lilac, brushed silver, carbon, white)
+  in `icon.materials`, a dark outline of three units, a wave across lilac faces, a soft contact shadow; 322 designs in
+  568 files. Red, amber and green stay where they carry a meaning. The symbolic icons stay one colour, because the
+  toolkit and the shell colour them, and were brought to one canvas, three corner radii and a common centre. The
+  earlier packs `Boswas` and `Boswas-Light` no longer have drawings: they are written from Prism's drawings of the
+  same names, and a test holds each file equal to Prism's.
+- **Other vendors' applications keep their own icons.** No pack of Boswas names, aliases or stands in for an
+  application of another vendor (the tests of both generators refuse such names; the earlier pack lost nineteen
+  aliases). Boswas's own applications ask for icons under their own names (`boswas-calculator`, `boswas-clock`, ...),
+  so a generic name is free for the program that owns it, and the lookup takes a program's own icon in `hicolor`
+  before a glyph of the pack with the same name.
+- **Boswas AI's mark** (ADR-0105) keeps its knot and is drawn in the pack's lilac, laced.
+- **The boot screen** shows the twin arcs on Obsidian. Each arch is drawn from its left foot to its right by a
+  soft-edged sweep, the front one overlapping the back one in time so that the back arch's hidden end is never seen
+  bare (a test samples the intro and the sign-off 120 times a second); a faint light behind the arches breathes once
+  in four seconds; the ring and the focus line are Pastel Indigo. Nothing blinks but the caret. A build without Inter
+  stops.
+- **The default look shows its wallpaper.** With no wallpaper chosen, the background is the system's default wallpaper
+  of the scheme: the first `wallpapers/Boswas/contents/images_dark/3840x2160.png` (in Light `images/`) under an
+  absolute directory of `XDG_DATA_DIRS` that is a regular file of at most 64 MiB and decodes; it changes with the
+  scheme. Where there is none, the shell draws plain lilac glows. The shell and the Qt toolkit (for the picture behind
+  its glass) follow the same rule. The lock screen and the sign-in screen show the dark picture in both schemes: their
+  text is white, a light picture would have to be dimmed to grey, and the dark one continues from the boot screen. A
+  person's own wallpaper is dimmed there as before.
+- **Motion is one family.** Three durations, 120, 180 and 240 ms: what enters takes 180 and decelerates, what leaves
+  takes 120, far travel takes 240. Nothing overshoots. A window opens from 96 % of its size. Two small answers were
+  added: the hover layer of a row or a button is there in the first frame at 40 % and settles in 120 ms, and a started
+  application's taskbar button carries a faint mark until its window appears. Reduced motion turns all of it off.
+- **Frames at the display's pace, and no promise of a number.** Each monitor runs at its native size and highest
+  refresh rate (it did already), the compositor keeps a frame clock per monitor, and no code assumes 60 Hz. Every
+  animation is a function of the time since it began, drawn once per frame callback: the shell's two timers of 16 ms
+  are gone, and a transition's only deadline is its end. Whether a frame was reported too early is judged by the
+  vertical blank's time stamp and not by the moment its event was handled; with the old comparison one event handled
+  late could hold every later frame at 120 Hz. Dragging a selection band on the desktop redraws the band, not the
+  whole background. Variable refresh rate stays opt-in. `packages/boswas-desktop/tools/frame_cost.py` measures an
+  action's frames against the 8.33 ms of 120 Hz.
+- **In the shell, a thin mark is ink.** The filled part of a slider, a progress bar and the level display are drawn in
+  `accent-text`, as marks, outlines and focus rings are: Pastel Indigo on white is 2.1:1. The toolkit does the same.
+
+**Rejected.**
+
+- *White text on the accent, or a deeper lilac as the accent.* The first fails 4.5:1 on Pastel Indigo; the second is
+  no longer the colour of the sheet.
+- *Orbitron for headings.* It was the face of the terminal brand; the sheet is set in a plain grotesque.
+- *A thin pack that inherits Prism in place of the earlier packs' files.* An index without directories is read
+  differently by different loaders, and could not be tried here. The earlier packs now hold nothing that Prism does
+  not hold; whether they leave the image is open.
+- *Two hills with lit crests as the wallpaper* (they read as two blobs), *a grain over the SVG rendering* (it hid the
+  rings in part and made the files four times as large), *a dither of single pixels* (rings again at half size).
+- *A second geometry or a mask for the boot screen's intro* (two shapes of one mark to keep in step), *switching a lit
+  display to a faster mode during boot* (a second of black for an animation of a second and a half).
+- *Promising "120 fps".* A 60 Hz panel shows 60, and no graphics chip was measured. The decision is what the desktop
+  does: one frame per refresh, nothing built for 60.
+- *Variable refresh rate on by default* (a desktop that draws only what changes makes the panel's rate jump at every
+  pause, which many panels show as flicker); *skipping Task View's fade on the software renderer* (it would hide the
+  cost, not remove it).
+- *The light default picture, dimmed, on the lock and sign-in screens* (a grey wash), and *the plain glows as the
+  default background* (the default look would not show the brand's picture, while the look of the same name in the
+  list did).
+- *Preferring `hicolor` to the pack for application icons.* A Boswas application with a generic name would then get
+  another program's icon; the packs carrying no other vendor's name is the guard.
+
+**Tested.** On the finished tree, in the development container (4 shared cores, no graphics chip): the desktop
+workspace's 927 Rust tests (15 ignored) and the boot screen's 209, both checked with Rust 1.85.1; every Python suite
+(the toolkit 324, Control Center 981, the applications 2,930 in 18 suites, the icons 60, the presets 94, the branding
+26, the cursors 82 and the rest); the static stage's 99 checks; every generator's `--check`. The frames of eleven
+actions were measured with the software renderer at 120 Hz: within 8.33 ms at the 99th percentile for every action at
+1920x1080 except four frames of Task View's full-screen fade; at 3840x2160 that fade takes about 25 ms a frame, and a
+few frames of a window flying to the taskbar and single drawings of a selection band and of a dragged window are
+over (the tables are in `verification.md`). The real desktop,
+Settings and every application were looked at on the headless compositor in both schemes, the icons on contact sheets
+from 16 to 256 pixels, the wallpaper at twenty times the contrast, the boot screen in 118 frames. The checks of the
+package stage, which cannot run here, were read against the packaging and corrected where they held the old look.
+
+**Not tested.** Nothing ran on a device or on graphics hardware: no frame time of a GPU, no display of 120 Hz, no
+initramfs boot, no boot menu on firmware (the GRUB fonts were not built with `grub-mkfont`), no Debian Installer. No
+package was built and lintian was not run; no image was built. Media Player and Camera were seen only with the
+stand-ins of their suites (this container has no QtMultimedia). The other nine accents were held by tests and not
+looked at one by one. The Lilac wallpaper was not seen through the shell's own scaler at sizes other than the pictures
+in `docs/screenshots`.
+
+**Revisit when** the desktop has run on a graphics chip and a display of 120 Hz or more: the frame times, the vertical
+blank's time stamps on DRM, and Task View's fade; and when the image is built: whether the earlier icon packs and the
+unused Orbitron font leave it.
