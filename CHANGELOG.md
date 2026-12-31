@@ -541,8 +541,8 @@ Verification status of the native desktop
   - **Every icon is redrawn in one style:** lilac, brushed silver, carbon
     and white with a dark outline (322 designs). The one-colour icons
     were brought to one canvas, three corner radii and a common centre.
-    The earlier packs `Boswas` and `Boswas-Light` are now the same
-    drawings. **Other vendors' applications keep their own icons:** no
+    The earlier packs `Boswas` and `Boswas-Light` are gone (ADR-0107).
+    **Other vendors' applications keep their own icons:** no
     pack of Boswas draws or stands in for one, and a program's own icon
     wins over a glyph of the pack with its name.
   - **The boot screen** draws the two arches in, with a soft light that
@@ -574,6 +574,18 @@ Verification status of the native desktop
     comment in the boot menu's configuration held text a check forbids;
     `./build.sh --help` printed one line of the script after its help;
     the Compatibility Manager's own icon was still the first look's.
+- **The image, built with the new look**
+  ([ADR-0107](docs/architecture/decisions.md#adr-0107-the-image-with-the-new-look-the-earlier-icon-themes-and-orbitron-leave-and-the-builder-container-runs-through)):
+  - The earlier icon themes `Boswas` and `Boswas-Light` and the Orbitron
+    typeface left the tree and the image: nothing used them, and the
+    image check refuses them now.
+  - The package build runs through in the Debian 13 builder container
+    again. Two tests stopped it there: one of Document Viewer took a
+    window's width for enough that was not with the Print button Debian's
+    Qt brings, and one of Terminal did not know the name Docker gives the
+    pseudo-terminal multiplexer. The build scripts set their own umask.
+  - Start: the icon of the best match keeps its size while it is only
+    selected; it lay against its bar and its name.
 - **Boswas AI looks and works as a chat, with small terminals in it**
   ([ADR-0105](docs/architecture/decisions.md#adr-0105-boswas-ai-as-a-chat-small-terminals-the-person-starts-and-its-own-mark)):
   - The chats of the window stand on the left, the person's messages are
