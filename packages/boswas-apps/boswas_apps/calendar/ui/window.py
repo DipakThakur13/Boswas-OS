@@ -148,7 +148,7 @@ class CalendarWindow(fluent.FluentWindow):
     def __init__(self, arguments: list[str] | None = None, *, store: CalendarStore | None = None,
                  now: Callable[[], float] | None = None, zone: Callable[[], dt.tzinfo] = timeutil.system_zone,
                  service=None) -> None:
-        super().__init__(APP_ID, "Calendar", icon="office-calendar", size=(1180, 760), minimum_size=MINIMUM_SIZE)
+        super().__init__(APP_ID, "Calendar", icon="boswas-calendar", size=(1180, 760), minimum_size=MINIMUM_SIZE)
         self.store = store if store is not None else CalendarStore()
         self.context = Context(self.store, now=now, zone=zone)
         self.service = service if service is not None else ReminderService()

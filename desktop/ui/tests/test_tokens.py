@@ -86,13 +86,13 @@ class Tokens(unittest.TestCase):
             self.assertRegex(self.generator.resolve(self.tokens, "dark", icon["light"][key]), HEX, f"icon.light.{key}")
 
     def test_the_specification_values(self):
-        """The fixed values of the Boswas UI specification (NEW ERA)."""
+        """The fixed values of the Boswas UI specification."""
         self.assertEqual(self.tokens["radius"]["window"], 12)
         self.assertEqual(self.tokens["radius"]["control"], 8)
         self.assertEqual(self.tokens["spacing"]["unit"], 4)
         self.assertEqual(self.tokens["type"]["scale"], [12, 14, 16, 20, 28, 40])
         for key in ("fast-ms", "normal-ms", "slow-ms"):
-            self.assertTrue(150 <= self.tokens["motion"][key] <= 250, key)
+            self.assertTrue(120 <= self.tokens["motion"][key] <= 250, key)
         self.assertLessEqual({"desktop", "window", "flyout", "dialog"}, set(self.tokens["elevation"]))
 
     def test_the_fluent_geometry(self):
@@ -143,27 +143,49 @@ class Tokens(unittest.TestCase):
             self.assertLess(levels["card"], levels["flyout"])
             self.assertLessEqual(levels["highlight"], levels["highlight-hover"])
 
-    def test_the_brand_colours_are_the_accent_and_the_dark_surfaces(self):
-        """NEW ERA: terminal green is the accent on dark and deep green on light, the taskbar is boot black, the
-        dark theme's surfaces are near-black graphite and its muted text is the brand's signal grey."""
-        brand = self.tokens["brand"]
+    def test_platinum_lilac_is_the_default_look(self):
+        """Platinum Lilac (ADR-0105): the palette sheet's eleven colours are in the file under their roles. The
+        accent is one fill in both schemes, Pastel Indigo, with Carbon Black on it; lilac as ink ('accent-text':
+        a link, an indicator, the focus ring) is lilac.700 on Light and Pastel Indigo on Onyx, and it is what
+        has to stand out on the page; the three signature lilacs are too light to be ink on white."""
         resolve = lambda scheme, ref: self.generator.resolve(self.tokens, scheme, ref)  # noqa: E731
-        self.assertEqual(resolve("dark", "@accent"), brand["terminal-green"])
-        self.assertEqual(resolve("light", "@accent"), brand["deep-green"])
-        self.assertEqual(resolve("dark", "@chrome"), brand["boot-black"])
-        self.assertEqual(resolve("dark", "@text-muted"), brand["signal-grey"])
-        self.assertEqual(resolve("dark", "@text"), brand["white"])
+        self.assertEqual(self.tokens["palette"], "Platinum Lilac")
+        lilac = self.tokens["color"]["lilac"]
+        self.assertEqual(lilac, {"50": "#F2EAFF", "100": "#E8DAFE", "200": "#D7BEFF", "300": "#C6A1FF",
+                                 "400": "#B088F8", "500": "#9B6FF2", "600": "#7F52DB", "700": "#6540B8",
+                                 "800": "#4B2E8C", "900": "#32205E"})
+        sheet = {
+            "light": {"@background": "#FAF9FC", "@surface": "#FFFFFF", "@border": "#E5E5E7", "@chrome": "#E5E5E7",
+                      "@text": "#18181B", "@accent": "#C6A1FF", "@on-accent": "#18181B", "@accent-text": "#6540B8",
+                      "@focus": "#6540B8"},
+            "dark": {"@background": "#0C0C0E", "@surface": "#171719", "@surface-raised": "#303034",
+                     "@border": "#303034", "@text": "#FAFAFA", "@accent": "#C6A1FF", "@on-accent": "#18181B",
+                     "@accent-text": "#C6A1FF", "@focus": "#C6A1FF"},
+        }
+        for scheme, roles in sheet.items():
+            for role, colour in roles.items():
+                self.assertEqual(resolve(scheme, role), colour, f"{scheme} {role}")
         for scheme in ("dark", "light"):
-            accent, on = resolve(scheme, "@accent"), resolve(scheme, "@on-accent")
-            self.assertGreaterEqual(contrast(on, accent), 4.5, f"{scheme}: text on the accent")
-            for surface in ("@background", "@surface", "@chrome"):
-                self.assertGreaterEqual(contrast(accent, resolve(scheme, surface)), 3.0, f"{scheme}: accent on {surface}")
+            self.assertEqual(set(self.tokens["semantic"]["dark"]), set(self.tokens["semantic"][scheme]))
+            on = resolve(scheme, "@on-accent")
+            for fill in ("@accent", "@accent-hover", "@accent-pressed"):
+                self.assertGreaterEqual(contrast(on, resolve(scheme, fill)), 4.5, f"{scheme}: text on {fill}")
+            for surface in ("@background", "@surface", "@surface-raised"):
+                self.assertGreaterEqual(contrast(resolve(scheme, "@accent-text"), resolve(scheme, surface)), 4.5,
+                                        f"{scheme}: lilac as ink on {surface}")
+                self.assertGreaterEqual(contrast(resolve(scheme, "@focus"), resolve(scheme, surface)), 3.0,
+                                        f"{scheme}: the focus ring on {surface}")
             for text in ("@text", "@text-secondary", "@text-muted"):
                 for surface in ("@background", "@surface", "@surface-raised", "@surface-hover"):
                     self.assertGreaterEqual(contrast(resolve(scheme, text), resolve(scheme, surface)), 4.5,
                                             f"{scheme}: {text} on {surface}")
-        for shade in ("950", "900", "800", "700"):
-            self.assertLess(luminance(self.tokens["color"]["graphite"][shade]), 0.02, f"graphite.{shade} is near black")
+            # Every accent a person can choose has the shades the accent's roles take of lilac.
+            shades = {str(self.tokens["semantic"][scheme][role]).partition(".")[2]
+                      for role in ("accent", "accent-hover", "accent-pressed", "accent-text", "focus")}
+            for hue in ("lilac", "green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate"):
+                self.assertLessEqual(shades, set(self.tokens["color"][hue]), f"{scheme}: {hue}")
+        self.assertLess(luminance(resolve("dark", "@background")), 0.01, "Obsidian is near black")
+        self.assertEqual(self.tokens["type"]["display-family"], "Inter")
 
     def test_icon_colours_are_lit_from_the_top_and_keep_symbols_readable(self):
         """The icon pack's colour roles: every family runs from light to deep

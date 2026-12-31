@@ -39,9 +39,8 @@ const MAX_COUNT: u64 = 1_000_000_000;
 const DEFAULT_BUDGET: usize = 200_000;
 const COUNT_WALK: usize = 50_000;
 const MAX_YEAR: i32 = 9999;
-/// The palette families a calendar can have, the default (the brand's green, as Calendar gives a new calendar)
-/// first.
-pub const COLORS: [&str; 9] = ["green", "iris", "azure", "mint", "sun", "coral", "sky", "orchid", "slate"];
+/// The palette families a calendar can have, the default (the brand's lilac, the default accent) first.
+pub const COLORS: [&str; 10] = ["lilac", "green", "iris", "azure", "mint", "sun", "coral", "sky", "orchid", "slate"];
 
 /// Where Calendar keeps its document.
 pub fn calendar_path() -> Option<PathBuf> {

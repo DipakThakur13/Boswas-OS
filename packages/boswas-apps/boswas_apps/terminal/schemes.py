@@ -1,12 +1,15 @@
 """The colour schemes of the terminal (no Qt).
 
-"Boswas Prism" comes from the UI tokens: the sixteen terminal colours, the
+The Boswas scheme comes from the UI tokens: the sixteen terminal colours, the
 background and the foreground are the ones ``desktop/ui/tools/build_kde_colors.py``
 defines for terminals (``TERMINAL`` below is that tool's table of token
-references; a test compares the two); the cursor and the selection are the
-accent of the theme (terminal green on dark, deep green on light). The scheme
-named ``prism`` follows the desktop: it is the dark one while the desktop is
-dark and the light one otherwise.
+references; a test compares the two). The cursor is the accent as ink (Pastel
+Indigo on Onyx, lilac.700 on Light: it has to stand out on the background);
+the selection is the accent's fill with its ink on it (Carbon Black on Pastel
+Indigo). The scheme with the key ``prism`` follows the desktop: it is Boswas
+Onyx while the desktop is dark and Boswas Light otherwise. The keys are the
+ones a person's settings hold since before Platinum Lilac (ADR-0105); only the
+names people read changed.
 
 The classic schemes are data files beside this module (``schemes/*.json``);
 no colour value is written in the code.
@@ -24,12 +27,12 @@ from boswas_fluent.tokens import Theme
 
 # (normal, intense) for black, red, green, yellow, blue, magenta, cyan, white: token references per scheme.
 TERMINAL = {
-    "dark": [("graphite.600", "graphite.300"), ("coral.400", "coral.300"), ("green.400", "green.300"),
-             ("sun.400", "sun.300"), ("azure.400", "azure.300"), ("orchid.400", "orchid.300"), ("sky.400", "sky.300"),
-             ("graphite.200", "white")],
-    "light": [("neutral.950", "neutral.500"), ("coral.700", "coral.700"), ("green.600", "green.700"),
-              ("sun.800", "sun.800"), ("azure.700", "azure.700"), ("orchid.700", "orchid.700"),
-              ("sky.700", "sky.700"), ("neutral.600", "neutral.700")],
+    "dark": [("onyx.600", "onyx.300"), ("coral.400", "coral.300"), ("green.400", "green.300"),
+             ("sun.400", "sun.300"), ("azure.400", "azure.300"), ("lilac.300", "lilac.200"), ("sky.400", "sky.300"),
+             ("onyx.200", "onyx.50")],
+    "light": [("frost.950", "frost.500"), ("coral.700", "coral.700"), ("green.600", "green.700"),
+              ("sun.800", "sun.800"), ("azure.700", "azure.700"), ("lilac.700", "lilac.800"),
+              ("sky.700", "sky.700"), ("frost.600", "frost.600")],
 }
 FOLLOW = "prism"                         # the scheme key that follows the desktop
 DEFAULT_SCHEME = FOLLOW
@@ -52,7 +55,7 @@ class Scheme:
 
 
 def prism(mode: str, theme: Theme | None = None) -> Scheme:
-    """Boswas Prism, ``dark`` or ``light``, from the tokens."""
+    """The Boswas scheme, ``dark`` (Boswas Onyx) or ``light`` (Boswas Light), from the tokens."""
     if theme is None:
         theme = Theme(mode)
     elif theme.scheme != mode:                       # the other scheme, with the desktop's accent colour
@@ -60,11 +63,11 @@ def prism(mode: str, theme: Theme | None = None) -> Scheme:
     table = TERMINAL[mode]
     colors = tuple(theme.color(normal) for normal, _intense in table) \
         + tuple(theme.color(intense) for _normal, intense in table)
-    name = "Boswas Prism Dark" if mode == "dark" else "Boswas Prism Light"
-    # The cursor and the selection are the accent: the brand's terminal green on dark, deep green on light,
-    # as the cursor of the mark.
+    name = "Boswas Onyx" if mode == "dark" else "Boswas Light"
+    # The cursor is a mark on the background: the accent as ink. The selection is the accent's fill, with the
+    # accent's ink for the text on it.
     return Scheme(f"prism-{mode}", name, mode == "dark", theme.color("text"), theme.color("background"),
-                  theme.color("accent"), theme.color("accent"), theme.color("on-accent"), colors)
+                  theme.color("accent-text"), theme.color("accent"), theme.color("on-accent"), colors)
 
 
 def _load(path: Path) -> Scheme | None:
@@ -102,8 +105,8 @@ def classic() -> dict[str, Scheme]:
 
 def names() -> list[tuple[str, str]]:
     """(key, name) of every scheme, in the order the settings list them."""
-    out = [(FOLLOW, "Boswas Prism (follows the desktop)"), ("prism-dark", "Boswas Prism Dark"),
-           ("prism-light", "Boswas Prism Light")]
+    out = [(FOLLOW, "Boswas (follows the desktop)"), ("prism-dark", "Boswas Onyx"),
+           ("prism-light", "Boswas Light")]
     out.extend((key, scheme.name) for key, scheme in classic().items())
     return out
 
@@ -113,7 +116,8 @@ def is_known(key: str) -> bool:
 
 
 def get(key: str, desktop: str = "dark", theme: Theme | None = None) -> Scheme:
-    """The scheme ``key`` (``prism`` follows ``desktop``, ``dark`` or ``light``); unknown keys give Prism."""
+    """The scheme ``key`` (``prism`` follows ``desktop``, ``dark`` or ``light``); unknown keys give the Boswas
+    scheme."""
     if key == "prism-dark":
         return prism("dark", theme)
     if key == "prism-light":

@@ -11,11 +11,13 @@ Placeholders
 * colours: every semantic role of tokens.json (``@accent``, ``@text-secondary``, ...),
   the derived colours of ``tokens.DERIVED_COLOURS`` (``@card``, ``@flyout``, ...) and
   the translucent layers (``@fill-control``, ``@fill-subtle-hover``, ``@stroke-control``,
-  ``@stroke-strong``, ``@text-disabled``, ...); ``@fill-subtle-hover-twice`` is the selection layer
+  ``@stroke-strong``, ``@text-disabled``, ...); ``@fill-subtle-hover-twice`` is the hover layer
   at the opacity that gives the same result when Qt paints it twice (table cells), and, painted
-  once, the faint stripe of alternating rows;
+  once, the faint stripe of alternating rows; ``@accent-soft-hover`` is a selected row under the pointer;
+  the accent is a fill behind ``@on-accent`` (a button, a checked box), and a line or a mark in the accent
+  hue is ``@accent-text`` (the underline of a focused text box, a progress bar, the selection pill);
 * ``@radius-control``, ``@radius-card``, ``@radius-flyout``, ``@radius-tooltip``; ``@radius-button``, half
-  the height of a standard control (push buttons are pills, NEW ERA), and ``@radius-indicator``, the
+  the height of a standard control (push buttons are pills), and ``@radius-indicator``, the
   smaller rounding of a check box's square;
 * ``@sp-1`` ... ``@sp-12``: multiples of the spacing unit; ``@control-h`` the inner
   height of a control (8 units minus its two border pixels), ``@edit-h`` and ``@spin-h`` the same of a
@@ -191,7 +193,7 @@ QComboBox:editable:hover {
 }
 QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QAbstractSpinBox:focus, QComboBox:editable:focus {
     background: @input-active;
-    border-bottom: 2px solid @accent;
+    border-bottom: 2px solid @accent-text;
 }
 QLineEdit:focus, QAbstractSpinBox:focus { padding-bottom: 0; }
 QTextEdit:focus, QPlainTextEdit:focus { padding-bottom: @sp-1; }
@@ -398,7 +400,7 @@ QSlider:horizontal { min-height: 24px; }
 QSlider:vertical { min-width: 24px; }
 QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: @stroke-strong; }
 QSlider::groove:vertical { width: 4px; border-radius: 2px; background: @stroke-strong; }
-QSlider::sub-page:horizontal, QSlider::add-page:vertical { background: @accent; border-radius: 2px; }
+QSlider::sub-page:horizontal, QSlider::add-page:vertical { background: @accent-text; border-radius: 2px; }
 QSlider::add-page:horizontal, QSlider::sub-page:vertical { background: transparent; border-radius: 2px; }
 QSlider::sub-page:horizontal:disabled, QSlider::add-page:vertical:disabled { background: @text-disabled; }
 QSlider::groove:horizontal:disabled, QSlider::groove:vertical:disabled { background: @text-disabled; }
@@ -434,7 +436,7 @@ QProgressBar:vertical {
     min-width: 3px;
     max-width: 3px;
 }
-QProgressBar::chunk { background: @accent; border-radius: 1.5px; }
+QProgressBar::chunk { background: @accent-text; border-radius: 1.5px; }
 QProgressBar[status="paused"]::chunk { background: @warning; }
 QProgressBar[status="error"]::chunk { background: @danger; }
 QProgressBar::chunk:disabled { background: @text-disabled; }
@@ -534,8 +536,8 @@ QTabBar::tab:selected { color: @text; background: transparent @img-pill-horizont
 QTabBar::tab:selected:hover { background: @fill-subtle-hover @img-pill-horizontal no-repeat bottom center; }
 QTabBar::tab:disabled { color: @text-disabled; }
 QTabBar::tab:left, QTabBar::tab:right { padding: @sp-2 @sp-3; margin: 0 0 2px 0; }
-QTabBar::tab:left:selected { background: @fill-subtle-hover @img-pill-vertical no-repeat left center; }
-QTabBar::tab:right:selected { background: @fill-subtle-hover @img-pill-vertical no-repeat right center; }
+QTabBar::tab:left:selected { background: @accent-soft @img-pill-vertical no-repeat left center; }
+QTabBar::tab:right:selected { background: @accent-soft @img-pill-vertical no-repeat right center; }
 QTabBar::tab:bottom { padding: 10px @sp-3 @sp-2 @sp-3; }
 QTabBar::tab:bottom:selected { background: transparent @img-pill-horizontal no-repeat top center; }
 QTabBar::close-button {
@@ -579,18 +581,18 @@ QListView::item {
     color: @text;
 }
 QListView::item:hover { background: @fill-subtle-hover; }
-QListView::item:selected { background: @fill-subtle-hover @img-pill-vertical no-repeat left center; color: @text; }
-QListView::item:selected:hover { background: @fill-subtle-pressed @img-pill-vertical no-repeat left center; }
+QListView::item:selected { background: @accent-soft @img-pill-vertical no-repeat left center; color: @text; }
+QListView::item:selected:hover { background: @accent-soft-hover @img-pill-vertical no-repeat left center; }
 QListView::item:disabled { color: @text-disabled; }
 QListView::item:selected:disabled {
     background: @fill-disabled @img-pill-vertical-disabled no-repeat left center;
 }
 QListView[viewMode="1"]::item { min-height: 0; padding: @sp-2; margin: 2px; }
-QListView[viewMode="1"]::item:selected { background: @fill-control-hover; border: 1px solid @accent; }
+QListView[viewMode="1"]::item:selected { background: @accent-soft; border: 1px solid @accent-text; }
 QTreeView { show-decoration-selected: 1; }
 QTreeView::item, QColumnView::item { min-height: @sp-8; padding: 0 @sp-1; color: @text; border: none; }
 QTreeView::item:hover, QColumnView::item:hover { background: @fill-subtle-hover; }
-QTreeView::item:selected, QColumnView::item:selected { background: @fill-subtle-hover; color: @text; }
+QTreeView::item:selected, QColumnView::item:selected { background: @accent-soft; color: @text; }
 QTreeView::item:disabled { color: @text-disabled; }
 QTreeView::item:first, QTreeView::item:only-one {
     border-top-left-radius: @radius-control;
@@ -601,7 +603,7 @@ QTreeView::item:last, QTreeView::item:only-one {
     border-bottom-right-radius: @radius-control;
 }
 QTreeView::item:selected:first, QTreeView::item:selected:only-one {
-    background: @fill-subtle-hover @img-pill-vertical no-repeat left center;
+    background: @accent-soft @img-pill-vertical no-repeat left center;
 }
 QTreeView::branch { background: transparent; }
 QTreeView::branch:has-children:closed { image: @img-chevron-right; }
@@ -613,12 +615,12 @@ QTableView::item { padding: 0 @sp-2; color: @text; border: none; }
 QTableView::item:hover { background: @fill-subtle-hover-twice; }
 QTableView[selectionBehavior="1"]::item:hover { background: transparent; }
 QTableView::item:selected, QTableView[selectionBehavior="1"]::item:selected {
-    background: @fill-subtle-hover-twice;
+    background: @accent-soft;
     color: @text;
 }
 QTableView::item:selected:first, QTableView::item:selected:only-one,
 QTableView[selectionBehavior="1"]::item:selected:first, QTableView[selectionBehavior="1"]::item:selected:only-one {
-    background: @fill-subtle-hover-twice @img-pill-vertical no-repeat left center;
+    background: @accent-soft @img-pill-vertical no-repeat left center;
     border-top-left-radius: @radius-control;
     border-bottom-left-radius: @radius-control;
 }
@@ -683,7 +685,7 @@ QSplitter::handle { background: transparent; }
 QSplitter::handle:horizontal { width: 5px; image: none; }
 QSplitter::handle:vertical { height: 5px; image: none; }
 QSplitter::handle:hover { background: @fill-subtle-hover; }
-QSplitter::handle:pressed { background: @accent; }
+QSplitter::handle:pressed { background: @accent-text; }
 QStatusBar { background: transparent; color: @text-secondary; border-top: 1px solid @stroke-divider; }
 QStatusBar::item { border: none; }
 QStatusBar QLabel { color: @text-secondary; font-size: @font-caption; }
@@ -769,6 +771,8 @@ def values(theme: Theme, image_dir: str, always_show_scrollbars: bool = False, g
         table[f"stroke-{name}"] = theme.css(f"stroke-{name}")
     for name in ("stroke-strong", "text-disabled", "accent-disabled", "accent-subtle"):
         table[name] = theme.css(name)
+    # A selected row under the pointer: the soft selection with the hover layer on it.
+    table["accent-soft-hover"] = theme.over("fill-subtle-hover", "accent-soft")
     # QTableView paints the background of a cell twice (the row, then the item): a layer at this
     # opacity, painted twice, looks like fill-subtle-hover painted once.
     colour, alpha = theme.rgba("fill-subtle-hover")
@@ -830,7 +834,7 @@ def build(theme: Theme, image_dir: str, always_show_scrollbars: bool = False, gl
             + SMALL_ICON_BUTTONS)
 
 
-# Icon-only tool buttons are round (NEW ERA): polish.round_icon_button() gives each the property fluentRadius, half
+# Icon-only tool buttons are round: polish.round_icon_button() gives each the property fluentRadius, half
 # its height (clamped to these radii), and these rules round it; no widget gets a style sheet of its own.
 ROUND_RADII = range(8, 33)
 ROUND_ICON_BUTTONS = "".join(f'QToolButton[fluentRadius="{r}"] {{ border-radius: {r}px; }}\n' for r in ROUND_RADII)

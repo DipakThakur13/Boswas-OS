@@ -60,13 +60,13 @@ class Tile(fluent.SettingsCard):
 
 
 class RecommendedSection(ConfigSection):
-    """Dark mode and night light as switches, and the pages used most."""
+    """Onyx (the dark scheme) and night light as switches, and the pages used most."""
 
     title = "Recommended settings"
 
     def build(self) -> None:
         self.dark = fluent.ToggleSwitch()
-        self.card("Dark mode", "Dark windows, taskbar and applications", "weather-clear-night-symbolic", self.dark)
+        self.card("Onyx", "Dark windows, taskbar and applications", "weather-clear-night-symbolic", self.dark)
         self.dark.clicked.connect(lambda on: self.change({("appearance", "scheme"): "dark" if on else "light"}))
         self.night = self.toggle("Night light", "Warmer colours in the evening", "night-light-symbolic",
                                  "night_light", "enabled")

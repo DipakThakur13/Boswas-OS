@@ -93,7 +93,8 @@ CURSOR_SIZE = (16, 96)
 SCREEN_OFF = (30, 6 * 3600)                     # seconds; 0 means never
 POSITION = (-32768, 32767)
 # The settings that came with the desktop's Windows-like functions (boswas-compositor(1)).
-ACCENTS = ("green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate")   # hues; green (the brand's) is the default
+# hues; lilac (Platinum Lilac's signature, ADR-0105) is the first and the default
+ACCENTS = ("lilac", "green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate")
 TEXT_SCALE = (100, 225)                         # percent of the type ramp
 COLOR_FILTERS = ("grayscale", "inverted", "grayscale_inverted", "deuteranopia", "protanopia", "tritanopia")
 MAGNIFIER_ZOOM = (100, 1600)                    # percent
@@ -461,7 +462,7 @@ SCHEMA: dict[str, dict[str, Key]] = {
         "scheme": _choice("dark", SCHEMES, "colour mode", "dark"),
         "reduced_motion": _boolean(False),
         "wallpaper": _path(),
-        "accent": _choice("green", ACCENTS, "accent colour", "green"),
+        "accent": _choice("lilac", ACCENTS, "accent colour", "lilac"),
         "transparency": _boolean(True),
     },
     "accessibility": {

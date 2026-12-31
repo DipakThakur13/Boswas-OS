@@ -18,8 +18,8 @@ Depends: python3,
          ${misc:Depends}
 Recommends: breeze-icon-theme, fonts-inter, fonts-lato
 Description: Boswas OS visual identity
- The Boswas OS visual identity, built from the Boswas OS logo (the gold and
- silver "b" mark), the brand typeface and one design system, Boswas UI:
+ The Boswas OS visual identity: the Boswas OS mark (the twin arcs), the
+ palette Platinum Lilac and one design system, Boswas UI:
  .
   * the Boswas UI design tokens (the Prism palette) and the Prism colour
     schemes for KDE applications
@@ -28,11 +28,13 @@ Description: Boswas OS visual identity
     earlier Boswas and Boswas Light icon themes stay available
   * Boswas-Cursors, the pointer theme of the desktop, registered as the
     system's default cursor theme
-  * Orbitron, the brand typeface (SIL Open Font License 1.1)
-  * ten Boswas OS presets (Horizon, Midnight, Aurora, Slate, Carbon, Pearl,
-    Ocean, Ember, Nebula, Classic): light or dark, wallpapers, lock screen
-    art and colour schemes for KDE applications, and boswas-preset to
-    switch between them
+  * Orbitron, the display typeface of the earlier brand (SIL Open Font
+    License 1.1); the brand's lettering is now set in Inter
+  * eleven Boswas OS presets (Lilac, the default in the brand's colours,
+    and Horizon, Midnight, Aurora, Slate, Carbon, Pearl, Ocean, Ember,
+    Nebula, Classic): light or dark, wallpapers, lock screen art and
+    colour schemes for KDE applications, and boswas-preset to switch
+    between them
   * the prompt and welcome of Boswas Terminal (boswas-welcome)
   * boswas_fluent, the Qt (PySide6) toolkit that gives the Boswas
     applications the Boswas UI look: theme, widgets and helpers, from the

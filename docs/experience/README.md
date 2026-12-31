@@ -6,7 +6,7 @@ components: the boot screen, the login screen, the desktop shell, the
 window frames and the lock screen. They share one design system, **Boswas
 UI** ([desktop/ui](../../desktop/ui/README.md)): the Fluent design
 language (the layout, geometry, materials and motion that Windows 11
-users know) with Boswas's own colours (the Prism palette), icons (Boswas
+users know) with Boswas's own colours (the Platinum Lilac palette, ADR-0105), icons (Boswas
 Prism) and typeface (Inter). The Boswas OS mark, in the palette's blues
 with a warm dot (ADR-0047), is the Start button; brand lettering is in
 Inter.
@@ -30,7 +30,8 @@ layer**.
   image.
 - Other applications are unchanged. Firefox ESR and any Wayland
   application run as ordinary clients; a KDE application someone installs
-  takes the Boswas Prism colours and icons from system-wide defaults.
+  takes the Boswas colours (Boswas Onyx or Boswas Light) and icons from
+  system-wide defaults.
   Applications that only speak X11 run through Xwayland (ADR-0034).
 - Package management, the kernel, the boot chain (shim, GRUB, Secure Boot)
   and Debian's archive stay unmodified.
@@ -60,7 +61,7 @@ since), and nothing else was opened there.
 | Surface | What users see |
 |---------|----------------|
 | Boot menu (USB/DVD) | Boswas OS mark, Inter wordmark, "Boswas OS v3 Alpha - Live session" (default), "Install Boswas OS" |
-| Boot, shutdown, restart, disk unlock | The Boswas boot screen, drawn from vector outlines at the display's size (ADR-0050): the mark assembles itself on a dark background lit softly in the brand's blues, with no name written, and a progress ring turns close under it. For encrypted disks the mark glides up and the prompt slides in: "Unlock your disk", the disk's name and a text box with one dot per character, a Caps Lock hint and a line for a rejected passphrase. Normally the TPM unlocks the disk and nothing is asked (ADR-0070); when it refuses, the prompt asks for the recovery key: "Recovery key ID: 1A2B3C4D", why the TPM did not unlock the disk, and a box for the 48 digits that adds the dashes itself. Shutdown and restart show the mark, the ring and one line of text |
+| Boot, shutdown, restart, disk unlock | The Boswas boot screen, drawn from vector outlines at the display's size (ADR-0050): the mark, the twin arcs, is drawn arch by arch on Obsidian with a faint bloom of lilac, with no name written; a soft light then breathes behind it and a Pastel Indigo progress ring turns close under it (the redesign of ADR-0105; nothing blinks). For encrypted disks the mark glides up and the prompt slides in: "Unlock your disk", the disk's name and a text box with one dot per character, a Caps Lock hint and a line for a rejected passphrase. Normally the TPM unlocks the disk and nothing is asked (ADR-0070); when it refuses, the prompt asks for the recovery key: "Recovery key ID: 1A2B3C4D", why the TPM did not unlock the disk, and a box for the 48 digits that adds the dashes itself. Shutdown and restart show the mark, the ring and one line of text |
 | Login screen | The Boswas login screen: first the clock over the background, then, after a key or a click, the people who can sign in and a password field. Another user name can be typed. A power button offers sleep, restart and shut down (the lock screen has none). If graphics cannot start, a text login takes its place |
 | Desktop | The background (or the preset's wallpaper) with the desktop icons (the Trash and the files of the desktop folder), the taskbar with the Boswas mark as the Start button and the widgets button at its left end, Boswas Prism icons |
 | Lock screen | First the clock, with the weather of the home place chosen in Weather in the lower left corner (ADR-0051), then, after a key or a click, the user's name and a password field; applications are neither shown nor given input, and no notifications appear |
@@ -110,7 +111,12 @@ compositor starts it over a trusted connection and restarts it if it
 exits; open windows are not affected. `boswas-shell(1)` is the reference.
 
 - **Background:** drawn in code from the palette, exact at every
-  resolution. A preset replaces it with the preset's wallpaper.
+  resolution: Obsidian lit by a deep lilac in Onyx, Frost White lit by
+  Platinum Lilac in Light, with the mark, faint, in a halo of hairline
+  rings on the right (ADR-0105). A preset replaces it with the preset's
+  wallpaper. The names of the desktop's icons take their ink from the
+  picture under them: dark where it is light, white with a shadow where
+  it is not.
 - **Desktop icons** (ADR-0060): on the primary monitor's background, the
   files and folders of your desktop folder (`~/Desktop`, or the one
   `~/.config/user-dirs.dirs` names) and the Trash; Home and This device
@@ -469,18 +475,24 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
   wallpaper; for KDE applications, where they are installed, also their
   colours. Nothing else: the Plasma themes, panel layouts and Konsole
   profiles the presets once carried are gone (ADR-0042). A new user
-  starts with the Boswas Prism look, which is not one of the ten;
+  starts with the Boswas Lilac look in its dark scheme, Onyx, which is
+  not one of the ten;
   `boswas-preset reset`, or "Reset to Boswas Default" in Control Center,
   returns to it.
 - **Icons:** the Boswas Prism icon pack
   ([icons](../../desktop/icons/README.md)): applications, places, devices,
-  file types, and the symbolic status and action icons. Coloured icons
-  fill their square as the icons of Windows 11 do, so at the taskbar's
-  24 px an application's icon is about 22 px (ADR-0052). It draws every
-  icon the Boswas applications and Settings ask for, and nothing under
-  another program's name: other programs (Firefox ESR, and whatever you
-  install) show the icons they bring. What neither draws comes from
-  Breeze's icon theme.
+  file types, and the symbolic status and action icons. Since the
+  redesign of ADR-0105 a coloured icon is a single object without a tile
+  in four materials (lilac, brushed silver, carbon, white), softly lit
+  from the top, with a thin outline and a low soft shadow; a large lilac
+  face carries a wave of a second lilac. Another colour is there only
+  where it says something (the red end of Task Manager's gauge, the green
+  badge of "it works"). Coloured icons fill their square, so at the
+  taskbar's 24 px an application's icon is about 22 px (ADR-0052). The
+  pack draws every icon the Boswas applications and Settings ask for, and
+  nothing under another vendor's program's name: other programs (Firefox
+  ESR, LibreOffice, and whatever you install) show the icons they bring.
+  What neither draws comes from Breeze's icon theme.
 - **Pointer:** Boswas-Cursors
   ([cursors](../../desktop/cursors/README.md)), Boswas's own pointer
   theme: a white arrow with a dark outline, the same family for every
@@ -509,7 +521,16 @@ window's title bar shows the wallpaper under it, blurred and tinted (the
 Task View are glass like the shell. Applications that
 draw their own frame (GTK applications, Firefox) keep it. Windows open,
 close, minimise and come back with short animations, and desktops slide
-when switched; `[appearance] reduced_motion` turns that off. X11
+when switched; `[appearance] reduced_motion` turns that off. Motion is
+one family for the compositor, the shell and the applications (the
+`motion` tokens, ADR-0105): what appears takes 180 ms and slows into
+place, what leaves 120 ms, what travels far (to the taskbar and back, to
+another desktop, Task View) 240 ms; nothing overshoots or bounces, and
+no animation holds input back. Each is a function of the time since it
+began and is drawn once per frame of the monitor it is on, so it takes
+the same time at 60, 120 or 240 Hz. Maximising and snapping are not
+animated. The border of the window that has the focus is the accent's
+ink (Pastel Indigo on Onyx, a deep lilac on Light). X11
 applications get the same frame and behave like every other window.
 `boswas-compositor(1)` is the reference.
 
@@ -691,9 +712,13 @@ shared (ADR-0066). This path has not been tested with a real portal yet.
   from the initramfs to the login screen, the passphrase prompt of an
   encrypted disk, and the shutdown and restart screens. Everything is
   drawn from vector outlines at the display's exact size and moves at its
-  refresh rate (ADR-0050): at the start the mark assembles itself (its
-  stem rises, its bowl sweeps round, its dot lights up), then the ring
-  fades in under it; the ring fills with the boot's progress when the
+  refresh rate (ADR-0050; a frame per refresh, 120 on a display of
+  120 Hz, and the motion depends on the time, not on the number of
+  frames): at the start the mark is drawn (the back arch from its left
+  foot to its right, then the front arch), a soft light comes up behind
+  it and breathes slowly while the system starts, and the ring fades in
+  under it (the redesign of ADR-0105: Obsidian, the twin arcs, Pastel
+  Indigo; nothing blinks); the ring fills with the boot's progress when the
   boot reports one; for a passphrase the mark glides up and the prompt
   slides in; at the end the screen fades. On a device whose TPM unlocks
   the disk (ADR-0070) there is no prompt; when the TPM refuses (a
@@ -717,11 +742,11 @@ page.
 
 | Category | What it holds |
 |----------|---------------|
-| Home | The device (name, with Rename; maker and model), the account, the network, Boswas Update, dark mode and night light, Bluetooth devices, the background and theme, storage |
+| Home | The device (name, with Rename; maker and model), the account, the network, Boswas Update, Onyx (the dark scheme) and night light as switches, Bluetooth devices, the background and theme, storage |
 | System | Display (monitors arranged by dragging; resolution, refresh rate, the fastest by default; variable refresh rate; scale, with the one recommended for the monitor marked; orientation; on or off; brightness; night light; Older apps: X11 apps sharp, or enlarged as before), Sound, Notifications (do not disturb and its schedule, banners per application), Power & battery (brightness, the time until the screens turn off), Storage (cleanup recommendations: temporary files, the Trash, old downloads), Multitasking, Troubleshoot (internet, sound, Bluetooth, display), Recovery (restart into the firmware settings or the boot menu), Clipboard (the clipboard history on or off, Clear clipboard data), About (rename the device); in a live session Install Boswas OS. A display change that could leave you without a picture asks "Keep these display settings?" and goes back after fifteen seconds |
 | Bluetooth & devices | Bluetooth (add, pair with a PIN or passkey, connect, remove, battery), Printers & scanners (add a printer found on the network or USB, driverless or with a driver; the queue; your default printer; a test page; the scanners and Scanner), Security keys & smart cards (readers, tokens, a maker's module), Cameras, Mouse, Touchpad, Keyboard (layouts and repeat; Num Lock at sign-in, which the compositor applies at the start of the session and when it changes, ADR-0062; Input methods: the switch that starts and stops fcitx5, the person's list with add, remove and order, the key that switches, and what an input method can read, ADR-0103), USB (the devices connected; a drive opens in Files or is ejected), Hardware & Drivers |
 | Network & internet | Wi-Fi (networks, passphrase, forget, enterprise 802.1X sign-in), Ethernet (automatic or manual IP address, DNS servers, metered connection, 802.1X, the adapter's properties), VPN (OpenConnect, L2TP/IPsec, Cisco IPsec and OpenVPN typed in; WireGuard and OpenVPN files; connect, disconnect, edit, remove), Airplane mode, Proxy (your own proxy: off, manual with HTTP, HTTPS, SOCKS and the hosts reached directly, or an automatic configuration; no password is kept; the session's proxy from elsewhere is shown), Advanced network settings (adapters on and off, data used, connection details) |
-| Personalization | Background, Colours (dark or light, the accent colour, transparency), Themes (the ten presets: light or dark, the wallpaper and the colours of KDE applications, `boswas-preset apply <id>` does the same; desktop icons), Start (layout, recommendations, recently opened files, folders), Taskbar (widgets, Task View, alignment, position at the bottom or the top, hiding, badges, seconds), Fonts (install and remove fonts for your account) |
+| Personalization | Background, Colours (Onyx or Light; the accent colour, lilac by default, one of ten hues; transparency), Themes (the ten presets: light or dark, the wallpaper and the colours of KDE applications, `boswas-preset apply <id>` does the same; desktop icons), Start (layout, recommendations, recently opened files, folders), Taskbar (widgets, Task View, alignment, position at the bottom or the top, hiding, badges, seconds), Fonts (install and remove fonts for your account) |
 | Apps | Installed apps (uninstall each the way it was installed), the Software Center, Web apps (websites as applications of their own, with Chromium), Default apps, Startup, Optional features (codecs, printing, fonts, Firefox in your languages, ...), Windows Compatibility, Android |
 | Accounts | Your account (picture, name, password), other users, adding and removing users (changes to other accounts ask for an administrator's password); Access work or school (join a domain: Active Directory, Samba AD, Microsoft Entra Domain Services, FreeIPA; who may sign in; disconnect) |
 | Time & language | Date and time, time zone; system language and regional format |
@@ -865,7 +890,8 @@ The native desktop does not have, or has not shown yet:
   [Accessibility](#accessibility).
 - **Per-preset accents in the shell.** The taskbar, Start and the lock
   screen follow a preset's light or dark variant, not its accent colour;
-  the accent is chosen in Settings, from eight hues of the palette.
+  the accent is chosen in Settings, from ten hues of the palette (lilac is
+  the default).
 - **Recent files from every application, and a search in files.** Start
   lists what applications add to the shared list of recently used files.
   The Boswas applications that open a person's files add to it (ADR-0103),
@@ -972,9 +998,10 @@ Boswas Terminal starts bash with `/usr/share/boswas/terminal/bashrc`.
 - **Your settings stay:** it runs your `~/.bashrc` first.
 - **Welcome:** `boswas-welcome` shows the version, kernel, architecture,
   session (live or installed), AppArmor state and device agent state.
-- **Prompt:** user and host in bold green, the directory in signal grey, and
-  a failed command's exit code in brackets, in yellow (the terminal's own
-  colours, so they suit a dark or a light scheme).
+- **Prompt:** user and host in bold lilac (the terminal's magenta, which the
+  Boswas colour scheme draws as lilac: ADR-0105), the directory in faint
+  text, and a failed command's exit code in brackets, in yellow (the
+  terminal's own colours, so they suit a dark or a light scheme).
 - **Quiet option:** `touch ~/.config/boswas/no-welcome` turns the welcome
   off.
 
@@ -1030,12 +1057,14 @@ Boswas Terminal starts bash with `/usr/share/boswas/terminal/bashrc`.
   follow them (not yet GTK programs and Firefox). Boswas Carbon remains
   the high-contrast preset for applications (WCAG AAA body text); it also
   turns glass off, in the applications, the shell and the compositor's
-  own surfaces (ADR-0063). Otherwise the shell uses the Prism dark or
-  light theme, whose text meets WCAG AA.
-- **Contrast:** the Prism colour schemes and every preset keep body text at
-  4.5:1 or more; the tests check it. Each of the eight accent colours is
-  moved, where needed, so that text on it keeps 4.5:1, in the shell and in
-  the Qt applications alike.
+  own surfaces (ADR-0063). Otherwise the shell uses the Onyx or the
+  Light scheme of Platinum Lilac, whose text meets WCAG AA.
+- **Contrast:** the Boswas colour schemes and every preset keep body text at
+  4.5:1 or more; the tests check it. The accent is a light fill with dark
+  text on it in both schemes (Carbon Black on Pastel Indigo, 8.4:1); a
+  line, a mark or a link in the accent's hue is a deeper shade on Light
+  (ADR-0105). Each of the ten accent colours is moved, where needed, so
+  that text keeps 4.5:1, in the shell and in the Qt applications alike.
 
 Settings > Accessibility (ADR-0049) holds the rest; each setting is a key
 of the compositor's configuration:
@@ -1102,7 +1131,8 @@ of the compositor's configuration:
   effects, "Animation effects") turns the animations of windows, desktops
   and the shell off; the Boswas Qt applications follow the same setting
   (an icon that grows under the pointer then grows at once; in the shell
-  icons do not grow at all). Transparency effects can be turned off as
+  icons do not grow at all, and the layer of light under the pointer is
+  there or not, without fading). Transparency effects can be turned off as
   well; that turns glass off everywhere, and with it the live blur and
   the title bars' blurred wallpaper. The boot screen's
   animation can be turned off with `boswas.splash=static` on the kernel
@@ -1166,7 +1196,8 @@ choices that matter:
 - **Boot screen:** nothing is parsed at boot (the outlines of the mark
   and of the glyphs are embedded at build time and drawn at the display's
   size), and a frame repaints only the items that changed: a frame of the
-  ring is its 36 by 36 pixels at 1080p, about 10 µs on the build machine
-  (ADR-0050).
+  ring is its 36 by 36 pixels at 1080p, about 13 µs on the build machine
+  (ADR-0050); a step of the breath of the light behind the mark, 36 times
+  in four seconds, is 0.6 ms there (the redesign of ADR-0105).
 - The device agent and session agent are the existing device-management
   services, unchanged.

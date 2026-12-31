@@ -38,9 +38,10 @@ from . import recurrence
 
 VERSION = 1
 # The colours a calendar can have (palette families of the token file). The first is the default and the brand's
-# own green (NEW ERA); a new calendar takes the first one not in use, so the hues that are easiest to tell apart
-# come first and mint, the nearest to green, late.
-COLORS = ("green", "azure", "coral", "sun", "orchid", "sky", "iris", "mint", "slate")
+# own lilac (Platinum Lilac, ADR-0105); a new calendar takes the first one not in use, so the hues that are
+# easiest to tell apart come first and the ones nearest to another late (iris to lilac, mint to green). Green
+# stays in the list: calendars made before the redesign hold it.
+COLORS = ("lilac", "azure", "coral", "sun", "green", "sky", "orchid", "mint", "iris", "slate")
 MAX_CALENDARS = 64
 MAX_EVENTS = 200_000
 MAX_SUMMARY = 500

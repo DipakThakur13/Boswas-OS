@@ -229,9 +229,7 @@ mod tests {
         let plain = (face.glyphs[index(face, 'T')].advance + face.glyphs[index(face, 'o')].advance) * 20.0;
         let kerned = Font::measure("To", Weight::Regular, 20.0);
         assert!((kerned - plain - face.kern(b'T', b'o') * 20.0).abs() < 1e-4);
-        if crate::assets::TYPEFACE == "Inter" {
-            assert!(kerned < plain - 0.3, "{kerned} vs {plain}");
-        }
+        assert!(kerned < plain - 0.3, "{kerned} vs {plain}");
     }
 
     #[test]

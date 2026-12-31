@@ -330,14 +330,6 @@ def g_monitor():
     return [stroke(rr(56, 64, 144, 128, 20)), stroke(trace, GOLD)]
 
 
-def g_htop():
-    """Console window with load bars, the tallest gold."""
-    return [stroke(rr(56, 64, 144, 128, 20)),
-            stroke(line((94, 164), (94, 124))),
-            stroke(line((128, 164), (128, 94)), GOLD),
-            stroke(line((162, 164), (162, 138)))]
-
-
 def g_browser():
     """Globe with equator, gold meridian (a generic browser, not a vendor logo)."""
     return [stroke(circle(128, 128, 68)), stroke(line((62, 128), (194, 128))),
@@ -397,35 +389,6 @@ def g_help():
     hook = "M104 108Q104 82 128 82Q152 82 152 105Q152 119 139 126Q128 132 128 146"
     return [stroke(circle(128, 128, 68)),
             stroke(hook, GOLD, 16), fill(circle(128, 172, 10), GOLD)]
-
-
-def g_find():
-    """Magnifying glass, gold handle."""
-    return [stroke(circle(112, 112, 46)), stroke(line((148, 148), (190, 190)), GOLD, 24)]
-
-
-def g_wallet():
-    """Wallet with a pocket flap, gold clasp."""
-    pocket = "M200 106H160Q144 106 144 122V138Q144 154 160 154H200"
-    return [stroke(rr(56, 72, 144, 116, 20)), stroke(pocket), fill(circle(166, 130, 10), GOLD)]
-
-
-def g_partition():
-    """Disk as a pie, one gold partition pulled out."""
-    c, r = (128, 132), 64
-    p0, p1 = polar(*c, r, 120), polar(*c, r, 360)
-    rest = f"M{pt(*c)}L{pt(*p0)}A{r} {r} 0 1 1 {pt(*p1)}Z"
-    oc = polar(*c, 12, 60)
-    q0, q1 = polar(*oc, r, 0), polar(*oc, r, 120)
-    wedge = f"M{pt(*oc)}L{pt(*q0)}A{r} {r} 0 0 1 {pt(*q1)}Z"
-    return [stroke(rest), solid(wedge, GOLD, 8)]
-
-
-def g_menuedit():
-    """Menu lines, gold pencil."""
-    tip = pencil((206, 132), (148, 196), 24, 24)
-    return [stroke(line((60, 80), (196, 80))), stroke(line((60, 124), (196, 124))),
-            stroke(line((60, 168), (130, 168))), knock(tip, 28), solid(tip, GOLD, 4)]
 
 
 def g_bug():
@@ -677,13 +640,6 @@ def g_win_installer():
     return window() + badge_disc([stroke(arrow, NAVY_900, 10)])
 
 
-def g_wine():
-    """Application window, gold badge with a run (play) triangle."""
-    cx, cy = BADGE
-    tri = poly((cx - 10, cy - 18), (cx + 18, cy), (cx - 10, cy + 18))
-    return window() + badge_disc([solid(tri, NAVY_900, 6)])
-
-
 def g_compat_status():
     """Application window, gold badge with a check mark."""
     cx, cy = BADGE
@@ -751,26 +707,21 @@ APPS = "apps"
 MIME = "mimetypes"
 
 ICONS = [
-    # Applications in the image
-    ("preferences-system", "Settings", g_settings, APPS, ("systemsettings",)),
-    ("hwinfo", "System Information", g_info, APPS, ()),
-    ("utilities-terminal", "Terminal", g_terminal, APPS, ("org.kde.konsole",)),
-    ("system-file-manager", "File Manager", g_files, APPS, ("org.kde.dolphin",)),
-    ("utilities-system-monitor", "System Monitor", g_monitor, APPS, ("org.kde.plasma-systemmonitor",)),
-    ("web-browser", "Web Browser", g_browser, APPS, ("firefox-esr", "konqueror")),
-    ("accessories-calculator", "Calculator", g_calculator, APPS, ("org.kde.kcalc",)),
-    ("accessories-text-editor", "Text Editor", g_editor, APPS,
-     ("kwrite", "org.kde.kwrite", "kate", "org.kde.kate", "gvim")),
-    ("gwenview", "Image Viewer", g_image, APPS, ("org.kde.gwenview", "preferences-desktop-wallpaper")),
-    ("okular", "Document Viewer", g_book, APPS, ("org.kde.okular",)),
-    ("utilities-file-archiver", "Archive Manager", g_archive, APPS, ("ark", "org.kde.ark")),
-    ("spectacle", "Screenshot", g_screenshot, APPS, ("org.kde.spectacle",)),
-    ("help-browser", "Help", g_help, APPS, ("org.kde.khelpcenter",)),
-    ("kfind", "Find Files", g_find, APPS, ()),
-    ("kwalletmanager", "Wallet", g_wallet, APPS, ()),
-    ("partitionmanager", "Partition Manager", g_partition, APPS, ()),
-    ("kmenuedit", "Menu Editor", g_menuedit, APPS, ()),
-    ("htop", "Process Viewer", g_htop, APPS, ()),
+    # Applications: Boswas programs and generic names only. No icon is named after another vendor's program
+    # (ADR-0105): such a program shows the icon its own package installs.
+    ("preferences-system", "Settings", g_settings, APPS, ()),
+    ("boswas-hardware", "Hardware", g_info, APPS, ()),
+    ("utilities-terminal", "Terminal", g_terminal, APPS, ()),
+    ("system-file-manager", "File Manager", g_files, APPS, ()),
+    ("utilities-system-monitor", "System Monitor", g_monitor, APPS, ()),
+    ("web-browser", "Web Browser", g_browser, APPS, ()),
+    ("accessories-calculator", "Calculator", g_calculator, APPS, ()),
+    ("accessories-text-editor", "Text Editor", g_editor, APPS, ()),
+    ("boswas-photos", "Image Viewer", g_image, APPS, ("preferences-desktop-wallpaper",)),
+    ("boswas-document-viewer", "Document Viewer", g_book, APPS, ()),
+    ("utilities-file-archiver", "Archive Manager", g_archive, APPS, ()),
+    ("boswas-snipping-tool", "Screenshot", g_screenshot, APPS, ()),
+    ("help-browser", "Help", g_help, APPS, ()),
     ("tools-report-bug", "Report a Bug", g_bug, APPS, ()),
     ("preferences-desktop-emoticons", "Emoji", g_emoji, APPS, ()),
     # System categories (Boswas Control Center, KDE System Settings)
@@ -812,7 +763,6 @@ ICONS = [
     # Windows compatibility
     ("boswas-windows-application", "Windows Application", g_win_app, APPS, ()),
     ("boswas-windows-installer", "Windows Installer", g_win_installer, APPS, ()),
-    ("wine", "Windows Program Loader", g_wine, APPS, ("wine-stable",)),
     ("boswas-compat-status", "Compatibility Status", g_compat_status, APPS, ()),
     ("boswas-repair", "Repair Application", g_repair, APPS, ()),
     ("boswas-sandbox", "Application Sandbox", g_sandbox, APPS, ()),

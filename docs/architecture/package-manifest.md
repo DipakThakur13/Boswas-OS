@@ -65,7 +65,7 @@ ordinary Wayland clients when someone installs them.
 | firefox-esr | Browser on Debian's long-term security-supported channel |
 | fonts-hack | Monospace font of Boswas Terminal (also a Recommends of `boswas-apps`); Plasma used to pull it in |
 | fonts-inter | Inter, the Boswas UI typeface (ADR-0031, ADR-0033): shell, window titles, lock and login screens and the Boswas Qt applications. Also a build dependency of `boswas-bootsplash`, which embeds the outlines of its glyphs (ADR-0038, ADR-0050) |
-| fonts-lato | Secondary text in Boswas artwork (the brand typeface, Orbitron, is not in Debian and ships in `boswas-branding`) |
+| fonts-lato | The fallback for secondary text in Boswas artwork (the brand's lettering is Inter; Orbitron, the display typeface of the earlier brand, is not in Debian and ships in `boswas-branding`) |
 | fonts-liberation2 | Metric-compatible with common Windows fonts (documents, Wine) |
 | fonts-noto-core | Broad Unicode coverage |
 | fonts-noto-color-emoji | Colour emoji: the shell's emoji and symbols panel (Super+., ADR-0058) and the applications. Also a recommendation of `boswas-desktop` and `boswas-apps`; without it the text fonts draw what they can |

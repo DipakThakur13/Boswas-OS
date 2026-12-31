@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     # Every start is its own process with its own window, as with other archive tools: an extraction
     # started from the Files application must not disturb an archive that is open in another window.
     code = fluent.run(APP_ID, factory, argv=[argv[0], *qt_arguments], display_name=DISPLAY_NAME,
-                      version=__version__, icon="utilities-file-archiver", single_instance=False)
+                      version=__version__, icon="boswas-archive-manager", single_instance=False)
     window = made.get("window")
     return code or int(getattr(window, "exit_code", 0))
 

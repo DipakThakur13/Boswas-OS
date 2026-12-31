@@ -128,6 +128,45 @@ overrides the choice. Frames are drawn as fast as the monitor refreshes,
 at whatever rate its mode has. On devices without a vertical blank (most
 virtual graphics adapters, the firmware framebuffer) frames are still shown
 no faster than the display's refresh rate.
+.SH FRAMES AND MOTION
+Nothing in the compositor assumes 60 Hz. Each monitor has a clock of its
+own: its vertical blank, as the kernel reports it. A frame is drawn only
+when something on that monitor changed, and only the changed regions; a
+still desktop draws nothing. Programs get their frame callbacks at that
+monitor's pace, and the presentation times they are told carry its refresh
+interval, so a program on a 120 Hz monitor draws 120 times a second and one
+on a 60 Hz monitor beside it 60 times. Whether a frame came too soon is
+judged by the times the frames were shown (the vertical blank's own time
+stamp), not by when the compositor got to handle the event, so a busy
+moment does not hold later frames back.
+.PP
+A monitor cannot show more frames than its mode refreshes: a 60 Hz panel
+shows 60. What a frame costs was measured in software only (see
+.B tools/frame_cost.py
+in the source tree, and "Frame cost, measured" in
+docs/architecture/verification.md); no frame time of a graphics chip has
+been measured.
+.PP
+The animations (a window opening, closing, going to the taskbar and coming
+back, a change of desktop, Task View, the fading and sliding of the
+shell's flyouts) are functions of the time since they began, drawn once
+per frame of the monitor they are on: they take the same time at every
+refresh rate. Durations and curves are the motion tokens of Boswas UI,
+120, 180 and 240 ms: what enters takes 180 ms and slows into place, what
+leaves 120 ms, what travels far (to the taskbar and back, to another
+desktop, Task View) 240 ms in and 180 ms out. Nothing overshoots or
+bounces, and no animation holds input back: window management works on
+the final geometry at once, and an animation only changes how a window is
+drawn for those frames. Maximising and snapping are not animated: the
+window is asked for its new size and shown when it has drawn it.
+B[appearance] reduced_motion = trueR turns every animation off.
+.PP
+Variable refresh rate stays off unless
+B[outputs.INAMEB] adaptive_sync = trueR asks for it: with it a
+monitor refreshes whenever a frame is ready, which suits a full-screen
+game, but on a desktop that draws only what changes the rate would jump
+between its lowest and its highest with every pause, which many panels
+show as flicker in brightness.
 .SH GLASS
 The shell's surfaces and the compositor's own (the window menu, the Alt+Tab
 panel, the snap layouts, Task View) are Boswas glass, the material of the
@@ -552,11 +591,15 @@ arguments.
 \fBscheme\fR ("dark" or "light"), \fBreduced_motion\fR (no animations),
 \fBwallpaper\fR (a PNG or JPEG file shown by the shell instead of the
 default background), \fBaccent\fR (the accent colour, a hue of the
-palette: "green", the default (the brand's terminal green on dark, deep
-green on light), "iris", "azure", "sky", "mint", "sun", "coral", "orchid"
-or "slate"; the shell, the compositor's own surfaces and the Qt
-applications take the same shades of it, moved where needed so that text on
-it stays readable) and \fBtransparency\fR (default true; false turns glass
+palette: "lilac", the default (the brand's Pastel Indigo), "green", "iris",
+"azure", "sky", "mint", "sun", "coral", "orchid" or "slate". An accent is
+a light fill with Carbon Black on it in both schemes (a button, a tile or
+a switch that is on, a held key); as ink on the desktop's own surfaces (an
+indicator, an outline, the border of the focused window, the filled part of
+a slider) it is the same colour on dark and a deep shade of the hue on
+light. The shell, the compositor's own surfaces and the Qt applications
+take the same shades, moved where needed so that text stays readable) and
+\fBtransparency\fR (default true; false turns glass
 off: the shell's surfaces and the compositor's own are their opaque tints,
 no blur is offered, and title bars have no Mica; see
 .BR GLASS ).

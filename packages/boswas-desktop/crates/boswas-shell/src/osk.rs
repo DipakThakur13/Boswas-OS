@@ -725,23 +725,26 @@ pub fn draw_in(f: &mut Frame, st: &State, board: Rect, secret: bool) {
             (theme.accent, theme.on_accent)
         } else if theme.is_contrast() {
             (theme.fill("control"), theme.button_text())
-        } else if touch.hovered {
-            (theme.surface_hover, theme.text)
         } else {
+            // The keys that type are the lighter ones, the others (Shift,
+            // Enter, the arrows) a step back, between them and the board:
+            // Gunmetal and Graphite on Onyx's Obsidian, Pure White and the
+            // hover grey on Light's Silver Grey. Under the pointer a key
+            // moves a little towards its ink, whichever it is.
             let fill = match (theme.scheme, letter) {
                 (Scheme::Dark, true) => theme.surface_raised,
                 (Scheme::Dark, false) => theme.surface,
                 (Scheme::Light, true) => theme.surface,
-                (Scheme::Light, false) => theme.surface_raised,
+                (Scheme::Light, false) => theme.surface_hover,
             };
-            (fill, theme.text)
+            (if touch.hovered { boswas_ui::glass::blend(fill, theme.text, 0.08) } else { fill }, theme.text)
         };
         f.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, fill);
         if theme.is_contrast() {
             f.canvas.stroke_rounded_rect(rect.x + 0.5, rect.y + 0.5, rect.w - 1.0, rect.h - 1.0, radius, if touch.hovered { 2.0 } else { 1.0 }, theme.border);
         }
         if hold == Hold::Latched {
-            f.canvas.stroke_rounded_rect(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0, (radius - 1.0).max(0.0), 2.0, theme.accent);
+            f.canvas.stroke_rounded_rect(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0, (radius - 1.0).max(0.0), 2.0, theme.accent_text);
         }
         if matches!(key.act, Act::Mod(_) | Act::More) {
             f.kind(Kind::Toggle);

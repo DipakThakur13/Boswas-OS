@@ -276,7 +276,13 @@ impl Shell {
             return;
         };
         match apps::launch(&app) {
-            Ok(()) => self.st.usage.record(&app.id),
+            Ok(()) => {
+                self.st.usage.record(&app.id);
+                // Its taskbar button answers now, not when the window comes.
+                self.st.starting.retain(|(id, _)| *id != app.id);
+                self.st.starting.push((app.id.clone(), Instant::now()));
+                self.mark(Role::Taskbar);
+            }
             Err(err) => {
                 tracing::warn!("could not start {}: {err}", app.name);
                 self.notice("Could not start the application", &format!("{}: {err}", app.name), None);
@@ -371,6 +377,11 @@ impl Shell {
                     return;
                 }
                 self.st.windows = windows;
+                // An application whose window is here is no longer starting.
+                if !self.st.starting.is_empty() {
+                    let shown: Vec<String> = self.st.tasks().into_iter().filter(|task| !task.windows.is_empty()).map(|task| task.id).collect();
+                    self.st.starting.retain(|(id, _)| !shown.contains(id));
+                }
                 self.st.task_order = crate::taskbar::task_order(&self.st.apps, &self.st.config.taskbar, &self.st.windows, &self.st.task_order);
                 let live: Vec<u64> = self.st.windows.iter().map(|w| w.id).collect();
                 self.st.thumbnails.retain(|id, _| live.contains(id));
@@ -855,6 +866,13 @@ impl Shell {
     /// Everything that happens because time passed.
     pub fn housekeeping(&mut self, now: Instant) {
         self.auto_hide_taskbar(now);
+        // An application that has not shown a window in time is no longer
+        // marked as starting.
+        let starting = self.st.starting.len();
+        self.st.starting.retain(|(_, at)| now.saturating_duration_since(*at) < crate::taskbar::STARTING_MARK);
+        if self.st.starting.len() != starting {
+            self.mark(Role::Taskbar);
+        }
         // Transitions that ended.
         let mut removed_flyout = false;
         let mut index = 0;

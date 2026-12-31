@@ -39,33 +39,46 @@ class ThemeTest(unittest.TestCase):
     def test_values_come_from_the_file(self):
         data = json.loads(support.TOKENS.read_text(encoding="utf-8"))
         dark, light = Theme("dark"), Theme("light")
-        self.assertEqual(dark.color("accent"), data["color"]["green"]["400"])
-        self.assertEqual(light.color("accent"), data["color"]["green"]["600"])
-        # The brand: terminal green on dark, deep green on light, near-black graphite behind.
-        self.assertEqual(dark.color("accent"), data["brand"]["terminal-green"])
-        self.assertEqual(light.color("accent"), data["brand"]["deep-green"])
-        self.assertEqual(dark.color("@background"), data["color"]["graphite"]["900"])
-        self.assertEqual(dark.color("chrome"), data["brand"]["boot-black"])
+        # Platinum Lilac (ADR-0105): the accent is one fill in both schemes, Pastel Indigo, with Carbon Black on
+        # it; the accent as ink is the fill on Onyx and lilac.700 on Light.
+        self.assertEqual(dark.color("accent"), data["color"]["lilac"]["300"])
+        self.assertEqual(light.color("accent"), data["color"]["lilac"]["300"])
+        self.assertEqual((dark.color("accent"), dark.color("on-accent")), ("#C6A1FF", "#18181B"))
+        self.assertEqual(light.color("on-accent"), "#18181B")
+        self.assertEqual((dark.color("accent-text"), light.color("accent-text")), ("#C6A1FF", "#6540B8"))
+        self.assertEqual((dark.color("focus"), light.color("focus")), ("#C6A1FF", "#6540B8"))
+        self.assertEqual(dark.color("@background"), data["color"]["onyx"]["950"])
+        self.assertEqual((dark.color("background"), dark.color("surface"), dark.color("surface-raised"),
+                          dark.color("text")), ("#0C0C0E", "#171719", "#303034", "#FAFAFA"))
+        self.assertEqual((light.color("background"), light.color("surface"), light.color("border"),
+                          light.color("text")), ("#FAF9FC", "#FFFFFF", "#E5E5E7", "#18181B"))
+        # A soft selection: Platinum Lilac on Light; the chosen segment is that on Light, the accent on Onyx.
+        self.assertEqual((light.color("accent-soft"), light.color("accent-selected")), ("#E8DAFE", "#E8DAFE"))
+        self.assertEqual(dark.color("accent-selected"), dark.color("accent"))
+        self.assertEqual(dark.color("accent-soft"),
+                         tokens.blend(dark.color("surface"), dark.color("accent"), 0.22))
         self.assertEqual(dark.color("iris.500"), "#7C5CFF")
         self.assertEqual(dark.color("white"), "#FFFFFF")
-        self.assertEqual(dark.rgba("fill-control"), ("#FFFFFF", 0.06))
-        self.assertEqual(light.rgba("stroke-surface"), ("#000000", 0.09))
+        self.assertEqual(dark.rgba("fill-control"), ("#FFFFFF", 0.05))
+        self.assertEqual(light.rgba("stroke-surface"), ("#000000", 0.1))
         self.assertEqual(dark.radius("control"), data["radius"]["control"])
         self.assertEqual(dark.radius("flyout"), data["radius"]["flyout"])
         self.assertEqual(dark.spacing(), 4)
         self.assertEqual(dark.spacing(8), 32)
         self.assertEqual(dark.type("subtitle"), tokens.TypeStyle(20, 28, 600))
         self.assertEqual(dark.families[0], "Inter")
-        self.assertEqual((dark.duration("fast"), dark.duration("normal"), dark.duration("slow")), (150, 200, 250))
-        self.assertEqual(dark.curve("decelerate"), (0.1, 0.9, 0.2, 1.0))
-        self.assertEqual(dark.elevation("flyout"), (16, 8, 0.3))
+        motion = data["motion"]
+        self.assertEqual((dark.duration("fast"), dark.duration("normal"), dark.duration("slow")),
+                         (motion["fast-ms"], motion["normal-ms"], motion["slow-ms"]))
+        self.assertEqual(dark.curve("decelerate"), tuple(motion["curves"]["decelerate"]))
+        self.assertEqual(dark.elevation("flyout"), (24, 8, 0.18))
         self.assertEqual(dark.status("error"), dark.color("danger"))
 
     def test_layers_composite(self):
         theme = Theme("dark")
         self.assertEqual(theme.over("fill-control", "surface"),
-                         tokens.blend(theme.color("surface"), "#FFFFFF", 0.06))
-        self.assertEqual(theme.css("fill-control"), "rgba(255, 255, 255, 15)")
+                         tokens.blend(theme.color("surface"), "#FFFFFF", 0.05))
+        self.assertEqual(theme.css("fill-control"), "rgba(255, 255, 255, 13)")
         self.assertEqual(theme.css("accent"), theme.color("accent"))
         self.assertEqual(theme.color("card"), theme.color("surface"))
         self.assertNotEqual(theme.color("warning-tint"), theme.color("surface"))
@@ -114,17 +127,46 @@ class TokenFileTest(unittest.TestCase):
     def test_an_accent_takes_the_shades_of_its_hue(self):
         colours = self.data["color"]
         dark, light = Theme("dark", accent="azure"), Theme("light", accent="azure")
-        self.assertEqual(dark.color("accent"), colours["azure"]["400"])
-        self.assertEqual(dark.color("accent-hover"), colours["azure"]["300"])
-        self.assertEqual(light.color("accent-pressed"), colours["azure"]["700"])
-        # sun.600 is too light for white text: it is darkened just enough.
+        self.assertEqual(dark.color("accent"), colours["azure"]["300"])
+        self.assertEqual(dark.color("accent-hover"), colours["azure"]["400"])
+        self.assertEqual(light.color("accent"), colours["azure"]["300"])
+        # Pressed is the hover fill moved 14 % towards the ink, for every hue alike (lilac too): a family's
+        # shade 500 can be a deep colour (green's is), and the accent stays a light fill with dark ink.
+        for hue in tokens.ACCENTS:
+            for scheme in tokens.SCHEMES:
+                theme = Theme(scheme, accent=hue)
+                hover, ink = theme.color("accent-fill-hover"), theme.color("on-accent")
+                pressed = theme.color("accent-fill-pressed")
+                self.assertEqual(theme.color("accent-pressed"), pressed, hue)
+                self.assertGreaterEqual(tokens.contrast(pressed, ink), tokens.TEXT_CONTRAST, hue)
+                if tokens.contrast(tokens.blend(hover, ink, 0.14), ink) >= tokens.TEXT_CONTRAST:
+                    self.assertEqual(pressed, tokens.blend(hover, ink, 0.14), f"{scheme} {hue}")
+                self.assertGreater(tokens.luminance(pressed), 0.2, f"{scheme} {hue}: a light fill")
+        self.assertEqual(Theme("light").color("accent-fill-pressed"), "#9B78D9")
+        self.assertEqual(Theme("dark", accent="green").color("accent-fill-pressed"), "#43C272")
+        # The accent as ink and the focus ring follow the hue: its shade 700 on Light, the fill on Onyx.
+        self.assertEqual((light.color("accent-text"), light.color("focus")), (colours["azure"]["700"],) * 2)
+        self.assertEqual((dark.color("accent-text"), dark.color("focus")), (colours["azure"]["300"],) * 2)
+        # A hue without a shade 100 gets its soft selection mixed.
+        self.assertEqual(light.color("accent-soft"), tokens.blend("#FFFFFF", colours["azure"]["300"], 0.4))
+        # slate.400 is too dark for the ink of the accent: the hover fill is lightened just enough (and the
+        # pressed fill with it); and sun.700 is too light to be ink on Light: it is darkened just enough.
+        slate = Theme("light", accent="slate")
+        self.assertNotEqual(slate.color("accent-fill-hover"), colours["slate"]["400"])
+        for fill in ("accent-fill-hover", "accent-fill-pressed"):
+            self.assertGreaterEqual(tokens.contrast(slate.color(fill), slate.color("on-accent")),
+                                    tokens.TEXT_CONTRAST)
+            self.assertLess(tokens.contrast(slate.color(fill), slate.color("on-accent")),
+                            tokens.TEXT_CONTRAST + 0.6)
         sun = Theme("light", accent="sun")
-        self.assertNotEqual(sun.color("accent"), colours["sun"]["600"])
-        self.assertGreaterEqual(tokens.contrast(sun.color("accent"), sun.color("on-accent")), tokens.TEXT_CONTRAST)
-        self.assertLess(tokens.contrast(sun.color("accent"), sun.color("on-accent")), tokens.TEXT_CONTRAST + 0.6)
-        # Nothing else changes, and green is the default.
+        self.assertNotEqual(sun.color("accent-text"), colours["sun"]["700"])
+        self.assertGreaterEqual(tokens.contrast(sun.color("accent-text"), sun.color("background")),
+                                tokens.TEXT_CONTRAST)
+        # Nothing else changes, and lilac is the default.
         self.assertEqual(dark.color("background"), Theme("dark").color("background"))
-        self.assertEqual(Theme("dark", accent="green"), Theme("dark"))
+        self.assertEqual(Theme("dark", accent="lilac"), Theme("dark"))
+        self.assertEqual((tokens.ACCENTS[0], tokens.DEFAULT_ACCENT), ("lilac", "lilac"))
+        self.assertIn("green", tokens.ACCENTS)
         self.assertNotEqual(dark, Theme("dark"))
         self.assertIn("azure", repr(dark))
         with self.assertRaisesRegex(TokenError, "accent"):

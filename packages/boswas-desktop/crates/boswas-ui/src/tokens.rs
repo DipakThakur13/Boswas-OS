@@ -144,10 +144,19 @@ pub struct Theme {
     pub text: Rgba,
     pub text_secondary: Rgba,
     pub text_muted: Rgba,
+    /// The accent as a fill: a primary button, a tile or a switch that is
+    /// on, the pill of a selected row, a progress bar. Its ink is
+    /// [`Theme::on_accent`], never this colour's own scheme's text.
     pub accent: Rgba,
     pub accent_hover: Rgba,
     pub accent_pressed: Rgba,
     pub on_accent: Rgba,
+    /// The accent as ink on the theme's own surfaces: a small indicator, a
+    /// mark, an outline, a caret, a link (`accent-text` in the token file).
+    /// With an accent that is a light fill (Platinum Lilac, ADR-0105) this
+    /// is the fill itself on dark and a deep shade of its hue on light,
+    /// where the fill would not be seen.
+    pub accent_text: Rgba,
     pub focus: Rgba,
     pub success: Rgba,
     pub warning: Rgba,
@@ -250,9 +259,12 @@ impl Theme {
     /// The theme of `scheme` with another hue of the palette as its accent
     /// (one of [`ACCENT_HUES`]; any other name gives the token file's own
     /// accent). The accent takes the same shades of the hue as the token
-    /// file's accent takes of its own, and is moved towards the text colour
-    /// just far enough for text on it to keep 4.5:1, as the Qt toolkit
-    /// derives its accent fills.
+    /// file's accent takes of its own: the fill, its hover and pressed
+    /// shades, the ink (`accent-text`) and, where the token file's focus
+    /// ring is a shade of its accent, the focus ring. A fill is moved away
+    /// from its ink just far enough for the ink to keep 4.5:1 on it, and
+    /// the ink towards the text colour just far enough to keep 4.5:1 on the
+    /// theme's surfaces.
     pub fn accented(scheme: Scheme, hue: &str) -> &'static Theme {
         tokens()
             .accented
@@ -267,9 +279,9 @@ impl Theme {
 }
 
 /// The hues of the palette that can be the accent colour. The first is the
-/// token file's own accent: green, the brand's terminal green on dark and
-/// deep green on light.
-pub const ACCENT_HUES: [&str; 9] = ["green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate"];
+/// token file's own accent: lilac, the brand's Pastel Indigo as a fill with
+/// Carbon Black on it (Platinum Lilac, ADR-0105).
+pub const ACCENT_HUES: [&str; 10] = ["lilac", "green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate"];
 
 /// The contrast text on the accent keeps (WCAG 2.1, 1.4.3).
 pub const TEXT_CONTRAST: f32 = 4.5;
@@ -277,17 +289,35 @@ pub const TEXT_CONTRAST: f32 = 4.5;
 /// `colour`, moved towards `towards` in steps of 5 % until it has
 /// [`TEXT_CONTRAST`] against `other`; unchanged when it already has.
 pub fn readable(colour: Rgba, other: Rgba, towards: Rgba) -> Rgba {
-    if colour.contrast(other) >= TEXT_CONTRAST {
+    readable_on(colour, &[other], towards)
+}
+
+/// `colour`, moved towards `towards` in steps of 5 % until it has
+/// [`TEXT_CONTRAST`] against each of `others`; unchanged when it already
+/// has.
+pub fn readable_on(colour: Rgba, others: &[Rgba], towards: Rgba) -> Rgba {
+    let holds = |c: Rgba| others.iter().all(|other| c.contrast(*other) >= TEXT_CONTRAST);
+    if holds(colour) {
         return colour;
     }
     let mut candidate = colour;
     for step in 1..=20 {
         candidate = colour.mix(towards, step as f32 * 0.05);
-        if candidate.contrast(other) >= TEXT_CONTRAST {
+        if holds(candidate) {
             break;
         }
     }
     candidate
+}
+
+/// Where a fill moves to give its ink more contrast: away from the ink,
+/// towards white under dark ink and towards black under light ink.
+fn away_from(ink: Rgba) -> Rgba {
+    if ink.luminance() < 0.18 {
+        Rgba::WHITE
+    } else {
+        Rgba::BLACK
+    }
 }
 
 /// A translucent surface drawn from the blurred wallpaper under a tint.
@@ -401,6 +431,9 @@ impl Tokens {
                 accent_hover: get("accent-hover")?,
                 accent_pressed: get("accent-pressed")?,
                 on_accent: get("on-accent")?,
+                // A token file without the role draws its marks in the
+                // accent itself, as every palette before Platinum Lilac.
+                accent_text: get("accent-text").or_else(|_| get("accent"))?,
                 focus: get("focus")?,
                 success: get("success")?,
                 warning: get("warning")?,
@@ -447,6 +480,7 @@ impl Tokens {
                 accent_hover: c.selected_background,
                 accent_pressed: c.selected_background,
                 on_accent: c.selected_text,
+                accent_text: c.selected_background,
                 focus: c.text,
                 success: c.text,
                 warning: c.text,
@@ -463,15 +497,24 @@ impl Tokens {
         let (dark, light) = (theme(Scheme::Dark)?, theme(Scheme::Light)?);
         let contrast = CONTRAST_THEMES.iter().map(|name| contrast(name)).collect::<Result<Vec<_>, String>>()?;
         let accented = |base: &Theme, hue: &str| -> Option<Theme> {
+            let reference = |role: &str| raw["semantic"][base.scheme.key()][role].as_str().and_then(|r| r.split_once('.'));
             let shade = |role: &str| -> Option<Rgba> {
-                let reference = raw["semantic"][base.scheme.key()][role].as_str()?;
-                let (_, shade) = reference.split_once('.')?;
+                let (_, shade) = reference(role)?;
                 resolve(&raw, &format!("{hue}.{shade}"))
             };
+            let fill = |role: &str| Some(readable(shade(role)?, base.on_accent, away_from(base.on_accent)));
+            let surfaces = [base.background, base.surface, base.surface_raised, base.chrome];
+            let ink = |role: &str| Some(readable_on(shade(role)?, &surfaces, base.text));
+            // The focus ring follows the accent where the token file's own
+            // is a shade of its accent, and stays the file's otherwise.
+            let own = reference("accent").map(|(family, _)| family);
+            let focus_follows = own.is_some() && reference("focus").map(|(family, _)| family) == own;
             Some(Theme {
-                accent: readable(shade("accent")?, base.on_accent, base.text),
-                accent_hover: shade("accent-hover")?,
-                accent_pressed: shade("accent-pressed")?,
+                accent: fill("accent")?,
+                accent_hover: fill("accent-hover")?,
+                accent_pressed: fill("accent-pressed")?,
+                accent_text: if reference("accent-text").is_some() { ink("accent-text")? } else { fill("accent")? },
+                focus: if focus_follows { ink("focus")? } else { base.focus },
                 ..*base
             })
         };
@@ -496,7 +539,7 @@ impl Tokens {
             motion_normal_ms: number(&["motion", "normal-ms"])? as u32,
             motion_slow_ms: number(&["motion", "slow-ms"])? as u32,
             font_families: strings(&raw["type"]["family"]),
-            display_family: raw["type"]["display-family"].as_str().unwrap_or("Orbitron").to_owned(),
+            display_family: raw["type"]["display-family"].as_str().unwrap_or("Inter").to_owned(),
             type_scale: raw["type"]["scale"]
                 .as_array()
                 .map(|a| a.iter().filter_map(Value::as_f64).map(|v| v as f32).collect())
@@ -615,10 +658,15 @@ impl Tokens {
         [at(0), at(1), at(2), at(3)]
     }
 
-    /// Tile gradient, glyph and accent colours of an icon hue.
-    pub fn icon_hue(&self, hue: &str) -> Option<[Rgba; 4]> {
-        let h = &self.raw["icon"]["hues"][hue];
-        let get = |k: &str| h[k].as_str().and_then(|r| self.color(r));
+    /// The colours of one of the icon pack's materials (`icon.materials`:
+    /// `lilac`, `silver`, `carbon`, `white`): its lit top, its own colour,
+    /// the glyph drawn on it and its accent. The shell and the compositor
+    /// draw icons from the pack's files and nothing from these; this is the
+    /// one reader of the `icon` section in Rust, and it reads no key of the
+    /// hue families the pack had before Platinum Lilac (`icon.hues`).
+    pub fn icon_material(&self, material: &str) -> Option<[Rgba; 4]> {
+        let m = &self.raw["icon"]["materials"][material];
+        let get = |k: &str| m[k].as_str().and_then(|r| self.color(r));
         Some([get("from")?, get("to")?, get("glyph")?, get("accent")?])
     }
 }
@@ -678,14 +726,29 @@ mod tests {
         assert_eq!(t.radius_control, 8.0);
         assert_eq!((t.radius_flyout, t.radius_panel), (16.0, 20.0));
         assert!(t.radius_pill >= 999.0);
-        assert_eq!(t.color("green.400"), t.color(t.raw["brand"]["terminal-green"].as_str().unwrap()), "the accent on dark is terminal green");
-        assert_eq!(t.color("green.600"), t.color(t.raw["brand"]["deep-green"].as_str().unwrap()), "the accent on light is deep green");
-        assert_eq!(t.color("graphite.950"), t.color(t.raw["brand"]["boot-black"].as_str().unwrap()), "the taskbar's tint is boot black");
+        // Platinum Lilac (ADR-0105): the palette sheet's eleven colours.
+        let hex = |reference: &str| t.color(reference).unwrap_or_else(|| panic!("{reference} is in the token file"));
+        assert_eq!((hex("lilac.50"), hex("lilac.100"), hex("lilac.300")), (Rgba::rgb(0xF2, 0xEA, 0xFF), Rgba::rgb(0xE8, 0xDA, 0xFE), Rgba::rgb(0xC6, 0xA1, 0xFF)));
+        let (dark, light) = (Theme::dark(), Theme::light());
+        assert_eq!((dark.background, dark.surface, dark.text), (Rgba::rgb(0x0C, 0x0C, 0x0E), Rgba::rgb(0x17, 0x17, 0x19), Rgba::rgb(0xFA, 0xFA, 0xFA)), "Onyx: Obsidian, Graphite, Pearl White");
+        assert_eq!((light.background, light.surface, light.text), (Rgba::rgb(0xFA, 0xF9, 0xFC), Rgba::WHITE, Rgba::rgb(0x18, 0x18, 0x1B)), "Light: Frost White, Pure White, Carbon Black");
+        for theme in [dark, light] {
+            assert_eq!((theme.accent, theme.on_accent), (hex("lilac.300"), Rgba::rgb(0x18, 0x18, 0x1B)), "the accent is Pastel Indigo with Carbon Black on it, in both schemes");
+        }
+        assert_eq!((dark.accent_text, light.accent_text), (hex("lilac.300"), hex("lilac.700")), "lilac as ink");
         assert_eq!(t.spacing, 4.0);
         assert_eq!(t.type_scale, vec![12.0, 14.0, 16.0, 20.0, 28.0, 40.0]);
-        assert!((150..=250).contains(&t.motion_fast_ms));
-        assert!((150..=250).contains(&t.motion_slow_ms));
-        assert!(t.icon_hue("iris").is_some());
+        // Motion is short: what leaves is the fastest, what travels far the
+        // slowest, and nothing takes longer than a quarter of a second.
+        assert!((100..=240).contains(&t.motion_fast_ms) && (100..=240).contains(&t.motion_slow_ms));
+        assert!(t.motion_fast_ms < t.motion_normal_ms && t.motion_normal_ms < t.motion_slow_ms);
+        assert_eq!(t.display_family, "Inter", "the display face is Inter (no Orbitron)");
+        // The icon pack's four materials (ADR-0105).
+        for material in ["lilac", "silver", "carbon", "white"] {
+            assert!(t.icon_material(material).is_some(), "{material}");
+        }
+        assert_eq!(t.icon_material("lilac").map(|m| m[1]), Some(hex("lilac.300")), "the lilac material is Pastel Indigo");
+        assert!(t.icon_material("green").is_none());
         assert!(!t.font_families.is_empty());
     }
 
@@ -733,6 +796,16 @@ mod tests {
         // Things that enter move fast first; things that leave move fast last.
         assert!(cubic_bezier(tokens().curve("decelerate"), 0.3) > 0.6);
         assert!(cubic_bezier(tokens().curve("accelerate"), 0.5) < 0.3);
+        // Nothing overshoots or bounces: no curve leaves the range it runs
+        // through, at any moment.
+        for name in ["decelerate", "accelerate", "standard"] {
+            let [x1, y1, x2, y2] = tokens().curve(name);
+            assert!([x1, y1, x2, y2].iter().all(|v| (0.0..=1.0).contains(v)), "{name}: control points within the unit square");
+            for i in 0..=200 {
+                let v = cubic_bezier(tokens().curve(name), i as f32 / 200.0);
+                assert!((-0.001..=1.001).contains(&v), "{name} at {i}: {v}");
+            }
+        }
     }
 
     #[test]
@@ -749,34 +822,62 @@ mod tests {
                 assert!(theme.text_secondary.contrast(surface) >= 4.5, "{theme:?}");
                 assert!(theme.text_muted.contrast(surface) >= 4.5, "{theme:?}");
             }
-            assert!(theme.on_accent.contrast(theme.accent) >= 4.0, "{theme:?}");
-            assert!(theme.accent.contrast(theme.background) >= 3.0, "{theme:?}");
+            // The accent is a fill: its ink keeps 4.5:1 on it at rest,
+            // under the pointer and pressed. The accent as ink keeps 4.5:1
+            // on every surface, and the focus ring 3:1.
+            for fill in [theme.accent, theme.accent_hover, theme.accent_pressed] {
+                assert!(theme.on_accent.contrast(fill) >= TEXT_CONTRAST, "{theme:?}");
+            }
+            for surface in [theme.background, theme.surface, theme.surface_raised, theme.chrome] {
+                assert!(theme.accent_text.contrast(surface) >= TEXT_CONTRAST, "{theme:?}");
+                assert!(theme.focus.contrast(surface) >= 3.0, "{theme:?}");
+            }
         }
     }
 
     #[test]
     fn every_accent_keeps_the_contrast_rules() {
+        assert_eq!(ACCENT_HUES[0], "lilac", "lilac is the first accent and the default");
+        assert!(ACCENT_HUES.contains(&"green"), "green stays selectable");
         for scheme in [Scheme::Dark, Scheme::Light] {
-            assert_eq!(Theme::accented(scheme, "green"), Theme::of(scheme), "the default hue is the token file's accent");
+            assert_eq!(Theme::accented(scheme, "lilac"), Theme::of(scheme), "the default hue is the token file's accent");
             assert_eq!(Theme::accented(scheme, "teal"), Theme::of(scheme), "an unknown hue is the default");
             let mut accents = Vec::new();
             for hue in ACCENT_HUES {
                 let theme = Theme::accented(scheme, hue);
                 assert_eq!(theme.scheme, scheme);
-                assert!(theme.on_accent.contrast(theme.accent) >= TEXT_CONTRAST, "{scheme:?} {hue}: text on the accent");
-                for surface in [theme.background, theme.surface, theme.chrome] {
-                    assert!(theme.accent.contrast(surface) >= 3.0, "{scheme:?} {hue}: the accent as a mark");
+                // A fill with its ink on it: at rest, under the pointer, pressed.
+                for (state, fill) in [("rest", theme.accent), ("hover", theme.accent_hover), ("pressed", theme.accent_pressed)] {
+                    assert!(theme.on_accent.contrast(fill) >= TEXT_CONTRAST, "{scheme:?} {hue} {state}: ink on the accent {:.2}", theme.on_accent.contrast(fill));
+                }
+                // As ink on the theme's own surfaces: a mark, an outline, a link.
+                for surface in [theme.background, theme.surface, theme.surface_raised, theme.chrome] {
+                    assert!(theme.accent_text.contrast(surface) >= TEXT_CONTRAST, "{scheme:?} {hue}: the accent as ink {:.2}", theme.accent_text.contrast(surface));
+                    assert!(theme.focus.contrast(surface) >= 3.0, "{scheme:?} {hue}: the focus ring");
                 }
                 assert_eq!((theme.text, theme.background, theme.on_accent), (Theme::of(scheme).text, Theme::of(scheme).background, Theme::of(scheme).on_accent));
                 assert!(!accents.contains(&theme.accent), "{hue} has a colour of its own");
                 accents.push(theme.accent);
             }
         }
-        // A hue that needs it is moved towards the text colour, no further.
-        let sun = Theme::accented(Scheme::Light, "sun");
-        assert_ne!(Some(sun.accent), tokens().color("sun.600"));
-        assert!(sun.on_accent.contrast(sun.accent) < TEXT_CONTRAST + 0.6);
-        assert_eq!(Some(Theme::accented(Scheme::Dark, "azure").accent), tokens().color("azure.400"));
+        // Every accent is what lilac is: a light fill in both schemes, and
+        // a deep ink of its hue on light.
+        let t = tokens();
+        assert_eq!(Some(Theme::accented(Scheme::Dark, "azure").accent), t.color("azure.300"));
+        assert_eq!(Some(Theme::accented(Scheme::Light, "azure").accent), t.color("azure.300"));
+        assert_eq!(Some(Theme::accented(Scheme::Light, "azure").accent_text), t.color("azure.700"));
+        assert_eq!(Theme::accented(Scheme::Dark, "azure").accent_text, Theme::accented(Scheme::Dark, "azure").accent);
+        // The focus ring follows the accent, as the token file's own does.
+        assert_eq!(Theme::dark().focus, Theme::dark().accent_text);
+        assert_eq!(Theme::accented(Scheme::Light, "mint").focus, Theme::accented(Scheme::Light, "mint").accent_text);
+        // A shade that needs it is moved just far enough, no further: a
+        // fill away from its ink, an ink towards the text colour.
+        let grey = Rgba::rgb(0x80, 0x80, 0x80);
+        let ink = Rgba::rgb(0x18, 0x18, 0x1B);
+        let moved = readable(grey, ink, away_from(ink));
+        assert!(moved.luminance() > grey.luminance() && ink.contrast(moved) >= TEXT_CONTRAST && ink.contrast(moved) < TEXT_CONTRAST + 0.8);
+        assert_eq!(away_from(Rgba::WHITE), Rgba::BLACK);
+        assert_eq!(readable_on(ink, &[Rgba::WHITE, grey.mix(Rgba::WHITE, 0.6)], Rgba::BLACK), ink, "unchanged when it already holds");
     }
 
     #[test]
@@ -807,6 +908,7 @@ mod tests {
                 assert!(theme.stroke("control").contrast(surface) >= 3.0, "{name}: outlines are visible");
             }
             assert!(theme.on_accent.contrast(theme.accent) >= CONTRAST_TEXT, "{name}: text on the accent");
+            assert_eq!(theme.accent_text, c.selected_background, "{name}: marks stay the selected background");
             assert_eq!(theme.stroke("divider").a, 255, "{name}: outlines are opaque");
             assert_eq!(theme.fill("subtle-hover").a, 0, "{name}: no translucent hover layer");
             assert_eq!(theme.fill("control"), c.button_face);

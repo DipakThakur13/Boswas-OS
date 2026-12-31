@@ -44,7 +44,7 @@ class CalculatorWindow(fluent.FluentWindow):
 
     def __init__(self, arguments: list[str] | None = None, *, state_directory: str | Path | None = None,
                  today: date | None = None) -> None:
-        super().__init__(APP_ID, DISPLAY_NAME, icon="accessories-calculator", size=(360, 600),
+        super().__init__(APP_ID, DISPLAY_NAME, icon="boswas-calculator", size=(360, 600),
                          minimum_size=MINIMUM)
         self._state_directory = Path(state_directory) if state_directory else None
         self.state = state.load(self._directory()) if self._directory() is not None else state.defaults()

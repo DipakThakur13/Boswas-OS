@@ -45,12 +45,14 @@ pub const TITLEBAR_HEIGHT: i32 = 32;
 pub const BUTTON_WIDTH: i32 = 46;
 /// Width of the invisible resize border around a floating window.
 pub const RESIZE_MARGIN: i32 = 8;
-/// How far the shadow reaches beyond the frame.
-pub const SHADOW_MARGIN: i32 = 44;
+/// How far the shadow reaches beyond the frame: the blur of the window
+/// elevation plus its fall (40 + 12 with Platinum Lilac's soft, shallow
+/// shadow, ADR-0105), with a little room.
+pub const SHADOW_MARGIN: i32 = 56;
 /// Part of each shadow corner piece that lies under the frame. It is larger
 /// than the corner radius plus the blur, so the corner pieces end where the
 /// shadow has become a straight edge and meet the edge strips seamlessly.
-const SHADOW_INSET: i32 = 56;
+const SHADOW_INSET: i32 = 64;
 /// Height of the strip that carries the bottom border and its corners.
 const BOTTOM_STRIP: i32 = 10;
 /// Size of the application icon in the title bar.
@@ -604,12 +606,14 @@ fn paint_titlebar(key: &TitlebarKey, icon: Option<&Pixmap>, text: &mut TextEngin
     Some(canvas)
 }
 
-/// The colour of a frame's one-pixel border: the accent colour, a little
-/// translucent, around the window that has the focus; the scheme's window
-/// stroke around the others (a contrast theme's text colour around all).
+/// The colour of a frame's one-pixel border: the accent as ink (Pastel
+/// Indigo on dark, a deep lilac on light, where the light fill would not be
+/// seen against a light desktop), a little translucent, around the window
+/// that has the focus; the scheme's window stroke around the others (a
+/// contrast theme's text colour around all).
 fn border_colour(theme: &Theme, active: bool) -> Rgba {
     if active && !theme.is_contrast() {
-        theme.accent.alpha(if theme.scheme == Scheme::Dark { 0.62 } else { 0.72 })
+        theme.accent_text.alpha(if theme.scheme == Scheme::Dark { 0.62 } else { 0.72 })
     } else {
         theme.stroke("window")
     }
@@ -726,7 +730,10 @@ mod tests {
     #[test]
     fn the_active_window_is_outlined_in_the_accent_and_hover_is_a_pill() {
         let dark = Theme::dark();
-        assert_eq!(Rgba { a: 255, ..border_colour(dark, true) }, dark.accent, "the focus is the accent's");
+        assert_eq!(Rgba { a: 255, ..border_colour(dark, true) }, dark.accent_text, "the focus is the accent's");
+        let light = Theme::light();
+        assert_eq!(Rgba { a: 255, ..border_colour(light, true) }, light.accent_text, "on light it is the accent's ink, not its light fill");
+        assert!(light.accent_text.contrast(light.background) >= 4.5);
         assert_eq!(border_colour(dark, false), dark.stroke("window"));
         let contrast = Theme::contrast("starlight").unwrap();
         assert_eq!(border_colour(contrast, true), contrast.stroke("window"), "a contrast theme keeps its outline");
@@ -755,7 +762,7 @@ mod tests {
         assert_eq!((corner.red(), corner.green(), corner.blue()), (dark.background.r, dark.background.g, dark.background.b), "the button's corner stays the title bar's");
         // The top edge of the active window's bar is the accent's.
         let top = px(w / 2.0, 0.0);
-        assert!(top.green() > top.red() + 30, "the accent border: {top:?}");
+        assert!(top.blue() > top.green() + 20 && top.red() > top.green() + 6, "the accent border, lilac: {top:?}");
     }
 
     /// Writes pictures of window frames for people to look at:
@@ -775,8 +782,8 @@ mod tests {
                 let (w, h) = (900.0, 420.0);
                 let mut canvas = Canvas::new(w, h, scale as f32).unwrap();
                 let t = tokens();
-                canvas.clear(if theme.scheme == Scheme::Dark { t.color("graphite.950").unwrap() } else { theme.background });
-                canvas.fill_circle(120.0, 420.0, 260.0, t.color("green.700").unwrap().alpha(0.35));
+                canvas.clear(theme.background);
+                canvas.fill_circle(120.0, 420.0, 260.0, t.color("lilac.800").unwrap().alpha(0.35));
                 let windows = [(40.0, 60.0, false, Some(Button::Maximize)), (360.0, 120.0, true, Some(Button::Close))];
                 for (x, y, active, hover) in windows {
                     let (ww, wh) = (480.0, 260.0);

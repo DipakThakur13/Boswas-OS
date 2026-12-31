@@ -436,7 +436,7 @@ class CardTest(Base):
         self.assertTrue(item.is_selected())
         after = item.grab().toImage()
         self.assertNotEqual(before, after)
-        self.assertEqual(after.pixelColor(1, 28).name().upper(), fluent.theme().color("accent"), "the pill")
+        self.assertEqual(after.pixelColor(1, 28).name().upper(), fluent.theme().color("accent-text"), "the pill")
         item.set_subtitle("")
         self.assertEqual(item.height(), 40)
         item.set_leading(fluent.Avatar("Ada"))

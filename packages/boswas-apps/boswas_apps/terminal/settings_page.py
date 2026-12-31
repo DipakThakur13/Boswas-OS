@@ -256,7 +256,7 @@ class SettingsPage(QWidget):
         scheme = _combo(schemes.names(), profile.scheme, "Colour scheme")
         scheme.currentIndexChanged.connect(lambda index: setter("scheme")(scheme.itemData(index)))
         self.controls[f"{key}.scheme"] = scheme
-        card.add_row("Colour scheme", "Boswas Prism follows the dark or light scheme of the desktop", scheme)
+        card.add_row("Colour scheme", "Boswas follows the desktop: Onyx or Light", scheme)
 
         cursor = _combo(_CURSORS, profile.cursor_shape, "Cursor shape")
         cursor.currentIndexChanged.connect(lambda index: setter("cursor_shape")(cursor.itemData(index)))

@@ -116,6 +116,10 @@ pub struct State {
     pub capturing: Vec<String>,
     /// What AI agents are doing through Boswas (the taskbar's agent mark).
     pub agent: crate::agents::Activity,
+    /// The applications that were just started and have no window yet
+    /// (their ids, and when): their taskbar button shows a faint mark at
+    /// once, so the click is answered before the window appears.
+    pub starting: Vec<(String, std::time::Instant)>,
     pub layouts: Vec<String>,
     pub layout: usize,
     /// Window previews by window id.
@@ -225,6 +229,7 @@ impl State {
             night_light: false,
             capturing: Vec::new(),
             agent: Default::default(),
+            starting: Vec::new(),
             layouts: vec!["us".into(), "in".into()],
             layout: 1,
             thumbnails: HashMap::new(),
@@ -647,6 +652,34 @@ mod tests {
     fn repository_icons() -> boswas_ui::icons::IconLoader {
         let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../desktop/icons");
         boswas_ui::icons::IconLoader::with_base_dirs("Boswas-Prism", &[icons])
+    }
+
+    /// The icon packs of the tree draw Boswas's own programs and the
+    /// system's places, actions, devices and file types; they never draw
+    /// another vendor's application (ADR-0105: third-party applications
+    /// keep their own icons). Looked up as the shell looks icons up, with
+    /// nothing but the tree's packs to find them in, none of these names is
+    /// found; the same lookup finds the pack's own.
+    #[test]
+    fn the_icon_packs_draw_no_other_vendors_application() {
+        let icons = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../desktop/icons");
+        let vendors = [
+            "firefox", "firefox-esr", "org.mozilla.firefox", "chromium", "chromium-browser", "google-chrome", "thunderbird", "org.mozilla.Thunderbird",
+            "libreoffice-writer", "libreoffice-calc", "libreoffice-impress", "libreoffice-draw", "libreoffice-startcenter", "gimp", "org.gimp.GIMP",
+            "vlc", "org.videolan.VLC", "steam", "code", "com.visualstudio.code", "org.inkscape.Inkscape", "inkscape", "blender", "discord", "slack",
+            "spotify", "telegram", "org.telegram.desktop", "zoom", "skype", "org.kde.kate", "org.kde.konsole", "org.kde.dolphin", "org.gnome.Nautilus",
+        ];
+        for theme in ["Boswas-Prism", "Boswas-Prism-Light", "Boswas", "Boswas-Light"] {
+            if !icons.join(theme).join("index.theme").is_file() {
+                continue;
+            }
+            let loader = boswas_ui::icons::IconLoader::with_base_dirs(theme, std::slice::from_ref(&icons));
+            for name in vendors {
+                assert_eq!(loader.find(name, 48), None, "{theme} draws {name}");
+            }
+        }
+        let prism = repository_icons();
+        assert!(prism.find("boswas-files", 48).is_some() && prism.find("boswas-logo", 48).is_some(), "the pack's own are found this way");
     }
 
     #[test]

@@ -544,7 +544,7 @@ class ProgressRing(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         half = self._stroke / 2
         box = QRectF(self.rect()).adjusted(half, half, -half, -half)
-        colour = qcolor("accent" if self.isEnabled() else "text-disabled")
+        colour = qcolor("accent-text" if self.isEnabled() else "text-disabled")
         pen = QPen(colour, self._stroke, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
         if self._indeterminate:
             painter.setPen(pen)
@@ -691,7 +691,11 @@ class InfoBadge(QWidget):
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        fill = "accent" if self._kind == "attention" else f"{paint.status_colour(self._kind)}-fill"
+        if self.text():
+            fill = "accent" if self._kind == "attention" else f"{paint.status_colour(self._kind)}-fill"
+        else:
+            # A dot carries no text: it is a mark, in the colour that stands out on the page.
+            fill = "accent-text" if self._kind == "attention" else paint.status_colour(self._kind)
         paint.rounded_rect(painter, self.rect(), self.height() / 2, fill)
         if self.text():
             paint.elided(painter, self.rect(), self.text(), self.font(), "on-accent",
@@ -760,7 +764,7 @@ class TagChip(QAbstractButton):
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         enabled, hovered, pressed = self.isEnabled(), self.underMouse(), self.isDown()
-        radius = self.height() / 2          # a chip is a pill (NEW ERA)
+        radius = self.height() / 2          # a chip is a pill
         if self.isChecked():
             fill = "accent-fill-pressed" if pressed else ("accent-fill-hover" if hovered else "accent")
             paint.rounded_rect(painter, self.rect(), radius, fill if enabled else "accent-disabled")

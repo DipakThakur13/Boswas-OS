@@ -11,7 +11,7 @@ from .. import codec, fileio
 from . import highlighter
 
 FONT_SIZES = (8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72)
-THEME_LABELS = (("system", "Use system setting"), ("light", "Light"), ("dark", "Dark"))
+THEME_LABELS = (("system", "Use system setting"), ("light", "Light"), ("dark", "Onyx"))
 TOGGLES = (
     ("word_wrap", "Word wrap", "Fit the text to the width of the window"),
     ("line_numbers", "Line numbers", "Show the number of each line beside the text"),

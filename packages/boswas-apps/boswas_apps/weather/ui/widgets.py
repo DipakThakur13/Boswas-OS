@@ -181,7 +181,7 @@ class WindArrow(QWidget):
         arrow = QPolygonF([QPointF(0, -radius * 0.72), QPointF(radius * 0.36, radius * 0.5),
                            QPointF(0, radius * 0.28), QPointF(-radius * 0.36, radius * 0.5)])
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(fluent.qcolor("accent"))
+        painter.setBrush(fluent.qcolor("accent-text"))
         painter.drawPolygon(arrow)
 
 
@@ -404,12 +404,12 @@ class HourlyStrip(QWidget):
             painter.setPen(fluent.qcolor("info-text" if chance else "text-secondary"))
             painter.drawText(QRect(cell.left(), y_rain, cell.width(), caption.height()),
                              int(Qt.AlignmentFlag.AlignCenter), model.format_percent(chance))
-        painter.setPen(QPen(fluent.qcolor("accent"), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.setPen(QPen(fluent.qcolor("accent-text"), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         for first, second in zip(points, points[1:]):
             if first is not None and second is not None:
                 painter.drawLine(first, second)
         painter.setPen(QPen(fluent.qcolor("card"), 2))
-        painter.setBrush(fluent.qcolor("accent"))
+        painter.setBrush(fluent.qcolor("accent-text"))
         for point in points:
             if point is not None:
                 painter.drawEllipse(point, 4, 4)

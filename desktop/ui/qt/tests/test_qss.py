@@ -111,7 +111,7 @@ class AssetTest(unittest.TestCase):
         for scheme in SCHEMES:
             theme = Theme(scheme)
             allowed = {theme.rgba(name)[0] for name in ("text", "text-secondary", "text-disabled", "on-accent",
-                                                        "accent", "accent-pressed")}
+                                                        "accent", "accent-text")}
             for name, svg in assets.sources(theme).items():
                 document = minidom.parseString(svg)
                 root = document.documentElement

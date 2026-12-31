@@ -1,25 +1,26 @@
 //! What the boot screen shows, and how little of it is redrawn.
 //!
-//! The picture: boot black with a faint bloom of the brand's greens behind
-//! the mark ([`crate::backdrop`]), the mark a little above the middle
-//! ([`crate::mark`]) with a faint terminal-green light round its blinking
-//! cursor, and, close under it, a progress ring in terminal green: an arc
-//! with round ends that lengthens and shortens while it turns, or shows a
-//! reported percentage. A message from the boot scripts is one line under
-//! the ring. To unlock a disk the mark glides up and the prompt slides in: a
-//! title, the name of the disk and a text box. When the TPM did not unlock
-//! the disk, the prompt asks for its recovery key instead: the key's ID
-//! under the title, and a wider box that shows the digits in groups of six
-//! as they are typed, like BitLocker's recovery screen. While the system
-//! shuts down or restarts: the mark (until it signs off), the ring and one
-//! line of text. How everything moves is [`crate::motion`]'s; a [`View`] is
-//! one moment.
+//! The picture (Platinum Lilac, ADR-0105): Obsidian with a faint bloom of
+//! lilac behind the mark ([`crate::backdrop`]), the twin arcs a little above
+//! the middle ([`crate::mark`]) with a soft light behind them that breathes
+//! while the system starts, and, close under the mark, a progress ring in
+//! Pastel Indigo: an arc with round ends that lengthens and shortens while
+//! it turns, or shows a reported percentage. A message from the boot scripts
+//! is one line under the ring. To unlock a disk the mark glides up and the
+//! prompt slides in: a title, the name of the disk and a text box. When the
+//! TPM did not unlock the disk, the prompt asks for its recovery key
+//! instead: the key's ID under the title, and a wider box that shows the
+//! digits in groups of six as they are typed, like BitLocker's recovery
+//! screen. While the system shuts down or restarts: the mark (until it
+//! signs off), the ring and one line of text. How everything moves is
+//! [`crate::motion`]'s; a [`View`] is one moment.
 //!
 //! The picture is kept as a short list of items in fixed slots.
 //! [`Scene::render`] compares the new list with the one on screen and
 //! repaints only the rectangles of items that changed: a frame of the ring
 //! touches the ring's few thousand pixels and nothing else, a step of the
-//! cursor's blink the cursor and its light, and neither allocates.
+//! light's breath the mark's box and the light round it, and neither
+//! allocates.
 //!
 //! Sizes are in logical pixels, as in the Boswas UI token file; a logical
 //! pixel is [`Layout::unit`] pixels on the display.
@@ -62,14 +63,16 @@ pub fn group_digits(digits: &[u8], out: &mut [u8; RECOVERY_TEXT]) -> usize {
 /// Largest size of a logical pixel (`build.rs` flattens curves for it).
 pub const MAX_UNIT: f32 = 3.2;
 
-/// Height of the mark's ink as a share of the display's shorter side, and
-/// at most, in logical pixels.
-pub const MARK_SHARE: f32 = 0.16;
-pub const MARK_MAX: f32 = 200.0;
+/// Size of the mark (the longer side of its ink: its width, the arches lie
+/// side by side) as a share of the display's shorter side, and at most, in
+/// logical pixels (`build.rs` flattens its curves for that).
+pub const MARK_SHARE: f32 = 0.22;
+pub const MARK_MAX: f32 = 280.0;
 /// The middle of the mark, as a share of the height from the top.
 pub const MARK_AT: f32 = 0.44;
-/// The gap between the mark and the ring, in heights of the mark.
-pub const RING_GAP: f32 = 0.3;
+/// The gap between the mark and the ring, in sizes of the mark. (More
+/// where the light behind the mark reaches further: the ring is clear of it.)
+pub const RING_GAP: f32 = 0.24;
 /// Size of the mark on the unlock screen, relative to the boot screen.
 pub const PROMPT_MARK: f32 = 0.75;
 /// The ring: its size across and the width of its stroke, in logical pixels.
@@ -80,9 +83,9 @@ const ARC_MIN: f32 = 14.0;
 const ARC_GROWTH: f32 = 256.0;
 /// Opacity of the track under the arc when the ring shows a percentage.
 const TRACK: f32 = 0.16;
-/// Opacity of the light round the cursor where it meets the cursor's edge
-/// (it falls off to nothing over [`crate::mark::GLOW_REACH`]).
-pub const GLOW: f32 = 0.3;
+/// Opacity of the light behind the arches at its middle, at the top of a
+/// breath (it falls off to nothing over [`crate::mark::LIGHT_REACH`]).
+pub const LIGHT: f32 = 0.11;
 /// How far the prompt slides up while it fades in, in logical pixels.
 pub const SLIDE: f32 = 12.0;
 
@@ -309,14 +312,12 @@ fn level(opacity: f32) -> u8 {
 /// are in 256 steps.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind<S> {
-    /// The faint light round the cursor of the mark in `pose`, under the
-    /// mark.
-    Glow { pose: Pose, level: u8 },
-    /// The mark but its cursor.
+    /// The soft light behind the arches of the mark in `pose`, beneath the
+    /// mark: an item of its own, so that a step of its breath repaints the
+    /// mark as it was last drawn, without drawing it again.
+    Light { pose: Pose, level: u8 },
+    /// The mark: its two arches, each as far as `assembly` says.
     Mark { pose: Pose, assembly: Assembly, alpha: u8 },
-    /// The mark's cursor: an item of its own, so that its blink repaints
-    /// its own few pixels (and its light), not the mark.
-    Cursor { pose: Pose, alpha: u8 },
     /// The ring: its arc (start and length in degrees), the opacity of its
     /// track, and its own.
     Ring { start: f32, sweep: f32, track: u8, alpha: u8 },
@@ -383,7 +384,7 @@ fn same(shown: &Shown, fresh: &Fresh<'_>) -> bool {
                 Kind::Label { text: a, progress: pa, style: sa, colour: ca, alpha: aa },
                 Kind::Label { text: b, progress: pb, style: sb, colour: cb, alpha: ab },
             ) => a == b && pa == pb && sa == sb && ca == cb && aa == ab,
-            (Kind::Glow { pose: a, level: la }, Kind::Glow { pose: b, level: lb }) => a == b && la == lb,
+            (Kind::Light { pose: a, level: la }, Kind::Light { pose: b, level: lb }) => a == b && la == lb,
             (Kind::Mark { pose: a, assembly: sa, alpha: aa }, Kind::Mark { pose: b, assembly: sb, alpha: ab }) => {
                 a == b && sa == sb && aa == ab
             }
@@ -396,7 +397,6 @@ fn same(shown: &Shown, fresh: &Fresh<'_>) -> bool {
                 Kind::Field { dots: b, shift: sb, slide: lb, alpha: ab },
             ) => a == b && sa == sb && la == lb && aa == ab,
             (Kind::Caret { alpha: a }, Kind::Caret { alpha: b }) => a == b,
-            (Kind::Cursor { pose: a, alpha: aa }, Kind::Cursor { pose: b, alpha: ab }) => a == b && aa == ab,
             (
                 Kind::Digits { typed: a, shift: sa, slide: la, alpha: aa },
                 Kind::Digits { typed: b, shift: sb, slide: lb, alpha: ab },
@@ -425,31 +425,29 @@ fn keep(shown: &mut Shown, fresh: &Fresh<'_>) {
         (&Kind::Label { text, progress, style, colour, alpha }, _) => {
             Kind::Label { text: text.to_owned(), progress, style, colour, alpha }
         }
-        (&Kind::Glow { pose, level }, _) => Kind::Glow { pose, level },
+        (&Kind::Light { pose, level }, _) => Kind::Light { pose, level },
         (&Kind::Mark { pose, assembly, alpha }, _) => Kind::Mark { pose, assembly, alpha },
         (&Kind::Ring { start, sweep, track, alpha }, _) => Kind::Ring { start, sweep, track, alpha },
         (&Kind::Field { dots, shift, slide, alpha }, _) => Kind::Field { dots, shift, slide, alpha },
         (&Kind::Caret { alpha }, _) => Kind::Caret { alpha },
-        (&Kind::Cursor { pose, alpha }, _) => Kind::Cursor { pose, alpha },
         (&Kind::Digits { typed, shift, slide, alpha }, _) => Kind::Digits { typed, shift, slide, alpha },
     };
     *shown = Some(Item { rect: fresh.rect, kind });
 }
 
-const SLOT_GLOW: usize = 0;
+/// Before the mark: the light lies under the arches.
+const SLOT_LIGHT: usize = 0;
 const SLOT_MARK: usize = 1;
-/// After the mark: the cursor is drawn on top of it.
-const SLOT_CURSOR: usize = 2;
-const SLOT_RING: usize = 3;
-const SLOT_STATUS: usize = 4;
-const SLOT_MESSAGE: usize = 5;
-const SLOT_TITLE: usize = 6;
-const SLOT_DETAIL: usize = 7;
-const SLOT_FIELD: usize = 8;
+const SLOT_RING: usize = 2;
+const SLOT_STATUS: usize = 3;
+const SLOT_MESSAGE: usize = 4;
+const SLOT_TITLE: usize = 5;
+const SLOT_DETAIL: usize = 6;
+const SLOT_FIELD: usize = 7;
 /// After the field: the caret is drawn on top of the box.
-const SLOT_CARET: usize = 9;
-const SLOT_HINT: usize = 10;
-const SLOTS: usize = 11;
+const SLOT_CARET: usize = 8;
+const SLOT_HINT: usize = 9;
+const SLOTS: usize = 10;
 
 /// Where everything goes on a display of a given size.
 #[derive(Clone, Debug, PartialEq)]
@@ -464,6 +462,11 @@ pub struct Layout {
     pub prompt_pose: Pose,
     pub mark: Rect,
     pub prompt_mark: Rect,
+    /// The pixels the light behind the arches covers in each place: wider
+    /// than the mark, and faint where it passes behind the ring or a line
+    /// of text.
+    pub light: Rect,
+    pub prompt_light: Rect,
     /// The ring under the mark; the radius of the middle of its stroke and
     /// the stroke's width.
     pub ring: Rect,
@@ -516,11 +519,12 @@ impl Layout {
         let u = |v: f32| (v * unit).round();
         let cx = (w / 2.0).floor();
 
-        // The mark: a share of the shorter side, its middle a little above
-        // the middle of the screen.
-        let mark_h = (MARK_SHARE * w.min(h)).min(MARK_MAX * unit).max(4.0);
+        // The mark: a share of the shorter side across, its middle a little
+        // above the middle of the screen.
+        let mark_size = (MARK_SHARE * w.min(h)).min(MARK_MAX * unit).max(4.0);
         let mark_cy = (MARK_AT * h).round();
-        let mark_pose = Pose::centred(cx, mark_cy, mark_h);
+        let mark_pose = Pose::fitted(cx, mark_cy, mark_size);
+        let mark_h = mark_pose.height();
 
         let line_w = (w - u(48.0)).min(u(640.0)).max(1.0);
         let line = |top: f32, style: TextStyle| {
@@ -536,7 +540,10 @@ impl Layout {
         let ring_stroke = (RING_STROKE * unit).max(1.0);
         let outer = (u(RING_SIZE) / 2.0).max(2.0);
         let ring_radius = outer - ring_stroke / 2.0;
-        let ring_cy = (mark_cy + mark_h / 2.0 + RING_GAP * mark_h + outer).round();
+        // Clear of the light behind the mark, so that a frame of the ring
+        // and a step of the light's breath each repaint their own pixels.
+        let lit = mark_pose.light().rect.bottom() as f32 + u(4.0);
+        let ring_cy = ((mark_cy + mark_h / 2.0 + RING_GAP * mark_size).max(lit) + outer).round();
         let ring = bounding_rect(cx - outer, ring_cy - outer, outer * 2.0, outer * 2.0, 1.0);
         let boot_message = line(ring.bottom() as f32 + u(14.0), assets::BODY);
         let status = line(ring.bottom() as f32 + u(14.0), assets::BODY_LARGE);
@@ -544,9 +551,13 @@ impl Layout {
 
         // Unlock: the mark, smaller, at the head of a column that is centred
         // a little above the middle of the screen.
-        let prompt_h = mark_h * PROMPT_MARK;
+        let prompt_pose = Pose::fitted(cx, 0.0, mark_size * PROMPT_MARK);
+        let prompt_h = prompt_pose.height();
+        // The title, too, is clear of the light behind the mark.
+        let lit = (prompt_pose.light().rect.bottom() - prompt_pose.rect().bottom()) as f32;
+        let title_gap = u(28.0).max(lit + u(4.0));
         let column = prompt_h
-            + u(28.0)
+            + title_gap
             + u(assets::SUBTITLE.line)
             + u(2.0)
             + u(assets::BODY.line)
@@ -556,8 +567,8 @@ impl Layout {
             + u(assets::CAPTION.line) * 2.0
             + u(4.0);
         let top = (0.47 * h - column / 2.0).round().max(0.0);
-        let prompt_pose = Pose::centred(cx, top + prompt_h / 2.0, prompt_h);
-        let title = line(top + prompt_h + u(28.0), assets::SUBTITLE);
+        let prompt_pose = Pose::fitted(cx, top + prompt_h / 2.0, mark_size * PROMPT_MARK);
+        let title = line(top + prompt_h + title_gap, assets::SUBTITLE);
         let detail = line(title.bottom() as f32 + u(2.0), assets::BODY);
         let box_w = u(320.0).min(w - u(32.0)).max(1.0);
         let box_h = u(36.0).max(1.0);
@@ -591,6 +602,8 @@ impl Layout {
             prompt_pose,
             mark: mark_pose.rect(),
             prompt_mark: prompt_pose.rect(),
+            light: mark_pose.light().rect,
+            prompt_light: prompt_pose.light().rect,
             ring,
             ring_radius,
             ring_stroke,
@@ -631,7 +644,7 @@ impl Layout {
 
     /// The background of this display: the bloom behind the mark.
     pub fn backdrop(&self) -> Backdrop {
-        Backdrop::new(self.mark_pose.centre(), self.mark_pose.side())
+        Backdrop::new(self.mark_pose.centre(), self.mark_pose.size())
     }
 
     /// The size in display pixels of text in `style`.
@@ -658,22 +671,18 @@ fn compose<'a>(l: &Layout, view: &View<'a>) -> [Fresh<'a>; SLOTS] {
     let prompt = assets::DECELERATE.at((reveal - 0.45) / 0.55);
     let slide = ((1.0 - prompt) * l.slide as f32).round() as i32;
 
-    // The mark, its cursor and the light round the cursor. The mark grows
-    // and shrinks about the gear's centre, and is never turned.
-    let scale = if m.mark_scale.is_nan() { 1.0 } else { m.mark_scale.clamp(0.5, 1.5) };
+    // The mark and the light behind its arches. The mark grows and shrinks
+    // about the middle of its ink, by a few percent, and is never turned.
+    let scale = if m.mark_scale.is_nan() { 1.0 } else { m.mark_scale.clamp(0.5, 1.0) };
     let pose = l.mark_pose.lerp(l.prompt_pose, glide).grown(scale);
     let mark_alpha = if m.mark_alpha.is_nan() { 0.0 } else { m.mark_alpha.clamp(0.0, 1.0) };
     let alpha = level(mark_alpha);
     if alpha > 0 {
         items[SLOT_MARK] = Some(Item { rect: pose.rect(), kind: Kind::Mark { pose, assembly: m.assembly, alpha } });
-        let cursor = if m.cursor.is_nan() { 0.0 } else { m.cursor.clamp(0.0, 1.0) } * mark_alpha;
-        let alpha = level(cursor);
-        if alpha > 0 {
-            items[SLOT_CURSOR] = Some(Item { rect: pose.cursor_rect(), kind: Kind::Cursor { pose, alpha } });
-        }
-        let glow = level(GLOW * cursor);
-        if glow > 0 {
-            items[SLOT_GLOW] = Some(Item { rect: pose.glow().rect, kind: Kind::Glow { pose, level: glow } });
+        let light = if m.light.is_nan() { 0.0 } else { m.light.clamp(0.0, 1.0) } * mark_alpha;
+        let light = level(LIGHT * light);
+        if light > 0 {
+            items[SLOT_LIGHT] = Some(Item { rect: pose.light().rect, kind: Kind::Light { pose, level: light } });
         }
     }
 
@@ -805,12 +814,9 @@ pub struct Scene {
     canvas: Canvas,
     backdrop: Backdrop,
     painter: MarkPainter,
-    /// The mark as last drawn, and for which pose and assembly; the cursor
-    /// as last drawn, and for which pose.
+    /// The mark as last drawn, and for which pose and assembly.
     mark: Image,
     mark_drawn: Option<(Pose, Assembly)>,
-    cursor: Image,
-    cursor_drawn: Option<Pose>,
     font: Font,
     /// A line of text as it is drawn (kept, so that drawing allocates nothing).
     line: String,
@@ -827,7 +833,7 @@ impl Scene {
     pub fn new(width: u32, height: u32) -> Self {
         let layout = Layout::new(width, height);
         let backdrop = layout.backdrop();
-        let under_rect = layout.mark.union(&layout.prompt_mark).union(&layout.ring).intersect(&Rect::new(
+        let under_rect = layout.light.union(&layout.prompt_light).union(&layout.ring).intersect(&Rect::new(
             0,
             0,
             width as i32,
@@ -840,8 +846,6 @@ impl Scene {
             painter: MarkPainter::new(),
             mark: Image::default(),
             mark_drawn: None,
-            cursor: Image::default(),
-            cursor_drawn: None,
             font: Font::new(),
             line: String::with_capacity(256),
             under: Vec::new(),
@@ -900,12 +904,6 @@ impl Scene {
                 self.mark_drawn = Some((pose, assembly));
             }
         }
-        if let Some(Item { kind: Kind::Cursor { pose, .. }, rect }) = items[SLOT_CURSOR] {
-            if self.cursor_drawn != Some(pose) && self.damage.iter().any(|d| d.intersects(&rect)) {
-                self.painter.paint_cursor(pose, &mut self.cursor);
-                self.cursor_drawn = Some(pose);
-            }
-        }
         for index in 0..self.damage.len() {
             let area = self.damage[index];
             self.paint_backdrop(&area);
@@ -949,12 +947,9 @@ impl Scene {
     fn draw(&mut self, item: &Item<&str>, clip: &Rect) {
         let opacity = |alpha: u8| alpha as f32 / 255.0;
         match item.kind {
-            Kind::Glow { pose, level } => self.draw_glow(&item.rect, pose, opacity(level), clip),
+            Kind::Light { pose, level } => self.draw_light(&item.rect, pose, opacity(level), clip),
             Kind::Mark { alpha, .. } => {
                 self.canvas.blit_image(&self.mark, item.rect.x, item.rect.y, opacity(alpha), clip);
-            }
-            Kind::Cursor { alpha, .. } => {
-                self.canvas.blit_image(&self.cursor, item.rect.x, item.rect.y, opacity(alpha), clip);
             }
             Kind::Ring { start, sweep, track, alpha } => {
                 self.draw_ring(&item.rect, start, sweep, opacity(track), opacity(alpha), clip)
@@ -973,19 +968,44 @@ impl Scene {
         }
     }
 
-    /// The light round the cursor: terminal green, strongest at its edge,
-    /// falling off smoothly to nothing a little beyond it.
-    fn draw_glow(&mut self, rect: &Rect, pose: Pose, opacity: f32, clip: &Rect) {
-        let glow = pose.glow();
-        self.canvas.shade(rect, clip, |px, py| {
-            let light = glow.at(px, py);
-            (light > 0.0).then_some((assets::GLOW, opacity * light))
-        });
+    /// The light behind the arches: Pastel Indigo, strongest at its middle,
+    /// falling off smoothly to nothing at its reach. It is faint and wide,
+    /// so, like the background's bloom, it is dithered: a fixed noise for
+    /// each pixel decides which of the two nearest values a shade between
+    /// them becomes, and no bands show.
+    fn draw_light(&mut self, rect: &Rect, pose: Pose, opacity: f32, clip: &Rect) {
+        let light = pose.light();
+        let colour = assets::LIGHT;
+        let area = rect.intersect(clip).intersect(&self.canvas.bounds());
+        for y in area.y..area.bottom() {
+            // The columns of this row that the light reaches.
+            let dy = (y as f32 + 0.5 - light.cy) / light.ry;
+            let half = 1.0 - dy * dy;
+            if half <= 0.0 {
+                continue;
+            }
+            let half = light.rx * half.sqrt();
+            let from = ((light.cx - half).floor() as i32).clamp(area.x, area.right());
+            let to = ((light.cx + half).ceil() as i32).clamp(from, area.right());
+            let row = self.canvas.row_mut(y as u32, from as u32, (to - from) as u32);
+            for (x, px) in (from..).zip(row.iter_mut()) {
+                let a = opacity * light.at(x as f32 + 0.5, y as f32 + 0.5);
+                if a <= 0.0 {
+                    continue;
+                }
+                let under = Rgb::from_xrgb(*px);
+                // (Not the noise the background took for this pixel.)
+                let noise = crate::backdrop::noise(y + 9973, x);
+                // The values are positive: the cast rounds down, and saturates.
+                let mix = |from: u8, to: u8| (from as f32 + (to as f32 - from as f32) * a + noise) as u8;
+                *px = Rgb::new(mix(under.r, colour.r), mix(under.g, colour.g), mix(under.b, colour.b)).xrgb();
+            }
+        }
     }
 
     /// The ring: an arc with round ends from `start` over `sweep` degrees in
-    /// the accent colour (terminal green), over a faint white full ring (the
-    /// track) at `track`.
+    /// the accent colour (Pastel Indigo), over a faint full ring in the
+    /// text colour (the track) at `track`.
     fn draw_ring(&mut self, rect: &Rect, start: f32, sweep: f32, track: f32, opacity: f32, clip: &Rect) {
         let cx = rect.x as f32 + rect.w as f32 / 2.0;
         let cy = rect.y as f32 + rect.h as f32 / 2.0;
@@ -1012,7 +1032,7 @@ impl Scene {
                 to(c0).min(to(c1)) - half
             };
             let on_arc = (0.5 - distance).clamp(0.0, 1.0);
-            // The arc over the track: a layer of green over one of white.
+            // The arc over the track: a layer of lilac over one of white.
             let under = on_track * track;
             let cover = 1.0 - (1.0 - under) * (1.0 - on_arc);
             if cover <= 0.0 {

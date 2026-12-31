@@ -17,12 +17,12 @@ class PackageTest(unittest.TestCase):
         parser.read(ROOT / "data/camera/com.boswas.Camera.desktop", "utf-8")
         entry = parser["Desktop Entry"]
         self.assertEqual((entry["Type"], entry["Name"], entry["Icon"], entry["Exec"]),
-                         ("Application", "Camera", "camera-photo", "boswas-camera"))
+                         ("Application", "Camera", "boswas-camera", "boswas-camera"))
         self.assertEqual((entry["StartupWMClass"], entry["Terminal"]), ("com.boswas.Camera", "false"))
         self.assertTrue(entry["Categories"].endswith(";"))
         icons = REPOSITORY / "desktop/icons/Boswas-Prism/scalable/apps"
         if icons.is_dir():
-            self.assertTrue((icons / "camera-photo.svg").is_file())
+            self.assertTrue((icons / "boswas-camera.svg").is_file())
 
     def test_launcher_and_manual_page(self) -> None:
         launcher = (ROOT / "bin/boswas-camera").read_text("utf-8")

@@ -102,8 +102,14 @@ to = "06:00"
 screen_off_seconds = 300
 
 [appearance]
+# The two schemes are "dark" (Onyx: Obsidian, Graphite, Gunmetal, Pearl
+# White) and "light" (Frost White, Pure White, Silver Grey, Carbon Black).
 scheme = "dark"
-accent = "green"
+# The accent: a hue of the palette. "lilac" is the default (the brand's
+# Pastel Indigo as a fill with Carbon Black on it, a deep lilac as ink on
+# light); "green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid"
+# and "slate" are the others, each drawn the same way.
+accent = "lilac"
 # Glass: translucent, blurred surfaces (with OpenGL ES the windows behind a
 # flyout are blurred). false makes every surface its opaque tint; so does a
 # high-contrast desktop preset.

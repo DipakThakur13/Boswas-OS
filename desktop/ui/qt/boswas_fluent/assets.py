@@ -101,13 +101,13 @@ def sources(theme: Theme) -> dict[str, str]:
     images["menu-dot"] = _dot(theme, "text", 12, 6)
     images["menu-dot-disabled"] = _dot(theme, "text-disabled", 12, 6)
     # The accent dot inside a slider thumb.
-    images["thumb-dot"] = _dot(theme, "accent", 18, 10)
-    images["thumb-dot-hover"] = _dot(theme, "accent", 18, 12)
-    images["thumb-dot-pressed"] = _dot(theme, "accent-pressed", 18, 8)
+    images["thumb-dot"] = _dot(theme, "accent-text", 18, 10)
+    images["thumb-dot-hover"] = _dot(theme, "accent-text", 18, 12)
+    images["thumb-dot-pressed"] = _dot(theme, "accent-text", 18, 8)
     images["thumb-dot-disabled"] = _dot(theme, "text-disabled", 18, 10)
     # Selection indicators: beside a selected row, under a selected tab.
-    images["pill-vertical"] = _pill(theme, "accent", 3, 16)
-    images["pill-horizontal"] = _pill(theme, "accent", 16, 3)
+    images["pill-vertical"] = _pill(theme, "accent-text", 3, 16)
+    images["pill-horizontal"] = _pill(theme, "accent-text", 16, 3)
     images["pill-vertical-disabled"] = _pill(theme, "text-disabled", 3, 16)
     return images
 

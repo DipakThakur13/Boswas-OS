@@ -506,6 +506,39 @@ mod tests {
         assert!(themes.windows(2).all(|w| w[0] <= w[1]), "directories in lookup order: {themes:?}");
     }
 
+    /// Other vendors' applications keep their own icons (ADR-0105). The
+    /// shell asks for an application's icon by its own name first (the
+    /// `Icon` of its desktop entry, or its application id) and only then by
+    /// a generic name: its own name is looked for in the whole chain, down
+    /// to hicolor and the pixmaps, before the pack's generic drawing is
+    /// taken, and a name the pack does not have is never turned into one
+    /// it has.
+    #[test]
+    fn another_vendors_application_keeps_its_own_icon() {
+        let (_dir, icons) = real_chain();
+        // The pack draws generic things: a program without an icon, a browser.
+        fs::write(icons.join("Prism/scalable/apps/application-x-executable.svg"), SVG).unwrap();
+        fs::write(icons.join("Prism/scalable/apps/web-browser.svg"), SVG).unwrap();
+        let pixmaps = icons.parent().unwrap().join("pixmaps");
+        fs::create_dir_all(&pixmaps).unwrap();
+        fs::write(pixmaps.join("vendor-tool.svg"), SVG).unwrap();
+        let loader = IconLoader::with_base_dirs("Prism", std::slice::from_ref(&icons));
+        // As the taskbar and Start ask: the first of the names there is.
+        let first = |names: &[&str]| names.iter().find_map(|name| loader.find(name, 32));
+        let own = first(&["firefox-esr", "application-x-executable"]).expect("an icon");
+        assert!(!own.starts_with(icons.join("Prism")), "the application's own icon, not the pack's generic one: {own:?}");
+        assert!(own.starts_with(icons.join("hicolor")) || !cfg!(feature = "images"), "{own:?}");
+        // Its own icon only in the pixmaps directory still wins.
+        assert_eq!(first(&["vendor-tool", "application-x-executable"]), Some(pixmaps.join("vendor-tool.svg")));
+        // Nothing of its own anywhere: the generic drawing, and only then.
+        assert_eq!(first(&["no-such-program", "application-x-executable"]), Some(icons.join("Prism/scalable/apps/application-x-executable.svg")));
+        // A name is looked up as it is: an application id is not mapped to
+        // a pack name that resembles it.
+        for id in ["org.mozilla.firefox", "firefox", "Firefox", "chromium", "org.chromium.Chromium", "web-browser-firefox"] {
+            assert_eq!(loader.find(id, 32), None, "{id}");
+        }
+    }
+
     #[test]
     fn names_cannot_leave_the_theme_directories() {
         let (_dir, icons) = fixture();

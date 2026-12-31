@@ -5,8 +5,18 @@
 //! (or, after it is gone, a picture of it) is drawn for a few frames. With
 //! `appearance.reduced_motion` nothing here runs.
 //!
-//! Durations and curves are the motion tokens of Boswas UI: things that
-//! enter decelerate, things that leave accelerate.
+//! Durations and curves are the motion tokens of Boswas UI, one family
+//! with the shell and the toolkit (ADR-0105): what enters takes the normal
+//! duration and decelerates, what leaves is a step faster and accelerates,
+//! what travels far (to the taskbar and back, to another desktop) takes
+//! the slow duration on its way in and the normal one on its way out. No
+//! curve leaves the range from 0 to 1, so nothing overshoots.
+//!
+//! Every animation is a function of time: [`Timeline`] holds the instant
+//! it began, and a pose is asked for with the time of the frame being
+//! drawn. Nothing counts frames, so the same animation takes the same
+//! time on a 60 Hz and on a 240 Hz monitor and is drawn once per frame of
+//! each.
 
 use std::time::{Duration, Instant};
 
@@ -16,8 +26,9 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size},
 };
 
-/// The scale a window opens from and closes to.
-const POP_SCALE: f64 = 0.92;
+/// The scale a window opens from and closes to: a few per cent, enough to
+/// say where the window came from without a jump in size.
+const POP_SCALE: f64 = 0.96;
 /// The size, relative to the window, of what flies to the taskbar.
 const MINIMIZED_SCALE: f64 = 0.25;
 /// How far the windows of a desktop slide when desktops are switched.
@@ -133,12 +144,12 @@ pub enum WindowAnimation {
 
 impl WindowAnimation {
     pub fn open() -> Self {
-        Self::Open(Timeline::new(tokens().motion_fast_ms, Curve::Decelerate))
+        Self::Open(Timeline::new(tokens().motion_normal_ms, Curve::Decelerate))
     }
 
     pub fn restore(taskbar: Point<f64, Logical>) -> Self {
         Self::Restore {
-            timeline: Timeline::new(tokens().motion_normal_ms, Curve::Decelerate),
+            timeline: Timeline::new(tokens().motion_slow_ms, Curve::Decelerate),
             taskbar,
         }
     }

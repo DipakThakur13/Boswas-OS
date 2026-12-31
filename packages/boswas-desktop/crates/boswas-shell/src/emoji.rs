@@ -471,7 +471,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
         let style = fit_width(f, tab.label(), &style, rect.w - 8.0);
         f.text_centered(tab.label(), Rect::new(rect.x, rect.y, rect.w, rect.h - 4.0), &style);
         if selected {
-            f.canvas.fill_rounded_rect(rect.center().0 - 8.0, rect.bottom() - 4.0, 16.0, 3.0, 1.5, theme.accent);
+            f.canvas.fill_rounded_rect(rect.center().0 - 8.0, rect.bottom() - 4.0, 16.0, 3.0, 1.5, theme.accent_text);
         }
     }
 
@@ -508,7 +508,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
             let touch = f.hit(rect, Action::Emoji(Act::Tone(tone)));
             f.state_layer(rect, tokens().radius_control, touch, panel_state.recent.tone == tone);
             if panel_state.recent.tone == tone {
-                f.canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, tokens().radius_control, 1.5, theme.accent);
+                f.canvas.stroke_rounded_rect(rect.x, rect.y, rect.w, rect.h, tokens().radius_control, 1.5, theme.accent_text);
             }
             draw_glyph(f, &swatch(tone), rect, 22.0);
             f.tip(["No skin tone", "Light skin tone", "Medium-light skin tone", "Medium skin tone", "Medium-dark skin tone", "Dark skin tone"][tone]);
@@ -597,7 +597,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
             }
         }
         if selected {
-            f.canvas.fill_rounded_rect(rect.center().0 - 8.0, rect.bottom() - 4.0, 16.0, 3.0, 1.5, theme.accent);
+            f.canvas.fill_rounded_rect(rect.center().0 - 8.0, rect.bottom() - 4.0, 16.0, 3.0, 1.5, theme.accent_text);
         }
     }
 }

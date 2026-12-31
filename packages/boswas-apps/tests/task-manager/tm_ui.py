@@ -69,7 +69,7 @@ def write_desktop_files(root: Path) -> dict[str, str]:
 
     apps = "usr/share/applications"
     put(f"{apps}/com.boswas.TaskManager.desktop", fx.desktop_file("Task Manager", "boswas-task-manager",
-                                                                 Icon="utilities-system-monitor"))
+                                                                 Icon="boswas-task-manager"))
     put(f"{apps}/firefox-esr.desktop", fx.desktop_file("Firefox", "/usr/lib/firefox-esr/firefox-esr %u", Icon="firefox-esr"))
     put(f"{apps}/com.boswas.Terminal.desktop", fx.desktop_file("Terminal", "boswas-terminal", Icon="utilities-terminal"))
     put(f"{apps}/com.boswas.Files.desktop", fx.desktop_file("Files", "boswas-files %U", Icon="system-file-manager"))

@@ -12,7 +12,7 @@ REPO = PRESETS_DIR.parent.parent
 PRESETS_FILE = PRESETS_DIR / "presets.json"
 INLINE_SVG = REPO / "build" / "scripts" / "inline-svg.py"
 
-PRESET_IDS = ["prompt", "horizon", "midnight", "aurora", "slate", "carbon",
+PRESET_IDS = ["lilac", "horizon", "midnight", "aurora", "slate", "carbon",
               "pearl", "ocean", "ember", "nebula", "classic"]
 HEX = re.compile(r"^#[0-9A-F]{6}$")
 TEAL = ("17C6C0", "2ED3CD", "23,198,192", "46,211,205")
@@ -25,6 +25,12 @@ def load_presets() -> dict:
 
 def presets() -> list[dict]:
     return load_presets()["presets"]
+
+
+def load_tokens() -> dict:
+    """The design tokens (desktop/ui/tokens.json): the brand's colours are in "brand"."""
+    with (REPO / "desktop" / "ui" / "tokens.json").open(encoding="utf-8") as handle:
+        return json.load(handle)
 
 
 def load_module(name: str, path: Path):

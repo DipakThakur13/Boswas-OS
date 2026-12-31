@@ -4,8 +4,10 @@
 (``desktop/icons`` of the source tree when the toolkit runs from it, then
 ``$XDG_DATA_HOME/icons``, the ``icons`` directories of ``$XDG_DATA_DIRS``),
 then among the icons programs install for themselves in ``hicolor``, then
-asks Qt's icon theme (Breeze), and returns an empty QIcon when nobody has
-it. That is the order Boswas Prism's ``Inherits=hicolor,breeze...`` asks
+takes the pack's symbolic glyph of that name, then asks Qt's icon theme
+(Breeze), and returns an empty QIcon when nobody has it. A program's own
+icon comes before a glyph of the pack that happens to have its name
+(ADR-0105: another vendor's application keeps its icon). That is the order Boswas Prism's ``Inherits=hicolor,breeze...`` asks
 for: another program shows its own icon, not Breeze's drawing of it. Qt's
 own loader searches ``hicolor`` last whatever ``Inherits`` says, so the
 toolkit looks there itself.
@@ -16,8 +18,8 @@ file was drawn in, they are painted in the theme's text colour, in the
 disabled text colour for a disabled widget, or in the token colour given
 with ``color=``. The recolouring happens when the icon is painted, so an
 icon made once follows a scheme change. A name without the suffix finds
-the symbolic icon when no coloured icon has that name (``"go-next"`` finds
-``go-next-symbolic``).
+the symbolic icon when no coloured icon and no program's own icon has that
+name (``"go-next"`` finds ``go-next-symbolic``).
 
 Rendering uses QtSvg directly and does not need Qt's SVG image plugin.
 ``glyph_icon`` gives the toolkit's own drawn glyphs (chevrons, close, check,
@@ -306,29 +308,38 @@ def icon(name: str, *fallbacks: str, color: str | None = None, symbolic: bool | 
     return result
 
 
+def _pack_icon(name: str, color: str | None) -> QIcon:
+    """The icon ``name`` of the Boswas pack (a symbolic one in ``color``), or an empty icon."""
+    path = icon_path(name)
+    data = _read(path) if path is not None else None
+    if data is None:
+        return QIcon()
+    return engine_icon(SvgIconEngine(data, (color or "text") if name.endswith("-symbolic") else None))
+
+
 def _lookup(name: str, color: str | None, symbolic: bool | None) -> QIcon:
+    """The pack's icon of that name, then the icon a program installed for itself in hicolor, then the
+    pack's symbolic glyph of that name, then Qt's theme.
+
+    The program's own icon comes before the pack's glyph (ADR-0105: another vendor's application keeps its
+    icon): an application whose entry says ``Icon=timer`` or ``Icon=flag`` is not shown as the pack's
+    ``timer-symbolic`` or ``flag-symbolic``. Asked for with ``symbolic=True``, the glyph comes first.
+    """
     if not name:
         return QIcon()
-    names = [name]
-    if not name.endswith("-symbolic") and symbolic is not False:
-        names = [f"{name}-symbolic", name] if symbolic else [name, f"{name}-symbolic"]
-    for candidate in names:
-        path = icon_path(candidate)
-        if path is None:
-            continue
-        data = _read(path)
-        if data is None:
-            continue
-        tint = (color or "text") if candidate.endswith("-symbolic") else None
-        return engine_icon(SvgIconEngine(data, tint))
-    for candidate in names:
-        own = _hicolor_icon(candidate)
-        if not own.isNull():
-            return own
-    for candidate in names:
-        themed = _from_theme(candidate)
-        if not themed.isNull():
-            return themed
+    glyph = "" if name.endswith("-symbolic") or symbolic is False else f"{name}-symbolic"
+    if glyph and symbolic:
+        steps = ((_pack_icon, glyph), (_pack_icon, name), (_hicolor_icon, name), (_from_theme, glyph),
+                 (_from_theme, name))
+    elif glyph:
+        steps = ((_pack_icon, name), (_hicolor_icon, name), (_pack_icon, glyph), (_from_theme, name),
+                 (_from_theme, glyph))
+    else:
+        steps = ((_pack_icon, name), (_hicolor_icon, name), (_from_theme, name))
+    for find, candidate in steps:
+        found = find(candidate, color) if find is _pack_icon else find(candidate)
+        if not found.isNull():
+            return found
     return QIcon()
 
 

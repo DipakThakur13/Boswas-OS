@@ -36,7 +36,7 @@ class ArchiveWindow(fluent.FluentWindow):
     """One archive (or the start page when none is open)."""
 
     def __init__(self, path: str | None = None, *, password: str | None = None) -> None:
-        super().__init__(APP_ID, DISPLAY_NAME, icon="utilities-file-archiver", size=(1240, 740),
+        super().__init__(APP_ID, DISPLAY_NAME, icon="boswas-archive-manager", size=(1240, 740),
                          minimum_size=(680, 440))
         self.worker = fluent.Worker(self, max_threads=3)
         self.preview_worker = fluent.Worker(self, max_threads=1)      # previews never hold up an operation

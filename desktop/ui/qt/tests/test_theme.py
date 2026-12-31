@@ -180,7 +180,8 @@ class ApplyTest(Base):
         self.addCleanup(manager.set_reduced_motion, None)
         self.assertEqual((fluent.duration("fast"), fluent.duration("slow")), (0, 0))
         manager.set_reduced_motion(False)
-        self.assertEqual(fluent.duration("fast"), 150)
+        self.assertEqual(fluent.duration("fast"), fluent.theme().duration("fast"))
+        self.assertGreater(fluent.duration("fast"), 0)
         with self.assertRaises(fluent.TokenError):
             manager.set_scheme("sepia")
         self.assertFalse(manager.follows_desktop)                 # the tests fix the scheme
@@ -223,7 +224,7 @@ class PolishTest(Base):
         self.show(tree, 320, 160)
         testing.process(20)
         image = tree.viewport().grab().toImage()
-        accent = QColor(fluent.theme().color("accent"))
+        accent = QColor(fluent.theme().color("accent-text"))
         row = tree.visualItemRect(top.child(0))
         columns = [x for x in range(image.width())
                    if any(image.pixelColor(x, y) == accent for y in range(row.top(), row.bottom()))]
@@ -536,6 +537,40 @@ class IconTest(Base):
             self.assertIsNotNone(icons.icon_path("boswas-files"))
             self.assertGreater(len(colours_of(self.render(fluent.icon("boswas-files"), 48))), 3)
             self.assertIs(fluent.icon("only-breeze-draws-this"), breeze)
+
+    def test_a_programs_own_icon_wins_over_a_glyph_of_the_pack_with_its_name(self):
+        """ADR-0105: another vendor's application keeps its icon. The pack has symbolic glyphs with everyday
+        names (timer-symbolic, flag-symbolic, ...); a program whose entry says Icon=timer shows the icon it
+        installed in hicolor, not the pack's glyph. Without such a program the name still finds the glyph, and
+        asked for as a glyph (symbolic=True) it is the glyph."""
+        import tempfile
+        from unittest import mock
+        glyphs = [name for name in ("timer", "flag", "globe", "focus", "screenshot", "hourglass", "go-next")
+                  if icons.icon_path(f"{name}-symbolic") is not None and icons.icon_path(name) is None]
+        self.assertTrue(glyphs, "the pack has no glyph without a coloured icon of its name")
+        name = glyphs[0]
+        text = fluent.theme().color("text").lower()
+        self.assertEqual(colours_of(self.render(fluent.icon(name))), {text}, "the glyph, while no program has it")
+        work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, True)
+        directory = work / "icons" / "hicolor" / "48x48" / "apps"
+        directory.mkdir(parents=True)
+        image = QImage(48, 48, QImage.Format.Format_ARGB32)
+        image.fill(QColor("#13a10e"))
+        self.assertTrue(image.save(str(directory / f"{name}.png")))
+        roots = icons.icon_roots() + [work / "icons"]              # the pack's directories first, as installed
+        icons.clear_cache()
+        self.addCleanup(icons.clear_cache)
+        with mock.patch.object(icons, "icon_roots", return_value=roots):
+            self.assertEqual(colours_of(self.render(fluent.icon(name), 48)), {"#13a10e"}, "the program's own icon")
+            self.assertTrue(fluent.has_icon(name))
+            self.assertEqual(colours_of(self.render(fluent.icon(name, symbolic=True))), {text},
+                             "asked for as a glyph")
+            self.assertEqual(colours_of(self.render(fluent.icon(f"{name}-symbolic"))), {text})
+            # A coloured icon of the pack still comes first: Boswas's own applications and the system's places.
+            (directory / "boswas-files.png").write_bytes((directory / f"{name}.png").read_bytes())
+            icons.clear_cache()
+            self.assertGreater(len(colours_of(self.render(fluent.icon("boswas-files"), 48))), 3)
 
     def test_symbolic_icons_take_the_text_colour(self):
         icon = fluent.icon("go-next-symbolic")

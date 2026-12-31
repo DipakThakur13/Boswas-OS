@@ -24,7 +24,7 @@ from .theming import current_theme, qcolor
 
 STATUS_KINDS = ("info", "success", "warning", "danger", "attention", "neutral", "busy")
 _STATUS_COLOURS = {"info": "info", "success": "success", "warning": "warning", "danger": "danger",
-                   "attention": "danger", "neutral": "text-muted", "busy": "accent"}
+                   "attention": "danger", "neutral": "text-muted", "busy": "accent-text"}
 _ALIASES = {"error": "danger", "critical": "danger", "ok": "success"}
 
 
@@ -255,7 +255,7 @@ def status_badge(painter: QPainter, rect: QRect | QRectF, kind: str) -> None:
     side = min(box.width(), box.height())
     box = QRectF(box.center().x() - side / 2, box.center().y() - side / 2, side, side)
     tint = qcolor(_STATUS_COLOURS[kind], theme)
-    mark = qcolor("on-accent" if kind not in ("neutral",) else "surface", theme)
+    mark = qcolor("surface" if kind == "neutral" else ("on-accent" if kind == "busy" else "on-status"), theme)
 
     def point(x: float, y: float) -> QPointF:
         return QPointF(box.left() + x * side, box.top() + y * side)

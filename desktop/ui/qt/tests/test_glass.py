@@ -312,9 +312,10 @@ class BackdropTest(Base):
         image = glass.default_picture(theme, QSize(96, 54))
         corner = image.pixelColor(2, 0)
         lower_left = image.pixelColor(10, 53)
-        self.assertGreater(lower_left.green(), corner.green() + 20, "the green glow rises from the lower left")
-        self.assertGreater(lower_left.green(), lower_left.red() + 20)
-        self.assertTrue(close(rgb(corner), hex_rgb(theme.color("graphite.950")), 24), "boot black around it")
+        self.assertGreater(lower_left.blue(), corner.blue() + 20, "the lilac glow rises from the lower left")
+        self.assertGreater(lower_left.blue(), lower_left.green() + 20)
+        self.assertGreater(lower_left.red(), lower_left.green() + 6)
+        self.assertTrue(close(rgb(corner), hex_rgb(theme.color("background")), 24), "Obsidian around it")
 
 
 @unittest.skipUnless(support.PYSIDE, support.SKIP_QT)

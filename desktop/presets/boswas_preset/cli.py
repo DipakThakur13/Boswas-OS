@@ -1,6 +1,6 @@
 """boswas-preset: list and apply the Boswas OS visual presets.
 
-A preset is one of the ten looks of desktop/presets. Applying one sets
+A preset is one of the eleven looks of desktop/presets. Applying one sets
 light or dark for the Boswas desktop (shell, window frames, lock screen),
 the wallpaper, and the colour scheme of KDE applications the user may have
 installed. The Boswas Control Center calls this tool; its interface is a

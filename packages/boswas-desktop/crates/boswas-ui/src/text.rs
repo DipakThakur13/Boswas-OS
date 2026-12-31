@@ -23,7 +23,8 @@ pub enum Face {
     /// The UI face (the first installed family of `type.family`).
     #[default]
     Ui,
-    /// The brand display face (Orbitron); short labels only.
+    /// The display face of the tokens (`type.display-family`: Inter since
+    /// Platinum Lilac, ADR-0105); short labels only.
     Display,
     /// Colour emoji: the system's emoji font (Noto Color Emoji) where one
     /// is installed, else the UI face with its fallbacks, which draw what
@@ -428,10 +429,17 @@ mod tests {
         assert_eq!(first_line(""), "");
     }
 
-    /// The Orbitron files of the repository: fonts that are there on every
-    /// machine the tests run on.
-    fn repository_fonts() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../desktop/fonts/orbitron/static")
+    /// Inter as Debian's `fonts-inter` installs it, a build dependency of
+    /// the package: the fonts that are there on every machine the package's
+    /// tests run on. (Until ADR-0105 these tests read the Orbitron files of
+    /// the repository, which nothing in this package reads any more.)
+    /// `None`, with a message, where it is not installed.
+    fn inter_fonts() -> Option<PathBuf> {
+        let found = ["/usr/share/fonts/opentype/inter", "/usr/share/fonts/truetype/inter"].into_iter().map(PathBuf::from).find(|dir| dir.is_dir());
+        if found.is_none() {
+            eprintln!("skipped: fonts-inter is not installed");
+        }
+        found
     }
 
     #[test]
@@ -455,15 +463,19 @@ mod tests {
 
     #[test]
     fn fonts_are_read_from_a_directory_without_any_fontconfig_configuration() {
+        let Some(inter) = inter_fonts() else {
+            return;
+        };
         // A directory above the font files: sub-directories are searched.
-        let dir = repository_fonts().join("..");
+        let dir = inter.join("..");
         let mut engine = TextEngine::from_font_dirs(&[dir]);
         assert!(engine.has_fonts());
+        // The display face is Inter, as the UI face is.
         let style = TextStyle::new(16.0, Rgba::WHITE).face(Face::Display);
         let (width, _) = engine.measure("Boswas OS", &style);
         assert!(width > 20.0, "{width}");
-        // The UI face is not among these fonts; text in it is still drawn,
-        // with what there is, in every weight.
+        assert_eq!(width, engine.measure("Boswas OS", &TextStyle::new(16.0, Rgba::WHITE)).0, "one family for both faces");
+        // Text is drawn in every weight.
         for weight in [400, 500, 600, 700] {
             let style = TextStyle::new(16.0, Rgba::WHITE).weight(weight);
             let mut canvas = Canvas::new(200.0, 30.0, 1.0).unwrap();
@@ -475,8 +487,11 @@ mod tests {
 
     #[test]
     fn emoji_are_drawn_in_colour_from_the_emoji_font_and_without_it_as_well_as_can_be() {
+        let Some(inter) = inter_fonts() else {
+            return;
+        };
         // Without an emoji font: the UI face's fallbacks, and no panic.
-        let mut plain = TextEngine::from_font_dirs(&[repository_fonts()]);
+        let mut plain = TextEngine::from_font_dirs(&[inter.clone()]);
         assert_eq!(plain.emoji_family(), None);
         let style = TextStyle::new(24.0, Rgba::WHITE).face(Face::Emoji);
         let mut canvas = Canvas::new(64.0, 40.0, 1.0).unwrap();
@@ -487,7 +502,7 @@ mod tests {
             eprintln!("fonts-noto-color-emoji is not installed; colour emoji not checked");
             return;
         }
-        let mut engine = TextEngine::from_font_dirs(&[dir, repository_fonts()]);
+        let mut engine = TextEngine::from_font_dirs(&[dir, inter]);
         assert_eq!(engine.emoji_family(), Some("Noto Color Emoji"));
         let mut canvas = Canvas::new(64.0, 40.0, 2.0).unwrap();
         let drawn = engine.draw(&mut canvas, "\u{1F600}", 2.0, 2.0, None, &style);

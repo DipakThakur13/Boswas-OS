@@ -1056,7 +1056,7 @@ class SettingsPage(QScrollArea):
         self.layout_.addSpacing(2)
 
     def _theme_changed(self, *_args) -> None:
-        self.theme_value.setText("Dark" if fluent.theme().is_dark else "Light")
+        self.theme_value.setText("Onyx" if fluent.theme().is_dark else "Light")
 
     # --- folders ---
     def fill_folders(self) -> None:

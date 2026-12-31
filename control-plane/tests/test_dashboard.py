@@ -273,6 +273,45 @@ class DashboardFilesTests(unittest.TestCase):
                 self.assertNotIn(forbidden, svg)
         self.assertEqual(re.findall(r"https?://[^\"]*", svg), ["http://www.w3.org/2000/svg"])
 
+    def test_the_colours_are_platinum_lilac_and_text_reads_on_every_surface(self):
+        """The palette of Boswas OS (desktop/ui/tokens.json, ADR-0105), in both schemes: the bars Onyx,
+        the accent a Pastel Indigo fill that carries Carbon Black, lilac as ink for links and the focus
+        ring. Text, muted text and links keep 4.5:1 on every surface, the focus ring 3:1."""
+        css = read("app.css")
+        for old in ("navy", "#D9B26E", "#8A6A2F", "#0B1220", "#EBC786", "#E3BF7E"):
+            self.assertNotIn(old.lower(), css.lower(), "a colour of the dashboard before Platinum Lilac")
+        light = dict(re.findall(r"^  (--[a-z0-9-]+): (#[0-9A-Fa-f]{6});", css, re.M))
+        dark = dict(light, **dict(re.findall(r"^    (--[a-z0-9-]+): (#[0-9A-Fa-f]{6});", css, re.M)))
+        self.assertEqual((light["--accent"], light["--on-accent"]), ("#C6A1FF", "#18181B"))
+        self.assertEqual((light["--bg"], light["--surface"], light["--border"], light["--text"]),
+                         ("#FAF9FC", "#FFFFFF", "#E5E5E7", "#18181B"))
+        self.assertEqual((dark["--bg"], dark["--surface"], dark["--border"], dark["--text"]),
+                         ("#0C0C0E", "#171719", "#303034", "#FAFAFA"))
+        self.assertEqual((light["--link"], dark["--link"]), ("#6540B8", "#C6A1FF"))
+
+        def luminance(colour: str) -> float:
+            def linear(channel: int) -> float:
+                c = channel / 255
+                return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+            r, g, b = (linear(int(colour[i:i + 2], 16)) for i in (1, 3, 5))
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+        def contrast(a: str, b: str) -> float:
+            high, low = sorted((luminance(a), luminance(b)), reverse=True)
+            return (high + 0.05) / (low + 0.05)
+        for name, scheme in (("light", light), ("dark", dark)):
+            with self.subTest(scheme=name):
+                for surface in ("--bg", "--surface", "--surface-2", "--input-bg", "--row-hover"):
+                    for ink in ("--text", "--muted", "--link"):
+                        self.assertGreaterEqual(contrast(scheme[ink], scheme[surface]), 4.5, f"{ink} on {surface}")
+                    self.assertGreaterEqual(contrast(scheme["--focus"], scheme[surface]), 3.0, f"focus on {surface}")
+                self.assertGreaterEqual(contrast(scheme["--on-accent"], scheme["--accent"]), 4.5)
+                for bar in ("--chrome", "--chrome-hover", "--chrome-current"):
+                    for ink in ("--chrome-text", "--chrome-muted", "--chrome-faint", "--accent"):
+                        self.assertGreaterEqual(contrast(scheme[ink], scheme[bar]), 4.5, f"{ink} on {bar}")
+                for kind in ("ok", "warn", "bad", "info", "neutral"):
+                    self.assertGreaterEqual(contrast(scheme[f"--{kind}-fg"], scheme[f"--{kind}-bg"]), 4.5, kind)
+
 
 class AppScriptSecurityTests(unittest.TestCase):
     @classmethod

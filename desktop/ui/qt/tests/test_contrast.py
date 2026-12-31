@@ -16,6 +16,10 @@ from boswas_fluent.tokens import ACCENTS, SCHEMES, TEXT_CONTRAST, Theme, contras
 
 PAGE = ("background", "layer", "surface")                     # what a page is made of
 SURFACES = PAGE + ("surface-raised", "flyout", "tooltip", "input-active", "card")
+# The parts of a control that are drawn in the accent hue as a line or a mark (ADR-0105): the selection pill, a
+# progress bar, the filled part of a slider, the underline of a focused text box, a progress ring, the dot of a
+# slider's thumb. The accent itself is a fill behind 'on-accent' and need not stand out from the page.
+ACCENT_MARK = "accent-text"
 STATE_LAYERS = ("fill-control", "fill-control-hover", "fill-control-pressed", "fill-subtle-hover",
                 "fill-subtle-pressed", "fill-disabled")
 STATUSES = ("info", "success", "warning", "danger")
@@ -79,12 +83,18 @@ class ContrastTest(unittest.TestCase):
             for base in PAGE:
                 surface = theme.color(base)
                 self.check(theme, theme.over("stroke-strong", base), surface, 3.0, f"strong stroke on {base}")
-                self.check(theme, theme.color("accent"), surface, 3.0, f"accent mark on {base}")
+                self.check(theme, theme.color(ACCENT_MARK), surface, 3.0, f"accent mark on {base}")
                 self.check(theme, theme.color("focus"), surface, 3.0, f"focus ring on {base}")
                 for status in STATUSES:
                     self.check(theme, theme.color(status), surface, 3.0, f"{status} icon on {base}")
             for status in STATUSES:                               # the glyph inside a status icon
-                self.check(theme, theme.color("on-accent"), theme.color(status), 3.0, f"glyph on {status}")
+                self.check(theme, theme.color("on-status"), theme.color(status), 3.0, f"glyph on {status}")
+            # What tells the state of a control that is filled with the accent: its glyph (the check of a check
+            # box, the dot of a radio button, the thumb of a switch), in the ink of the accent.
+            for fill in ("accent", "accent-fill-hover", "accent-fill-pressed", "accent-selected"):
+                self.check(theme, theme.color("on-accent"), theme.color(fill), 3.0, f"glyph on {fill}")
+            # The thumb of a slider carries the accent mark.
+            self.check(theme, theme.color(ACCENT_MARK), theme.color("control-solid"), 3.0, "the dot of a thumb")
             # Between the ring and the control lies a line in the page colour, so the ring stands out
             # next to a control of any colour (an accent button, a status bar).
             self.check(theme, theme.color("focus"), theme.color("background"), 3.0, "focus ring on its inner line")
@@ -100,8 +110,21 @@ class ContrastTest(unittest.TestCase):
         for scheme in SCHEMES:
             accents = [Theme(scheme, accent=accent).color("accent") for accent in ACCENTS]
             self.assertEqual(len(set(accents)), len(ACCENTS), f"{scheme}: {accents}")
-            self.assertEqual(Theme(scheme, accent="green").color("accent"), Theme(scheme).color("accent"),
+            self.assertEqual(Theme(scheme, accent="lilac").color("accent"), Theme(scheme).color("accent"),
                              "the default hue is the token file's accent")
+
+    def test_selections(self):
+        """A selected row is the soft selection behind the text colours; the chosen segment carries the ink of
+        the accent; the pill beside a selected row stands out on it (ADR-0105)."""
+        for theme in themes():
+            soft = theme.color("accent-soft")
+            for text in ("text", "text-secondary"):
+                self.check(theme, theme.color(text), soft, TEXT_CONTRAST, f"{text} on a selected row")
+                self.check(theme, theme.color(text), theme.over("fill-subtle-hover", "accent-soft"), TEXT_CONTRAST,
+                           f"{text} on a selected row under the pointer")
+            self.check(theme, theme.color(ACCENT_MARK), soft, 3.0, "the pill on a selected row")
+            self.check(theme, theme.color("on-accent"), theme.color("accent-selected"), TEXT_CONTRAST,
+                       "the chosen segment")
 
 
 if __name__ == "__main__":

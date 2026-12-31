@@ -4,28 +4,39 @@ Two icon packs, each as a pair of themes with the same icons:
 
 | Pack | Themes | Palette | Generator | Draws |
 |------|--------|---------|-----------|-------|
-| **Boswas Prism** (the default of the native Boswas desktop) | `Boswas-Prism/`, `Boswas-Prism-Light/` | Prism, `desktop/ui/tokens.json` | `tools/build_prism.py` | Boswas programs and generic application names, places, devices, mimetypes, symbolic status and action icons |
-| **Boswas** (legacy, navy and gold) | `Boswas/`, `Boswas-Light/` | Brand palette, `desktop/branding/README.md` | `tools/build_icons.py` | Applications and Windows mimetypes |
+| **Boswas Prism** (the default of the native Boswas desktop) | `Boswas-Prism/`, `Boswas-Prism-Light/` | Platinum Lilac, `desktop/ui/tokens.json` | `tools/build_prism.py` | Boswas programs and generic application names, places, devices, mimetypes, symbolic status and action icons |
+| **Boswas** (legacy, navy and gold) | `Boswas/`, `Boswas-Light/` | The first brand palette, in `tools/build_icons.py` | `tools/build_icons.py` | Boswas programs, generic application names and Windows mimetypes |
 
 The two generators are independent: each draws its own shapes. The theme
 names and the icon file names of both packs are an interface (the toolkit,
 the shell, the compositor, the presets and the package tests use them) and
 do not change when a design does. Everything a pack does not draw comes from
-Breeze (and Adwaita, hicolor) through `Inherits`; Boswas Prism leaves every
-other application the icon it installs (see *Other applications' icons*).
+Breeze (and Adwaita, hicolor) through `Inherits`.
+
+**Other vendors' applications keep their own icons.** Neither pack draws,
+is named after, or stands in for a program that is not Boswas's (Firefox,
+Chromium, Thunderbird, LibreOffice, GIMP, VLC, Steam, the KDE and GNOME
+programs ...): such a program shows the icon its own package installs. See
+*Other applications' icons*.
 
 ## Boswas Prism
 
+The look is the redesign of ADR-0105, "Platinum Lilac": the owner's sheet of
+eight system icons (Files, Settings, Terminal, Software, Browser, Photos,
+Calculator, Music) is the reference, and the pack is drawn after it. The
+names of the themes and of the icons are those of the pack before (the
+many-coloured Prism of ADR-0047 and ADR-0052); only the drawings changed.
+
 | Theme | Directory | Inherits | Used with |
 |-------|-----------|----------|-----------|
-| Boswas Prism | `Boswas-Prism/` | `hicolor,breeze-dark,breeze,Adwaita` | Dark panels (the default): light symbolic icons |
+| Boswas Prism | `Boswas-Prism/` | `hicolor,breeze-dark,breeze,Adwaita` | Dark panels (Onyx, the default): light symbolic icons |
 | Boswas Prism Light | `Boswas-Prism-Light/` | `hicolor,breeze,Adwaita` | Light panels: dark symbolic icons |
 
 ### Files
 
 | Path | What it is |
 |------|------------|
-| `tools/build_prism.py` | The generator: one function per design; reads every colour from `desktop/ui/tokens.json` and copies the Boswas OS mark from `desktop/branding/boswas-os-mark.svg` |
+| `tools/build_prism.py` | The generator: one function per design; reads every colour from `desktop/ui/tokens.json` and copies the Boswas OS mark from `desktop/branding/boswas-os-mark-flat.svg` |
 | `Boswas-Prism/scalable/{apps,places,devices,mimetypes,status,actions}/*.svg` | Generated icons (committed; do not edit by hand) |
 | `Boswas-Prism-Light/scalable/{status,actions}/*.svg` | Generated symbolic icons in the dark ink (committed) |
 | `Boswas-Prism/index.theme`, `Boswas-Prism-Light/index.theme` | Theme descriptions |
@@ -39,127 +50,164 @@ from `Boswas-Prism/` into both, as real files (no symlinks).
 
 ### Design rules
 
-The pack follows the principles of the Fluent icons of Windows 11 (soft
-gradients, light from the top, layered parts, soft shadows, rounded
-geometry, a vivid but harmonious palette, thin rounded line icons). Every
-drawing is Boswas's own: no Microsoft logo, icon, font or drawing is copied
-or imitated, and there is no vendor logo anywhere (the web browser is a
-generic globe, the Windows family a generic application window).
+Every drawing is Boswas's own, and there is no vendor logo anywhere (the web
+browser is a planet with a ring, the Windows family a plain application
+window).
 
-* **Grid.** 256x256 viewBox, scalable SVG, checked at 256, 48, 32, 24 and
-  16 px on dark and on light backgrounds.
-* **Fill.** An object fills its square as the application icons of Windows
-  11 fill theirs: its bounding box (the contact shadow aside) is 92 % of the
-  canvas on its longer side, 94 % for round objects (discs, rings, gears: a
-  disc looks smaller than a square of the same width) and 88 % for objects
-  that fill a square box (the chip, the calendar, the grid of tiles, the
-  network socket). At 24 px, the size of a taskbar icon, an object is about
-  22 px on its longer side. The drawings are made on the 256 grid at
-  whatever size is easiest to draw; `fit()` in the generator then scales
-  each object uniformly (strokes and gradients with it), centres it across,
-  and centres the object and its contact shadow together in height, never
-  closer than 2 units to the edge. The Boswas OS mark alone (`boswas-logo`
-  and its aliases) is left exactly as the branding draws it.
+* **Grid.** 256x256 viewBox, scalable SVG; the pack ships no other size.
+  Checked at 256, 128, 64, 48, 32, 24, 22 and 16 px on dark and on light
+  backgrounds, with Qt's SVG renderer and with resvg.
+* **Single objects, no tile.** Applications, places, devices and mimetypes
+  are objects with their own silhouette (a folder, a gear, a bag, a planet,
+  a note), not glyphs on a tile. The one object that is a tile is the
+  Boswas OS application icon (see *The mark*).
+* **Four materials.** An object is made of **lilac** (Lilac Mist to Pastel
+  Indigo), **brushed silver** (Silver Grey and darker greys), **carbon**
+  (Carbon Black: screens, bodies, ink) and **white** (paper, keys), and of
+  nothing else. A symbol on a lilac, silver or white face is carbon; on a
+  carbon face it is white, and the part that carries the meaning lilac (the
+  cursor of the terminal).
+* **A colour that carries a meaning** is the only other hue, and only in
+  the icons the tests list (`MEANING` in `tests/test_prism.py`): the coral
+  end of the gauge's scale in System Monitor (`utilities-system-monitor`,
+  `boswas-task-manager`: the limit) and the mint badge of
+  `boswas-compat-status` (it works). No other coloured icon needs one: the
+  full trash tells by the paper in it, not by a colour. The symbolic icons
+  are one colour; the toolkit and the shell tint them where a state needs a
+  colour (a low battery, recording).
+* **Softly lit, a little raised.** A face is filled with a gradient that is
+  a little lighter at its top (a little to the left: the same direction in
+  every icon) and has its own colour below. A material has five tones,
+  `pale`, `light`, `from`, `to` and `deep`: a face runs from `from` to `to`,
+  a lighter part from `light` to `from`, the palest from `pale` to `light`,
+  a part behind or in shade from `to` to `deep`. Its top edge carries a
+  highlight (the part again in white, 50 %, that fades out a few units
+  below its top), its bottom edge a shade that fades out upwards. A brushed
+  face (silver) runs evenly from top to bottom and has fine level streaks
+  of light, uneven as brushing is and the same across an object. A satin
+  face (carbon) runs evenly from Gunmetal at its top to Carbon Black: a
+  dark face needs the whole range to keep its shape on a dark panel.
+* **The wave.** A large lilac face has two tones of lilac, parted by a
+  smooth curve that rises to the right: the front of the folder (a lighter
+  band along its top), the bag (two waves across its lower part), discs,
+  shields, bubbles, displays, the padlock, the bell. The wave is a second
+  shape on the face, lit as the face is; it has no outline.
+* **Outline.** Every part has a thin outline: 3 units (2.5 for small parts
+  and lines), which is three quarters of a pixel at 64 px and a hairline at
+  24 and 16 px, where a wider one would be a border. It is Carbon Black on lilac, silver and
+  white. A carbon part's outline is lighter than the part and lightest at
+  its top (`edge`, `rim`): Carbon Black on Carbon Black would be lost, and
+  on a dark panel the whole part would. A line (a handle, an arc, a hand)
+  gets its outline from a wider line under it, a shape with softened
+  corners from a wider stroke under it.
+* **Shadow.** Every object stands on a low soft shadow: its first shape is
+  an ellipse filled with a radial gradient in the shadow colour, 34 % at
+  the centre and fading out at the edge, at most 20 units high and inside
+  the canvas. A part that lies on another casts a faint shade on it. No
+  filters.
+* **Fill.** An object's bounding box (the contact shadow aside) is 92 % of
+  the canvas on its longer side, 94 % for round objects (discs, gears) and
+  88 % for objects that fill a square box (the chip, the calendar, the grid
+  of tiles, the network socket). At 24 px, the size of a taskbar icon, an
+  object is about 22 px on its longer side. The drawings are made on the
+  256 grid at whatever size is easiest to draw; `fit()` in the generator
+  then scales each object uniformly (strokes and gradients with it), centres
+  it across, and centres the object and its contact shadow together in
+  height, never closer than 2 units to the edge.
 * **Palette.** Every colour is a token of `desktop/ui/tokens.json`: a
-  palette colour (`color`), chosen through the colour roles of the pack
-  (`icon`, see *Colour families*). The generator holds no colour value of
-  its own. The only other colours are those of the Boswas OS mark. The
-  retired teal accent is rejected by the tests.
-* **Objects, no tile.** Applications, places, devices and mimetypes are
-  objects with their own silhouette (a folder, a page, a gear, a camera, a
-  console window, a calendar, a clock), not glyphs on a tile.
-* **Light from the top.** Every part is filled with a linear gradient from
-  the lighter shade of its family at its top to the deeper one at its
-  bottom, leaning a little to the right (the same direction in every icon).
-  A family has four shades, `light`, `from`, `to` and `deep`: a body runs
-  from `from` to `to`, a lighter part (a front flap, a lid) from `light` to
-  `from`, a part behind or in shade from `to` to `deep`; lit surfaces
-  (screens, buttons, lights) run from `light` to `to` and spheres from
-  `light` to `deep`.
-* **Highlight.** The top edge of a part carries a highlight: the part again
-  in white (55 %) that fades out a few units below its top.
-* **Layers.** A part that lies on another casts a shade on it: a copy of the
-  upper part, moved a few units, in `ink.950` at 18 % under it.
-* **Contact shadow.** Every object stands on a soft shadow: its first shape
-  is an ellipse filled with a radial gradient in `ink.950`, 42 % at the
-  centre and fading out at the edge, at most 20 units high and inside the
-  canvas. No filters.
-* **Edges.** White and metal parts have a faint outline in their family's
-  edge colour (4 units), so that they stay visible on white; dark parts
-  (the `glass` material) catch a rim of light in `slate.400`, brighter at
-  the top, so that they stay visible on dark panels.
-* **Corner radii.** 20 for bodies (folders, pages, windows, devices), 12
-  for inner parts (screens, title bars, small windows), 6 for small parts
-  (keys, contacts); round objects are circles.
-* **Places.** Folders are sun-coloured: a deeper back with a tab, a sheet of
-  paper and a lighter front flap with a highlight; the special folders show
-  an azure emblem on the flap. The trash is a metal bin with a slate lid.
-* **Devices.** Metal, slate and dark glass objects; screens are lit in azure
-  (a wallpaper with a soft reflection); status lights in mint.
-* **Mimetypes.** A white page with a folded corner (the fold casts a shade)
-  and a symbol in the colour of the file family. Windows files show a small
-  application window with a sun badge: shield (program), download arrow
-  (installer package), shortcut arrow.
+  palette colour (`color`), chosen through the roles of the pack (`icon`,
+  see *Materials*). The generator holds no colour value of its own. The only
+  other colours are those of the Boswas OS mark.
+* **Corner radii.** 20 for bodies (pages, windows, devices), 12 for inner
+  parts (screens, small windows), 6 for small parts (keys); the reference
+  objects have their own (the terminal 30, the calculator 34).
+* **Places.** The folder is the reference drawing of Files: a brushed
+  silver back with a tab, a white sheet, a lilac front with a lighter band
+  along its top. The special folders show a carbon emblem on the front. The
+  trash is a brushed silver bin; the full one has no lid and holds a white
+  and a lilac sheet of crumpled paper.
+* **Devices.** Silver and carbon objects; displays are lilac with a wave,
+  status lights lilac.
+* **Mimetypes.** A white page with a folded corner and a symbol in carbon
+  and lilac: the lines of a text carbon, the part that tells the type lilac
+  (a heading, an arrow, mountains, a play triangle). Windows files show a
+  small application window with a lilac badge: shield (program), download
+  arrow (installer package), shortcut arrow.
 * **The mark.** `boswas-logo` (the taskbar's Start button) and its aliases
-  are the Boswas OS mark alone: no tile, no shadow. Its paths and gradients
-  are copied from `desktop/branding/boswas-os-mark.svg`, never redrawn; the
-  gradient ids get the file's own prefix. `boswas-install` shows the mark,
-  scaled by a group, with an azure download badge. The mark file must have
-  the viewBox `0 0 256 256`, linear and radial gradients in user space with
-  explicit coordinates and `#RRGGBB` stops, and then only `<path>` elements
-  filled with one of the gradients or a hex colour; the generator stops with
-  an error on anything else.
-* **Symbolic icons (status, actions).** Line icons in the Fluent regular
-  weight: one flat colour, strokes of 16 units (1 px at 16 px, 1.5 px at
-  24 px) with round caps and joins and small rounded corners. Filled parts
-  only where they carry meaning: a charge level, the source dot of a
-  signal, a starred star, the recording dot, the dots of i and ?, the
-  expander triangles. Cloud 50 in `Boswas-Prism` (dark panels) and Ink 900
-  in `Boswas-Prism-Light`; the two sets differ in nothing else. A part that
-  is off (a signal arc, a glyph under its slash) is the same colour at 35 %
-  opacity. A charging battery shows a bolt that is knocked out of the
-  charge bar where the bar is, and solid where it is not (one even-odd
-  path, no mask). Straight lines and box edges lie on 8 + 16k units where
-  the drawing allows it, the pixel centres at 16 px, so that a 1 px line
-  stays sharp there (the caption buttons are tested for it).
+  are the Boswas OS application icon in the materials of the pack: the mark
+  on a carbon tile with round corners, with the rim, highlight and shadow
+  every carbon object has. The mark is the branding's cut for small sizes
+  (`desktop/branding/boswas-os-mark-flat.svg`, drawn for 47 pixels and
+  less), because these icons are mostly drawn small; a large logo (About,
+  the login screen) is the branding's own file, not this icon. Its two
+  paths (the back arch, the front arch) are copied, path data and fill,
+  never redrawn; a group places and scales them. `boswas-install` shows the
+  same tile with a lilac download badge. The mark file is a contract with
+  `desktop/branding`: the view box `0 0 256 256`, then two `<path>` elements
+  and nothing else, each with `d` (absolute commands) and `fill` (`#RRGGBB`)
+  only; the generator stops with an error on anything else, and a test
+  holds that.
+* **Symbolic icons (status, actions).** Line icons: one flat colour,
+  strokes of 16 units (1 px at 16 px, 1.5 px at 24 px) with round caps and
+  joins and small rounded corners. Filled parts only where they carry
+  meaning: a charge level, the source dot of a signal, a starred star, the
+  recording dot, the dots of i and ?, the expander triangles. Pearl White
+  (`onyx.50`) in `Boswas-Prism` (dark panels) and Carbon Black (`frost.950`)
+  in `Boswas-Prism-Light`, the text colours of the two schemes; the two sets
+  differ in nothing else. A part that is off (a signal arc, a glyph under
+  its slash) is the same colour at 35 % opacity. A charging battery shows a
+  bolt that is knocked out of the charge bar where the bar is, and solid
+  where it is not (one even-odd path, no mask). Straight lines and box edges
+  lie on 8 + 16k units where the drawing allows it, the pixel centres at
+  16 px, so that a 1 px line stays sharp there (the caption buttons are
+  tested for it). Their drawings did not change with ADR-0105, only the
+  ink: beside a coloured icon at the same size a symbolic line is four
+  times the coloured icon's outline, which is what sets a control apart
+  from an object.
 * **Self-contained SVG for Qt, resvg and librsvg.** Only `path`, `g` (the
-  scaled mark), linear and radial gradients in user space (a soft shadow is
+  placed mark), linear and radial gradients in user space (a soft shadow is
   a radial gradient made elliptical by `gradientTransform`), solid fills
   and strokes, `opacity` and `fill-rule`. No `<image>`, external `href`,
   `<script>`, `<text>`, CSS, masks, clip paths, filters, `<use>` or nested
-  `<svg>`. Every id is prefixed with the file's own name. UTF-8, LF.
+  `<svg>`: a wave is a shape of its own, not a clipped one. Every id is
+  prefixed with the file's own name. UTF-8, LF.
 
-### Colour families
+### Materials
 
 The colour roles of the pack are the `icon` section of the tokens:
 
-* `icon.hues`: the colour families of the objects, each with the shades
+* `icon.materials`: the four materials, each with the tones `pale`,
   `light`, `from`, `to` and `deep`, a `glyph` colour for a symbol drawn on
-  it (at least 3:1 against `to`) and an `accent`;
-* `icon.materials`: the neutral parts, with the same keys and an `edge`;
-* `icon.light`: the highlight (white, 55 %), the shade where parts overlap
-  (Ink 950, 18 %) and the contact shadow (Ink 950, 42 %).
+  it (at least 3:1 against `from` and `to`), an `accent`, the `edge` of its
+  outline (carbon: also the `rim`, the lit top of the outline) and its
+  `finish` (`soft`, `brushed` or `satin`);
+* `icon.hues`: the colours that carry a meaning, with `light`, `from`, `to`,
+  `deep`, `glyph` and `accent`. The generator draws with `coral` and `mint`
+  only, in the icons named above;
+* `icon.light`: the highlight (white, 50 %), the shade under a part and
+  where parts overlap (Obsidian, 16 %), the streaks of a brushed face (white,
+  at most 20 %), the outline (Carbon Black) and the contact shadow
+  (Obsidian, 34 %).
 
-| Family | Shades (`light`, `from`, `to`, `deep`) | Used for |
-|--------|---------------------------------------|----------|
-| Azure | 300, 400, 600, 700 | System and applications: the globe, Help, Accessibility, Bluetooth, Network, Users, title bars, folder emblems, screens, Boswas Store, the launcher |
-| Sky | 300, 400, 600, 700 | The Windows compatibility family; the sky of pictures |
-| Iris | 300, 400, 600, 700 | Settings and the accent: Control Center, Display, Clock, Personalization, Software Center, Device Agent, Lock Screen |
-| Mint | 300, 400, 600, 700 | Security and updates: Security Center, Updates, Update Center; charge levels and status lights |
-| Sun | 300, 400, 600, 700 | Folders, padlocks, the bell, Emoji, the sun of Weather, the archive box, the badges of the Windows family |
-| Coral | 300, 400, 600, 700 | Media and alerts: Media Player, Calendar, Document Viewer, Snipping Tool, Firewall, Report a Bug |
-| Orchid | 300, 400, 600, 700 | Fonts; audio and font files |
-| Slate | 300, 400, 600, 700 | Settings, Camera, keyboards, headphones, the external drive |
-| Paper (material) | white, white, Neutral 100, Neutral 200 | Pages, sheets, window bodies, the cloud |
-| Metal (material) | white, Neutral 50, Neutral 300, Neutral 400 | Devices, stands, keys, the trash |
-| Glass (material) | Ink 500, Ink 500, Ink 900, Ink 950 | Dark bodies and bezels: Terminal, Calculator, the chip, the gauge, phones and screens |
+| Material | Tones (`pale`, `light`, `from`, `to`, `deep`) | Symbol | Used for |
+|----------|-----------------------------------------------|--------|----------|
+| Lilac | `lilac.50` Lilac Mist, `lilac.100` Platinum Lilac, `lilac.200`, `lilac.300` Pastel Indigo, `lilac.400` | Carbon Black | The front of folders, the bag, discs, shields, bubbles, displays, title bars, the planet, badges, keys and lights that carry the meaning |
+| Silver (brushed) | `frost.100`, `frost.200` Silver Grey, `frost.300`, `onyx.300`, `frost.500` | Carbon Black | The back of folders, the gear, devices, stands, the trash, the camera, title bars of the Windows family |
+| Carbon | `frost.600`, `onyx.600`, `onyx.700` Gunmetal, `frost.950` Carbon Black, `onyx.950` Obsidian | White | The terminal, the calculator, bezels, the chip, the gauge, handles, the note, the tile of the mark; the ink of symbols |
+| White | white, white, white, `frost.50` Frost White, `frost.200` | Carbon Black | Paper, pages, keys, window bodies, the cloud, the mouse |
 
-The *Colour* column of the table below names the family a design is
+The section also still holds the materials `paper`, `metal` and `glass` and
+the hues `azure`, `sky`, `iris`, `sun`, `orchid` and `slate` of the pack
+before ADR-0105. The generator no longer draws with them (the tests fail if
+a coloured icon does); they stay because other readers of the token file
+name them.
+
+The *Colour* column of the table below names the material a design is
 mostly drawn in.
 
 ### Icons
 
-322 designs, written as 559 files: 351 in `Boswas-Prism/` (75 applications,
+322 designs, written as 568 files: 360 in `Boswas-Prism/` (84 applications,
 19 places, 17 devices, 32 mimetypes, 48 status, 160 actions) and the 208
 symbolic icons again in `Boswas-Prism-Light/`. Aliases are separate files
 with the same drawing and their own id prefix. This table is printed by
@@ -168,123 +216,120 @@ with the same drawing and their own id prefix. This table is printed by
 <!-- BEGIN PRISM ICON TABLE -->
 | Context | Design | Colour | Drawing | Theme icon names |
 |---|---|---|---|---|
-| apps | Settings | slate | Slate gear with a hub hole and a groove. | `preferences-system` |
-| apps | Hardware | azure | Processor chip with metal pins and an azure "i" disc. | `boswas-hardware` |
-| apps | Terminal | glass | Dark console window with a white prompt chevron and a mint cursor. | `utilities-terminal`, `boswas-terminal` |
-| apps | File Manager | sun | Folder holding a white sheet and an azure sheet that rises out of it. | `system-file-manager`, `boswas-files` |
-| apps | System Monitor | glass | Dark gauge with a mint to coral scale and a white needle. | `utilities-system-monitor` |
-| apps | Web Browser | azure | Azure globe with white meridians and equator (a generic browser, not a vendor logo). | `web-browser` |
-| apps | Calculator | glass | Dark calculator with an azure display, light keys and a coral equals key. | `accessories-calculator` |
-| apps | Text Editor | azure | Page with azure text lines and a pencil writing on it. | `accessories-text-editor` |
-| apps | Image Viewer | sky | Photo in a white frame (sky, hills and a sun) in front of an iris print. | `boswas-photos`, `preferences-desktop-wallpaper` |
-| apps | Document Viewer | coral | Open book on a coral cover, a sun bookmark ribbon. | `boswas-document-viewer` |
-| apps | Archive Manager | sun | Cardboard box with a lighter lid and a metal zip running down its front. | `utilities-file-archiver` |
-| apps | Screenshot | coral | A screen region (sky, hills) inside four coral selection corners. | `boswas-snipping-tool` |
-| apps | Help | azure | Azure disc with a white question mark. | `help-browser` |
-| apps | Report a Bug | coral | Coral beetle with a dark head, legs and antennae. | `tools-report-bug` |
-| apps | Emoji | sun | Sun-yellow face with dark eyes and a smile. | `preferences-desktop-emoticons` |
-| apps | Network | azure | Azure wireless arcs above a sun dot. | `preferences-system-network` |
-| apps | Bluetooth | azure | Azure capsule with a white Bluetooth rune. | `preferences-system-bluetooth` |
-| apps | Audio | slate | Slate loudspeaker with azure sound waves. | `preferences-desktop-sound` |
-| apps | Display | iris | Screen with an iris display on a metal stand. | `preferences-desktop-display`, `preferences-desktop-display-randr` |
-| apps | Power | mint | Metal battery, a mint charge and a sun lightning bolt. | `preferences-system-power-management` |
-| apps | Users | azure | Two people: an azure one in front of an iris one. | `preferences-system-users`, `system-users` |
-| apps | Storage | metal | Two stacked metal drives with status lights. | `boswas-storage` |
-| apps | Personalization | iris | Light paint palette with dots of coral, sun, mint and a large iris dot. | `preferences-desktop-theme-global` |
-| apps | Privacy | sun | Sun padlock with a metal shackle and a dark keyhole. | `preferences-system-privacy`, `preferences-desktop-user-password` |
-| apps | Devices | metal | Light mouse with an iris scroll wheel. | `preferences-desktop-peripherals`, `preferences-desktop-mouse` |
-| apps | Updates | mint | Two mint arrows circling an azure download arrow. | `system-software-update` |
-| apps | Notifications | sun | Sun bell with a coral clapper. | `preferences-desktop-notification-bell` |
-| apps | Accessibility | azure | Azure disc with a white figure with outstretched arms. | `preferences-desktop-accessibility` |
-| apps | Keyboard | iris | Slate keyboard, light keys and an iris space bar. | `preferences-desktop-keyboard` |
-| apps | Language and Region | azure | Azure speech bubble with a white letter A in front of an iris one. | `preferences-desktop-locale` |
-| apps | Firewall | coral | Coral brick wall with light mortar, one sun brick. | `preferences-security-firewall` |
-| apps | Fonts | orchid | Card with a large orchid A and a dark small a. | `preferences-desktop-font` |
-| apps | Window Management | azure | Two overlapping windows, iris behind, azure in front. | `preferences-system-windows`, `preferences-system-windows-actions` |
-| apps | Calendar | coral | Calendar page with a coral header, metal binder rings and one coral day. | `office-calendar`, `x-office-calendar` |
-| apps | Clock | iris | Clock: white face in an iris rim, dark hands and a coral second hand. | `preferences-system-time` |
-| apps | Media Player | coral | Coral disc with a white play triangle. | `multimedia-player`, `applications-multimedia` |
-| apps | Camera | slate | Slate camera with a glass lens in a metal ring, a coral shutter button. | `camera-photo` |
-| apps | Boswas OS | mark | The Boswas OS application icon of the brand's usage guide: the mark (copied from
-desktop/branding/boswas-os-mark.svg, white with the terminal-green cursor) on a boot-black tile with
-round corners and a faint light edge. It reads on light and dark panels alike (the Start button, Start,
-About). | `boswas-logo`, `boswas-os`, `start-here`, `start-here-kde`, `start-here-kde-plasma`, `distributor-logo` |
-| apps | Boswas Store | azure | Azure shopping bag with an iris handle and a sun tag. | `boswas-store` |
-| apps | Compatibility Manager | sky | Application window with a sky title bar, a slate gear in front. | `boswas-compat-manager` |
-| apps | Device Agent | iris | Laptop whose iris display shows a white heartbeat. | `boswas-device-agent` |
-| apps | Security Center | mint | Mint shield with a white check mark. | `boswas-security-center` |
-| apps | Control Center | iris | Iris gear with a toggle switch in front of it. | `boswas-control-center` |
-| apps | Update Center | mint | Mint arrow circling a sun dot (a ring and a dot). | `boswas-update-center` |
-| apps | Software Center | iris | Iris box with an azure tile and a coral disc rising out of it. | `boswas-software-center` |
-| apps | Install Boswas OS | mark | The Boswas OS application icon (the mark on its boot-black tile) with a mint download badge. | `boswas-install` |
-| apps | Windows Application | sky | Application window with a sky title bar, a sun sandbox shield. | `boswas-windows-application` |
-| apps | Windows Installer | sky | Application window with a sky title bar, a sun badge with a download arrow. | `boswas-windows-installer` |
-| apps | Compatibility Status | sky | Application window with a sky title bar, a mint badge with a check mark. | `boswas-compat-status` |
-| apps | Repair Application | sky | Application window with a sky title bar, a metal wrench. | `boswas-repair` |
-| apps | Application Sandbox | sky | Sky shield enclosing an application window. | `boswas-sandbox` |
-| apps | Application Policy | sky | Sky clipboard holding a sheet with an application window, metal clip. | `boswas-app-policy` |
-| apps | Weather | sun | White cloud in front of a sun. | `boswas-weather` |
-| apps | Boswas Launcher | azure | Three-by-three grid of azure application tiles, the centre one in sun. | `boswas-launcher`, `boswas-shell` |
-| apps | Lock Screen | iris | Screen with an iris display and a sun padlock in front of it. | `boswas-lock` |
-| apps | Scanner | metal | Flatbed scanner: metal body, a dark glass lid lifted at the back, an azure scan light, a sheet going in. | `boswas-scanner` |
-| apps | Boswas Docs | azure | Open book on an azure cover: lines of text on the left page, an azure question mark on the right. | `boswas-docs` |
-| apps | Boswas AI | iris | Iris speech bubble with a white four-pointed spark and a smaller sun one beside it. | `boswas-assistant` |
-| apps | Web App | azure | Application window with an azure title bar, an azure globe badge (a website as an app). | `boswas-web-app` |
-| places | Folder | sun | Folder: deeper back with a tab, a sheet of paper, lighter front flap. | `folder` |
-| places | Open Folder | sun | Open folder: the front flap leans forward. | `folder-open` |
-| places | Home | sun | Folder with a house. | `user-home` |
-| places | Desktop | sun | Folder with a screen on its stand. | `user-desktop` |
-| places | Documents | sun | Folder with text lines. | `folder-documents` |
-| places | Downloads | sun | Folder with a download arrow. | `folder-download`, `folder-downloads` |
-| places | Music | sun | Folder with a note. | `folder-music`, `folder-sound` |
-| places | Pictures | sun | Folder with mountains and a sun. | `folder-pictures`, `folder-images` |
-| places | Videos | sun | Folder with a play triangle. | `folder-videos`, `folder-video` |
-| places | Templates | sun | Folder with a page layout. | `folder-templates` |
-| places | Public | sun | Folder with three connected share nodes. | `folder-publicshare` |
-| places | Network | sun | Folder with a small network of three nodes. | `network-workgroup` |
-| places | Remote Folder | sun | Folder with a globe. | `folder-remote` |
-| places | Trash | metal | Waste bin with a lid and handle. | `user-trash` |
-| places | Trash (Full) | metal | Waste bin without its lid, crumpled paper inside, one sheet in the accent colour. | `user-trash-full` |
-| devices | Computer | metal | Desktop computer: screen on a stand beside a metal tower with a power light. | `computer` |
-| devices | Laptop | metal | Laptop: open lid with an azure display, metal base. | `computer-laptop` |
-| devices | Display | metal | Screen with an azure display on a metal stand. | `video-display` |
-| devices | Internal Drive | metal | Internal drive: metal slab with a deeper front strip and a status light. | `drive-harddisk` |
-| devices | Removable Drive | metal | External drive: rounded slate slab with a white eject symbol. | `drive-removable-media` |
-| devices | USB Stick | metal | USB stick: metal plug with two contacts, azure body with a light. | `drive-removable-media-usb` |
-| devices | Memory Card | metal | Memory card: iris card with a cut corner, golden contacts and a white label. | `media-flash` |
-| devices | Disc | metal | Disc: metal with a centre hole and two iridescent reflections. | `media-optical` |
-| devices | Phone | metal | Phone: dark body with an azure display. | `phone` |
-| devices | Printer | metal | Printer: paper in the feeder, metal body, printed page in the tray, status light. | `printer` |
-| devices | Headphones | metal | Headphones: slate head band and ear cups with azure cushions. | `audio-headphones` |
-| devices | Loudspeaker | metal | Loudspeaker: dark cabinet with a metal tweeter and woofer, azure dust cap. | `audio-card` |
-| devices | Keyboard | metal | Keyboard: slate body, two rows of light keys and an azure space bar. | `input-keyboard` |
-| devices | Mouse | metal | Mouse: light body with a button split and an azure scroll wheel. | `input-mouse` |
-| devices | Webcam | metal | Webcam: round dark head on a metal foot, glass lens with an azure ring. | `camera-web` |
-| devices | Wired Network | metal | Network socket: metal plate, dark port, golden contacts. | `network-wired` |
-| devices | Wireless Network | metal | Wireless router: metal body with two antennas, status lights and azure radio waves. | `network-wireless` |
-| mimetypes | Text | slate | Page with text lines. | `text-plain`, `text-x-generic` |
-| mimetypes | Web Page | azure | Page with angle brackets and a slash. | `text-html` |
-| mimetypes | Script | mint | Page with a prompt chevron and a cursor line. | `text-x-script` |
-| mimetypes | Image | azure | Page with mountains and a sun. | `image-x-generic` |
-| mimetypes | Audio | orchid | Page with two beamed notes. | `audio-x-generic` |
-| mimetypes | Video | coral | Page with a film frame and a play triangle. | `video-x-generic` |
-| mimetypes | PDF Document | coral | Page with a heading block and text lines. | `application-pdf` |
-| mimetypes | Archive | slate | Page with a zip fastener. | `application-x-archive`, `application-zip`, `application-x-tar`, `application-x-7z-compressed`, `application-x-compressed-tar` |
-| mimetypes | Package | sun | Page with a parcel. | `package-x-generic` |
-| mimetypes | Software Package | iris | Page with an arrow into an open box. | `application-x-deb` |
-| mimetypes | Android Package | mint | Page with a phone and a download arrow. | `application-vnd.android.package-archive` |
-| mimetypes | Program | slate | Page with a gear. | `application-x-executable` |
-| mimetypes | Library | slate | Page with three stacked layers. | `application-x-sharedlib` |
-| mimetypes | Document | azure | Page with a heading and text lines. | `x-office-document` |
-| mimetypes | Spreadsheet | mint | Page with a table grid. | `x-office-spreadsheet` |
-| mimetypes | Presentation | sun | Page with a bar chart. | `x-office-presentation` |
-| mimetypes | Font | orchid | Page with the letters "Aa" drawn as strokes. | `font-x-generic` |
-| mimetypes | JSON Data | iris | Page with curly braces and two dots. | `application-json` |
-| mimetypes | Unknown File | slate | Page with a question mark. | `unknown`, `application-octet-stream` |
-| mimetypes | Windows Program | sky | Page with an application window and a sandbox shield badge. | `application-x-ms-dos-executable`, `application-x-msdownload`, `application-vnd.microsoft.portable-executable`, `application-x-ms-ne-executable` |
-| mimetypes | Windows Installer Package | sky | Page with an application window and a download badge. | `application-x-msi` |
-| mimetypes | Windows Shortcut | sky | Page with an application window and a shortcut-arrow badge. | `application-x-ms-shortcut` |
-| mimetypes | Folder | sun | Folder: deeper back with a tab, a sheet of paper, lighter front flap. | `inode-directory` |
+| apps | Settings | silver | Brushed silver gear with a lilac ring and a carbon centre. | `preferences-system`, `boswas-control-center` |
+| apps | Hardware | carbon | Carbon processor chip with silver pins and a lilac disc with an "i". | `boswas-hardware` |
+| apps | Terminal | carbon | Carbon slab with round corners, a white prompt chevron and a lilac cursor. | `utilities-terminal`, `boswas-terminal` |
+| apps | File Manager | lilac | Brushed silver folder holding a white sheet, its lilac front with a lighter wave along its top. | `system-file-manager`, `boswas-files` |
+| apps | System Monitor | carbon | Carbon gauge with a lilac scale that ends in a coral limit, and a white needle. | `utilities-system-monitor`, `boswas-task-manager` |
+| apps | Web Browser | lilac | Lilac planet with a white cap and a carbon ring (Boswas's own web view; not another vendor's browser). | `web-browser` |
+| apps | Calculator | carbon | Carbon calculator with a white display, three white keys and one lilac key. | `accessories-calculator`, `boswas-calculator` |
+| apps | Text Editor | white | White page with carbon text lines and a lilac pencil writing on it. | `accessories-text-editor`, `boswas-text-editor` |
+| apps | Image Viewer | white | Two frames: a white one with lilac mountains and a carbon sun, in front of a silver one. | `boswas-photos`, `preferences-desktop-wallpaper` |
+| apps | Document Viewer | lilac | Open book on a lilac cover, a deeper lilac bookmark ribbon. | `boswas-document-viewer` |
+| apps | Archive Manager | silver | Brushed silver box with a lilac lid and a carbon zip running down its front. | `utilities-file-archiver`, `boswas-archive-manager` |
+| apps | Screenshot | white | A picture (lilac mountains, a carbon sun) inside four carbon selection corners. | `boswas-snipping-tool` |
+| apps | Help | lilac | Lilac disc with a wave and a carbon question mark. | `help-browser` |
+| apps | Report a Bug | lilac | Lilac beetle with a carbon head, legs, antennae and spots. | `tools-report-bug` |
+| apps | Emoji | lilac | Lilac face with carbon eyes and a smile. | `preferences-desktop-emoticons` |
+| apps | Network | lilac | Lilac wireless arcs above a carbon dot. | `preferences-system-network` |
+| apps | Bluetooth | lilac | Lilac capsule with a wave and a carbon Bluetooth rune. | `preferences-system-bluetooth` |
+| apps | Audio | silver | Brushed silver loudspeaker with lilac sound waves. | `preferences-desktop-sound` |
+| apps | Display | carbon | Screen: a carbon bezel around a lilac display, on a silver stand. | `preferences-desktop-display`, `preferences-desktop-display-randr` |
+| apps | Power | silver | Brushed silver battery with a lilac charge and a carbon lightning bolt. | `preferences-system-power-management` |
+| apps | Users | lilac | Two people: a lilac one in front of a silver one. | `preferences-system-users`, `system-users` |
+| apps | Storage | silver | Two stacked brushed silver drives with carbon slots and lilac status lights. | `boswas-storage` |
+| apps | Personalization | white | White paint palette with dots in the four materials: lilac, silver, carbon and a deeper lilac. | `preferences-desktop-theme-global` |
+| apps | Privacy | lilac | Lilac padlock with a wave, a silver shackle and a carbon keyhole. | `preferences-system-privacy`, `preferences-desktop-user-password` |
+| apps | Devices | white | White mouse with a lilac scroll wheel. | `preferences-desktop-peripherals`, `preferences-desktop-mouse` |
+| apps | Updates | lilac | Two lilac arrows circling a silver download arrow. | `system-software-update` |
+| apps | Notifications | lilac | Lilac bell with a wave, a silver knob and a carbon clapper. | `preferences-desktop-notification-bell` |
+| apps | Accessibility | lilac | Lilac disc with a wave and a carbon figure with outstretched arms. | `preferences-desktop-accessibility` |
+| apps | Keyboard | silver | Brushed silver keyboard with white keys and a lilac space bar. | `preferences-desktop-keyboard` |
+| apps | Language and Region | lilac | Lilac speech bubble with a carbon letter A in front of a silver one. | `preferences-desktop-locale` |
+| apps | Firewall | silver | Brushed silver brick wall with carbon joints and one lilac brick. | `preferences-security-firewall` |
+| apps | Fonts | white | White card with a large carbon A and a small lilac a. | `preferences-desktop-font` |
+| apps | Window Management | white | Two overlapping windows: a silver title bar behind, a lilac one in front. | `preferences-system-windows`, `preferences-system-windows-actions` |
+| apps | Calendar | white | White calendar page with a lilac header, silver binder rings and one lilac day. | `office-calendar`, `x-office-calendar`, `boswas-calendar` |
+| apps | Clock | lilac | Clock: a white face in a lilac rim, carbon hands and a deeper lilac second hand. | `preferences-system-time`, `boswas-clock` |
+| apps | Media Player | carbon | Two beamed notes: carbon stems and beam, lilac heads. | `multimedia-player`, `applications-multimedia`, `boswas-media-player` |
+| apps | Camera | silver | Brushed silver camera with a lens (a silver ring, carbon glass, a lilac ring), a lilac shutter button. | `camera-photo`, `boswas-camera` |
+| apps | Boswas OS | mark | The Boswas OS application icon: the mark (the twin arcs, in the branding's cut for small sizes) on a carbon tile. | `boswas-logo`, `boswas-os`, `start-here`, `start-here-kde`, `start-here-kde-plasma`, `distributor-logo` |
+| apps | Boswas Store | lilac | Lilac shopping bag with two waves across its lower part, carbon handles and a carbon download arrow. | `boswas-store` |
+| apps | Compatibility Manager | silver | Application window with a silver title bar, the Settings gear in front. | `boswas-compat-manager` |
+| apps | Device Agent | carbon | Laptop whose lilac display shows a carbon heartbeat. | `boswas-device-agent` |
+| apps | Security Center | lilac | Lilac shield with a wave and a carbon check mark. | `boswas-security-center` |
+| apps | Update Center | lilac | Lilac arrow circling a carbon dot (a ring and a dot). | `boswas-update-center` |
+| apps | Software Center | lilac | Lilac box with a wave, a white tile and a carbon disc rising out of it. | `boswas-software-center` |
+| apps | Install Boswas OS | mark | The Boswas OS application icon (the mark on its carbon tile) with a lilac badge and a download arrow. | `boswas-install` |
+| apps | Windows Application | white | Application window with a silver title bar, a lilac sandbox shield. | `boswas-windows-application` |
+| apps | Windows Installer | white | Application window with a silver title bar, a lilac badge with a download arrow. | `boswas-windows-installer` |
+| apps | Compatibility Status | white | Application window with a silver title bar, a mint badge with a white check mark: it works. | `boswas-compat-status` |
+| apps | Repair Application | white | Application window with a silver title bar, a brushed silver wrench in front. | `boswas-repair` |
+| apps | Application Sandbox | lilac | Lilac shield with a wave, enclosing an application window. | `boswas-sandbox` |
+| apps | Application Policy | silver | Brushed silver clipboard holding a sheet with an application window, a lilac clip. | `boswas-app-policy` |
+| apps | Weather | white | White cloud in front of a lilac sun. | `boswas-weather` |
+| apps | Boswas Launcher | lilac | Three-by-three grid of lilac application tiles, the centre one carbon. | `boswas-launcher`, `boswas-shell` |
+| apps | Lock Screen | carbon | Screen with a lilac display and a white padlock in front of it. | `boswas-lock` |
+| apps | Scanner | silver | Flatbed scanner: a silver body, a carbon lid lifted at the back, a lilac scan light, a sheet going in. | `boswas-scanner` |
+| apps | Boswas Docs | carbon | Open book on a carbon cover: lines of text on the left page, a lilac question mark on the right. | `boswas-docs` |
+| apps | Boswas AI | lilac | Lilac speech bubble with a wave, a white four-pointed spark and a smaller carbon one beside it. | `boswas-assistant` |
+| apps | Web App | white | Application window with a lilac title bar, a small planet in front (a website as an app). | `boswas-web-app` |
+| apps | Reminders | white | White note with three lines, each behind a lilac check box; the first is ticked. | `boswas-reminders` |
+| places | Folder | lilac | Folder: brushed silver back with a tab, a white sheet, a lilac front with a lighter wave along its top. | `folder` |
+| places | Open Folder | lilac | Open folder: the lilac front leans forward. | `folder-open` |
+| places | Home | lilac | Folder with a carbon house. | `user-home` |
+| places | Desktop | lilac | Folder with a carbon screen on its stand. | `user-desktop` |
+| places | Documents | lilac | Folder with carbon text lines. | `folder-documents` |
+| places | Downloads | lilac | Folder with a carbon download arrow. | `folder-download`, `folder-downloads` |
+| places | Music | lilac | Folder with a carbon note. | `folder-music`, `folder-sound` |
+| places | Pictures | lilac | Folder with carbon mountains and a sun. | `folder-pictures`, `folder-images` |
+| places | Videos | lilac | Folder with a carbon play triangle. | `folder-videos`, `folder-video` |
+| places | Templates | lilac | Folder with a carbon page layout. | `folder-templates` |
+| places | Public | lilac | Folder with three connected carbon share nodes. | `folder-publicshare` |
+| places | Network | lilac | Folder with a small carbon network of three nodes. | `network-workgroup` |
+| places | Remote Folder | lilac | Folder with a carbon globe. | `folder-remote` |
+| places | Trash | silver | Waste bin: brushed silver, with a lid and a handle. | `user-trash` |
+| places | Trash (Full) | silver | Waste bin without its lid, crumpled paper in it: a white sheet and a lilac one. | `user-trash-full` |
+| devices | Computer | silver | Desktop computer: a screen on its stand beside a silver tower with a lilac power light. | `computer` |
+| devices | Laptop | carbon | Laptop: an open carbon lid with a lilac display, a silver base. | `computer-laptop` |
+| devices | Display | carbon | Screen: a carbon bezel around a lilac display, on a silver stand. | `video-display` |
+| devices | Internal Drive | silver | Internal drive: a silver slab with a deeper front strip, a carbon slot and a lilac status light. | `drive-harddisk` |
+| devices | Removable Drive | carbon | External drive: a rounded carbon slab with a white eject symbol and a lilac light. | `drive-removable-media` |
+| devices | USB Stick | lilac | USB stick: a silver plug with two carbon contacts, a lilac body with a wave. | `drive-removable-media-usb` |
+| devices | Memory Card | carbon | Memory card: a carbon card with a cut corner, silver contacts and a white label with a lilac line. | `media-flash` |
+| devices | Disc | silver | Disc: brushed silver with a lilac centre ring, a hole and two lilac reflections. | `media-optical` |
+| devices | Phone | carbon | Phone: a carbon body with a lilac display. | `phone` |
+| devices | Printer | silver | Printer: paper in the feeder, a silver body with a carbon slot, a printed page in the tray, a lilac light. | `printer` |
+| devices | Headphones | carbon | Headphones: a carbon head band and ear cups with lilac cushions. | `audio-headphones` |
+| devices | Loudspeaker | carbon | Loudspeaker: a carbon cabinet with a silver tweeter and woofer, a lilac dust cap. | `audio-card` |
+| devices | Keyboard | silver | Keyboard: a silver body, two rows of white keys and a lilac space bar. | `input-keyboard` |
+| devices | Mouse | white | Mouse: a white body with a button split and a lilac scroll wheel. | `input-mouse` |
+| devices | Webcam | carbon | Webcam: a round carbon head on a silver foot, a lens with a lilac ring. | `camera-web` |
+| devices | Wired Network | silver | Network socket: a silver plate, a carbon port with lilac contacts. | `network-wired` |
+| devices | Wireless Network | silver | Wireless router: a silver body with two carbon antennas, lilac lights and lilac radio waves. | `network-wireless` |
+| mimetypes | Text | white | Page with carbon text lines. | `text-plain`, `text-x-generic` |
+| mimetypes | Web Page | white | Page with carbon angle brackets and a lilac slash. | `text-html` |
+| mimetypes | Script | white | Page with a carbon prompt chevron and a lilac cursor line. | `text-x-script` |
+| mimetypes | Image | white | Page with lilac mountains and a carbon sun. | `image-x-generic` |
+| mimetypes | Audio | white | Page with two beamed notes: carbon stems, lilac heads. | `audio-x-generic` |
+| mimetypes | Video | white | Page with a carbon film frame and a lilac play triangle. | `video-x-generic` |
+| mimetypes | PDF Document | white | Page with a lilac heading block and carbon text lines. | `application-pdf` |
+| mimetypes | Archive | white | Page with a carbon zip fastener and a lilac pull. | `application-x-archive`, `application-zip`, `application-x-tar`, `application-x-7z-compressed`, `application-x-compressed-tar` |
+| mimetypes | Package | white | Page with a lilac parcel, its edges in carbon. | `package-x-generic` |
+| mimetypes | Software Package | white | Page with a lilac arrow into an open carbon box. | `application-x-deb` |
+| mimetypes | Android Package | white | Page with a carbon phone and a lilac download arrow. | `application-vnd.android.package-archive` |
+| mimetypes | Program | white | Page with a lilac gear and a carbon hub. | `application-x-executable` |
+| mimetypes | Library | white | Page with three stacked layers: the top one lilac, the others carbon lines. | `application-x-sharedlib` |
+| mimetypes | Document | white | Page with a lilac heading and carbon text lines. | `x-office-document` |
+| mimetypes | Spreadsheet | white | Page with a carbon table grid, its head row lilac. | `x-office-spreadsheet` |
+| mimetypes | Presentation | white | Page with a bar chart: two carbon bars and a taller lilac one. | `x-office-presentation` |
+| mimetypes | Font | white | Page with the letters "Aa" drawn as strokes: a carbon A, a lilac a. | `font-x-generic` |
+| mimetypes | JSON Data | white | Page with carbon curly braces and two lilac dots. | `application-json` |
+| mimetypes | Unknown File | white | Page with a carbon question mark. | `unknown`, `application-octet-stream` |
+| mimetypes | Windows Program | white | Page with an application window and a lilac sandbox shield. | `application-x-ms-dos-executable`, `application-x-msdownload`, `application-vnd.microsoft.portable-executable`, `application-x-ms-ne-executable` |
+| mimetypes | Windows Installer Package | white | Page with an application window and a lilac badge with a download arrow. | `application-x-msi` |
+| mimetypes | Windows Shortcut | white | Page with an application window and a lilac badge with a shortcut arrow. | `application-x-ms-shortcut` |
+| mimetypes | Folder | lilac | Folder: brushed silver back with a tab, a white sheet, a lilac front with a lighter wave along its top. | `inode-directory` |
 | status | Wireless Signal: None | symbolic | Wireless fan (dot and three arcs), all parts dimmed. | `network-wireless-signal-none-symbolic` |
 | status | Wireless Signal: Weak | symbolic | Wireless fan (dot and three arcs), only the dot lit. | `network-wireless-signal-weak-symbolic` |
 | status | Wireless Signal: Ok | symbolic | Wireless fan (dot and three arcs), dot and one arc lit. | `network-wireless-signal-ok-symbolic` |
@@ -502,13 +547,19 @@ Notes on names:
   is the Hardware and Drivers page) or is a generic name of the icon naming
   specification and the desktops (`utilities-terminal`, `web-browser`,
   `accessories-calculator`, `system-file-manager`, `multimedia-player`,
-  `office-calendar`, the `preferences-*` names, ...): what a desktop entry
-  without an icon of its own falls back to. The distributor logo slots
+  `office-calendar`, the `preferences-*` names, ...): what the
+  specification gives the desktop itself, and what a desktop entry without
+  an icon of its own asks the theme for. The distributor logo slots
   (`start-here`, `start-here-kde`, `start-here-kde-plasma`,
-  `distributor-logo`) show the Boswas OS mark. No icon is named after
-  another program (`firefox-esr`, `org.kde.dolphin`, `okular`, `wine`,
-  `hwinfo`, ...): those programs show their own icons. Every other name of
-  the legacy pack exists in Prism.
+  `distributor-logo`) show the Boswas OS application icon.
+* **Every Boswas application has a name of its own.** Beside the generic
+  name its desktop entry asks for today, each application of
+  `packages/boswas-apps` has a `boswas-*` name with the same drawing:
+  `boswas-calculator`, `boswas-text-editor`, `boswas-task-manager`,
+  `boswas-archive-manager`, `boswas-calendar`, `boswas-clock`,
+  `boswas-media-player`, `boswas-camera`; `boswas-reminders` has a drawing
+  of its own. `boswas-control-center` and `preferences-system` are one
+  drawing, the Settings gear of the reference sheet.
 * **Native desktop.** `boswas-launcher` (`boswas-shell`), `boswas-lock`,
   `boswas-files` and `boswas-terminal` are the names of the native shell;
   `boswas-photos`, `boswas-document-viewer`, `boswas-snipping-tool` and
@@ -518,32 +569,62 @@ Notes on names:
 * **Folders.** `folder-downloads`, `folder-images`, `folder-video` and
   `folder-sound` are the names KDE's file manager asks for;
   `inode-directory` is the folder as a mimetype.
-* **Windows programs.** As in the legacy pack, the program page is installed
-  under all four names that shared-mime-info and KDE use for `.exe` files.
+* **Windows programs.** The program page is installed under all four names
+  that shared-mime-info and KDE use for `.exe` files. These are file types
+  (a MIME type is named by who registered the format), not programs.
 
 ### Other applications' icons
 
-An application that is not a Boswas program keeps the icon it installs into
-`hicolor`, even where Breeze draws its own version of it (Breeze draws VLC,
-GIMP, LibreOffice, Kate, Okular, Wine and many more). That is why `hicolor`
-comes first in `Inherits`: the icon theme specification looks a name up in
-the theme, then in each theme it inherits in the order listed (depth first),
-then in `hicolor`, and takes it from the first theme that has it. So a name
-resolves to the Boswas Prism drawing, else the application's own icon, else
-Breeze Dark (Breeze on light panels), else Adwaita. The generic action and
-status icons that Prism does not draw still come from Breeze, because
-applications do not install those into `hicolor`. GTK follows this order.
-Qt's own icon loader (`QIconLoader`, checked with Qt 6.12) and KDE's
-`KIconLoader` always search `hicolor` last, whatever its place in
-`Inherits`: in Qt programs Breeze's drawing still wins for the names Breeze
-draws. `tests/test_prism.py` resolves names through the installed
-`index.theme` files the way the specification does, next to stand-ins for
-`hicolor`, Breeze, Breeze Dark and Adwaita.
+The pack draws Boswas's own applications and the system's places, devices,
+file types, statuses and actions. It never draws another vendor's
+application:
+
+* **No name of another program.** No file of either theme, no alias in the
+  generator's lists and no link is named after a program that is not
+  Boswas's: not its icon name (`firefox-esr`, `chromium`, `thunderbird`,
+  `libreoffice-writer`, `gimp`, `vlc`, `steam`, `htop`, `gvim`, `wine`),
+  not a reverse-DNS desktop file id (`org.mozilla.firefox`,
+  `org.kde.dolphin`, `org.gnome.Nautilus`), not a name with a vendor's or a
+  desktop's word in it. The tests hold three things: the pack holds exactly
+  the names written in `REQUIRED` (a new name, an alias as much as a
+  design, fails until it is added there); no name is in `THIRD_PARTY` or
+  holds a word of `VENDOR_WORDS`; and there are no links.
+* **A program's own icon wins.** An application that is not a Boswas
+  program keeps the icon it installs into `hicolor`, even where Breeze draws
+  its own version of it (Breeze draws VLC, GIMP, LibreOffice, Kate, Okular,
+  Wine and many more). That is why `hicolor` comes first in `Inherits`: the
+  icon theme specification looks a name up in the theme, then in each theme
+  it inherits in the order listed (depth first), then in `hicolor`, and
+  takes it from the first theme that has it. So a name resolves to the
+  Boswas Prism drawing, else the application's own icon, else Breeze Dark
+  (Breeze on light panels), else Adwaita. The generic action and status
+  icons that Prism does not draw still come from Breeze, because
+  applications do not install those into `hicolor`. GTK follows this order.
+  Qt's own icon loader (`QIconLoader`, checked with Qt 6.12) and KDE's
+  `KIconLoader` always search `hicolor` last, whatever its place in
+  `Inherits`: in Qt programs Breeze's drawing still wins for the names
+  Breeze draws.
+* **Generic names.** A program whose desktop entry asks for a generic name
+  (`Icon=utilities-terminal`, `Icon=accessories-calculator`) has no icon of
+  its own: it asks the theme for the desktop's, and gets Boswas's drawing
+  of that name, as it would get Breeze's. What the pack cannot prevent: a
+  package that installs its own picture into `hicolor` under a generic name
+  the pack draws would be hidden by the pack's drawing, because the theme
+  comes before `hicolor`. No package of the image does (checked against
+  the package lists: Firefox ESR, Thunderbird, Chromium, LibreOffice,
+  pavucontrol-qt, htop, Vim, Wine, CUPS, Orca and Fcitx all use names of
+  their own or names the pack does not draw); this is by reading, not by
+  looking at an installed system.
+
+`tests/test_prism.py` resolves names through the installed `index.theme`
+files the way the specification does, next to stand-ins for `hicolor`,
+Breeze, Breeze Dark and Adwaita: every name of `THIRD_PARTY` resolves to
+the program's own file in `hicolor`.
 
 ### Regenerating
 
 The generator needs Python 3 (standard library only) and reads
-`desktop/ui/tokens.json` and `desktop/branding/boswas-os-mark.svg`:
+`desktop/ui/tokens.json` and `desktop/branding/boswas-os-mark-flat.svg`:
 
 ```sh
 python3 desktop/icons/tools/build_prism.py          # rewrite both Prism themes
@@ -560,27 +641,35 @@ the tests fail when they are stale.
 1. Write a drawing function in `tools/build_prism.py` with a one-line
    docstring describing the drawing. Return a list of elements. Coloured
    icons start with `shadow(...)` (under the object's bottom edge) and are
-   built from lit parts; draw at any size on the 256 grid, `fit()` scales
-   the object to fill the square (add the function to `FIT` with `ROUND` or
-   `SQUARE` for a round object or one that fills a square box):
-   `obj(d, family, tier)` (a part in a gradient of its family with the
-   highlight along its top edge), `part(...)` (the gradient alone),
-   `shade(d)` (the shade under an overlapping part), `edge(d)` (the outline
-   of a white or metal part) and the shared objects (`folder`, `page`,
-   `window`, `screen`, `disc`, `badge`, `pencil`). A family is a key of
-   `icon.hues` or `icon.materials`; a tier is `body`, `light`, `deep`,
-   `bright`, `full` or `rich`. Symbolic icons use `y_s` (a 16-unit line),
+   built from parts in the four materials; draw at any size on the 256
+   grid, `fit()` scales the object to fill the square (add the function to
+   `FIT` with `ROUND` or `SQUARE` for a round object or one that fills a
+   square box):
+   * `obj(d, material, tier)`: a raised part (its face, the highlight along
+     its top edge, the shade along its bottom edge, its outline);
+     `waves=[wave(d2, material, tier2, d)]` puts a wave across it
+     (`wave_rr`, `wave_disc` and `swell` make the shapes);
+   * `small(d, material)`: a small part (a key, a light): face and outline;
+   * `soft(d, material)`: a shape with softened corners; `bar(d, material,
+     width)`: a line with an outline. A carbon line that is not on a face
+     has to be a `bar`, or it is lost on a dark panel;
+   * `part(...)` (the face alone), `shade(d)` (the shade under an
+     overlapping part), `ink(material)` (the colour of a symbol on it), and
+     the shared objects (`folder`, `page`, `window`, `screen`, `disc`,
+     `badge`, `padlock`, `planet`, `note`, `pencil`).
+   A material is `lilac`, `silver`, `carbon` or `white`; a tier is `pale`,
+   `light`, `body` or `deep`. Symbolic icons use `y_s` (a 16-unit line),
    `y_f` (a filled part) and `y_fs` (a filled part with rounded corners).
 2. Add a row to the list of its context (`APP_ICONS`, `FOLDER_ICONS`,
    `DEVICE_ICONS`, `MIME_ICONS`, `STATUS_ICONS`, `ACTION_ICONS` and the
-   other symbolic lists) with its colour family.
+   other symbolic lists) with the material it is mostly drawn in.
 3. Run the generator, render a contact sheet (below) and look at the icon
-   at 256, 48, 32, 24 and 16 px next to its neighbours, on dark and on light.
+   at 256, 64, 32, 24 and 16 px next to its neighbours, on dark and on
+   light.
 4. Paste the new `--table` output between the markers above, add the name
-   to the required list of `tests/test_prism.py` if a component depends on
-   it (an application name that is not `boswas-*` also to `GENERIC_APPS`,
-   and only if it is a generic name, never another program's), and run the
-   tests.
+   to `REQUIRED` in `tests/test_prism.py` (an application name that is not
+   `boswas-*` also to `GENERIC_APPS`, and only if it is a generic name,
+   never another program's), and run the tests.
 
 ### Previewing
 
@@ -595,7 +684,9 @@ python3 desktop/icons/tools/contact_sheet.py /tmp/prism-symbolic-light.png --pri
 `--light` puts the sheet on a light background and takes the symbolic icons
 from `Boswas-Prism-Light/`; `--names` shows only the named icons (aliases
 included), in the order given; `--theme DIR` shows the output of
-`build_prism.py --output` instead of the committed themes.
+`build_prism.py --output` instead of the committed themes. The sheet is
+rendered with `rsvg-convert`, or, where that is not installed, with Qt
+(PySide6), which draws each icon at its exact size; `--renderer` names one.
 
 ### Installing
 
@@ -612,28 +703,37 @@ only the legacy pack, as it always did.
 
 ### Tests
 
-`tests/test_prism.py` checks that every required name exists in both
-installed themes; that every SVG parses, has the 256 viewBox, is
-self-contained and uses only the elements above, with every gradient in
-user space; that every colour is a token (or the mark's own, in the icons
-that show the mark); that the colour families run from light to deep and
-keep a symbol readable; that no coloured icon has a tile, that every object
-stands on a contact shadow that fades out, that every part is lit from the
-top and every highlight fades out downwards; that every object fills 88 to
-94 % of its square on its longer side, centred, with a low shadow inside the
-canvas; that no icon is named after another program and every application
-icon is a Boswas or a generic name; that the logo icons carry the
-mark's paths and gradients unchanged, `boswas-logo` and its aliases nothing
-else; that symbolic icons have one colour, lines of 16 units with round
-caps and joins, and differ between the themes only in the colour; that the
-caption buttons are sharp at 16 px; that aliases match their design; that
-both `index.theme` files are valid and inherit `hicolor` first; that,
-resolved the way the icon theme specification says, an application's own
-icon wins over Breeze's drawing of it, the pack's icons win over both and
-the generic action icons come from Breeze (Breeze Dark on dark panels); that
+`tests/test_prism.py` checks that the pack holds exactly the listed names,
+in both installed themes, and that none is another program's; that every
+SVG parses, has the 256 viewBox, is self-contained and uses only the
+elements above, with every gradient in user space; that every colour is a
+token (or the mark's own, in the icons that show the mark); that the four
+materials run from pale to deep, keep a symbol readable and that a dark
+part's outline is lighter than its face; that a coloured icon is drawn in
+the four materials only, another hue appearing only in the icons listed
+with the meaning it carries; that no coloured icon has a tile, that every
+object stands on a contact shadow that fades out, that every face is lit
+from the top, every highlight fades out downwards and every shade under a
+part upwards; that every icon has an outline and none is wider than 1 px at
+64 px or thinner than a third of that; that every object fills 88 to 94 % of its square on its longer side,
+centred, with a low shadow inside the canvas; that the eight icons of the
+reference sheet are drawn in the materials the sheet shows; that the logo
+icons carry the mark's two paths unchanged, centred on a carbon tile, and
+that the generator refuses a mark file that breaks the contract; that
+symbolic icons have one colour, lines of 16 units with round caps and
+joins, and differ between the themes only in the colour; that the caption
+buttons are sharp at 16 px; that aliases match their design; that both
+`index.theme` files are valid and inherit `hicolor` first; that, resolved
+the way the icon theme specification says, an application's own icon wins
+over Breeze's drawing of it, the pack's icons win over both and the generic
+action icons come from Breeze (Breeze Dark on dark panels); that
 `install.sh` installs real files with the right modes; that the table above
 is current; and that the committed SVGs match a fresh run of the generator
 byte for byte.
+
+What the tests do not see is whether an icon looks right: that is looked
+at on contact sheets (see *Previewing*), at every size from 256 to 16 px,
+on a dark and on a light background.
 
 ## Boswas (legacy pack)
 
@@ -641,12 +741,19 @@ Two icon themes with the same icons:
 
 | Theme | Directory | Inherits | Used with |
 |-------|-----------|----------|-----------|
-| Boswas | `Boswas/` | `breeze-dark,breeze,hicolor` | Dark panels (the default Boswas look) |
-| Boswas Light | `Boswas-Light/` | `breeze,hicolor` | Light presets, so symbolic tray icons fall back to dark-on-light Breeze |
+| Boswas | `Boswas/` | `hicolor,breeze-dark,breeze` | Dark panels |
+| Boswas Light | `Boswas-Light/` | `hicolor,breeze` | Light panels, so symbolic tray icons fall back to dark-on-light Breeze |
 
-The themes only draw application, settings-category and Windows-file icons.
-Everything else (toolbar actions, places, status and tray icons, symbolic
-menu-category icons) comes from Breeze through `Inherits`.
+The pack of the first Boswas look, kept installed for whoever chose it; it
+is not the default and its drawings do not change. The themes only draw
+Boswas programs, generic application names, settings categories and
+Windows-file icons. Everything else (toolbar actions, places, status and
+tray icons, symbolic menu-category icons) comes from Breeze through
+`Inherits`, and another vendor's application shows its own icon: `hicolor`
+comes first in `Inherits`, as in Boswas Prism (since ADR-0105; until then
+this pack drew a generic globe under `firefox-esr` and its own tiles under
+`org.kde.dolphin`, `kate`, `okular`, `wine` and more, and Breeze's drawings
+came before a program's own icon).
 
 ### Files
 
@@ -665,9 +772,10 @@ from `Boswas/` into both themes as real files (no symlinks).
 
 ### Design rules
 
-The icons are one family with the Boswas OS launcher icon
-(`desktop/branding/boswas-mark.svg`) and follow the palette in
-`desktop/branding/README.md`.
+The icons are one family with the first Boswas OS launcher icon
+(`desktop/branding/boswas-mark.svg`) and follow the navy, gold and silver
+palette of the first brand; its values are in `tools/build_icons.py` and in
+`PALETTE` of the tests.
 
 * **Grid.** 256x256 viewBox, scalable SVG. KDE renders them at 16 to 512 px;
   they are checked at 256, 48, 32, 22 and 16 px.
@@ -684,7 +792,7 @@ The icons are one family with the Boswas OS launcher icon
   the terminal, the pencil of the editor, the badge on a Windows icon).
 * **Brand geometry.** The ring and dot of the mark recur where they fit (the
   hub of the settings gear, the lens of the camera, the update center), and
-  the "i" of System Information has the blade-shaped stem of the mark. The
+  the "i" of Hardware has the blade-shaped stem of the mark. The
   logo itself appears only in `boswas-logo` and `boswas-install`, and its
   path data is copied from `tools/legacy-mark.svg` at build time, never
   redrawn. That file keeps the gold and silver mark this pack was designed
@@ -696,9 +804,8 @@ The icons are one family with the Boswas OS launcher icon
   line. No masks or clip paths.
 * **Windows compatibility.** A generic application window (frame and title
   bar) with a gold badge: shield (application), download arrow (installer),
-  run triangle (program loader), check (status), gear (Compatibility
-  Manager), wrench (repair). No Microsoft logo, and no Wine, Firefox or KDE
-  logos anywhere: the browser is a generic globe.
+  check (status), gear (Compatibility Manager), wrench (repair). No vendor
+  logo anywhere: the browser is a generic globe.
 * **Mimetypes.** Flat light pages (gradient `#E8EEF6` to `#AEB7C7`, folded
   corner in silver, faint `#3C485C` outline for white backgrounds) with the
   application window in Navy 800 `#111A2B` and a gold badge. Same 256 grid
@@ -716,31 +823,26 @@ The icons are one family with the Boswas OS launcher icon
 
 ### Icons
 
-61 designs, written as 96 files (aliases are separate files with the same
+55 designs, written as 71 files (aliases are separate files with the same
 drawing and their own id prefix). This table is printed by
 `tools/build_icons.py --table`; the tests check that it matches.
 
 <!-- BEGIN ICON TABLE -->
 | Design | Glyph | Theme icon names |
 |---|---|---|
-| Settings | Eight-tooth gear, gold hub. | `preferences-system`, `systemsettings` |
-| System Information | Processor chip with pins, gold "i" (dot and blade stem). | `hwinfo` |
-| Terminal | Console window with a prompt chevron, gold cursor. | `utilities-terminal`, `org.kde.konsole` |
-| File Manager | Folder, gold pocket edge. | `system-file-manager`, `org.kde.dolphin` |
-| System Monitor | Screen with a gold activity trace. | `utilities-system-monitor`, `org.kde.plasma-systemmonitor` |
-| Web Browser | Globe with equator, gold meridian (a generic browser, not a vendor logo). | `web-browser`, `firefox-esr`, `konqueror` |
-| Calculator | Calculator with plus, minus, times and equals keys, gold display. | `accessories-calculator`, `org.kde.kcalc` |
-| Text Editor | Page with text lines, gold pencil. | `accessories-text-editor`, `kwrite`, `org.kde.kwrite`, `kate`, `org.kde.kate`, `gvim` |
-| Image Viewer | Picture frame with mountains, gold sun. | `gwenview`, `org.kde.gwenview`, `preferences-desktop-wallpaper` |
-| Document Viewer | Open book, gold bookmark ribbon. | `okular`, `org.kde.okular` |
-| Archive Manager | Archive box with lid, gold handle slot. | `utilities-file-archiver`, `ark`, `org.kde.ark` |
-| Screenshot | Viewfinder corners, gold shutter dot. | `spectacle`, `org.kde.spectacle` |
-| Help | Ring, gold question mark. | `help-browser`, `org.kde.khelpcenter` |
-| Find Files | Magnifying glass, gold handle. | `kfind` |
-| Wallet | Wallet with a pocket flap, gold clasp. | `kwalletmanager` |
-| Partition Manager | Disk as a pie, one gold partition pulled out. | `partitionmanager` |
-| Menu Editor | Menu lines, gold pencil. | `kmenuedit` |
-| Process Viewer | Console window with load bars, the tallest gold. | `htop` |
+| Settings | Eight-tooth gear, gold hub. | `preferences-system` |
+| Hardware | Processor chip with pins, gold "i" (dot and blade stem). | `boswas-hardware` |
+| Terminal | Console window with a prompt chevron, gold cursor. | `utilities-terminal` |
+| File Manager | Folder, gold pocket edge. | `system-file-manager` |
+| System Monitor | Screen with a gold activity trace. | `utilities-system-monitor` |
+| Web Browser | Globe with equator, gold meridian (a generic browser, not a vendor logo). | `web-browser` |
+| Calculator | Calculator with plus, minus, times and equals keys, gold display. | `accessories-calculator` |
+| Text Editor | Page with text lines, gold pencil. | `accessories-text-editor` |
+| Image Viewer | Picture frame with mountains, gold sun. | `boswas-photos`, `preferences-desktop-wallpaper` |
+| Document Viewer | Open book, gold bookmark ribbon. | `boswas-document-viewer` |
+| Archive Manager | Archive box with lid, gold handle slot. | `utilities-file-archiver` |
+| Screenshot | Viewfinder corners, gold shutter dot. | `boswas-snipping-tool` |
+| Help | Ring, gold question mark. | `help-browser` |
 | Report a Bug | Beetle with legs and antennae, gold head. | `tools-report-bug` |
 | Emoji | Smiling face, gold smile. | `preferences-desktop-emoticons` |
 | Network | Wireless arcs, gold source dot. | `preferences-system-network` |
@@ -776,7 +878,6 @@ drawing and their own id prefix). This table is printed by
 | Install Boswas OS | The official mark with a gold download badge. | `boswas-install` |
 | Windows Application | Application window, gold sandbox shield. | `boswas-windows-application` |
 | Windows Installer | Application window, gold badge with a download arrow. | `boswas-windows-installer` |
-| Windows Program Loader | Application window, gold badge with a run (play) triangle. | `wine`, `wine-stable` |
 | Compatibility Status | Application window, gold badge with a check mark. | `boswas-compat-status` |
 | Repair Application | Application window, gold wrench. | `boswas-repair` |
 | Application Sandbox | Shield enclosing a gold application window. | `boswas-sandbox` |
@@ -788,6 +889,18 @@ drawing and their own id prefix). This table is printed by
 
 Notes on names:
 
+* **Only Boswas and generic names** (ADR-0105). Taken out of the pack: the
+  names `systemsettings`, `org.kde.konsole`, `org.kde.dolphin`,
+  `org.kde.plasma-systemmonitor`, `firefox-esr`, `konqueror`,
+  `org.kde.kcalc`, `kwrite`, `org.kde.kwrite`, `kate`, `org.kde.kate`,
+  `gvim`, `org.kde.gwenview`, `org.kde.okular`, `ark`, `org.kde.ark`,
+  `org.kde.spectacle`, `org.kde.khelpcenter` and `wine-stable`, under which
+  it repeated a generic drawing; the six designs that only another
+  program's name used (`kfind`, `kwalletmanager`, `partitionmanager`,
+  `kmenuedit`, `htop`, `wine`); and four designs now carry the Boswas name
+  Prism gives them: `boswas-hardware` (was `hwinfo`), `boswas-photos` (was
+  `gwenview`), `boswas-document-viewer` (was `okular`) and
+  `boswas-snipping-tool` (was `spectacle`).
 * **Windows programs.** Debian's shared-mime-info names `.exe` and `.dll`
   files `application/vnd.microsoft.portable-executable` (a subclass of
   `application/x-msdownload`, whose alias is `application/x-ms-dos-executable`),
@@ -858,11 +971,13 @@ with `Theme=Boswas` in the `[Icons]` group of `kdeglobals`.
 cd desktop/icons && python3 -B -m unittest discover -s tests -v
 ```
 
-`tests/test_icons.py` checks that every required name exists in both
-installed themes, that every SVG parses, has the 256 viewBox, is
+`tests/test_icons.py` checks that the pack holds exactly the listed names,
+in both installed themes, that no application icon is named after another
+program, that every SVG parses, has the 256 viewBox, is
 self-contained and Qt-safe, uses only the palette (no teal) and
 file-prefixed ids, that the logo carries the path data of the kept mark,
-that aliases match their design, that both `index.theme` files are valid,
+that aliases match their design, that both `index.theme` files are valid
+and inherit `hicolor` first,
 that `install.sh` installs real files with the right modes, that the table
 above is current, and that the committed SVGs match a fresh run of the
 generator byte for byte.

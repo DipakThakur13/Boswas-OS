@@ -180,7 +180,8 @@ class NavigationTest(Base):
         self.assertTrue(testing.wait_until(
             lambda: abs(nav.list.pill_rect().center().y() - end_row.center().y()) <= 1, 2), "it arrives")
         image = nav.list.viewport().grab().toImage()
-        self.assertEqual(image.pixelColor(5, end_row.center().y()).name().upper(), fluent.theme().color("accent"))
+        self.assertEqual(image.pixelColor(5, end_row.center().y()).name().upper(),
+                         fluent.theme().color("accent-text"))
         fluent.manager().set_reduced_motion(True)
         self.addCleanup(fluent.manager().set_reduced_motion, None)
         nav.set_current("home")
@@ -286,7 +287,7 @@ class NavigationTest(Base):
             row = nav.list.visualItemRect(nav.item("home"))
             origin = nav.list.viewport().mapTo(nav, QPoint(0, 0))
             self.assertEqual(image.pixelColor(origin.x() + 5, origin.y() + row.center().y()).name().upper(),
-                             theme.color("accent"), "the pill")
+                             theme.color("accent-text"), "the pill")
 
 
 @unittest.skipUnless(support.PYSIDE, support.SKIP_QT)

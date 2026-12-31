@@ -40,7 +40,7 @@ class EditorWindow(fluent.FluentWindow):
     load_progress = Signal(object, float)          # from the worker thread to the tab that is loading
 
     def __init__(self, context) -> None:
-        super().__init__(APP_ID, DISPLAY_NAME, icon="accessories-text-editor", size=(920, 640),
+        super().__init__(APP_ID, DISPLAY_NAME, icon="boswas-text-editor", size=(920, 640),
                          minimum_size=(420, 320))
         self.context = context
         self.settings = context.settings

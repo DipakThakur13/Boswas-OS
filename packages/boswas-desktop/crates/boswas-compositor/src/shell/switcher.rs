@@ -409,10 +409,10 @@ impl Boswas {
         // focus colour, with the accent inside it, in a contrast theme).
         let radius = tokens().radius_card;
         canvas.fill_rounded_rect(0.0, 0.0, cw, ch, radius, theme.fill("control-hover"));
-        let ring = if theme.is_contrast() { theme.focus } else { theme.accent };
+        let ring = if theme.is_contrast() { theme.focus } else { theme.accent_text };
         canvas.stroke_rounded_rect(1.0, 1.0, cw - 2.0, ch - 2.0, radius - 1.0, 2.0, ring);
         if theme.is_contrast() {
-            canvas.stroke_rounded_rect(4.0, 4.0, cw - 8.0, ch - 8.0, radius - 4.0, 2.0, theme.accent);
+            canvas.stroke_rounded_rect(4.0, 4.0, cw - 8.0, ch - 8.0, radius - 4.0, 2.0, theme.accent_text);
         }
         Some(to_buffer(&canvas, key.scale))
     }

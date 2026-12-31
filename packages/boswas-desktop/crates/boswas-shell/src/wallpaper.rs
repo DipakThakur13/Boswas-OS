@@ -1,9 +1,14 @@
 //! The desktop background.
 //!
-//! The default background is drawn in code in the brand's colours (boot
-//! black lit by terminal green, and the orbit around the mark): no image
-//! file is decoded, it is exact at every resolution, and it is rendered
-//! once per output size. A picture replaces it when `[appearance] wallpaper`
+//! The background the shell draws itself is the fallback, shown while no
+//! wallpaper is set: plain and quiet, in the brand's colours (Platinum
+//! Lilac, ADR-0105: Obsidian with a soft glow of deep lilac in the dark
+//! scheme, Frost White with a mist of Platinum Lilac in the light one),
+//! and nothing on it: no mark, no line. No image file is decoded, it is
+//! exact at every resolution, and it is rendered once per output size.
+//! The look of the product is a desktop preset's picture
+//! (`desktop/presets`), which is not copied here. A picture replaces the
+//! fallback when `[appearance] wallpaper`
 //! is set in the compositor configuration (a desktop preset writes it to
 //! `~/.config/boswas/appearance.toml`); the compositor passes the path on.
 
@@ -49,19 +54,18 @@ fn round(v: f32) -> f32 {
 /// Pixels below which the background is drawn on one thread.
 const THREADED_PIXELS: u32 = 512 * 512;
 
-/// Where the orbit of the default background is centred, as fractions of
-/// the output's width and height: on the right, so that the left stays calm
-/// for desktop icons and windows (the geometry of the desktop presets).
+/// Where the second, softer glow of the default background is centred, as
+/// fractions of the output's width and height: on the right, so that the
+/// left stays calm for desktop icons and windows (the geometry of the
+/// desktop presets).
 pub const FOCUS: (f32, f32) = (0.74, 0.42);
 
-/// The radii of the orbit's rings, as fractions of the output's height.
-const RINGS: [f32; 5] = [0.17, 0.25, 0.345, 0.46, 0.6];
-
 /// The base colour and the four glows of the default background on a
-/// canvas of `w` x `h` device pixels: boot black (the light scheme's
-/// background in light) lit by the brand's greens, deep green rising from
-/// the lower left and terminal green at the orbit's focus, and a lift of
-/// graphite (white in light) in the upper right for depth.
+/// canvas of `w` x `h` device pixels: the scheme's background (Obsidian,
+/// Frost White) lit by the brand's lilacs, a deep lilac rising from the
+/// lower left and a softer one on the right, and a lift of Gunmetal (white
+/// in light) in the upper right for depth. Every colour is a shade of the
+/// token file; no hue but lilac.
 fn glows(theme: &Theme, w: f32, h: f32) -> ([Glow; 4], [f32; 3]) {
     let t = tokens();
     let unit = w.max(h);
@@ -70,31 +74,29 @@ fn glows(theme: &Theme, w: f32, h: f32) -> ([Glow; 4], [f32; 3]) {
     let (fx, fy) = (w * FOCUS.0, h * FOCUS.1);
     if theme.scheme == boswas_ui::Scheme::Dark {
         let glows = [
-            Glow { x: w * 0.08, y: h * 1.1, radius: unit * 0.7, color: color("green.700"), strength: 0.5 },
-            Glow { x: w * 0.98, y: h * -0.16, radius: unit * 0.56, color: color("graphite.600"), strength: 0.7 },
-            Glow { x: fx, y: fy, radius: unit * 0.36, color: color("green.600"), strength: 0.22 },
-            Glow { x: fx, y: fy, radius: unit * 0.13, color: color("green.400"), strength: 0.08 },
+            Glow { x: w * 0.08, y: h * 1.1, radius: unit * 0.7, color: color("lilac.900"), strength: 0.62 },
+            Glow { x: w * 0.98, y: h * -0.16, radius: unit * 0.56, color: rgb(theme.surface_raised), strength: 0.5 },
+            Glow { x: fx, y: fy, radius: unit * 0.4, color: color("lilac.800"), strength: 0.16 },
+            Glow { x: fx, y: fy, radius: unit * 0.16, color: color("lilac.700"), strength: 0.05 },
         ];
-        (glows, color("graphite.950"))
+        (glows, rgb(theme.background))
     } else {
         let glows = [
-            Glow { x: w * 0.08, y: h * 1.1, radius: unit * 0.7, color: color("green.300"), strength: 0.34 },
+            Glow { x: w * 0.08, y: h * 1.1, radius: unit * 0.7, color: color("lilac.200"), strength: 0.5 },
             Glow { x: w * 0.98, y: h * -0.16, radius: unit * 0.56, color: color("white"), strength: 0.8 },
-            Glow { x: fx, y: fy, radius: unit * 0.36, color: color("green.300"), strength: 0.16 },
-            Glow { x: fx, y: fy, radius: unit * 0.13, color: color("green.400"), strength: 0.1 },
+            Glow { x: fx, y: fy, radius: unit * 0.36, color: color("lilac.100"), strength: 0.5 },
+            Glow { x: fx, y: fy, radius: unit * 0.13, color: color("lilac.50"), strength: 0.3 },
         ];
         (glows, rgb(theme.background))
     }
 }
 
-/// Draws the default Boswas background onto a canvas: boot black lit by
-/// the brand's greens ([`glows`]), and the orbit around the mark on the
-/// right ([`draw_orbit`]). The colours are computed per pixel in floating
-/// point and dithered when they are quantised, so the wide gradients show
-/// no banding.
+/// Draws the default Boswas background onto a canvas: the scheme's
+/// background lit by the brand's lilacs ([`glows`]), and nothing else. The
+/// colours are computed per pixel in floating point and dithered when they
+/// are quantised, so the wide gradients show no banding.
 pub fn draw_default(canvas: &mut Canvas, theme: &Theme) {
     draw_glows(canvas, theme);
-    draw_orbit(canvas, theme);
 }
 
 /// The glows of the default background (see [`glows`]).
@@ -117,44 +119,6 @@ fn draw_glows(canvas: &mut Canvas, theme: &Theme) {
             scope.spawn(move || draw_rows(rows, band as u32 * band_rows, pw, glows, base));
         }
     });
-}
-
-/// The orbit of the default background: hairline rings around the focus,
-/// fading outwards; a trail on the third ring that ends in a satellite in
-/// the accent green; and the mark itself at the centre, faint (subtle,
-/// never a giant logo), as the desktop presets draw it.
-fn draw_orbit(canvas: &mut Canvas, theme: &Theme) {
-    let (w, h) = (canvas.width(), canvas.height());
-    let (fx, fy) = (w * FOCUS.0, h * FOCUS.1);
-    let dark = theme.scheme == boswas_ui::Scheme::Dark;
-    let ink = if dark { Rgba::WHITE } else { Rgba::BLACK };
-    let line = (1.0 / canvas.scale()).max(0.75);
-    for (index, ring) in RINGS.iter().enumerate() {
-        let alpha = if dark { 0.075 } else { 0.07 } * (1.0 - index as f32 * 0.14);
-        canvas.stroke_circle(fx, fy, h * ring, line, ink.alpha(alpha));
-    }
-    // The trail: a quarter of the third ring, brightening towards its end.
-    let green = tokens().color(if dark { "green.400" } else { "green.600" }).unwrap_or(theme.accent);
-    let radius = h * RINGS[2];
-    let (from, to) = (-150f32.to_radians(), -62f32.to_radians());
-    let steps = 24;
-    for step in 0..steps {
-        let a0 = from + (to - from) * step as f32 / steps as f32;
-        let a1 = from + (to - from) * (step + 1) as f32 / steps as f32;
-        let fade = (step + 1) as f32 / steps as f32;
-        canvas.line(fx + radius * a0.cos(), fy + radius * a0.sin(), fx + radius * a1.cos(), fy + radius * a1.sin(), line * 1.6, green.alpha(0.5 * fade * fade));
-    }
-    let (sx, sy) = (fx + radius * to.cos(), fy + radius * to.sin());
-    let dot = (h * 0.006).max(3.0);
-    canvas.fill_circle(sx, sy, dot * 3.2, green.alpha(0.1));
-    canvas.fill_circle(sx, sy, dot * 1.8, green.alpha(0.18));
-    canvas.fill_circle(sx, sy, dot, green);
-    // The mark at the focus.
-    let side = (h * 0.2).round();
-    let pixels = (side * canvas.scale()).round().max(1.0) as u32;
-    if let Some(mark) = crate::brand::pixmap(crate::brand::Mark::Full, theme.scheme, pixels) {
-        canvas.draw_pixmap(&mark, fx - side / 2.0, fy - side / 2.0, side, side, if dark { 0.12 } else { 0.1 });
-    }
 }
 
 /// The rows of the default background from row `first` on, each `width`
@@ -211,11 +175,72 @@ pub fn draw_picture(canvas: &mut Canvas, picture: &Pixmap) {
     canvas.draw_pixmap(picture, (w - dw) / 2.0, (h - dh) / 2.0, dw, dh, 1.0);
 }
 
+/// How bright a background is, coarsely: the mean relative luminance of
+/// each cell of a small grid over it. What is drawn straight on the
+/// wallpaper (the desktop icons' names) takes its ink from it: dark on a
+/// light picture, white on a dark one, place by place.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Brightness {
+    cells: Vec<f32>,
+}
+
+impl Brightness {
+    const COLUMNS: usize = 32;
+    const ROWS: usize = 18;
+    /// Pixels sampled along each side of a cell.
+    const SAMPLES: usize = 4;
+
+    /// Measures an opaque picture (a few thousand of its pixels).
+    pub fn of(picture: &Pixmap) -> Self {
+        let (w, h) = (picture.width() as usize, picture.height() as usize);
+        let data = picture.data();
+        let mut cells = Vec::with_capacity(Self::COLUMNS * Self::ROWS);
+        for row in 0..Self::ROWS {
+            for column in 0..Self::COLUMNS {
+                let mut sum = 0.0;
+                for sy in 0..Self::SAMPLES {
+                    for sx in 0..Self::SAMPLES {
+                        let x = ((column * Self::SAMPLES + sx) * 2 + 1) * w / (Self::COLUMNS * Self::SAMPLES * 2);
+                        let y = ((row * Self::SAMPLES + sy) * 2 + 1) * h / (Self::ROWS * Self::SAMPLES * 2);
+                        let i = (y.min(h.saturating_sub(1)) * w + x.min(w.saturating_sub(1))) * 4;
+                        sum += data.get(i..i + 3).map_or(0.0, |p| Rgba::rgb(p[0], p[1], p[2]).luminance());
+                    }
+                }
+                cells.push(sum / (Self::SAMPLES * Self::SAMPLES) as f32);
+            }
+        }
+        Self { cells }
+    }
+
+    /// The mean luminance under a rectangle (`x`, `y`, `w`, `h`) of a
+    /// background `size` logical pixels wide and high.
+    pub fn under(&self, rect: (f32, f32, f32, f32), size: (f32, f32)) -> f32 {
+        let (x, y, w, h) = rect;
+        let cell = |v: f32, of: f32, count: usize| ((v / of.max(1.0)).clamp(0.0, 0.9999) * count as f32) as usize;
+        let (c0, c1) = (cell(x, size.0, Self::COLUMNS), cell(x + w, size.0, Self::COLUMNS));
+        let (r0, r1) = (cell(y, size.1, Self::ROWS), cell(y + h, size.1, Self::ROWS));
+        let mut sum = 0.0;
+        for row in r0..=r1 {
+            for column in c0..=c1 {
+                sum += self.cells[row * Self::COLUMNS + column];
+            }
+        }
+        sum / ((r1 - r0 + 1) * (c1 - c0 + 1)) as f32
+    }
+}
+
+/// The luminance of the wallpaper above which a name on it is dark. White
+/// with its shadow reads on dark and middle tones; from here up only a dark
+/// ink does (it has 9:1 or more on what is this bright).
+pub const DARK_INK_ABOVE: f32 = 0.45;
+
 /// The background for a surface of this size, rendered once and reused by
 /// the wallpaper, the lock screen and the greeter.
 #[derive(Default)]
 pub struct Background {
     cached: Option<(u32, u32, Pixmap)>,
+    /// How bright `cached` is (see [`Brightness`]), measured when asked.
+    brightness: Option<std::rc::Rc<Brightness>>,
     picture: Option<Pixmap>,
     /// The wallpaper asked for (empty: the drawn background).
     path: String,
@@ -238,6 +263,7 @@ impl Background {
     pub fn set_picture(&mut self, picture: Option<Pixmap>) {
         self.picture = picture;
         self.cached = None;
+        self.brightness = None;
         self.undecoded = false;
         self.adopted = None;
     }
@@ -248,6 +274,7 @@ impl Background {
     pub fn scheme_changed(&mut self) {
         if self.picture.is_none() && !self.undecoded {
             self.cached = None;
+            self.brightness = None;
         }
     }
 
@@ -274,6 +301,15 @@ impl Background {
         }
         self.set_picture(picture);
         self.path = path.to_owned();
+    }
+
+    /// How bright the background painted last is, place by place: measured
+    /// once per painting and kept. `None` before the first painting.
+    pub fn brightness(&mut self) -> Option<std::rc::Rc<Brightness>> {
+        if self.brightness.is_none() {
+            self.brightness = self.cached.as_ref().map(|(_, _, pixmap)| std::rc::Rc::new(Brightness::of(pixmap)));
+        }
+        self.brightness.clone()
     }
 
     /// A reduced rendering of the background for an output of `width` x
@@ -325,6 +361,7 @@ impl Background {
                 shared::write(file.clone(), &pixmap, &self.path, light);
             }
             self.cached = Some((pw, ph, pixmap));
+            self.brightness = None;
         }
         if let Some((_, _, pixmap)) = &self.cached {
             canvas.copy_from_full(pixmap);
@@ -357,6 +394,7 @@ impl Background {
             self.path = path.clone();
             self.undecoded = !path.is_empty();
             self.cached = Some((pixmap.width(), pixmap.height(), pixmap));
+            self.brightness = None;
             self.adopted = Some((path, light));
         }
     }
@@ -495,14 +533,22 @@ mod tests {
         draw_default(&mut canvas, Theme::dark());
         assert!(canvas.data().chunks_exact(4).all(|p| p[3] == 255), "no transparent pixel");
         let glow = canvas.pixmap().pixel(40, 190).unwrap();
-        assert!(glow.green() > glow.red() + 20 && glow.green() > glow.blue() + 10, "the lower left carries the green glow: {glow:?}");
+        assert!(glow.blue() > glow.green() + 20 && glow.red() > glow.green() + 6, "the lower left carries the lilac glow: {glow:?}");
         let corner = canvas.pixmap().pixel(2, 2).unwrap();
-        assert!(corner.red() < 24 && corner.green() < 40 && corner.blue() < 24, "boot black around it: {corner:?}");
-        // The orbit's satellite, in terminal green, on the right.
-        let green = tokens().color("green.400").unwrap();
-        let near = |p: tiny_skia::PremultipliedColorU8| p.red().abs_diff(green.r) < 40 && p.green().abs_diff(green.g) < 40 && p.blue().abs_diff(green.b) < 40;
-        let satellite = (160..320).flat_map(|x| (0..200).map(move |y| (x, y))).any(|(x, y)| near(canvas.pixmap().pixel(x, y).unwrap()));
-        assert!(satellite, "the satellite on the orbit");
+        assert!(corner.red() < 32 && corner.green() < 32 && corner.blue() < 40, "Obsidian around it: {corner:?}");
+        // No hue but lilac, in either scheme: no pixel is clearly green
+        // (the old look's glow, trail and dot), and none is saturated.
+        for theme in [Theme::dark(), Theme::light()] {
+            let mut canvas = Canvas::new(320.0, 200.0, 1.0).unwrap();
+            draw_default(&mut canvas, theme);
+            for p in canvas.data().chunks_exact(4) {
+                assert!(p[1] <= p[0].saturating_add(6) && p[1] <= p[2].saturating_add(6), "{:?}: a pixel greener than it is red or blue: {p:?}", theme.scheme);
+            }
+        }
+        // The light scheme's is light all over: Frost White lit by lilac.
+        let mut light = Canvas::new(320.0, 200.0, 1.0).unwrap();
+        draw_glows(&mut light, Theme::light());
+        assert!(light.data().chunks_exact(4).all(|p| p[0] > 200 && p[1] > 180 && p[2] > 220));
     }
 
     /// The straightforward drawing (one thread, every glow tested at every
@@ -560,11 +606,10 @@ mod tests {
     #[test]
     fn wide_gradients_are_dithered() {
         let mut canvas = Canvas::new(400.0, 40.0, 1.0).unwrap();
-        // The glows alone (the orbit's hairlines cross the row).
         draw_glows(&mut canvas, Theme::dark());
         // Along a row, neighbouring pixels differ by at most a couple of
         // levels, and the pattern is not constant over long runs.
-        let row: Vec<u8> = (0..400).map(|x| canvas.pixmap().pixel(x, 20).unwrap().green()).collect();
+        let row: Vec<u8> = (0..400).map(|x| canvas.pixmap().pixel(x, 20).unwrap().blue()).collect();
         assert!(row.windows(2).all(|p| p[0].abs_diff(p[1]) <= 3));
         let longest_run = row.chunk_by(|a, b| a == b).map(<[u8]>::len).max().unwrap();
         assert!(longest_run < 40, "a flat band of {longest_run} pixels");
@@ -594,6 +639,37 @@ mod tests {
         pictured.paint(&mut a, dark);
         pictured.scheme_changed();
         assert!(pictured.cached.is_some());
+    }
+
+    #[test]
+    fn the_brightness_of_a_background_is_known_place_by_place() {
+        // The drawn backgrounds: dark all over, and light all over.
+        let mut background = Background::default();
+        assert!(background.brightness().is_none(), "nothing painted yet");
+        let mut canvas = Canvas::new(320.0, 180.0, 1.0).unwrap();
+        background.paint(&mut canvas, Theme::dark());
+        let dark = background.brightness().unwrap();
+        assert!(dark.under((8.0, 8.0, 80.0, 30.0), (320.0, 180.0)) < 0.05);
+        background.scheme_changed();
+        background.paint(&mut canvas, Theme::light());
+        let light = background.brightness().unwrap();
+        assert!(light.under((8.0, 8.0, 80.0, 30.0), (320.0, 180.0)) > DARK_INK_ABOVE, "the light background takes dark names");
+        assert!(std::rc::Rc::ptr_eq(&light, &background.brightness().unwrap()), "measured once per painting");
+        // A picture that is dark on the left and light on the right.
+        let mut picture = Pixmap::new(200, 100).unwrap();
+        for (i, p) in picture.data_mut().chunks_exact_mut(4).enumerate() {
+            let v = if i % 200 < 100 { 20 } else { 240 };
+            p.copy_from_slice(&[v, v, v, 255]);
+        }
+        let b = Brightness::of(&picture);
+        assert!(b.under((10.0, 10.0, 40.0, 20.0), (200.0, 100.0)) < 0.02);
+        assert!(b.under((150.0, 60.0, 40.0, 20.0), (200.0, 100.0)) > 0.8);
+        let across = b.under((80.0, 40.0, 40.0, 20.0), (200.0, 100.0));
+        assert!(across > 0.2 && across < 0.7, "a name across the edge is in between: {across}");
+        // Outside the picture is its edge, never a panic.
+        assert!(b.under((-50.0, -50.0, 10.0, 10.0), (200.0, 100.0)) < 0.02);
+        assert!(b.under((900.0, 900.0, 10.0, 10.0), (200.0, 100.0)) > 0.8);
+        assert!(Brightness::of(&Pixmap::new(1, 1).unwrap()).under((0.0, 0.0, 1.0, 1.0), (0.0, 0.0)) < 0.01);
     }
 
     #[test]

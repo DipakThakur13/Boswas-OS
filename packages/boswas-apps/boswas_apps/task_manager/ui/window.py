@@ -53,7 +53,7 @@ class TaskManagerWindow(fluent.FluentWindow):
         self.settings = self.backend.load_settings()
         super().__init__(APP_ID, DISPLAY_NAME,
                          navigation={"pane_toggle": True, "pane_width": 232, "compact_below": 900},
-                         icon="utilities-system-monitor", size=(1180, 760), minimum_size=(640, 440))
+                         icon="boswas-task-manager", size=(1180, 760), minimum_size=(640, 440))
         self.worker = fluent.Worker(self)
         self.history = History()
         self.dialog: fluent.ContentDialog | None = None

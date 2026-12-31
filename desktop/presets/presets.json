@@ -1,49 +1,49 @@
 {
     "schema": 2,
-    "default": "prompt",
+    "default": "lilac",
     "presets": [
         {
-            "id": "prompt",
-            "label": "Prompt",
-            "name": "Boswas Prompt",
-            "description": "The NEW ERA default: boot black, white text and the green cursor of the Boswas OS mark as the accent. Calm and focused for code, study and everything else.",
+            "id": "lilac",
+            "label": "Lilac",
+            "name": "Boswas Lilac",
+            "description": "Platinum Lilac, the default: Obsidian and Graphite, Pearl White text, and Pastel Indigo as the accent with Carbon Black on it. Quiet, for every kind of work.",
             "variant": "dark",
             "preview": {"panel": "floating"},
             "palette": {
-                "window": "#121212", "window_alt": "#0E0E0E",
-                "view": "#0A0A0A", "view_alt": "#111111",
-                "button": "#1E1E1E", "button_alt": "#181818",
-                "header": "#0A0A0A", "header_alt": "#121212", "header_inactive": "#0E0E0E",
-                "tooltip": "#0A0A0A",
-                "complementary": "#050505", "complementary_alt": "#0A0A0A",
-                "complementary_text": "#FFFFFF", "complementary_muted": "#A8A8A8",
-                "selection": "#4ADE80", "selection_alt": "#22C55E", "selection_text": "#0A0A0A",
-                "accent": "#4ADE80", "accent_hover": "#86EFAC", "accent_text": "#86EFAC",
-                "text": "#FFFFFF", "muted": "#A8A8A8",
-                "link": "#6CB6FF", "visited": "#B99AF2",
+                "window": "#171719", "window_alt": "#1C1C1F",
+                "view": "#0C0C0E", "view_alt": "#121214",
+                "button": "#222225", "button_alt": "#1C1C1F",
+                "header": "#0C0C0E", "header_alt": "#171719", "header_inactive": "#121214",
+                "tooltip": "#222225",
+                "complementary": "#0C0C0E", "complementary_alt": "#171719",
+                "complementary_text": "#FAFAFA", "complementary_muted": "#ACACB4",
+                "selection": "#C6A1FF", "selection_alt": "#B088F8", "selection_text": "#18181B",
+                "accent": "#C6A1FF", "accent_hover": "#D7BEFF", "accent_text": "#C6A1FF",
+                "text": "#FAFAFA", "muted": "#ACACB4",
+                "link": "#C6A1FF", "visited": "#B088F8",
                 "positive": "#4ADE80", "neutral": "#F5A54A", "negative": "#F87171"
             },
             "wallpaper": {
-                "motif": "prompt",
-                "focus": [2820, 900],
-                "mark_height": 480,
+                "motif": "lilac",
+                "focus": [2980, 1330],
+                "span": 2600,
                 "dark": {
-                    "base": ["#050505", "#0A0A0A", "#0E120F"],
-                    "glow": "#4ADE80", "glow_opacity": 0.1,
-                    "ambient": "#15803D", "ambient_opacity": 0.32,
-                    "ring": "#FFFFFF", "ring_opacity": 0.07,
-                    "accent": "#16A34A", "accent_hi": "#4ADE80",
-                    "mark": "colour", "mark_opacity": 0.16,
-                    "motif_colors": ["#FFFFFF", "#4ADE80"]
+                    "base": ["#0C0C0E", "#0D0C11", "#110F17"],
+                    "glow": "#9B6FF2", "glow_opacity": 0.26,
+                    "ambient": "#6540B8", "ambient_opacity": 0.14,
+                    "hills": ["#16131F", "#0F0E14"],
+                    "arcs": ["#E8DAFE", "#C6A1FF"],
+                    "arc_opacity": [0.18, 0.28],
+                    "rim": 0.62, "soft": 64, "hairline": 1.2, "grain": 0.03
                 },
                 "light": {
-                    "base": ["#FAFAFA", "#F2F4F2", "#E6EBE7"],
-                    "glow": "#4ADE80", "glow_opacity": 0.18,
-                    "ambient": "#86EFAC", "ambient_opacity": 0.34,
-                    "ring": "#0A0A0A", "ring_opacity": 0.09,
-                    "accent": "#15803D", "accent_hi": "#16A34A",
-                    "mark": "#0A0A0A", "mark_opacity": 0.1,
-                    "motif_colors": ["#0A0A0A", "#15803D"]
+                    "base": ["#FAF9FC", "#F8F5FD", "#F4EEFE"],
+                    "glow": "#C6A1FF", "glow_opacity": 0.34,
+                    "ambient": "#E8DAFE", "ambient_opacity": 0,
+                    "hills": ["#F6F1FE", "#FAF9FC"],
+                    "arcs": ["#C6A1FF", "#9B6FF2"],
+                    "arc_opacity": [0.42, 0.4],
+                    "rim": 0.62, "soft": 64, "hairline": 0, "grain": 0.05
                 }
             }
         },
@@ -51,7 +51,7 @@
             "id": "horizon",
             "label": "Horizon",
             "name": "Boswas Horizon",
-            "description": "The Boswas flagship: deep navy with the logo's gold as the accent and silver detail. Modern and premium.",
+            "description": "The former flagship: deep navy with a gold accent and silver detail.",
             "variant": "dark",
             "preview": {"panel": "floating"},
             "palette": {
@@ -78,7 +78,7 @@
                     "ambient": "#3C485C", "ambient_opacity": 0.36,
                     "ring": "#D4DDEC", "ring_opacity": 0.075,
                     "accent": "#D9B26E", "accent_hi": "#FBD693",
-                    "mark": "colour", "mark_opacity": 0.15,
+                    "mark": "#D4DDEC", "mark_opacity": 0.15,
                     "motif_colors": ["#0B1322", "#04070D"]
                 },
                 "light": {
@@ -87,7 +87,7 @@
                     "ambient": "#AEB7C7", "ambient_opacity": 0.34,
                     "ring": "#3C485C", "ring_opacity": 0.11,
                     "accent": "#B5935C", "accent_hi": "#D9B26E",
-                    "mark": "colour", "mark_opacity": 0.24,
+                    "mark": "#3C485C", "mark_opacity": 0.24,
                     "motif_colors": ["#E8ECF3", "#D2D9E5"]
                 }
             }
@@ -141,7 +141,7 @@
             "id": "aurora",
             "label": "Aurora",
             "name": "Boswas Aurora",
-            "description": "Boswas navy lit by flowing aurora light and a luminous ice-blue accent. Futuristic, with the gold kept in the mark.",
+            "description": "Boswas navy lit by flowing aurora light and a luminous ice-blue accent. Futuristic.",
             "variant": "dark",
             "preview": {"panel": "floating"},
             "palette": {
@@ -168,7 +168,7 @@
                     "ambient": "#2B3A66", "ambient_opacity": 0.40,
                     "ring": "#C7DAF5", "ring_opacity": 0.07,
                     "accent": "#7CC4FF", "accent_hi": "#C4E6FF",
-                    "mark": "colour", "mark_opacity": 0.150,
+                    "mark": "#C7DAF5", "mark_opacity": 0.150,
                     "motif_colors": ["#7CC4FF", "#8E9BFF", "#B48CFF"]
                 },
                 "light": {
@@ -177,7 +177,7 @@
                     "ambient": "#B9C8E8", "ambient_opacity": 0.40,
                     "ring": "#203560", "ring_opacity": 0.10,
                     "accent": "#3D8BD8", "accent_hi": "#7CC4FF",
-                    "mark": "colour", "mark_opacity": 0.22,
+                    "mark": "#203560", "mark_opacity": 0.22,
                     "motif_colors": ["#8CCBFF", "#A3AEFF", "#C6A8FF"]
                 }
             }
@@ -303,7 +303,7 @@
                     "ambient": "#3C485C", "ambient_opacity": 0.35,
                     "ring": "#E8E2D4", "ring_opacity": 0.07,
                     "accent": "#D9B26E", "accent_hi": "#FBD693",
-                    "mark": "colour", "mark_opacity": 0.140,
+                    "mark": "#E8E2D4", "mark_opacity": 0.140,
                     "motif_colors": ["#E8E2D4", "#1E2A3E"]
                 },
                 "light": {
@@ -312,7 +312,7 @@
                     "ambient": "#D4DDEC", "ambient_opacity": 0.45,
                     "ring": "#5A6577", "ring_opacity": 0.12,
                     "accent": "#B5935C", "accent_hi": "#D9B26E",
-                    "mark": "colour", "mark_opacity": 0.30,
+                    "mark": "#5A6577", "mark_opacity": 0.30,
                     "motif_colors": ["#FFFFFF", "#E6DCC6"]
                 }
             }
@@ -348,7 +348,7 @@
                     "ambient": "#123A66", "ambient_opacity": 0.40,
                     "ring": "#BFD9F2", "ring_opacity": 0.07,
                     "accent": "#57A8EA", "accent_hi": "#A9D6FA",
-                    "mark": "colour", "mark_opacity": 0.14,
+                    "mark": "#BFD9F2", "mark_opacity": 0.14,
                     "motif_colors": ["#15447A", "#0F345F", "#0A2547"]
                 },
                 "light": {
@@ -357,7 +357,7 @@
                     "ambient": "#9CC2E6", "ambient_opacity": 0.35,
                     "ring": "#0E2848", "ring_opacity": 0.10,
                     "accent": "#2F7FC4", "accent_hi": "#57A8EA",
-                    "mark": "colour", "mark_opacity": 0.22,
+                    "mark": "#0E2848", "mark_opacity": 0.22,
                     "motif_colors": ["#D3E5F6", "#BFD7EF", "#A9C8E8"]
                 }
             }
@@ -393,7 +393,7 @@
                     "ambient": "#3A1F1A", "ambient_opacity": 0.50,
                     "ring": "#F2DDD0", "ring_opacity": 0.07,
                     "accent": "#E28A5C", "accent_hi": "#FFC9A3",
-                    "mark": "colour", "mark_opacity": 0.14,
+                    "mark": "#F2DDD0", "mark_opacity": 0.14,
                     "motif_colors": ["#E28A5C", "#FF9F5A", "#C2452D"]
                 },
                 "light": {
@@ -402,7 +402,7 @@
                     "ambient": "#E7C3AA", "ambient_opacity": 0.40,
                     "ring": "#4A2A1E", "ring_opacity": 0.10,
                     "accent": "#B8602F", "accent_hi": "#E28A5C",
-                    "mark": "colour", "mark_opacity": 0.22,
+                    "mark": "#4A2A1E", "mark_opacity": 0.22,
                     "motif_colors": ["#E28A5C", "#F2A65A", "#C2452D"]
                 }
             }
@@ -438,7 +438,7 @@
                     "ambient": "#2A1F5C", "ambient_opacity": 0.45,
                     "ring": "#D9D1FF", "ring_opacity": 0.07,
                     "accent": "#A68CFF", "accent_hi": "#DCD0FF",
-                    "mark": "colour", "mark_opacity": 0.150,
+                    "mark": "#D9D1FF", "mark_opacity": 0.150,
                     "motif_colors": ["#7B5CFF", "#4F6BFF", "#C45BD8", "#3A2A8C"]
                 },
                 "light": {
@@ -447,7 +447,7 @@
                     "ambient": "#C9BEF0", "ambient_opacity": 0.40,
                     "ring": "#2A2060", "ring_opacity": 0.10,
                     "accent": "#6E52D9", "accent_hi": "#A68CFF",
-                    "mark": "colour", "mark_opacity": 0.22,
+                    "mark": "#2A2060", "mark_opacity": 0.22,
                     "motif_colors": ["#B9A6FF", "#A6B6FF", "#E2A6F0", "#CFC6F5"]
                 }
             }

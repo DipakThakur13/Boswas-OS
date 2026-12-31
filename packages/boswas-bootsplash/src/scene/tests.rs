@@ -131,10 +131,14 @@ fn layout_fits_common_displays() {
     for (w, h) in DISPLAYS {
         let l = Layout::new(w, h);
         let screen = Rect::new(0, 0, w as i32, h as i32);
-        let boot = [("mark", l.mark), ("ring", l.ring), ("boot message", l.boot_message)];
-        let busy = [("mark", l.mark), ("ring", l.ring), ("status", l.status), ("message", l.busy_message)];
+        // (The light behind the mark is wider than the mark and contains
+        // it: what comes under the mark is clear of the light too.)
+        assert!(l.light.contains(&l.mark) && l.prompt_light.contains(&l.prompt_mark), "{w}x{h}");
+        assert!(l.ring.y > l.light.bottom() && l.title.y > l.prompt_light.bottom(), "{w}x{h}: clear of the light");
+        let boot = [("mark", l.light), ("ring", l.ring), ("boot message", l.boot_message)];
+        let busy = [("mark", l.light), ("ring", l.ring), ("status", l.status), ("message", l.busy_message)];
         let unlock = [
-            ("mark", l.prompt_mark),
+            ("mark", l.prompt_light),
             ("title", l.title),
             ("detail", l.detail),
             ("field", l.field),
@@ -154,23 +158,29 @@ fn layout_fits_common_displays() {
         assert!(l.field.contains(&l.text_box));
         // Centred on the same axis, to the pixel.
         let axis = w as i32 / 2;
-        for r in [l.mark, l.prompt_mark, l.ring, l.text_box, l.title, l.status] {
+        for r in [l.mark, l.prompt_mark, l.light, l.prompt_light, l.ring, l.text_box, l.title, l.status] {
             assert!((r.x * 2 + r.w - axis * 2).abs() <= 2, "{r:?} is off the axis of a {w}x{h} display");
         }
-        // The mark: 16 % of the shorter side (200 logical pixels at most),
-        // its middle a little above the middle of the screen.
+        // The mark: 22 % of the shorter side across (280 logical pixels at
+        // most), wider than high, its middle a little above the middle of
+        // the screen.
         let side = w.min(h) as f32;
-        let mark_h = l.mark_pose.height();
-        assert!((mark_h - (MARK_SHARE * side).min(MARK_MAX * l.unit)).abs() < 0.01, "{mark_h} at {w}x{h}");
+        let (mark_w, mark_h) = (l.mark_pose.width(), l.mark_pose.height());
+        assert!((mark_w - (MARK_SHARE * side).min(MARK_MAX * l.unit)).abs() < 0.01, "{mark_w} at {w}x{h}");
+        assert_eq!(mark_w, l.mark_pose.size());
+        assert!(mark_h < mark_w * 0.7 && mark_h > mark_w * 0.3, "{mark_w} by {mark_h}");
         let (_, mark_cy) = l.mark_pose.centre();
         assert!((mark_cy - MARK_AT * h as f32).abs() <= 1.0);
-        // The ring: 34 logical pixels across, close under the mark.
+        // The ring: 34 logical pixels across, close under the mark: a
+        // quarter of the mark's width under it, or just clear of the light.
         assert!((l.ring.w as f32 - RING_SIZE * l.unit).abs() <= 4.0, "{:?} at {w}x{h}", l.ring);
         let gap = l.ring.y as f32 + 1.0 - (mark_cy + mark_h / 2.0);
-        assert!((gap - RING_GAP * mark_h).abs() <= 2.0, "{gap} at {w}x{h}");
+        let clear = (l.light.bottom() as f32 + 4.0 * l.unit - (mark_cy + mark_h / 2.0)).max(RING_GAP * mark_w);
+        assert!((gap - clear).abs() <= 2.0, "{gap} at {w}x{h}");
+        assert!(gap <= 0.4 * mark_w, "close: {gap} under a mark {mark_w} wide at {w}x{h}");
         // The unlock screen: the mark smaller and higher, at the head of a
         // column centred a little above the middle.
-        assert!((l.prompt_pose.height() - PROMPT_MARK * mark_h).abs() < 0.01);
+        assert!((l.prompt_pose.size() - PROMPT_MARK * mark_w).abs() < 0.01);
         assert!(l.prompt_mark.y < l.mark.y);
         let column = (l.prompt_mark.y + l.prompt_second_line.bottom()) as f32 / 2.0;
         assert!((column - 0.47 * h as f32).abs() <= 0.05 * h as f32, "{column} at {w}x{h}");
@@ -243,8 +253,10 @@ fn tiny_and_odd_sizes_do_not_panic() {
         scene.render(&view);
         view.motion.reveal = f32::NAN;
         view.motion.mark_scale = f32::NAN;
-        view.motion.cursor = f32::NAN;
+        view.motion.light = f32::NAN;
         view.motion.mark_alpha = f32::NAN;
+        scene.render(&view);
+        view.motion = Motion { assembly: Assembly { back: f32::NAN, front: f32::INFINITY }, ..Motion::REST };
         scene.render(&view);
     }
 }
@@ -262,44 +274,124 @@ fn first_frame_paints_everything_then_nothing() {
     assert_eq!(scene.render(&view).len(), 1);
 }
 
+/// A point of the mark's own drawing that lies well inside the arch `part`
+/// (the back one where the front one does not cover it): found on the
+/// reference pose, returned in the units of the mark's view box.
+fn inside_arch(part: crate::assets::Part, fraction: f32) -> (f32, f32) {
+    find_in_arch(part, fraction).unwrap_or_else(|| panic!("{part:?} has no solid ink at {fraction} of its sweep"))
+}
+
+/// The furthest share of the back arch's sweep where it still shows (its
+/// right end lies under the front arch).
+fn back_arch_end() -> f32 {
+    (10..=18)
+        .rev()
+        .map(|n| n as f32 / 20.0)
+        .find(|&share| find_in_arch(crate::assets::Part::Back, share).is_some())
+        .expect("the back arch shows")
+}
+
+fn find_in_arch(part: crate::assets::Part, fraction: f32) -> Option<(f32, f32)> {
+    use crate::assets::MARK;
+    let pose = Pose { x: 0.0, y: 0.0, scale: 4.0 };
+    let mut image = Image::default();
+    let only = match part {
+        crate::assets::Part::Back => Assembly { back: 1.0, front: 0.0 },
+        crate::assets::Part::Front => Assembly { back: 0.0, front: 1.0 },
+    };
+    let mut painter = MarkPainter::new();
+    painter.paint(pose, only, &mut image);
+    let mut other = Image::default();
+    painter.paint(pose, Assembly { back: only.front, front: only.back }, &mut other);
+    let rect = pose.rect();
+    let arch = MARK.arch(part);
+    let solid = |image: &Image, x: i32, y: i32| {
+        rect.contains(&Rect::new(x, y, 1, 1))
+            && image.data[(((y - rect.y) * rect.w + (x - rect.x)) * 4 + 3) as usize] == 255
+    };
+    let clear = |image: &Image, x: i32, y: i32| {
+        !rect.contains(&Rect::new(x, y, 1, 1))
+            || image.data[(((y - rect.y) * rect.w + (x - rect.x)) * 4 + 3) as usize] == 0
+    };
+    // The pixel deepest inside the arch near that share of its sweep.
+    let mut best = (0, (0.0, 0.0));
+    for y in rect.y..rect.bottom() {
+        for x in rect.x..rect.right() {
+            let (u, v) = ((x as f32 + 0.5) / 4.0, (y as f32 + 0.5) / 4.0);
+            if (crate::mark::along(arch, u, v) - fraction * arch.span).abs() > 2.0 {
+                continue;
+            }
+            let mut depth = 0;
+            while depth < 40
+                && [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)].iter().all(|(dx, dy)| {
+                    solid(&image, x + dx * (depth + 1), y + dy * (depth + 1))
+                        && clear(&other, x + dx * (depth + 1), y + dy * (depth + 1))
+                })
+            {
+                depth += 1;
+            }
+            if depth > best.0 {
+                best = (depth, (u, v));
+            }
+        }
+    }
+    (best.0 >= 4).then_some(best.1)
+}
+
 #[test]
-fn the_boot_screen_is_the_mark_and_the_ring_on_boot_black() {
+fn the_boot_screen_is_the_twin_arcs_and_the_ring_on_obsidian() {
+    use crate::assets::{Part, MARK};
     let mut scene = Scene::new(1920, 1080);
     scene.render(&View::new(Mode::Boot));
     let l = scene.layout().clone();
     let canvas = scene.canvas();
-    assert!(ink(&scene, &l.mark) > (l.mark.area() / 5) as usize, "the mark covers a good part of its box");
-    assert!(l.mark.h >= 160 && l.mark.h <= 180 && (l.mark.w - l.mark.h).abs() <= 1, "{:?}", l.mark);
-    assert!(count(canvas, &l.ring, assets::ACCENT) > 40, "the arc of the ring is drawn in terminal green");
-    // The mark keeps its own colours: the gear, the arc and the prompt
-    // white (the gear never green), the cursor terminal green.
-    let at = |u: f32, v: f32| {
+    // Two crescents: a good tenth of the mark's box is solid ink, in the
+    // two colours of the arches.
+    let [back, front] = [MARK.shapes[0].colour, MARK.shapes[1].colour];
+    let (backs, fronts) = (count(canvas, &l.mark, back), count(canvas, &l.mark, front));
+    assert!(backs + fronts > (l.mark.area() / 10) as usize, "{backs} + {fronts} of {:?}", l.mark);
+    assert!(backs > (l.mark.area() / 40) as usize && fronts > (l.mark.area() / 40) as usize, "{backs} {fronts}");
+    assert!(l.mark.w >= 236 && l.mark.w <= 240 && l.mark.h < l.mark.w * 2 / 3, "{:?}", l.mark);
+    assert!(count(canvas, &l.ring, assets::ACCENT) > 40, "the arc of the ring is drawn in Pastel Indigo");
+    // The mark keeps its own colours: the back arch Platinum Lilac, the
+    // front arch Pastel Indigo, along the whole of each.
+    let at = |(u, v): (f32, f32)| {
         let (x, y) = l.mark_pose.map(u, v);
         canvas.pixel(x as u32, y as u32)
     };
-    // The tops of the teeth and the body between them.
-    for (u, v) in [(128.0, 17.0), (17.0, 128.0), (239.0, 128.0), (128.0, 239.0), (163.5, 42.5), (92.5, 213.5)] {
-        assert_eq!(at(u, v), assets::TEXT, "the gear at ({u}, {v})");
+    assert_eq!((back, front), (Rgb::new(0xE8, 0xDA, 0xFE), assets::ACCENT));
+    for share in [0.2, 0.4, back_arch_end()] {
+        assert_eq!(at(inside_arch(Part::Back, share)), back, "the back arch at {share}");
     }
-    assert_eq!(at(128.0, 72.0), assets::TEXT, "the arc");
-    assert_eq!(at(70.0, 128.0), assets::TEXT, "the arc");
-    assert_eq!(at(118.0, 128.0), assets::TEXT, "the prompt");
-    assert_eq!(at(160.0, 150.0), assets::ACCENT, "the cursor");
-    // Between the gear's ring and the arc, and inside the gear's teeth,
-    // the background shows through: the ring is a ring.
-    assert_ne!(at(128.0, 54.0), assets::TEXT);
-    assert_ne!(at(75.0, 75.0), assets::TEXT);
-    // Nothing else is drawn: no wordmark, no message, no status.
-    assert_eq!(ink(&scene, &canvas.bounds()), ink(&scene, &l.mark) + ink(&scene, &l.ring));
-    // The background: boot black at the edges, warmed faintly with green
-    // behind the mark.
+    for share in [0.2, 0.5, 0.8] {
+        assert_eq!(at(inside_arch(Part::Front, share)), front, "the front arch at {share}");
+    }
+    // Under the arches, between their feet, there is no ink: the light
+    // behind them shows there, lilac and faint over the background.
+    let hollow = MARK.arch(Part::Front).centre;
+    let (x, y) = l.mark_pose.map(hollow[0], hollow[1] - 6.0);
+    let (p, bg) = (canvas.pixel(x as u32, y as u32), scene.backdrop().pixel(x as i32, y as i32));
+    assert!(p != front && p != back && p != bg, "{p:?}");
+    assert!(p.b > bg.b + 8 && p.b > p.r && p.r > p.g && p.g >= bg.g && p.b < bg.b + 40, "{p:?} over {bg:?}");
+    // Nothing else is drawn: no wordmark, no message, no status. The mark
+    // is inside its light, and the ring apart from both.
+    assert_eq!(ink(&scene, &canvas.bounds()), ink(&scene, &l.light) + ink(&scene, &l.ring));
+    assert!(ink(&scene, &l.light) > ink(&scene, &l.mark) && l.light.contains(&l.mark));
+    // The background: Obsidian at the edges, with a faint bloom of lilac
+    // behind the mark, beyond its light.
     for (x, y) in [(0, 0), (1919, 0), (0, 1079), (1919, 1079)] {
         assert_eq!(canvas.pixel(x, y), assets::BACKGROUND);
     }
-    assert_eq!(assets::BACKGROUND, Rgb::new(0x0A, 0x0A, 0x0A));
-    let behind = canvas.pixel(l.mark.x as u32 - 30, l.mark.y as u32);
+    assert_eq!(assets::BACKGROUND, Rgb::new(0x0C, 0x0C, 0x0E));
+    let behind = canvas.pixel(l.light.x as u32 - 30, l.light.y as u32);
     let bg = assets::BACKGROUND;
-    assert!(behind.g as i32 > bg.g as i32 + 8 && behind.g > behind.r + 6 && behind.g < 50, "{behind:?}");
+    assert!(behind.b as i32 > bg.b as i32 + 4 && behind.b > behind.g + 2 && behind.r >= behind.g, "{behind:?}");
+    assert!(behind.b < 40 && behind.r < 32, "faint: {behind:?}");
+    // No pixel of the picture is green: the look before this one is gone.
+    for &px in canvas.pixels() {
+        let p = Rgb::from_xrgb(px);
+        assert!(p.g <= p.r.max(p.b), "{p:?}");
+    }
 }
 #[test]
 fn the_ring_lengthens_and_shortens_while_it_turns() {
@@ -355,7 +447,7 @@ fn a_reported_progress_fills_the_ring_from_the_top() {
     let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
     let quarter = |x: i32, y: i32| Rect::new(x, y, r.w / 2, r.h / 2);
     scene.render(&View { progress: Some(25), ..View::new(Mode::Boot) });
-    // The first quarter in terminal green, the rest a faint white track.
+    // The first quarter in Pastel Indigo, the rest a faint white track.
     assert!(count(scene.canvas(), &quarter(cx, r.y), assets::ACCENT) > 15);
     let lower_left = quarter(r.x, cy);
     assert_eq!(count(scene.canvas(), &lower_left, assets::ACCENT), 0);
@@ -400,79 +492,130 @@ fn an_animation_frame_only_damages_the_ring() {
 }
 
 #[test]
-fn the_cursor_blinks_in_its_own_rectangle_with_a_faint_light() {
+fn the_light_breathes_behind_the_arches_in_its_own_rectangle() {
     let mut scene = Scene::new(1920, 1080);
     let mut view = View::new(Mode::Boot);
     scene.render(&view);
     let l = scene.layout().clone();
-    let glow = l.mark_pose.glow().rect;
-    let cursor = l.mark_pose.cursor_rect();
-    assert!(l.mark.contains(&glow) && glow.contains(&cursor), "inside the mark's box");
-    // The light: terminal green, faint, strongest at the cursor's edge:
-    // what the cursor adds round itself, against the same screen with the
-    // cursor out.
+    let light = l.mark_pose.light();
+    assert_eq!(light.rect, l.light);
+    assert!(l.light.contains(&l.mark), "the mark is inside its light");
+    // The light: Pastel Indigo, faint, strongest between the arches and
+    // gone at its reach: what it adds, against the same screen without it.
     let mut dark = Scene::new(1920, 1080);
-    dark.render(&View { motion: Motion { cursor: 0.0, ..Motion::REST }, ..View::new(Mode::Boot) });
-    let (mut brightest, mut lit) = (0u8, 0);
-    for y in glow.y..glow.bottom() {
-        for x in glow.x..glow.right() {
-            if cursor.contains(&Rect::new(x, y, 1, 1)) {
-                continue;
-            }
+    dark.render(&View { motion: Motion { light: 0.0, ..Motion::REST }, ..View::new(Mode::Boot) });
+    let (mut brightest, mut lit, mut at_rim) = (0u8, 0, 0u8);
+    for y in l.light.y..l.light.bottom() {
+        for x in l.light.x..l.light.right() {
             let (p, without) = (scene.canvas().pixel(x as u32, y as u32), dark.canvas().pixel(x as u32, y as u32));
+            let d = |a: u8, b: u8| a as i32 - b as i32;
+            let (dr, dg, db) = (d(p.r, without.r), d(p.g, without.g), d(p.b, without.b));
             if p != without {
                 lit += 1;
-                // Towards terminal green: most in green, then blue, then red.
-                let d = |a: u8, b: u8| a as i32 - b as i32;
-                let (dr, dg, db) = (d(p.r, without.r), d(p.g, without.g), d(p.b, without.b));
-                // (Under the anti-aliased edge of the white mark, a level of
-                // rounding is all there is.)
-                assert!(
-                    dg.max(db).max(dr) <= 2 || (dg >= db && db + 1 >= dr && dr >= -1),
-                    "green: {p:?} over {without:?}"
-                );
+                // Towards Pastel Indigo: most in blue, then red, then green;
+                // never darker. (A level of rounding either way: the light
+                // is dithered, like the background.)
+                assert!(db + 1 >= dr && dr + 1 >= dg && dg >= 0, "lilac: {p:?} over {without:?}");
             }
-            brightest = brightest.max(p.g.saturating_sub(without.g));
+            brightest = brightest.max(p.b.saturating_sub(without.b));
+            let on_rim = x == l.light.x || x == l.light.right() - 1 || y == l.light.y || y == l.light.bottom() - 1;
+            if on_rim {
+                at_rim = at_rim.max(dr.max(dg).max(db) as u8);
+            }
         }
     }
-    assert!(lit > 300, "{lit} pixels lit round the cursor");
-    assert!(brightest > 25 && brightest < 80, "faint: {brightest}");
+    assert!(lit > (l.mark.area() / 2) as usize, "{lit} pixels lit behind the mark");
+    assert!(brightest > 12 && brightest < 40, "faint: {brightest}");
+    assert!(at_rim <= 1, "no edge: {at_rim} at the rim of its rectangle");
+    // Under the ink of the arches nothing changes: the light is behind them.
+    let ink_of = |s: &Scene, colour: Rgb| count(s.canvas(), &l.mark, colour);
+    for shape in crate::assets::MARK.shapes {
+        assert_eq!(ink_of(&scene, shape.colour), ink_of(&dark, shape.colour));
+    }
     assert!(dark
         .canvas()
         .pixels()
         .iter()
         .zip(scene.canvas().pixels())
         .enumerate()
-        .all(|(i, (a, b))| { a == b || glow.contains(&Rect::new(i as i32 % 1920, i as i32 / 1920, 1, 1)) }));
-    // A step of the blink repaints the light's rectangle (the cursor is in
-    // it) and nothing else.
+        .all(|(i, (a, b))| { a == b || l.light.contains(&Rect::new(i as i32 % 1920, i as i32 / 1920, 1, 1)) }));
+    // A step of the breath repaints the light's rectangle (the mark is in
+    // it, and is not drawn again) and nothing else.
     let before = scene.canvas().pixels().to_vec();
-    view.motion.cursor = 0.5;
-    assert_eq!(scene.render(&view), [glow]);
+    view.motion.light = 0.5;
+    assert_eq!(scene.render(&view), [l.light]);
     let area = changed(&before, scene.canvas().pixels(), 1920);
-    assert!(!area.is_empty() && glow.contains(&area), "{area:?}");
+    assert!(!area.is_empty() && l.light.contains(&area), "{area:?}");
+    // It does not touch the ring, which turns on its own.
+    assert!(!l.light.intersects(&l.ring) && l.ring.y > l.light.bottom());
     // A change too small to show repaints nothing.
-    view.motion.cursor += 0.0005;
+    view.motion.light += 0.0005;
     assert!(scene.render(&view).is_empty());
-    // Out: no cursor and no light, the mark as it is without them.
-    view.motion.cursor = 0.0;
+    // A whole breath is a few dozen steps, each a level of the light: at a
+    // hundred and twenty frames a second most frames repaint nothing of it.
+    let mut steps = 0;
+    for frame in 0..480 {
+        view.motion.light = motion::breath(frame as f32 / 120.0);
+        steps += usize::from(!scene.render(&view).is_empty());
+    }
+    assert!(steps > 16 && steps < 120, "{steps} repaints in a breath of 480 frames");
+    // Out: no light, the mark as it is without it.
+    view.motion.light = 0.0;
     scene.render(&view);
-    assert!(blank(&scene, &cursor));
-    // On again: the picture at rest.
-    view.motion.cursor = 1.0;
+    assert!(scene.canvas().pixels() == dark.canvas().pixels());
+    // Up again: the picture at rest.
+    view.motion.light = 1.0;
     scene.render(&view);
     assert!(scene.canvas().pixels() == before);
 }
+
 #[test]
-fn the_intro_draws_the_mark_in_its_box_then_the_ring() {
+fn nothing_on_the_boot_screen_blinks() {
+    // Over ten seconds after the intro, a frame every 120th of a second:
+    // between one frame and the next no pixel outside the ring changes by
+    // more than a few levels (the light breathes; a terminal's cursor
+    // switched by the whole range twice a second).
+    let mut scene = Scene::new(1024, 768);
+    let c = Choreography::new(Opening::Intro, true, 0.0);
+    let l = scene.layout().clone();
+    let view = |t: f64| View { phase: c.phase(t), motion: c.motion(t), ..View::new(Mode::Boot) };
+    let start = motion::INTRO as f64 + 0.01;
+    scene.render(&view(start));
+    let mut before = scene.canvas().pixels().to_vec();
+    let (mut largest, mut repaints) = (0u8, 0);
+    for frame in 1..=1200 {
+        let damage = scene.render(&view(start + frame as f64 / 120.0)).to_vec();
+        if !damage.iter().any(|d| *d != l.ring) {
+            continue;
+        }
+        repaints += 1;
+        assert!(damage.iter().all(|d| *d == l.ring || *d == l.light), "{damage:?}");
+        for y in l.light.y..l.light.bottom() {
+            for x in l.light.x..l.light.right() {
+                let i = (y * 1024 + x) as usize;
+                let (a, b) = (Rgb::from_xrgb(before[i]), scene.canvas().pixel(x as u32, y as u32));
+                largest = largest.max(a.r.abs_diff(b.r)).max(a.g.abs_diff(b.g)).max(a.b.abs_diff(b.b));
+            }
+        }
+        before = scene.canvas().pixels().to_vec();
+    }
+    assert!(repaints > 40 && repaints < 400, "{repaints} steps of the breath in ten seconds");
+    assert!(largest <= 3, "a step of the breath changes a pixel by {largest} levels");
+}
+
+#[test]
+fn the_intro_draws_the_arches_in_the_marks_box_then_the_light_and_the_ring() {
+    use crate::assets::Part;
     let mut scene = Scene::new(1366, 768);
     scene.render(&with_motion(Mode::Boot, motion::intro(0.0)));
     let l = scene.layout().clone();
     assert!(blank(&scene, &scene.canvas().bounds()), "the first frame is the background alone");
-    let allowed = l.mark.union(&l.ring);
-    let mut damaged_ring = false;
-    for frame in 1..=(motion::INTRO * 60.0).round() as u32 {
-        let t = frame as f32 / 60.0;
+    let allowed = l.light.union(&l.ring);
+    let (mut damaged_ring, mut lit) = (false, false);
+    // At a hundred and twenty frames a second, as on a display that
+    // refreshes that often.
+    for frame in 1..=(motion::INTRO * 120.0).round() as u32 {
+        let t = frame as f32 / 120.0;
         let before = scene.canvas().pixels().to_vec();
         let damage = scene.render(&with_motion(Mode::Boot, motion::intro(t))).to_vec();
         for d in &damage {
@@ -480,32 +623,66 @@ fn the_intro_draws_the_mark_in_its_box_then_the_ring() {
             if d.intersects(&l.ring) {
                 damaged_ring = true;
                 assert!(t >= motion::RING_FADE.0, "the ring appears at the end: {t}");
+            } else if !l.mark.union(&Rect::new(l.mark.x - 6, l.mark.y - 6, l.mark.w + 12, l.mark.h + 12)).contains(d) {
+                // Beyond the mark's own box (and the little it settles
+                // by): the light, which comes up late.
+                lit = true;
+                assert!(t >= motion::LIGHT_RISE.0, "the light comes up after the arches: {t}: {d:?}");
             }
         }
         let area = changed(&before, scene.canvas().pixels(), 1366);
         assert!(allowed.contains(&area), "{t}: {area:?}");
-        assert!(area_of(&damage) <= l.mark.area() + l.ring.area());
+        assert!(area_of(&damage) <= l.light.area() + l.ring.area());
     }
-    assert!(damaged_ring);
-    // Early on: the gear, nothing of the prompt or the cursor yet.
+    assert!(damaged_ring && lit);
+    // Each arch from its left foot to its right, the back one first.
     let lit = |s: &Scene, (u, v): (f32, f32)| {
         let (x, y) = l.mark_pose.map(u, v);
         s.canvas().pixel(x as u32, y as u32) != s.backdrop().pixel(x as i32, y as i32)
     };
-    let mut early = Scene::new(1366, 768);
-    early.render(&with_motion(Mode::Boot, motion::intro(0.5)));
-    assert!(lit(&early, (128.0, 17.0)) && lit(&early, (163.5, 42.5)), "the gear");
-    assert!(lit(&early, (128.0, 72.0)), "the top of the arc");
-    assert!(!lit(&early, (128.0, 184.0)), "not yet the bottom of the arc");
-    assert!(!lit(&early, (118.0, 128.0)) && !lit(&early, (160.0, 150.0)), "no prompt, no cursor");
-    // Then the prompt, and last the cursor.
-    let mut later = Scene::new(1366, 768);
-    later.render(&with_motion(Mode::Boot, motion::intro(1.0)));
-    assert!(lit(&later, (118.0, 128.0)) && lit(&later, (128.0, 184.0)) && !lit(&later, (160.0, 150.0)));
+    let (back_foot, back_crown, back_end) =
+        (inside_arch(Part::Back, 0.12), inside_arch(Part::Back, 0.45), inside_arch(Part::Back, back_arch_end()));
+    let (front_foot, front_crown, front_end) =
+        (inside_arch(Part::Front, 0.12), inside_arch(Part::Front, 0.5), inside_arch(Part::Front, 0.9));
+    let at = |t: f32| {
+        let mut scene = Scene::new(1366, 768);
+        scene.render(&with_motion(Mode::Boot, motion::intro(t)));
+        scene
+    };
+    let early = at(0.25);
+    assert!(lit(&early, back_foot), "the back arch rises from its left foot");
+    assert!(!lit(&early, back_crown) && !lit(&early, back_end), "not yet over its crown");
+    assert!(!lit(&early, front_foot) && !lit(&early, front_crown), "nothing of the front arch yet");
+    // The front arch starts while the back one is still being drawn.
+    let mid = at(0.5);
+    assert!(lit(&mid, back_foot) && lit(&mid, back_crown) && !lit(&mid, back_end), "the back arch is over its crown");
+    assert!(lit(&mid, front_foot) && !lit(&mid, front_crown) && !lit(&mid, front_end), "the front arch follows");
+    let later = at(0.9);
+    assert!(lit(&later, back_foot) && lit(&later, back_crown) && lit(&later, back_end), "the back arch is drawn");
+    assert!(lit(&later, front_foot) && lit(&later, front_crown), "the front arch is over its crown");
+    assert!(blank(&later, &l.ring), "no ring yet");
+    let whole = at(1.06);
+    assert!(lit(&whole, front_foot) && lit(&whole, front_crown) && lit(&whole, front_end), "both are whole");
     // At the end, the picture at rest.
     let mut rest = Scene::new(1366, 768);
     rest.render(&View::new(Mode::Boot));
     assert!(scene.canvas().pixels() == rest.canvas().pixels());
+}
+
+#[test]
+fn the_picture_is_the_same_at_sixty_and_at_a_hundred_and_twenty_frames_a_second() {
+    // A boot drawn a frame per refresh on a display of 60 Hz and on one of
+    // 120 Hz: at every moment both draw a frame, the pictures are the same,
+    // pixel for pixel. Nothing depends on how many frames came before.
+    let c = Choreography::new(Opening::Intro, true, 0.0);
+    let view = |t: f64| View { phase: c.phase(t), motion: c.motion(t), ..View::new(Mode::Boot) };
+    let (mut slow, mut fast) = (Scene::new(800, 600), Scene::new(800, 600));
+    for frame in 0..=150u32 {
+        slow.render(&view(frame as f64 / 60.0));
+        fast.render(&view((frame * 2) as f64 / 120.0));
+        assert!(slow.canvas().pixels() == fast.canvas().pixels(), "frame {frame} of 60 a second");
+        fast.render(&view((frame * 2 + 1) as f64 / 120.0));
+    }
 }
 #[test]
 fn the_glide_moves_the_mark_and_brings_in_the_prompt() {
@@ -521,6 +698,10 @@ fn the_glide_moves_the_mark_and_brings_in_the_prompt() {
         // (Its box may gain a pixel where its edges round differently.)
         assert!(mark.y <= last_mark.y && mark.h <= last_mark.h + 1, "the mark glides up and shrinks");
         last_mark = mark;
+        // Its light goes with it, and holds still on the way: it does not
+        // breathe on the unlock screen.
+        let Some(Item { rect, kind: Kind::Light { pose, level: lit } }) = items[SLOT_LIGHT] else { panic!("no light") };
+        assert!(rect.contains(&mark) && pose.rect() == mark && lit == level(LIGHT), "step {step}");
         // The prompt never overlaps the mark, and comes in after the ring left.
         if let Some(title) = items[SLOT_TITLE] {
             assert!(!title.rect.intersects(&mark), "step {step}: {:?} over {mark:?}", title.rect);
@@ -539,7 +720,7 @@ fn the_glide_moves_the_mark_and_brings_in_the_prompt() {
     let Some(Item { rect, kind: Kind::Label { alpha, .. } }) = items[SLOT_TITLE] else { panic!("no title") };
     assert!(alpha > 0 && alpha < 255 && rect.y > l.title.y, "{alpha} {rect:?}");
     // And a glide frame touches only the mark, the ring and the prompt.
-    let column = l.mark.union(&l.ring).union(&l.boot_message).union(&l.prompt_mark).union(&l.prompt_second_line);
+    let column = l.light.union(&l.ring).union(&l.boot_message).union(&l.prompt_light).union(&l.prompt_second_line);
     let column = column.union(&moved(l.field, l.slide)).union(&moved(l.prompt_second_line, l.slide));
     for d in scene.render(&view) {
         assert!(column.contains(d), "{d:?}");
@@ -558,10 +739,17 @@ fn leaving_fades_to_the_background_or_leaves_the_mark() {
     scene.render(&view);
     let l = scene.layout().clone();
     assert!(ink(&scene, &l.mark) > 0, "half-way, the mark is faint");
+    let (back, front) = (crate::assets::MARK.shapes[0].colour, crate::assets::MARK.shapes[1].colour);
+    assert_eq!(
+        count(scene.canvas(), &l.mark, back) + count(scene.canvas(), &l.mark, front),
+        0,
+        "no ink at full strength"
+    );
     view.motion = c.motion(10.0 + motion::OUTRO as f64);
     scene.render(&view);
     assert!(blank(&scene, &scene.canvas().bounds()), "then gone: the background alone");
-    // Kept for the next program: the mark, without the ring or the text.
+    // Kept for the next program: the mark with its light, without the ring
+    // or the text.
     let mut c = Choreography::new(Opening::Intro, true, 0.0);
     c.leave(true, 10.0);
     view.motion = c.motion(11.0);
@@ -570,7 +758,8 @@ fn leaving_fades_to_the_background_or_leaves_the_mark() {
     mark_only.render(&View { motion: Motion { ring_alpha: 0.0, ..Motion::REST }, ..View::new(Mode::Boot) });
     assert!(scene.canvas().pixels() == mark_only.canvas().pixels());
     assert!(blank(&scene, &l.ring) && blank(&scene, &l.boot_message));
-    assert_eq!(ink(&scene, &scene.canvas().bounds()), ink(&scene, &l.mark));
+    assert_eq!(ink(&scene, &scene.canvas().bounds()), ink(&scene, &l.light));
+    assert!(count(scene.canvas(), &l.mark, front) > (l.mark.area() / 40) as usize, "the mark, whole");
 }
 
 #[test]
@@ -600,8 +789,11 @@ fn frames_leave_nothing_behind() {
         stopping,
         View { progress: Some(7), ..View::new(Mode::Boot) },
         View::new(Mode::Reboot),
-        with_motion(Mode::Boot, Motion { cursor: 0.4, ..Motion::REST }),
-        with_motion(Mode::Shutdown, motion::sign_off(0.7, 1.0)),
+        with_motion(Mode::Boot, Motion { light: 0.4, ..Motion::REST }),
+        with_motion(Mode::Boot, motion::intro(0.5)),
+        with_motion(Mode::Boot, motion::intro(1.1)),
+        with_motion(Mode::Shutdown, motion::sign_off(0.2, 0.7)),
+        with_motion(Mode::Shutdown, motion::sign_off(0.6, 1.0)),
         with_motion(Mode::Reboot, motion::sign_off(motion::SIGN_OFF, 0.0)),
         View::new(Mode::Boot),
     ] {
@@ -621,14 +813,17 @@ fn the_unlock_screen_has_a_title_the_disk_name_a_text_box_and_a_hint() {
     assert!(ink(&scene, &l.detail) > 150, "the name of the disk");
     assert!(ink(&scene, &l.prompt_line) > 150, "the hint");
     assert!(blank(&scene, &l.prompt_second_line));
-    assert!(ink(&scene, &l.prompt_mark) > (l.prompt_mark.area() / 4) as usize, "the mark, smaller, above");
+    let arches: usize =
+        crate::assets::MARK.shapes.iter().map(|s| count(scene.canvas(), &l.prompt_mark, s.colour)).sum();
+    assert!(arches > (l.prompt_mark.area() / 10) as usize, "the mark, smaller, above");
+    assert!(l.prompt_mark.w < l.mark.w && l.prompt_mark.y < l.mark.y);
     assert!(blank(
         &scene,
         &Rect::new(l.ring.x, l.prompt_second_line.bottom() + 4, l.ring.w, 768 - l.prompt_second_line.bottom() - 4)
     ));
     // The box: 320 by 36, the translucent white fill and outline of a
     // control over the background, and the accent line of a focused one
-    // along the bottom two rows only.
+    // (Pastel Indigo) along the bottom two rows only.
     let b = l.text_box;
     assert_eq!((b.w, b.h), (320, 36));
     let layered = |x: i32, y: i32, opacity: f32| {
@@ -799,11 +994,9 @@ fn a_rejected_passphrase_shows_a_short_error_and_shakes_the_box() {
     assert!(tinted(&scene, &l.prompt_line, assets::DANGER) > 150, "the error line");
     assert!(ink(&scene, &l.prompt_second_line) > 150, "the hint, one line down");
     assert_eq!(tinted(&scene, &l.prompt_second_line, assets::DANGER), 0);
-    if assets::TYPEFACE == "Inter" {
-        // Short: no wider than the box above it.
-        let wide = Rect::new(l.prompt_line.x, l.prompt_line.y, l.text_box.x - l.prompt_line.x, l.prompt_line.h);
-        assert!(blank(&scene, &wide));
-    }
+    // Short: no wider than the box above it.
+    let wide = Rect::new(l.prompt_line.x, l.prompt_line.y, l.text_box.x - l.prompt_line.x, l.prompt_line.h);
+    assert!(blank(&scene, &wide));
 
     // The box moves sideways, as a whole, inside the field's rectangle.
     let with_error = scene.canvas().pixels().to_vec();
@@ -862,9 +1055,10 @@ fn shutdown_and_restart_show_the_mark_the_ring_and_a_line() {
         let l = scene.layout().clone();
         assert!(ink(&scene, &l.status) > 300, "{mode:?}");
         assert!(count(scene.canvas(), &l.ring, assets::ACCENT) > 40, "{mode:?}");
-        assert!(ink(&scene, &l.mark) > (l.mark.area() / 5) as usize, "{mode:?}");
+        let arches: usize = crate::assets::MARK.shapes.iter().map(|s| count(scene.canvas(), &l.mark, s.colour)).sum();
+        assert!(arches > (l.mark.area() / 10) as usize, "{mode:?}");
         // Nothing else is drawn.
-        let drawn = ink(&scene, &l.status) + ink(&scene, &l.ring) + ink(&scene, &l.mark);
+        let drawn = ink(&scene, &l.status) + ink(&scene, &l.ring) + ink(&scene, &l.light);
         assert_eq!(ink(&scene, &scene.canvas().bounds()), drawn, "{mode:?}");
         inks.push(ink(&scene, &l.status));
     }
@@ -872,7 +1066,7 @@ fn shutdown_and_restart_show_the_mark_the_ring_and_a_line() {
     // Which items a screen is made of; a prompt replaces the ring and the
     // status line in any mode.
     let l = Layout::new(1920, 1080);
-    let mark = [SLOT_GLOW, SLOT_MARK, SLOT_CURSOR];
+    let mark = [SLOT_LIGHT, SLOT_MARK];
     assert_eq!(slots(&l, &View::new(Mode::Boot)), [&mark[..], &[SLOT_RING]].concat());
     assert_eq!(slots(&l, &View::new(Mode::Shutdown)), [&mark[..], &[SLOT_RING, SLOT_STATUS]].concat());
     assert_eq!(slots(&l, &View::new(Mode::Reboot)), [&mark[..], &[SLOT_RING, SLOT_STATUS]].concat());
@@ -884,8 +1078,10 @@ fn shutdown_and_restart_show_the_mark_the_ring_and_a_line() {
     assert!(slots(&l, &opening).is_empty(), "nothing at first");
     let half = with_motion(Mode::Shutdown, motion::fade_in(motion::FADE_IN / 3.0));
     assert_eq!(slots(&l, &half), [&mark[..], &[SLOT_RING, SLOT_STATUS]].concat());
-    // The sign-off: the cursor goes out first, the mark last; the ring and
+    // The sign-off: the light goes out first, the mark last; the ring and
     // the status line stay.
+    let begun = with_motion(Mode::Shutdown, motion::sign_off(0.1, 1.0));
+    assert_eq!(slots(&l, &begun), [SLOT_LIGHT, SLOT_MARK, SLOT_RING, SLOT_STATUS]);
     let signing = with_motion(Mode::Shutdown, motion::sign_off(0.5, 1.0));
     assert_eq!(slots(&l, &signing), [SLOT_MARK, SLOT_RING, SLOT_STATUS]);
     let signed = with_motion(Mode::Shutdown, motion::sign_off(motion::SIGN_OFF, 1.0));
@@ -899,9 +1095,10 @@ fn shutdown_and_restart_show_the_mark_the_ring_and_a_line() {
 
 #[test]
 fn shutting_down_the_mark_signs_off_in_its_box() {
-    // From the fade-in through the blinks and the sign-off: every frame
-    // stays in the mark's, the ring's and the status line's rectangles, and
-    // the sign-off frames in the mark's alone.
+    // From the fade-in through the breath of the light and the sign-off:
+    // every frame stays in the light's, the ring's and the status line's
+    // rectangles, and once the light is out the sign-off frames in the
+    // mark's alone.
     let mut scene = Scene::new(1366, 768);
     let l = scene.layout().clone();
     let c = Choreography::new(Opening::FadeIn, true, 0.0);
@@ -909,25 +1106,49 @@ fn shutting_down_the_mark_signs_off_in_its_box() {
     let view = |t: f64| View { phase: c.phase(t), motion: c.motion(t), ..View::new(Mode::Shutdown) };
     scene.render(&view(0.0));
     let mut t = 0.0;
-    let (mut ring_moved, mut cursor_moved) = (false, false);
+    let (mut ring_moved, mut breathed, mut wiped) = (false, false, false);
+    let out = at + motion::OFF_LIGHT.1 as f64;
     while t < at + motion::SIGN_OFF as f64 + 0.2 {
-        t += 1.0 / 60.0;
+        t += 1.0 / 120.0;
         let damage = scene.render(&view(t)).to_vec();
         for d in &damage {
             if t > motion::FADE_IN as f64 + 0.05 {
-                let allowed = if d.intersects(&l.ring) { l.ring } else { l.mark };
+                let allowed = if d.intersects(&l.ring) { l.ring } else { l.light };
                 assert!(allowed.contains(d), "{t}: {d:?}");
             }
             ring_moved |= d.intersects(&l.ring);
-            cursor_moved |= t < at && *d == l.mark_pose.glow().rect;
+            breathed |= t < at && *d == l.light;
+            if t > out + 0.02 && !d.intersects(&l.ring) {
+                wiped = true;
+                assert!(l.mark.contains(d), "{t}: once the light is out, the mark alone: {d:?}");
+            }
         }
     }
-    assert!(ring_moved && cursor_moved);
-    assert!(blank(&scene, &l.mark), "the mark has signed off");
+    assert!(ring_moved && breathed && wiped);
+    assert!(blank(&scene, &l.light), "the mark has signed off, and its light with it");
     assert!(ink(&scene, &l.status) > 300, "the status line stays");
     let mut fresh = Scene::new(1366, 768);
     fresh.render(&view(t));
     assert!(scene.canvas().pixels() == fresh.canvas().pixels());
+    // The front arch goes first, from its right foot back to its left;
+    // the back arch after it.
+    use crate::assets::Part;
+    let lit = |s: &Scene, (u, v): (f32, f32)| {
+        let (x, y) = l.mark_pose.map(u, v);
+        s.canvas().pixel(x as u32, y as u32) != s.backdrop().pixel(x as i32, y as i32)
+    };
+    let mut going = Scene::new(1366, 768);
+    going.render(&with_motion(Mode::Shutdown, motion::sign_off(0.5, 1.0)));
+    assert!(
+        lit(&going, inside_arch(Part::Front, 0.12)) && !lit(&going, inside_arch(Part::Front, 0.8)),
+        "from its right foot back"
+    );
+    assert!(
+        lit(&going, inside_arch(Part::Back, 0.12)) && lit(&going, inside_arch(Part::Back, 0.45)),
+        "the back arch still"
+    );
+    going.render(&with_motion(Mode::Shutdown, motion::sign_off(0.85, 1.0)));
+    assert!(!lit(&going, inside_arch(Part::Front, 0.12)) && !lit(&going, inside_arch(Part::Back, 0.45)));
 }
 
 #[test]
@@ -1127,8 +1348,10 @@ fn recovery_digits_render_inside_their_box_and_leave_nothing_behind() {
         (b.y..b.bottom())
             .flat_map(|y| (b.x..b.right()).map(move |x| (x, y)))
             .filter(|&(x, y)| {
+                // Bright and without a hue: the digits, not the lilac
+                // focus line of their box.
                 let p = scene.canvas().pixel(x as u32, y as u32);
-                p.r.min(p.g).min(p.b) >= 0x90
+                p.r.min(p.g).min(p.b) >= 0x90 && p.r.max(p.g).max(p.b) - p.r.min(p.g).min(p.b) < 0x18
             })
             .count()
     };

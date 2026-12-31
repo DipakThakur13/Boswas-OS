@@ -5,32 +5,47 @@ generated from it or built on it.
 
 | Path | What it is |
 |------|------------|
-| `tokens.json` | The single source of truth: the palette, the dark and light themes, strokes, fills and materials, the icon hues, radii, spacing, type, elevation, motion and the fixed sizes of the shell |
-| `tools/build_kde_colors.py` | Generates the KDE colour schemes from the tokens, and holds the terminal palette of Prism (Python 3 standard library) |
-| `color-schemes/BoswasPrism.colors`, `color-schemes/BoswasPrismLight.colors` | The generated KDE schemes (committed; do not edit by hand) |
+| `tokens.json` | The single source of truth: the palette, the dark and light themes, strokes, fills and materials, the icons' materials, radii, spacing, type, elevation, motion and the fixed sizes of the shell |
+| `tools/build_kde_colors.py` | Generates the KDE colour schemes from the tokens, and holds the terminal palette of the Boswas scheme (Python 3 standard library) |
+| `color-schemes/BoswasPrism.colors`, `color-schemes/BoswasPrismLight.colors` | The generated KDE schemes, Boswas Onyx and Boswas Light (committed; do not edit by hand; the files keep their names from before ADR-0105) |
 | `tests/test_tokens.py` | Unit tests (standard library only) |
 | `qt/` | `boswas_fluent`, the PySide6 toolkit that gives the Boswas applications this look ([qt/README.md](qt/README.md), ADR-0039) |
 
-Boswas UI is the **interface** design. The official mark keeps its own
-gold and silver (`brand` in the token file, and
-[`../branding/README.md`](../branding/README.md)); they are never used as
-interface colours.
+Boswas UI is the **interface** design. The mark has its own colours
+(`brand` in the token file, and
+[`../branding/README.md`](../branding/README.md)); since Platinum Lilac
+they are colours of the same palette.
 
 ## The design language
 
-`"name": "Boswas UI"`, `"version": 4`, `"palette": "Prism"`, and a `design`
-field that says what version 4 is: **NEW ERA**. The layout and behaviour of
-the shell follow Windows 11 (a centred taskbar, Start, quick settings, a
-notification centre), with ideas from macOS, ChromeOS and Android; every
-surface is glass with round corners; the colours are the Boswas OS brand.
+`"name": "Boswas UI"`, `"version": 5`, `"palette": "Platinum Lilac"`, and a
+`design` field that says what version 5 is (ADR-0105): two schemes and one
+signature hue.
 
-| Taken from Windows 11 and friends | Boswas's own |
-|-----------------------------------|--------------|
-| The layout of the shell: a centred taskbar (floating, as ChromeOS's shelf), Start, quick settings with Android's pill tiles, a notification centre over the calendar | The colours: the brand (`brand`): boot black and near-black `graphite` in the dark theme, terminal green as the accent on dark and deep green on light, white text, signal grey for secondary text |
-| The type ramp, the motion curves, a 32 px title bar with 46 px caption buttons, a 48 px taskbar strip | The geometry: nothing is square. 8 px controls and rows, 12 px cards and windows, 16 px flyouts, 20 px panels; pill buttons, text boxes, toggles, tiles and chips; round icon buttons; no square under the pointer (icons grow instead) |
-| Materials: mica, acrylic, chrome, smoke | Boswas glass (`material.glass`) on every surface of the shell, the compositor and the Qt applications |
-| | The icons: the Boswas Prism pack ([`../icons`](../icons/README.md)); the type: Inter for the interface, Orbitron SemiBold for display headings (the lock screen's clock) |
-| | The mark, which is the Start button (the simplified mark of `../branding`) |
+| | Light | Onyx (the dark scheme, the default) |
+|---|-------|------|
+| Background | Frost White `#FAF9FC` | Obsidian `#0C0C0E` |
+| Surfaces, cards | Pure White `#FFFFFF` | Graphite `#171719` |
+| Raised surfaces | Pure White | Gunmetal `#303034` |
+| Borders, chrome, dividers | Silver Grey `#E5E5E7` | Gunmetal (borders); the chrome is Obsidian |
+| Text | Carbon Black `#18181B` | Pearl White `#FAFAFA` |
+| The accent, a fill | Pastel Indigo `#C6A1FF` with Carbon Black on it | the same |
+| A soft selection | Platinum Lilac `#E8DAFE` with Carbon Black | the accent at 22 % over the surface, with the text colour |
+| Lilac as ink: a link, the focus ring, an indicator | `lilac.700` `#6540B8` | Pastel Indigo |
+
+The settings and the code keep `scheme = "dark"` and `"light"`; "Onyx" is
+the name people read for the dark one.
+
+The look is quiet: hairline borders (Silver Grey on Light is black at 10 %
+over white), soft and shallow shadows, no gradient but the glass's own
+light, nothing that glows. The layout and behaviour of the shell are as
+before (a centred, floating taskbar, Start, quick settings, a notification
+centre); nothing is square: 8 px controls and rows, 12 px cards and
+windows, 16 px flyouts, 20 px panels; pill buttons, toggles, tiles and
+chips; round icon buttons. The type is Inter, for the interface and for
+display headings (Orbitron is no longer used). The icons are the Boswas
+pack ([`../icons`](../icons/README.md)), the mark the twin arcs
+([`../branding`](../branding/README.md)).
 
 No font, icon, logo or wallpaper of Microsoft is in this repository.
 
@@ -38,61 +53,73 @@ No font, icon, logo or wallpaper of Microsoft is in this repository.
 
 ### The palette (`color`)
 
-Thirteen families. A reference is `family.shade`, for example `green.400`.
+Sixteen families. A reference is `family.shade`, for example `lilac.300`.
 
 | Family | Role | Shades |
 |--------|------|--------|
-| `green` | The accent (NEW ERA): selection, focus, active elements. 400 is the brand's terminal green, 600 its deep green | 300 `#86EFAC`, 400 `#4ADE80`, 500 `#18924A`, 600 `#15803D`, 700 `#166534` |
-| `graphite` | The surfaces, borders and secondary text of the dark theme: near-black greys, 950 the brand's boot black, 300 its signal grey | 200 `#D4D4D4`, 300 `#A8A8A8`, 500 `#3F3F3F`, 600 `#2E2E2E`, 700 `#242424`, 800 `#1A1A1A`, 900 `#121212`, 950 `#0A0A0A` |
-| `neutral` | Surfaces, borders and text of the light theme, outlines | 25 `#FAFAFC`, 50 `#F3F3F5`, 100 `#E9E8ED`, 200 `#D9D8DF`, 300 `#BDBCC6`, 400 `#9F9EAA`, 500 `#65646F`, 600 `#4A4953`, 700 `#393840`, 800 `#2C2B32`, 900 `#201F25`, 950 `#18171C` |
-| `iris` | The accent before NEW ERA; one of the accent colours the user can choose | 300 `#B7AAFF`, 400 `#9B8AFF`, 500 `#7C5CFF`, 600 `#6443E6`, 700 `#4C31BD` |
-| `azure` | Information, links | 300 `#8FC2FF`, 400 `#5CA3FF`, 500 `#2F7FF0`, 600 `#1E63D0`, 700 `#164CA6` |
-| `mint` | Success | 300 `#7FE5BF`, 400 `#45D3A0`, 500 `#17A877`, 600 `#0E8A60`, 700 `#0A6B4B` |
-| `sun` | Warning | 300 `#FFDA8C`, 400 `#FFC24F`, 500 `#FFA91F`, 600 `#E3860A`, 700 `#B86605`, 800 `#8A4A00` |
-| `coral` | Danger, errors | 300 `#FFA1AD`, 400 `#FF7788`, 500 `#EE4B66`, 600 `#CC3353`, 700 `#A22441` |
-| `sky` | Icon hue | 300 `#8FDDF7`, 400 `#57C8F2`, 500 `#1A9FD9`, 600 `#0E80B8`, 700 `#0A6491` |
-| `orchid` | Icon hue, visited links | 300 `#F0A8E9`, 400 `#E27DD8`, 500 `#C44FBA`, 600 `#A2399A`, 700 `#7E2A78` |
-| `slate` | Neutral icon hue | 300 `#9BA2B9`, 400 `#747B95`, 500 `#565C76`, 600 `#3E435B`, 700 `#2C3044` |
-| `ink` | Text on the accent in the dark theme, an icon hue, terminal colours | 950 `#0B0A12`, 900 `#12101C`, 800 `#1A1728`, 700 `#252136`, 600 `#332E48`, 500 `#4A4563` |
-| `cloud` | Terminal colours, one group of the light KDE scheme | 50 `#F6F4FC`, 100 `#ECE9F7`, 200 `#D8D4E8`, 400 `#A7A2BF`, 600 `#5C5775` |
+| `lilac` | The signature hue and the default accent. 50, 100 and 300 are the palette sheet's Lilac Mist, Platinum Lilac and Pastel Indigo; the others are derived from them, because the three are too light to be text or a line on white | 50 `#F2EAFF`, 100 `#E8DAFE`, 200 `#D7BEFF`, 300 `#C6A1FF`, 400 `#B088F8`, 500 `#9B6FF2`, 600 `#7F52DB`, 700 `#6540B8`, 800 `#4B2E8C`, 900 `#32205E` |
+| `frost` | The neutrals of Light. 50 Frost White, 200 Silver Grey, 950 Carbon Black; derived: 100 (a surface under the pointer), 300 (a stronger border), 500 (muted text), 600 (secondary text) | 50 `#FAF9FC`, 100 `#F1F0F4`, 200 `#E5E5E7`, 300 `#D2D2D7`, 500 `#66666F`, 600 `#52525B`, 950 `#18181B` |
+| `onyx` | The neutrals of Onyx. 950 Obsidian, 900 Graphite, 700 Gunmetal, 50 Pearl White; derived: 800 (between Graphite and Gunmetal), 600 (a raised surface under the pointer), 300 (muted text), 200 (secondary text) | 50 `#FAFAFA`, 200 `#D4D4D8`, 300 `#ACACB4`, 600 `#3E3E44`, 700 `#303034`, 800 `#222225`, 900 `#171719`, 950 `#0C0C0E` |
+| `green` | The accent before Platinum Lilac; one of the accents a person can choose; the terminal's green | 300 `#86EFAC`, 400 `#4ADE80`, 500 `#18924A`, 600 `#15803D`, 700 `#166534` |
+| `iris` | An accent a person can choose | 300 `#B7AAFF`, 400 `#9B8AFF`, 500 `#7C5CFF`, 600 `#6443E6`, 700 `#4C31BD` |
+| `azure` | Information, links; an accent | 300 `#8FC2FF`, 400 `#5CA3FF`, 500 `#2F7FF0`, 600 `#1E63D0`, 700 `#164CA6` |
+| `mint` | Success; an accent | 300 `#7FE5BF`, 400 `#45D3A0`, 500 `#17A877`, 600 `#0E8A60`, 700 `#0A6B4B` |
+| `sun` | Warning; an accent | 300 `#FFDA8C`, 400 `#FFC24F`, 500 `#FFA91F`, 600 `#E3860A`, 700 `#B86605`, 800 `#8A4A00` |
+| `coral` | Danger, errors; an accent | 300 `#FFA1AD`, 400 `#FF7788`, 500 `#EE4B66`, 600 `#CC3353`, 700 `#A22441` |
+| `sky` | An accent; a terminal colour | 300 `#8FDDF7`, 400 `#57C8F2`, 500 `#1A9FD9`, 600 `#0E80B8`, 700 `#0A6491` |
+| `orchid` | An accent; visited links | 300 `#F0A8E9`, 400 `#E27DD8`, 500 `#C44FBA`, 600 `#A2399A`, 700 `#7E2A78` |
+| `slate` | An accent | 300 `#9BA2B9`, 400 `#747B95`, 500 `#565C76`, 600 `#3E435B`, 700 `#2C3044` |
+| `graphite`, `neutral` | The greys of the look before Platinum Lilac. No theme role names them any more; they stay for what still reads them | as before |
+| `ink`, `cloud` | Greys of earlier releases, kept for what still reads them | as before |
 
 Plus `white` and `black`. Colours are upper-case `#RRGGBB`. The retired
-teal accent of earlier releases is rejected by the tests. In version 2
-`ink` and `cloud` were the surfaces and the text; version 3 moved those
-roles to `neutral`.
+teal accent of earlier releases is rejected by the tests.
 
 ### Themes (`semantic`)
 
 Each theme maps roles to palette references:
 
-| Role | Dark | Light |
+| Role | Dark (Onyx) | Light |
 |------|------|-------|
-| `background` | `graphite.900` | `neutral.50` |
-| `surface` | `graphite.800` | `white` |
-| `surface-raised` | `graphite.700` | `neutral.25` |
-| `surface-hover` | `graphite.600` | `neutral.100` |
-| `chrome` (the taskbar) | `graphite.950` (boot black) | `neutral.100` |
-| `border` | `graphite.500` | `neutral.200` |
-| `text` | `white` | `neutral.950` |
-| `text-secondary` | `graphite.200` | `neutral.600` |
-| `text-muted` | `graphite.300` (signal grey) | `neutral.500` |
-| `accent` / `accent-hover` / `accent-pressed` | `green.400` / `green.300` / `green.500` | `green.600` / `green.500` / `green.700` |
-| `on-accent` | `graphite.950` | `white` |
-| `focus` | `white` | `neutral.950` |
+| `background` | `onyx.950` | `frost.50` |
+| `surface` | `onyx.900` | `white` |
+| `surface-raised` | `onyx.700` | `white` |
+| `surface-hover` | `onyx.600` | `frost.100` |
+| `chrome` (the taskbar) | `onyx.950` | `frost.200` |
+| `border` | `onyx.700` | `frost.200` |
+| `text` | `onyx.50` | `frost.950` |
+| `text-secondary` | `onyx.200` | `frost.600` |
+| `text-muted` | `onyx.300` | `frost.500` |
+| `accent` / `accent-hover` / `accent-pressed` | `lilac.300` / `lilac.400` / `lilac.500` (the Qt toolkit computes the pressed fill, below) | the same |
+| `on-accent` | `frost.950` (Carbon Black) | the same |
+| `accent-text` (new in version 5) | `lilac.300` | `lilac.700` |
+| `focus` | `lilac.300` | `lilac.700` |
 | `success`, `warning`, `danger`, `info` | `mint.400`, `sun.400`, `coral.400`, `azure.400` | `mint.600`, `sun.800`, `coral.600`, `azure.600` |
 
-The dark theme has a light accent with dark text on it (boot black on
-terminal green, 11:1); the light theme a dark accent with white text (white
-on deep green, 5:1). The tests hold the brand to these roles
-(`test_the_brand_colours_are_the_accent_and_the_dark_surfaces`).
+**The accent is a fill, and it is the same in both schemes**: Pastel
+Indigo with Carbon Black on it (8.4:1), deeper under the pointer
+(`lilac.400`, 6.5:1) and when pressed. The Qt toolkit computes the pressed fill, for every accent
+alike: the hover fill moved 14 % of the way towards `on-accent` (each
+channel of sRGB; `#9B78D9` for lilac, 5.1:1), because the shade 500 of a
+family can be a deep colour (green's is) and the accent stays a light
+fill. `accent-pressed` in the file (`lilac.500`) is the nearest shade, for
+a reader without colour arithmetic; whether `boswas-ui` computes it the
+same way is said in its own source (`tokens.rs`). It is not held to 3:1 against
+the page: on Pure White it has 2.1:1, and it is never a line, a mark or
+text there. **The accent as ink** is `accent-text`: a link, an indicator, a
+progress bar, the caret; `lilac.700` on Light (7:1 on Pure White, 6.7:1 on
+Frost White) and Pastel Indigo on Onyx (9.3:1 on Obsidian). The focus ring
+is the same colour. The tests hold the sheet's colours to these roles
+(`test_platinum_lilac_is_the_default_look`).
 
-The user can choose another accent (Personalization > Colours): `green`
-(the default), `iris`, `azure`, `sky`, `mint`, `sun`, `coral`, `orchid` or
-`slate`. The accent then takes the same shades of that hue (400, 300, 500
-on dark; 600, 500, 700 on light), moved towards the text colour just far
-enough for text on it to keep 4.5:1. On glass the shell holds the accent to
-3:1 (a mark: indicators, toggles, the open and active lines; large text)
-and draws no small text in it.
+The user can choose another accent (Personalization > Colours): `lilac`
+(the default), `green`, `iris`, `azure`, `sky`, `mint`, `sun`, `coral`,
+`orchid` or `slate`. Each accent role that names a shade of lilac then
+takes the same shade of that hue (300 and 400 for the fill and its hover;
+700 or 300 for the ink and the focus ring), moved just far enough where text would
+otherwise miss 4.5:1 (the Rust `boswas-ui` and the Qt toolkit do this the
+same way). On glass the shell holds the accent's ink to 3:1 and draws no
+small text in it.
 
 ### Contrast themes (`contrast`)
 
@@ -142,12 +169,12 @@ draw with:
 
 | Key | What it is |
 |-----|------------|
-| `tint`, `tint-opacity` | The window backdrop: the desktop background covered with this tint. Each scheme (`dark`, `light`) gives its own `tint-opacity` (0.56 and 0.54), a minimum that the toolkit raises where a picture would leave text under 4.5:1 |
-| `blur`, `saturation`, `noise` | The backdrop's blur (80 logical pixels, a Gaussian of sigma blur/2 as the shell's materials), how much its colours are saturated (1.3) and the opacity of its grain (0.012), so that wide soft areas do not band |
+| `tint`, `tint-opacity` | The window backdrop: the desktop background covered with this tint. Each scheme (`dark`, `light`) gives its own `tint-opacity` (0.62 and 0.6), a minimum that the toolkit raises where a picture would leave text under 4.5:1 |
+| `blur`, `saturation`, `noise` | The backdrop's blur (80 logical pixels, a Gaussian of sigma blur/2 as the shell's materials), how much its colours are saturated (1.15: Platinum Lilac is quieter than the look before it, which had 1.3) and the opacity of its grain (0.012), so that wide soft areas do not band |
 | `pane-tint`, `card-tint`, `flyout-tint` | The tints of the glass that lies on the backdrop: navigation panes (`@background`), cards and rows (`@surface`), flyouts, menus and dialogs (`@surface`) |
 | `taskbar-tint`, `taskbar` | The shell's taskbar (ADR-0063): `@chrome` at 0.72, one value for both schemes (the tests pin the keys of each scheme's table), raised for legibility like the backdrop. It is neither a window backdrop nor a flyout and keeps the chrome colour below Start |
-| `dark` / `light`: `pane`, `card`, `flyout` | Their opacities (dark 0.34, 0.56, 0.84; light 0.4, 0.7, 0.86): the more a surface stands over content, the more opaque |
-| `dark` / `light`: `highlight`, `highlight-hover`, `glow`, `shadow` | The white top hairline of glass (stronger under the pointer), the white inner glow below the top edge and the black of the lower hairline |
+| `dark` / `light`: `pane`, `card`, `flyout` | Their opacities (dark 0.34, 0.6, 0.88; light 0.4, 0.74, 0.9): the more a surface stands over content, the more opaque |
+| `dark` / `light`: `highlight`, `highlight-hover`, `glow`, `shadow` | The white top hairline of glass (stronger under the pointer; dark 0.1 and 0.18), the white inner glow below the top edge (dark 0.03) and the black of the lower hairline: all fainter than before ADR-0105 |
 
 With `[appearance] transparency = false` or a high-contrast preset the
 toolkit, the shell and the compositor draw every surface opaque. The
@@ -161,13 +188,36 @@ light 0.6 to 1 in relative luminance, so that a tint can stay
 translucent); with pixman it is the blurred wallpaper, as in the
 toolkit.
 
-### Icon hues (`icon.hues`)
+### The icons' materials (`icon.materials`, `icon.hues`, `icon.light`)
 
-The Boswas Prism icon pack gives each category one hue. A hue names the
-tile gradient (`from`, `to`), the line colour (`glyph`) and the single
-highlight (`accent`): `iris`, `azure`, `mint`, `sun`, `coral`, `sky`,
-`orchid`, `slate` and `ink`. The tests keep every glyph at 3:1 or more
-against both ends of its tile.
+The Boswas icon pack ([`../icons`](../icons/README.md), ADR-0105) draws
+single objects without a tile in four **materials**, each a set of palette
+references:
+
+| Material | What it is | `from` to `to` |
+|----------|------------|----------------|
+| `lilac` | The signature hue: folders, faces, the wave across a large face | `lilac.200` to `lilac.300` |
+| `silver` | Brushed metal: bodies, rims, tools | `frost.300` to `onyx.300` |
+| `carbon` | Screens, dark bodies and ink | `onyx.700` to `frost.950` |
+| `white` | Paper and keys | `white` to `frost.50` |
+
+A material names the face (`from` at its lit top to `to`), a lighter part
+or the wave (`light`, and `pale` for the palest), a part behind or in shade
+(`deep`), a symbol on it (`glyph`), the part that carries the meaning
+(`accent`), the outline (`edge`; `rim` for the lit top of a dark part's
+outline) and how the face is worked (`finish`: `soft`, `brushed` or
+`satin`). `icon.light` is the light they share: the highlight along top
+edges, the shade under a part, the streaks of a brushed face, the outline
+and the contact shadow.
+
+`icon.hues` are colours that carry a meaning. The pack draws with three of
+them and only where the colour says something: `coral` (a limit, an
+error), `sun` (a warning) and `mint` (it works). The other hues of that
+table (`azure`, `sky`, `iris`, `orchid`, `slate`) and the materials
+`paper`, `metal` and `glass` are the families of the pack before ADR-0105:
+they are still in the file, and the generator no longer draws with them.
+The tests keep every family running from light to deep and every glyph at
+3:1 or more against the deeper end of what it is drawn on.
 
 ### Shape, type and motion
 
@@ -176,11 +226,11 @@ against both ends of its tile.
 | `radius` | control 8 (text boxes of the Qt toolkit, list rows, small controls), card 12, window 12, flyout 16 (menus, flyouts, toasts, dialogs), panel 20 (Start, quick settings, the notification centre, the calendar, the widgets board), tooltip 8, pill 999 (buttons, toggles, tiles, chips, the shell's text boxes; clamped to half the height) |
 | `spacing.unit` | 4 (every distance is a multiple) |
 | `type.family` | Inter, then Noto Sans, Lato, DejaVu Sans |
-| `type.display-family` | Orbitron, SemiBold: display headings only. The lock screen's clock is drawn in it (Inter where Orbitron is not installed); the wordmarks are outlines (see [`../branding`](../branding/README.md)) |
+| `type.display-family` | Inter (since ADR-0105; Orbitron before): display headings, the lock screen's clock, the big times of Clock; the wordmarks are outlines (see [`../branding`](../branding/README.md)) |
 | `type.scale` | 12, 14, 16, 20, 28, 40 |
 | `type.ramp` | Size, line height and weight of each step: caption 12/16/400, body 14/20/400, body-strong 14/20/600, body-large 16/22/400, subtitle 20/28/600, title 28/36/600, title-large 40/52/600 |
-| `elevation` | Five levels as blur, y offset and opacity: desktop (none), tooltip (8, 4, 22 %), flyout (16, 8, 30 %), window (32, 12, 34 %), dialog (48, 20, 48 %) |
-| `motion` | fast 150 ms, normal 200 ms, slow 250 ms. `curves`: `decelerate` (0.1, 0.9, 0.2, 1.0), `accelerate` (0.7, 0.0, 1.0, 0.5) and `standard` (0.8, 0.0, 0.2, 1.0), the control points of a cubic Bézier curve. With reduced motion every duration is 0 |
+| `elevation` | Five levels as blur, y offset and opacity, soft and shallow: desktop (none), tooltip (8, 2, 14 %), flyout (24, 8, 18 %), window (40, 12, 24 %), dialog (56, 16, 30 %) |
+| `motion` | fast 120 ms, normal 180 ms, slow 240 ms (ADR-0105; 150, 200 and 250 before). `curves`: `decelerate` (0.1, 0.9, 0.2, 1.0), `accelerate` (0.7, 0.0, 1.0, 0.5) and `standard` (0.8, 0.0, 0.2, 1.0), the control points of a cubic Bézier curve. With reduced motion every duration is 0 |
 
 The desktop animates with these: windows open, close, minimise and come
 back, desktops slide, flyouts open and close. `[appearance]
@@ -232,16 +282,25 @@ shell and the window frames:
 
 | Scheme | File | Installed as |
 |--------|------|--------------|
-| Boswas Prism (dark, the default) | `color-schemes/BoswasPrism.colors` | `/usr/share/color-schemes/BoswasPrism.colors` |
-| Boswas Prism Light | `color-schemes/BoswasPrismLight.colors` | `/usr/share/color-schemes/BoswasPrismLight.colors` |
+| Boswas Onyx (dark, the default) | `color-schemes/BoswasPrism.colors` | `/usr/share/color-schemes/BoswasPrism.colors` |
+| Boswas Light | `color-schemes/BoswasPrismLight.colors` | `/usr/share/color-schemes/BoswasPrismLight.colors` |
 
-The selection is the same in both: white text on `green.600`, the brand's
-deep green. Warnings are
+The files and the `ColorScheme=` identifiers keep the names they had
+before ADR-0105 (a person's settings and the presets name a scheme by
+them); the names KDE shows are the new ones.
+
+The selection is the same in both: the accent as a fill, Carbon Black on
+Pastel Indigo. The focus decoration and "active" text are the accent as
+ink (`@focus`, `@accent-text`). Warnings are
 `sun.400` on dark and `sun.800` on light, so they stay readable. The
 Boswas applications do not use these schemes: they take the tokens
-through the Qt toolkit.
+through the Qt toolkit. No KDE application has been run with the new
+schemes; the tests measure their contrast.
 
-The same tool holds the terminal palette of Prism: `TERMINAL`, the token
+The same tool holds the terminal palette of the Boswas scheme (Boswas
+Terminal's "Boswas Onyx" and "Boswas Light"): magenta is lilac (Pastel
+Indigo on Onyx, `lilac.700` on Light), green stays a green, black and
+white are the greys of `onyx` and `frost`. `TERMINAL` is the token
 references of the sixteen terminal colours for dark and for light, and
 `terminal_colours()`, which resolves them. Boswas Terminal draws with
 these colours (it keeps the same table in
@@ -276,10 +335,14 @@ cd desktop/ui && python3 -B -m unittest discover -s tests -v
 They check that:
 
 - every palette colour is upper-case hex and none is the retired teal;
-- every reference in the themes and icon hues resolves;
-- the specification values hold (window radius 8, control radius 4, grid 4,
-  the type scale, motion between 150 and 250 ms, the desktop, window,
+- every reference in the themes and in the icons' materials and hues resolves;
+- the specification values hold (window radius 12, control radius 8, grid 4,
+  the type scale, motion between 120 and 250 ms, the desktop, window,
   flyout and dialog elevation levels);
+- Platinum Lilac is the default look: the `lilac` ramp is the brief's, the
+  palette sheet's colours are the roles of Light and Onyx, text on the
+  accent's fill and the accent as ink keep 4.5:1, the focus ring 3:1, and
+  every hue a person can choose has the shades the accent's roles take;
 - the Fluent geometry holds: flyouts share the window radius and cards the
   control radius, the taskbar is 48 high, the title bar 32 and a caption
   button 46 by 32, every stroke and fill opacity lies between 0 and 0.25,
@@ -287,7 +350,7 @@ They check that:
 - glass holds: its tints resolve, both schemes give every level as an
   opacity, blur, saturation and grain stay in range, and the pane, the card
   and the flyout grow more opaque in that order;
-- icon glyphs stay readable on their tiles;
+- the icons' materials and hues run from light to deep and their glyphs stay readable on them;
 - the committed colour schemes are what the generator produces now, and
   it writes nothing else;
 - text meets WCAG AA (4.5:1) on every background of both schemes, window

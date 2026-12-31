@@ -23,8 +23,9 @@ install.sh renders the SVGs with rsvg-convert and writes the XCursor files
 Design rules (see desktop/cursors/README.md):
   * one family: a white body with a dark outline of constant width and a
     soft shadow to the lower right. The colours come from
-    desktop/ui/tokens.json: white, neutral.950 for the outline and the
-    light theme's accent for the turning arc of the busy ring;
+    desktop/ui/tokens.json: white, neutral.950 for the outline and, for
+    the turning arc of the busy ring, the light theme's lilac as ink
+    (accent-text; Platinum Lilac, ADR-0105);
   * the grid is 32 units for the nominal size 24, so one unit is one pixel
     at the default size. Edges that run along an axis sit on whole units and
     stay sharp at 24, 48 and 96;
@@ -71,7 +72,9 @@ FRAME_DELAY = 40                 # milliseconds per frame (one turn in 0.96 s)
 # Colours, as references into desktop/ui/tokens.json.
 FILL_COLOUR = "white"
 OUTLINE_COLOUR = "neutral.950"
-ACCENT_COLOUR = "semantic.light.accent"   # the ring's track is white, a light surface
+# The ring's track is white, a light surface: the arc is the accent as ink on light (accent-text), which
+# shows on white. The accent itself is a fill that carries dark ink, too light to be seen on the track.
+ACCENT_COLOUR = "semantic.light.accent-text"
 
 
 # ---------------------------------------------------------------------------

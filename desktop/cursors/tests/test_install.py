@@ -256,7 +256,7 @@ class InstalledThemeTest(unittest.TestCase):
                     self.assertGreater(sum(1 for rgb in rim if is_dark(rgb)) / len(rim), 0.85)
 
     def test_shapes_use_only_white_outline_and_accent(self):
-        accent = tuple(int(support.token_colour("semantic.light.accent")[i:i + 2], 16) for i in (1, 3, 5))
+        accent = tuple(int(support.token_colour("semantic.light.accent-text")[i:i + 2], 16) for i in (1, 3, 5))
         order = sorted(range(3), key=lambda i: accent[i])     # channels from the weakest to the strongest
         self.assertGreater(max(accent) - min(accent), 60, "the accent is a colour, not a grey")
         for name in self.shapes:
@@ -397,7 +397,7 @@ class InstalledThemeTest(unittest.TestCase):
 
     def test_the_arc_turns_clockwise(self):
         """The strongest colour of the ring moves from the top over the right to the bottom."""
-        accent = tuple(int(support.token_colour("semantic.light.accent")[i:i + 2], 16) for i in (1, 3, 5))
+        accent = tuple(int(support.token_colour("semantic.light.accent-text")[i:i + 2], 16) for i in (1, 3, 5))
 
         def head(image):
             # The pixel nearest to the accent itself (the ring fades from white to it).

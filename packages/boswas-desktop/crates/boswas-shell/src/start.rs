@@ -960,7 +960,7 @@ pub fn draw(f: &mut Frame, st: &State, panel: Rect) {
         f.canvas.stroke_rounded_rect(geo.search.x, geo.search.y, geo.search.w, geo.search.h, round, 1.0, stroke);
     } else {
         let s = geo.search;
-        f.canvas.stroke_rounded_rect(s.x + 0.75, s.y + 0.75, s.w - 1.5, s.h - 1.5, round - 0.75, 1.5, theme.accent);
+        f.canvas.stroke_rounded_rect(s.x + 0.75, s.y + 0.75, s.w - 1.5, s.h - 1.5, round - 0.75, 1.5, theme.accent_text);
     }
     f.icon("system-search-symbolic", geo.search.x + 14.0, geo.search.y + (geo.search.h - 16.0) / 2.0, 16.0);
     let style = ramp("body", theme.text);
@@ -1118,7 +1118,7 @@ fn draw_element(f: &mut Frame, st: &State, geo: &Geometry, element: &Element, re
             f.text_centered(view.label(), Rect::new(rect.x + 2.0, rect.y, rect.w - 4.0, rect.h - 4.0), &style);
             if *selected {
                 let mark = (rect.w * 0.4).clamp(12.0, 24.0);
-                f.canvas.fill_rounded_rect(rect.x + (rect.w - mark) / 2.0, rect.bottom() - 3.0, mark, 3.0, 1.5, theme.accent);
+                f.canvas.fill_rounded_rect(rect.x + (rect.w - mark) / 2.0, rect.bottom() - 3.0, mark, 3.0, 1.5, theme.accent_text);
             }
         }
         Piece::Tile(index) => {
@@ -1276,7 +1276,7 @@ fn draw_results(f: &mut Frame, st: &State, geo: &Geometry) {
             f.state_layer(row, radius, touch, selected);
         }
         if selected {
-            f.canvas.fill_rounded_rect(row.x, row.y + (row.h - 16.0) / 2.0, 3.0, 16.0, 1.5, theme.accent);
+            f.canvas.fill_rounded_rect(row.x, row.y + (row.h - 16.0) / 2.0, 3.0, 16.0, 1.5, theme.accent_text);
         }
         let icon_size = if position == 0 { 40.0 } else { 24.0 };
         let (icon_x, icon_y) = (row.x + 14.0, row.y + (row.h - icon_size) / 2.0);

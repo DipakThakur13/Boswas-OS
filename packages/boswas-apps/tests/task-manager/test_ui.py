@@ -137,8 +137,8 @@ class ProcessesTest(UiCase):
         self.assertLessEqual(table.heat_colour(5.0).alphaF(), 0.6)
 
     def test_the_graphs_follow_the_brand(self):
-        """NEW ERA: the CPU in the accent colour, every resource in a hue of its own (the one whose hue the user
-        chose as the accent takes green instead), each at 3:1 or more against the window in both schemes."""
+        """The CPU in the accent colour (as ink), every resource in a hue of its own (the one whose hue the user
+        chose as the accent takes iris instead), each at 3:1 or more against the window in both schemes."""
         from boswas_fluent.tokens import ACCENTS
         from boswas_apps.task_manager.ui import graph
         kinds = list(graph.SERIES)
@@ -146,13 +146,13 @@ class ProcessesTest(UiCase):
             for accent in ACCENTS:
                 theme = fluent.Theme(scheme, accent=accent)
                 references = [graph.series_reference(kind, theme) for kind in kinds]
-                self.assertEqual(references[0], "accent")
+                self.assertEqual(references[0], "accent-text")
                 families = [theme.accent] + [reference.split(".")[0] for reference in references[1:]]
                 self.assertEqual(len(set(families)), len(families), f"{scheme}, {accent}: {references}")
                 for reference in references:
                     self.assertGreaterEqual(fluent.contrast(theme.color(reference), theme.color("background")), 3.0,
                                             f"{scheme}, {accent}: {reference}")
-        self.assertEqual(graph.series_colour("cpu").name().upper(), fluent.theme().color("accent"))
+        self.assertEqual(graph.series_colour("cpu").name().upper(), fluent.theme().color("accent-text"))
 
     def test_the_table_is_updated_in_place(self):
         window = self.window()
@@ -1177,12 +1177,12 @@ class PackagingTest(unittest.TestCase):
 
     def test_desktop_entry_launcher_and_manual(self):
         entry = (PACKAGE / "data/task-manager" / f"{APP_ID}.desktop").read_text(encoding="utf-8")
-        for line in ("Name=Task Manager", "Exec=boswas-task-manager", "Icon=utilities-system-monitor",
+        for line in ("Name=Task Manager", "Exec=boswas-task-manager", "Icon=boswas-task-manager",
                      "Categories=System;Monitor;", f"StartupWMClass={APP_ID}", "Type=Application"):
             self.assertIn(f"\n{line}\n", entry)
         icons = PACKAGE.parents[1] / "desktop/icons/Boswas-Prism/scalable/apps"
         if icons.is_dir():
-            self.assertTrue((icons / "utilities-system-monitor.svg").is_file())
+            self.assertTrue((icons / "boswas-task-manager.svg").is_file())
         launcher = (PACKAGE / "bin/boswas-task-manager").read_text(encoding="utf-8")
         self.assertTrue(launcher.startswith("#!/usr/bin/python3 -IB\n"))
         self.assertIn("from boswas_apps.task_manager.__main__ import main", launcher)
@@ -1208,7 +1208,7 @@ class PackagingTest(unittest.TestCase):
     def test_icons_used_exist(self):
         testing.app()
         wanted = set()
-        pattern = re.compile(r"[\"']([a-z0-9-]+-symbolic|application-x-executable|utilities-system-monitor|"
+        pattern = re.compile(r"[\"']([a-z0-9-]+-symbolic|application-x-executable|utilities-system-monitor|boswas-task-manager|"
                              r"preferences-system|preferences-desktop-theme-global)[\"']")
         for path in sorted((PACKAGE / "boswas_apps/task_manager/ui").rglob("*.py")):
             wanted |= set(pattern.findall(path.read_text(encoding="utf-8")))

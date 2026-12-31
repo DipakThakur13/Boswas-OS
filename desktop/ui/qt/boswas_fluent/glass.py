@@ -124,10 +124,10 @@ def read_picture(path: str, screen: QSize) -> QImage:
 
 
 def default_picture(theme: Theme, size: QSize) -> QImage:
-    """The default desktop background at ``size``, as boswas-shell draws it (``wallpaper.rs``, glows): boot
-    black (the light scheme's background in light) lit by four glows of the brand's greens and graphite. The
-    shell also draws the orbit and the mark on it; hairlines that the glass blurs away, so they are left out
-    here."""
+    """The default desktop background at ``size``, as boswas-shell draws it (``wallpaper.rs``, glows): the
+    scheme's background (Obsidian, Frost White) lit by four glows, a deep lilac rising from the lower left, a
+    softer one at the mark and a lift of Gunmetal (white in light) in the upper right. The shell also draws
+    the mark on it; hairlines that the glass blurs away, so they are left out here."""
     width, height = size.width(), size.height()
     unit = max(width, height)
     dark = theme.is_dark
@@ -139,16 +139,16 @@ def default_picture(theme: Theme, size: QSize) -> QImage:
     # The orbit's focus, on the right (wallpaper.rs, FOCUS).
     fx, fy = width * 0.74, height * 0.42
     if dark:
-        glows = ((width * 0.08, height * 1.1, unit * 0.7, rgb("green.700"), 0.5),
-                 (width * 0.98, height * -0.16, unit * 0.56, rgb("graphite.600"), 0.7),
-                 (fx, fy, unit * 0.36, rgb("green.600"), 0.22),
-                 (fx, fy, unit * 0.13, rgb("green.400"), 0.08))
+        glows = ((width * 0.08, height * 1.1, unit * 0.7, rgb("lilac.900"), 0.62),
+                 (width * 0.98, height * -0.16, unit * 0.56, rgb("surface-raised"), 0.5),
+                 (fx, fy, unit * 0.36, rgb("lilac.800"), 0.2),
+                 (fx, fy, unit * 0.13, rgb("lilac.600"), 0.07))
     else:
-        glows = ((width * 0.08, height * 1.1, unit * 0.7, rgb("green.300"), 0.34),
+        glows = ((width * 0.08, height * 1.1, unit * 0.7, rgb("lilac.200"), 0.5),
                  (width * 0.98, height * -0.16, unit * 0.56, rgb("white"), 0.8),
-                 (fx, fy, unit * 0.36, rgb("green.300"), 0.16),
-                 (fx, fy, unit * 0.13, rgb("green.400"), 0.1))
-    base = rgb("graphite.950") if dark else rgb("background")
+                 (fx, fy, unit * 0.36, rgb("lilac.100"), 0.5),
+                 (fx, fy, unit * 0.13, rgb("lilac.50"), 0.3))
+    base = rgb("background")
     data = bytearray(width * height * 4)
     index = 0
     for y in range(height):

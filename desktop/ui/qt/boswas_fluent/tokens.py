@@ -31,12 +31,14 @@ INSTALLED_TOKENS = Path("/usr/share/boswas/ui/tokens.json")
 SCHEMES = ("dark", "light")
 DEFAULT_SCHEME = "dark"
 # The palette hues the desktop's accent colour can be (``[appearance] accent``); the first is the token file's
-# own accent (green: the brand's terminal green on dark, deep green on light). Another hue takes the same shades
-# of its family as the token file's accent takes of its own.
-ACCENTS = ("green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate")
+# own accent (lilac, Platinum Lilac's signature hue: ADR-0105). Another hue takes the same shades of its family as
+# the token file's accent takes of its own.
+ACCENTS = ("lilac", "green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate")
 DEFAULT_ACCENT = ACCENTS[0]
-# The roles that follow the accent colour.
-ACCENT_ROLES = ("accent", "accent-hover", "accent-pressed")
+# The roles that follow the accent colour: the fill and its states, and the accent as ink (``accent-text``: a
+# link, an indicator, a line) and as the focus ring. A role follows only where the token file gives it a shade of
+# its accent's own family (a file whose focus ring is the text colour keeps that ring with every accent).
+ACCENT_ROLES = ("accent", "accent-hover", "accent-pressed", "accent-text", "focus")
 # Accessibility > Text size: the type ramp in percent of its own sizes.
 TEXT_SCALE_RANGE = (100, 225)
 # Accessibility > Contrast themes (``contrast`` in the token file): their system colours replace the scheme's
@@ -66,13 +68,19 @@ DERIVED = {
     # boxes and the rail of sliders (a control boundary: 3:1 against the surface)
     "stroke-strong": {"dark": 0.54, "light": 0.5},
     # opacity of the fill colour for a disabled accent control
-    "accent-disabled": {"dark": 0.16, "light": 0.22},
+    "accent-disabled": {"dark": 0.12, "light": 0.1},
     # how much of a status colour is mixed into the surface behind an InfoBar or a Badge
     "status-tint": {"dark": 0.16, "light": 0.12},
     # how much of 'surface' is mixed into 'background' for the content layer of a NavigationView
     "layer": {"dark": 0.5, "light": 0.5},
     # opacity of the accent colour for selected text ranges that keep the text colour
-    "accent-subtle": {"dark": 0.24, "light": 0.16},
+    "accent-subtle": {"dark": 0.26, "light": 0.4},
+    # how much of the accent's ink ('on-accent') is mixed into the hover fill for the pressed fill, the same for
+    # every hue: the shade 500 of a family can be a deep colour (green's is), and the accent stays a light fill
+    "accent-pressed": {"dark": 0.14, "light": 0.14},
+    # how much of the accent is mixed into the surface for a soft selection (a selected row): on Onyx always; on
+    # Light only for a hue whose family has no shade 100 (lilac has: Platinum Lilac)
+    "accent-soft": {"dark": 0.22, "light": 0.4},
     # how far Boswas glass may move a surface from 'background' towards 'text' and keep coloured text readable:
     # the '*-text' colours keep 4.5:1 on 'background' moved this far too (as far as 'text-muted' allows)
     "glass-floor": {"dark": 0.08, "light": 0.07},
@@ -229,7 +237,12 @@ DERIVED_COLOURS = ("layer", "card", "flyout", "tooltip", "smoke", "input-active"
                    "accent-text", "accent-text-strong", "info-text", "success-text", "warning-text", "danger-text",
                    # colours behind 'on-accent' text
                    "accent-fill-hover", "accent-fill-pressed", "info-fill", "success-fill", "warning-fill",
-                   "danger-fill")
+                   "danger-fill",
+                   # selections (ADR-0105): 'accent-soft' lies behind 'text' (a selected row), 'accent-selected'
+                   # behind 'on-accent' (the chosen segment: the soft fill on Light, the accent itself on Onyx)
+                   "accent-soft", "accent-selected",
+                   # the glyph on a status colour (a status icon)
+                   "on-status")
 # Derived colours that are another role, chosen by scheme.
 _SCHEME_ROLES = {
     # the fill of a text box that has the focus: darker than the page in dark, the page's brightest in light
@@ -358,12 +371,16 @@ class Theme:
         roles = self.tokens["semantic"][self.scheme]
         if self.contrast and key in CONTRAST_ROLES:
             value = self.system_colour(CONTRAST_ROLES[key])
+        elif key in DERIVED_COLOURS:
+            # before the roles: 'accent-text' is a role of the token file and a derived colour (held readable)
+            value = self._derived(key)
+        elif key == "accent-pressed":
+            # computed for every hue, lilac too (see 'accent-fill-pressed'): never a family's shade 500
+            value = self._derived("accent-fill-pressed")
         elif key in ACCENT_ROLES and self.accent != DEFAULT_ACCENT:
             value = self._accent_role(key)
         elif key in roles:
             value = self._palette(roles[key]) if not str(roles[key]).startswith("#") else str(roles[key]).upper()
-        elif key in DERIVED_COLOURS:
-            value = self._derived(key)
         elif key.startswith("#"):
             parse_hex(key)
             value = key.upper()
@@ -373,15 +390,37 @@ class Theme:
         return value
 
     def _accent_role(self, key: str) -> str:
-        """An accent role in the chosen hue: the token file's shade of it (``green.400`` -> ``azure.400``)."""
-        reference = str(self.tokens["semantic"][self.scheme].get(key, ""))
+        """An accent role in the chosen hue: the token file's shade of it (``lilac.300`` -> ``azure.300``)."""
+        roles = self.tokens["semantic"][self.scheme]
+        reference = str(roles.get(key, ""))
         family, dot, shade = reference.partition(".")
-        if not dot:
+        own = str(roles.get("accent", "")).partition(".")[0]
+        if key == "accent" and not dot:
             raise TokenError(f"semantic.{self.scheme}.{key} is not a palette shade; the accent cannot change")
+        if not dot or family != own:
+            # not a shade of the accent's family (a focus ring in the text colour): it does not follow
+            return self._palette(reference) if not reference.startswith("#") else reference.upper()
         value = self._palette(f"{self.accent}.{shade}")
         if key == "accent":
-            value = self._readable(value, [self.color("on-accent")], (self.color("text"),))
+            value = self._readable(value, [self.color("on-accent")], (self._off_ink(),))
         return value
+
+    def _off_ink(self) -> str:
+        """The colour a fill is moved towards to keep ``on-accent`` readable on it: of the text colour and the
+        surface, the one further from that ink (the surface where the ink is dark, as on the lilac accent)."""
+        ink = self.color("on-accent")
+        return max((self.color("text"), self.color("surface")), key=lambda colour: contrast(colour, ink))
+
+    def _accent_ink(self) -> str:
+        """The accent as ink, before it is held readable: the token file's ``accent-text`` (in the chosen hue),
+        or the accent itself where the file has none or a contrast theme is on."""
+        roles = self.tokens["semantic"][self.scheme]
+        if self.contrast or "accent-text" not in roles:
+            return self.color("accent")
+        if self.accent != DEFAULT_ACCENT:
+            return self._accent_role("accent-text")
+        reference = str(roles["accent-text"])
+        return self._palette(reference) if not reference.startswith("#") else reference.upper()
 
     def _derived(self, key: str) -> str:
         if key == "layer":
@@ -399,6 +438,17 @@ class Theme:
             if status == "neutral":
                 return self.color("surface")
             return blend(self.color("surface"), self.color(status), DERIVED["status-tint"][self.scheme])
+        if key == "accent-soft":
+            if self.contrast:
+                return self.color("surface")          # a contrast theme marks a selection with its outline
+            if not self.is_dark:
+                own = str(self.tokens["semantic"][self.scheme].get("accent", "")).partition(".")[0]
+                shades = self.tokens["color"].get(self.accent if self.accent != DEFAULT_ACCENT else own)
+                if isinstance(shades, dict) and isinstance(shades.get("100"), str) and _HEX.match(shades["100"]):
+                    return shades["100"].upper()
+            return blend(self.color("surface"), self.color("accent"), DERIVED["accent-soft"][self.scheme])
+        if key == "accent-selected":
+            return self.color("accent" if self.is_dark or self.contrast else "accent-soft")
         if key == "accent-text-strong":
             # the link colour while hovered or pressed: readable on the state layers too
             behind = [self.over(layer, base) for layer in ("fill-subtle-hover", "fill-subtle-pressed")
@@ -412,13 +462,39 @@ class Theme:
             behind = [self.color(surface) for surface in ("background", "layer", "surface")]
             if self.has_glass:
                 behind.append(self.glass_floor())
-            return self._readable(self.color(key[:-5]), behind, (self.color("text"),))
-        if key in ("accent-fill-hover", "accent-fill-pressed"):
+            ink = self._accent_ink() if key == "accent-text" else self.color(key[:-5])
+            return self._readable(ink, behind, (self.color("text"),))
+        if key == "accent-fill-hover" or (key == "accent-fill-pressed" and self.contrast):
             role = "accent-hover" if key.endswith("hover") else "accent-pressed"
             return self._readable(self.color(role), [self.color("on-accent")],
-                                  (self.color("accent"), self.color("text")))
+                                  (self.color("accent"), self._off_ink()))
+        if key == "accent-fill-pressed":
+            # The hover fill moved a fixed part of the way towards the ink (ADR-0105), for every hue alike, and
+            # held readable like the hover fill. The token file's 'accent-pressed' is the nearest shade of lilac
+            # (lilac.500) for a reader without colour arithmetic; no fill is drawn with it here.
+            pressed = blend(self.color("accent-fill-hover"), self.color("on-accent"),
+                            DERIVED["accent-pressed"][self.scheme])
+            return self._readable(pressed, [self.color("on-accent")], (self.color("accent"), self._off_ink()))
         if key.endswith("-fill"):
-            return self._readable(self.color(key[:-5]), [self.color("on-accent")], (self.color("text"),))
+            # A status fill carries the ink of the accent, as the accent fill does: of the status colours of the
+            # two schemes, the one that ink reads best on (the light tone of Onyx, in both schemes).
+            status, ink = key[:-5], self.color("on-accent")
+            tones = [self.color(status)]
+            if not self.contrast:
+                for scheme in SCHEMES:
+                    reference = str(self.tokens["semantic"][scheme].get(status, ""))
+                    if reference.startswith("#") and _HEX.match(reference):
+                        tones.append(reference.upper())
+                    elif reference:
+                        tones.append(self._palette(reference))
+            fill = max(tones, key=lambda tone: contrast(tone, ink))
+            return self._readable(fill, [ink], (self._off_ink(),))
+        if key == "on-status":
+            # the glyph inside a status icon: of the accent's ink and the surface, the one that stands out more
+            # on the status colours (white on the deep tones of Light, Carbon Black on the light tones of Onyx)
+            statuses = [self.color(status) for status in STATUSES]
+            return max((self.color("on-accent"), self.color("surface")),
+                       key=lambda ink: min(contrast(ink, status) for status in statuses))
         raise TokenError(f"unknown derived colour {key!r}")
 
     @staticmethod

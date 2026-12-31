@@ -1,7 +1,9 @@
 [Icon Theme]
 Name=Boswas Light
-Comment=Boswas OS icons for light panels: brand tiles for applications and settings, Breeze for everything else
-Inherits=breeze,hicolor
+Comment=Boswas OS icons for light panels (the earlier navy and gold pack): brand tiles for Boswas programs and settings; other applications keep their own icons, Breeze draws everything else
+# hicolor first: an application's own icon (installed into hicolor) wins over
+# Breeze's drawing of it.
+Inherits=hicolor,breeze
 Example=boswas-logo
 
 # Default sizes, as in Breeze, so switching icon theme does not resize the desktop

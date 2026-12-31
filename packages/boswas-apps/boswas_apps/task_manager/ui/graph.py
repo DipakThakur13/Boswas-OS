@@ -11,10 +11,10 @@ memory bar. ``paint_mini`` draws the small graph of the list on the left.
 Every resource has its own hue, the same in the list and on its page; the
 steps were chosen so that neighbours in the list are told apart with any
 colour vision, in both schemes. The CPU, the first and busiest graph, is
-drawn in the accent colour (the brand's green unless the desktop chose
-another); a resource whose own hue is the accent's takes green instead, so
-no two resources share a hue. Text is always in text colours. Frames, tiles
-and bars have round corners (NEW ERA: nothing is square).
+drawn in the accent colour as ink (the brand's lilac unless the desktop
+chose another); a resource whose own hue is the accent's takes iris instead,
+so no two resources share a hue. Text is always in text colours. Frames,
+tiles and bars have round corners (nothing is square).
 """
 
 from __future__ import annotations
@@ -31,20 +31,23 @@ from boswas_fluent import paint
 from .. import history
 from ..history import Graph, format_value
 
-# kind -> the colour role, or the palette family and its shades in the dark and in the light scheme
+# kind -> the colour role, or the palette family and its shades in the dark and in the light scheme. The CPU is
+# the accent as ink ("accent-text": a line has to stand out on the page, which the accent's fill need not).
 SERIES = {
-    "cpu": ("accent", "", ""), "memory": ("orchid", "500", "600"), "disk": ("sky", "500", "600"),
-    "net": ("sun", "700", "700"), "gpu": ("iris", "500", "600"), "battery": ("azure", "500", "600"),
+    "cpu": ("accent-text", "", ""), "memory": ("orchid", "500", "600"), "disk": ("sky", "500", "600"),
+    "net": ("sun", "700", "700"), "gpu": ("green", "500", "600"), "battery": ("azure", "500", "600"),
 }
-# The hue a resource takes instead of its own when its own is the accent's (the accent is never the brand's green
-# then, so green is free), with its shades in the dark and in the light scheme.
-SPARE = ("green", "500", "600")
+# The hue a resource takes instead of its own when its own is the accent's (the accent is not iris then, so iris
+# is free; it is not a resource's own hue because it lies too close to the default accent, lilac), with its
+# shades in the dark and in the light scheme.
+SPARE = ("iris", "500", "600")
 _GRID_COLUMNS = 6            # samples between two vertical grid lines
 _GRID_ROWS = 4
 
 
 def series_reference(kind: str, theme=None) -> str:
-    """The colour of a resource as a token name: ``accent`` (the CPU) or a palette reference like ``orchid.500``."""
+    """The colour of a resource as a token name: ``accent-text`` (the CPU) or a palette reference like
+    ``orchid.500``."""
     theme = theme or fluent.theme()
     family, dark, light = SERIES.get(kind, SERIES["cpu"])
     if not dark:

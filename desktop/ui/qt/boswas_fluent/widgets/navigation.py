@@ -105,9 +105,12 @@ class NavigationDelegate(QStyledItemDelegate):
         pressed = self._view.pressed_row == index.row()
         box = rect.adjusted(_INSET, 2, -_INSET, -2)
         radius = current_theme().radius("control")
-        if enabled and (pressed or (selected and hovered)):
+        if enabled and selected:
+            # The soft selection (Platinum Lilac on Light), with the state layer on it under the pointer.
+            paint.rounded_rect(painter, box, radius, "accent-soft")
+        if enabled and pressed:
             paint.rounded_rect(painter, box, radius, "fill-subtle-pressed")
-        elif enabled and (selected or hovered):
+        elif enabled and hovered:
             paint.rounded_rect(painter, box, radius, "fill-subtle-hover")
         qicon = index.data(Qt.ItemDataRole.DecorationRole)
         size = self._view.iconSize().width()
@@ -285,7 +288,7 @@ class NavigationList(QListWidget):
         if pill is None:
             return
         painter = QPainter(self.viewport())
-        paint.rounded_rect(painter, pill, 1.5, "accent" if self.isEnabled() else "text-disabled")
+        paint.rounded_rect(painter, pill, 1.5, "accent-text" if self.isEnabled() else "text-disabled")
 
 
 @dataclass

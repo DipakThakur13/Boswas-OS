@@ -30,7 +30,7 @@ and `BOSWAS_LOG=debug` in their environment gives more detail).
 | # | Step | Expected | Pass |
 |---|------|----------|------|
 | 1 | Boot from the USB stick (firmware boot menu) | Boswas OS boot menu (mark, "BOSWAS OS", "Live session" highlighted); Secure Boot accepted | [ ] |
-| 2 | Wait (do nothing) | After the countdown: the Boswas OS boot screen (the mark assembles itself on a dark background lit softly in blue, then a progress ring turns under it; no text; the motion is smooth and the mark sharp at the display's resolution); Escape shows the text console and returns | [ ] |
+| 2 | Wait (do nothing) | After the countdown: the Boswas OS boot screen (the two lilac arches of the mark are drawn one after the other on a near-black background, a soft light breathes slowly behind them and a lilac progress ring turns under them; no text; nothing blinks; the motion is smooth and the mark sharp at the display's resolution); Escape shows the text console and returns | [ ] |
 | 3 | Keep waiting | The Boswas OS desktop opens directly, signed in as "Boswas OS Live": background with the Trash icon at the top left, taskbar along the bottom with the widgets button at its left end, Start (the Boswas mark) and the pinned applications in the centre, the status icons and the clock at the right | [ ] |
 | 4 | Look at the screen for one minute | No installer, wizard, "Try or Install" dialog or browser page opens | [ ] |
 | 5 | Open Start (tap the Super key) | Search field and the pinned applications; typing "install" finds "Install Boswas OS", which is listed but not opened | [ ] |

@@ -673,7 +673,7 @@ class LibraryTest(WindowCase):
         self.player.devices_changed.emit()
         self.assertFalse(settings.device_box.isEnabled())
         self.assertIn("No audio output device was found", settings.device_card.description())
-        self.assertEqual(settings.theme_value.text(), "Dark")
+        self.assertEqual(settings.theme_value.text(), "Onyx")
         testing.set_scheme("light")
         self.assertEqual(settings.theme_value.text(), "Light")
         self.assertIn("FLAC", settings.about.description())

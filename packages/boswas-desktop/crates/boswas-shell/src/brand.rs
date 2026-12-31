@@ -1,6 +1,8 @@
-//! The Boswas OS mark, as the shell draws it: the simplified mark on the
-//! Start button (47 pixels and less, as the usage guide says) and the full
-//! mark, faint, at the centre of the default background's orbit.
+//! The Boswas OS mark, as the shell draws it: the twin arcs (ADR-0105),
+//! on the Start button, in the simplified cut with thicker crowns that the
+//! usage guide gives for 47 pixels and less. The full cut is here for
+//! anything larger (nothing in the shell draws one today: the background
+//! the shell draws itself carries no mark).
 //!
 //! The marks are the files of `desktop/branding` (drawn by
 //! `desktop/branding/tools/build_mark.py`), compiled into the binary as the
@@ -16,10 +18,11 @@ use tiny_skia::Pixmap;
 /// Which of the mark's files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mark {
-    /// The full mark: the gear, the arc, the prompt and the cursor.
+    /// The full mark: the two arches, thin at their feet.
+    #[allow(dead_code)]
     Full,
-    /// The simplified mark: a heavier gear, a larger prompt and cursor, no
-    /// arc (47 pixels and less).
+    /// The simplified mark: the same arches with thicker crowns (47 pixels
+    /// and less).
     Flat,
 }
 
@@ -28,9 +31,9 @@ const FULL_LIGHT: &str = include_str!("../../../../../desktop/branding/boswas-os
 const FLAT_DARK: &str = include_str!("../../../../../desktop/branding/boswas-os-mark-flat.svg");
 const FLAT_LIGHT: &str = include_str!("../../../../../desktop/branding/boswas-os-mark-flat-light.svg");
 
-/// The SVG of a mark for a scheme: white with the cursor in terminal green
-/// on dark backgrounds, boot black with the cursor in deep green on light
-/// ones.
+/// The SVG of a mark for a scheme: on dark backgrounds the back arch is
+/// Platinum Lilac and the front one Pastel Indigo, on light ones the back
+/// arch is Pastel Indigo and the front one a deeper lilac.
 pub fn svg(mark: Mark, scheme: Scheme) -> &'static str {
     match (mark, scheme) {
         (Mark::Full, Scheme::Dark) => FULL_DARK,
@@ -107,16 +110,26 @@ mod tests {
             for scheme in [Scheme::Dark, Scheme::Light] {
                 let picture = pixmap(mark, scheme, 48).expect("the mark renders");
                 assert_eq!((picture.width(), picture.height()), (48, 48));
-                let drawn = picture.data().chunks_exact(4).filter(|p| p[3] > 200).count();
-                assert!(drawn > 200, "{mark:?} {scheme:?}: {drawn} pixels");
-                // The cursor is green: some pixel is clearly greener than it is red.
-                assert!(picture.data().chunks_exact(4).any(|p| p[3] > 200 && p[1] > p[0].saturating_add(40)), "{mark:?} {scheme:?}: the green cursor");
+                let drawn: Vec<&[u8]> = picture.data().chunks_exact(4).filter(|p| p[3] > 200).collect();
+                assert!(drawn.len() > 120, "{mark:?} {scheme:?}: {} pixels", drawn.len());
+                // The arches are lilac and nothing else: every pixel is
+                // bluer than it is green, and none is grey, white or black.
+                assert!(drawn.iter().all(|p| p[2] > p[1].saturating_add(20) && p[2] >= p[0]), "{mark:?} {scheme:?}: a pixel that is not lilac");
+                // Pastel Indigo is in every cut: the front arch on dark
+                // backgrounds, the back one on light ones.
+                assert!(svg(mark, scheme).contains("#C6A1FF"), "{mark:?} {scheme:?}");
             }
         }
-        // On dark backgrounds the gear is white, on light ones boot black.
-        let light = |scheme| pixmap(Mark::Flat, scheme, 64).unwrap().data().chunks_exact(4).filter(|p| p[3] == 255 && p[0] > 240).count();
-        assert!(light(Scheme::Dark) > 300 && light(Scheme::Light) == 0);
-        assert!(svg(Mark::Flat, Scheme::Dark).contains("#4ADE80") && svg(Mark::Flat, Scheme::Light).contains("#15803D"));
+        // The cut for light backgrounds is the deeper one.
+        let weight = |scheme| {
+            let picture = pixmap(Mark::Flat, scheme, 64).unwrap();
+            let drawn: Vec<u32> = picture.data().chunks_exact(4).filter(|p| p[3] == 255).map(|p| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])).collect();
+            drawn.iter().sum::<u32>() / drawn.len().max(1) as u32
+        };
+        assert!(weight(Scheme::Dark) > weight(Scheme::Light));
+        // The bolder cut covers more of a small button than the full one.
+        let ink = |mark| pixmap(mark, Scheme::Dark, 24).unwrap().data().chunks_exact(4).filter(|p| p[3] > 128).count();
+        assert!(ink(Mark::Flat) > ink(Mark::Full));
         assert!(pixmap(Mark::Flat, Scheme::Dark, 0).is_none());
     }
 }

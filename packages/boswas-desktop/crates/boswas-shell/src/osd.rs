@@ -107,7 +107,7 @@ pub fn paint(f: &mut Frame, osd: &Osd, panel: Rect) {
     let bar = Rect::new(panel.x + 44.0, panel.y + panel.h / 2.0 - 2.0, panel.w - 44.0 - 52.0, 4.0);
     let rail = f.res.fill("control-hover");
     f.canvas.fill_rounded_rect(bar.x, bar.y, bar.w, bar.h, 2.0, rail);
-    f.canvas.fill_rounded_rect(bar.x, bar.y, bar.w * shown, bar.h, 2.0, theme.accent);
+    f.canvas.fill_rounded_rect(bar.x, bar.y, bar.w * shown, bar.h, 2.0, theme.accent_text);
     let percent = (osd.value * 100.0).round() as u32;
     f.text_right(&percent.to_string(), Rect::new(panel.right() - 48.0, panel.y, 34.0, panel.h), &ramp("body", theme.text));
 }

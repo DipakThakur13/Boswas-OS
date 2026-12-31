@@ -5,18 +5,21 @@
 # x 21.875-78.125 % and y 47-88.7 % of the screen). GRUB runs at the display's own mode
 # (config.cfg) and fits the picture to it, so on a 16:9 display nothing is
 # stretched, and the menu stays on its panel on every display (ADR-0086).
-# Fonts: the menu in Orbitron SemiBold, the brand's display face as on the
-# lock screen's clock (orbitron-semibold-16/18.pf2, made by grub-mkfont at
-# build time and loaded in config.cfg); Unifont for the message and the
-# terminal, and for any character Orbitron does not have. Colours are Boswas UI tokens
-# and brand colours (desktop/ui/tokens.json), like the boot screen: boot black
-# background, neutral.50 text, neutral.400 for the other entries, terminal green
-# for the selection and the countdown.
+# Fonts: the menu in Inter SemiBold, the face of the interface and of the
+# wordmark (inter-semibold-16/18.pf2, made by grub-mkfont at build time from
+# Debian's fonts-inter and loaded in config.cfg); Unifont for the message and
+# the terminal, and for any character the two sizes do not have. Colours are
+# brand colours and Boswas UI tokens (desktop/ui/tokens.json, Platinum Lilac,
+# ADR-0105), like the boot screen: Obsidian background, Pearl White text,
+# onyx.300 for the other entries, Pastel Indigo for the selection. The
+# countdown's bar fills in lilac.700 on Gunmetal: its text is drawn over both,
+# and Pearl White reads on both (6.5:1 on lilac.700), which it would not on
+# Pastel Indigo.
 desktop-image: "../splash.png"
-desktop-color: "#0A0A0A"
+desktop-color: "#0C0C0E"
 title-text: ""
 message-font: "Unifont Regular 16"
-message-color: "#F3F3F5"
+message-color: "#FAFAFA"
 terminal-font: "Unifont Regular 16"
 
 + boot_menu {
@@ -24,10 +27,10 @@ terminal-font: "Unifont Regular 16"
 	top = 49%
 	width = 52.5%
 	height = 38%
-	item_font = "Orbitron SemiBold Regular 18"
-	item_color = "#9F9EAA"
-	selected_item_font = "Orbitron SemiBold Regular 18"
-	selected_item_color = "#4ADE80"
+	item_font = "Inter SemiBold Regular 18"
+	item_color = "#ACACB4"
+	selected_item_font = "Inter SemiBold Regular 18"
+	selected_item_color = "#C6A1FF"
 	item_height = 26
 	item_padding = 4
 	item_spacing = 8
@@ -43,11 +46,11 @@ terminal-font: "Unifont Regular 16"
 	top = 100%-60
 	width = 56.25%
 	height = 22
-	font = "Orbitron SemiBold Regular 16"
-	text_color = "#F3F3F5"
-	fg_color = "#4ADE80"
-	bg_color = "#2C2B32"
-	border_color = "#15803D"
+	font = "Inter SemiBold Regular 16"
+	text_color = "#FAFAFA"
+	fg_color = "#6540B8"
+	bg_color = "#303034"
+	border_color = "#3E3E44"
 	text = "@TIMEOUT_NOTIFICATION_LONG@"
 }
 
@@ -58,6 +61,6 @@ terminal-font: "Unifont Regular 16"
 	height = 22
 	text = "@KEYMAP_SHORT@"
 	align = "center"
-	color = "#9F9EAA"
-	font = "Orbitron SemiBold Regular 16"
+	color = "#ACACB4"
+	font = "Inter SemiBold Regular 16"
 }

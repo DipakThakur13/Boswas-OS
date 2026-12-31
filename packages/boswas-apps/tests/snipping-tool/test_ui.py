@@ -39,7 +39,7 @@ PRIMARY = fluent.ContentDialog.Result.PRIMARY
 SECONDARY = fluent.ContentDialog.Result.SECONDARY
 CLOSE = fluent.ContentDialog.Result.NONE
 GREY = (200, 200, 200)
-PEN = (0x18, 0x92, 0x4A)                     # green.500, the first colour of the bar (the brand's green)
+PEN = (0x9B, 0x6F, 0xF2)                     # lilac.500, the first colour of the bar (the brand's lilac)
 
 
 def rgb(image: QImage, x: int, y: int) -> tuple[int, int, int]:
@@ -322,7 +322,7 @@ class OpenAndDrawTest(SnipCase):
         self.assertEqual(len(state.items), 1)
         item = state.items[0]
         self.assertEqual((item.kind, item.width), ("pen", 4.0))
-        self.assertEqual(item.colour, "#18924A")
+        self.assertEqual(item.colour, "#9B6FF2")
         self.assertAlmostEqual(item.points[0][0], 200, delta=2)
         self.assertAlmostEqual(item.points[-1][0], 700, delta=2)
         self.assertGreater(len(item.points), 5)

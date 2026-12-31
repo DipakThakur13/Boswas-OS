@@ -2,23 +2,25 @@
   <title>Boswas OS logo tile (About this system)</title>
   <!-- Source: inlined into a self-contained SVG by build/scripts/inline-svg.py.
        The page prints the OS name next to the logo, so the tile carries the mark only.
-       Colours: brand and Boswas UI tokens (neutral.900 to boot black, a faint terminal-green glow, a white edge). -->
+       Colours: brand and Boswas UI tokens (Graphite to Obsidian, a faint lilac light behind the
+       crowns, a Platinum Lilac edge). The mark sits a little below the middle: its weight is in
+       its crowns. -->
   <defs>
     <linearGradient id="boswas-about-tile" gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="248" y2="248">
-      <stop offset="0" stop-color="#201F25"/>
-      <stop offset="1" stop-color="#0A0A0A"/>
+      <stop offset="0" stop-color="#171719"/>
+      <stop offset="1" stop-color="#0C0C0E"/>
     </linearGradient>
-    <radialGradient id="boswas-about-glow" gradientUnits="userSpaceOnUse" cx="140" cy="150" r="120">
-      <stop offset="0" stop-color="#4ADE80" stop-opacity="0.12"/>
-      <stop offset="1" stop-color="#4ADE80" stop-opacity="0"/>
+    <radialGradient id="boswas-about-glow" gradientUnits="userSpaceOnUse" cx="140" cy="112" r="130">
+      <stop offset="0" stop-color="#9B6FF2" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#9B6FF2" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="boswas-about-edge" gradientUnits="userSpaceOnUse" x1="0" y1="8" x2="0" y2="248">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="0" stop-color="#E8DAFE" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#E8DAFE" stop-opacity="0.05"/>
     </linearGradient>
   </defs>
-  <rect x="8" y="8" width="240" height="240" rx="52" ry="52" fill="url(#boswas-about-tile)"/>
-  <rect x="8" y="8" width="240" height="240" rx="52" ry="52" fill="url(#boswas-about-glow)"/>
-  <rect x="8.5" y="8.5" width="239" height="239" rx="51.5" ry="51.5" fill="none" stroke="url(#boswas-about-edge)"/>
-  <image x="48" y="48" width="160" height="160" href="boswas-os-mark.svg"/>
+  <rect x="8" y="8" width="240" height="240" rx="56" ry="56" fill="url(#boswas-about-tile)"/>
+  <rect x="8" y="8" width="240" height="240" rx="56" ry="56" fill="url(#boswas-about-glow)"/>
+  <rect x="8.5" y="8.5" width="239" height="239" rx="55.5" ry="55.5" fill="none" stroke="url(#boswas-about-edge)"/>
+  <image x="34" y="36" width="188" height="188" href="boswas-os-mark.svg"/>
 </svg>

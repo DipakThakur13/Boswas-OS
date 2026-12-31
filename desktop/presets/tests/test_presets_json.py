@@ -14,6 +14,9 @@ PALETTE_KEYS = {
 }
 VARIANT_KEYS = {"base", "glow", "glow_opacity", "ambient", "ambient_opacity", "ring", "ring_opacity",
                 "accent", "accent_hi", "mark", "mark_opacity", "motif_colors"}
+# Lilac, the default, is drawn from the arches of the mark: no orbit, no dot, no small mark.
+LILAC_KEYS = {"base", "glow", "glow_opacity", "ambient", "ambient_opacity", "hills", "arcs", "arc_opacity",
+              "rim", "soft", "hairline", "grain"}
 PRESET_KEYS = {"id", "label", "name", "description", "variant", "preview", "palette", "wallpaper"}
 
 
@@ -25,10 +28,10 @@ class PresetsJsonTest(unittest.TestCase):
     def test_the_eleven_presets_in_order(self):
         self.assertEqual([p["id"] for p in self.presets], support.PRESET_IDS)
 
-    def test_prompt_is_the_default(self):
-        """NEW ERA: the default preset is the brand's own, first in the list."""
-        self.assertEqual(self.data["default"], "prompt")
-        self.assertEqual(self.presets[0]["id"], "prompt")
+    def test_lilac_is_the_default(self):
+        """Platinum Lilac (ADR-0105): the default preset is the brand's own, first in the list."""
+        self.assertEqual(self.data["default"], "lilac")
+        self.assertEqual(self.presets[0]["id"], "lilac")
         self.assertEqual(self.data["schema"], 2)
         self.assertEqual(set(self.data), {"schema", "default", "presets"})
 
@@ -72,15 +75,38 @@ class PresetsJsonTest(unittest.TestCase):
         self.assertEqual(len(set(accents)), len(accents))
 
     def test_the_default_is_the_brand(self):
-        """Boot black, white text, signal grey, and the terminal green of the mark's cursor as the accent."""
-        prompt = self.presets[0]
-        c = prompt["palette"]
-        self.assertEqual((c["accent"], c["selection"], c["text"], c["muted"]), ("#4ADE80", "#4ADE80", "#FFFFFF", "#A8A8A8"))
-        self.assertEqual((c["view"], c["header"]), ("#0A0A0A", "#0A0A0A"))
-        self.assertEqual(prompt["wallpaper"]["dark"]["accent_hi"], "#4ADE80")
-        self.assertEqual(prompt["wallpaper"]["light"]["accent"], "#15803D", "deep green on light")
+        """Onyx: Obsidian views, Graphite windows, Pearl White text; Pastel Indigo as the accent and the
+        selection, with Carbon Black on it; lilac as ink is Pastel Indigo on dark. Every colour of the
+        scheme that is not a status colour is one of the token palette's."""
+        tokens = support.load_tokens()
+        brand = {name: value.upper() for name, value in tokens["brand"].items() if name != "comment"}
+        lilac = self.presets[0]
+        c = lilac["palette"]
+        self.assertEqual((c["accent"], c["selection"], c["selection_text"]),
+                         (brand["pastel-indigo"], brand["pastel-indigo"], brand["carbon-black"]))
+        self.assertEqual((c["view"], c["header"], c["window"]), (brand["obsidian"], brand["obsidian"], brand["graphite"]))
+        self.assertEqual((c["text"], c["muted"]), (brand["pearl-white"], brand["os-grey"]))
+        self.assertEqual((c["accent_text"], c["link"]), (brand["pastel-indigo"], brand["pastel-indigo"]))
+        wallpaper = lilac["wallpaper"]
+        self.assertEqual(wallpaper["dark"]["base"][0], brand["obsidian"])
+        self.assertEqual(wallpaper["light"]["base"][0], brand["frost-white"])
+        # The light on the hills has the mark's colours: on dark Platinum Lilac behind Pastel Indigo, on
+        # light Pastel Indigo behind deep lilac.
+        self.assertEqual(wallpaper["dark"]["arcs"], [brand["platinum-lilac"], brand["pastel-indigo"]])
+        self.assertEqual(wallpaper["light"]["arcs"], [brand["pastel-indigo"], brand["deep-lilac"]])
 
-    def test_flagship_uses_the_logo_gold(self):
+    def test_nothing_of_the_brand_before_this_one_is_left(self):
+        """No terminal green as an accent, no boot black, no preset named after the command prompt."""
+        text = support.PRESETS_FILE.read_text(encoding="utf-8")
+        for word in ("prompt", "Prompt", "NEW ERA", "#0A0A0A", "#15803D", "the logo's gold", "gear"):
+            self.assertNotIn(word, text)
+        for p in self.presets:
+            self.assertNotEqual(p["palette"]["accent"], "#4ADE80", p["id"])
+            for variant in ("dark", "light"):
+                self.assertNotEqual(p["wallpaper"][variant].get("mark"), "colour",
+                                    f"{p['id']}: an earlier look shows the mark in one tone of its own")
+
+    def test_horizon_keeps_its_navy_and_gold(self):
         horizon = next(p for p in self.presets if p["id"] == "horizon")["palette"]
         self.assertEqual(horizon["accent"], "#D9B26E")      # Gold 500
         self.assertEqual(horizon["selection"], "#D9B26E")
@@ -93,6 +119,9 @@ class PresetsJsonTest(unittest.TestCase):
                 self.assertEqual(wp["motif"], p["id"])
                 x, y = wp["focus"]
                 self.assertTrue(0 < x < 3840 and 0 < y < 2160)
+                if p["id"] == "lilac":
+                    continue                    # its own parameters: test_lilac_wallpaper_parameters
+                self.assertEqual(set(wp), {"motif", "focus", "mark_height", "dark", "light"})
                 self.assertTrue(200 <= wp["mark_height"] <= 600, "the mark stays subtle")
                 for variant in ("dark", "light"):
                     v = wp[variant]
@@ -104,6 +133,28 @@ class PresetsJsonTest(unittest.TestCase):
                     for value in [*v["base"], v["glow"], v["ambient"], v["ring"], v["accent"],
                                   v["accent_hi"], *v["motif_colors"]]:
                         self.assertRegex(value, support.HEX)
+
+    def test_lilac_wallpaper_parameters(self):
+        wp = self.presets[0]["wallpaper"]
+        self.assertEqual(set(wp), {"motif", "focus", "span", "dark", "light"})
+        x, y = wp["focus"]
+        # The crown of the front hill: in the lower right, so that the upper half and the left stay empty.
+        self.assertTrue(x > 3840 / 2 and y > 2160 / 2, wp["focus"])
+        self.assertTrue(1600 <= wp["span"] <= 3200)
+        for variant in ("dark", "light"):
+            v = wp[variant]
+            self.assertEqual(set(v), LILAC_KEYS)
+            self.assertEqual((len(v["base"]), len(v["hills"]), len(v["arcs"]), len(v["arc_opacity"])), (3, 2, 2, 2))
+            for value in [*v["base"], v["glow"], v["ambient"], *v["hills"], *v["arcs"]]:
+                self.assertRegex(value, support.HEX)
+            # Faint: a light, never a picture of the logo.
+            for key in ("glow_opacity", "ambient_opacity"):
+                self.assertTrue(0.0 <= v[key] <= 0.5, f"{variant}.{key}")
+            self.assertTrue(all(0.0 < value <= 0.45 for value in v["arc_opacity"]), v["arc_opacity"])
+            self.assertTrue(0.3 <= v["rim"] <= 1.0 and 20 <= v["soft"] <= 120 and v["hairline"] >= 0)
+            # The grain hides the 8-bit steps of the slow gradients and is itself not to be seen: a
+            # spread of 0.06 is about a level and a half of 255 either way.
+            self.assertTrue(0.0 <= v["grain"] <= 0.06, v["grain"])
 
     def test_no_teal_hue_in_ui_palettes(self):
         """Teal was retired as the accent: no UI colour may come close to it."""

@@ -9,8 +9,9 @@ Applying a preset sets what the Boswas desktop (`boswas-compositor`,
 frames and the lock screen, and the wallpaper. For KDE applications a user
 may have installed it also sets their colours. A new user starts with the
 Boswas Prism look ([`../ui/`](../ui/README.md)), which is not one of the
-eleven presets; its background is the brand's (the Prompt preset's mood:
-boot black, the orbit and the mark, drawn by the shell itself).
+eleven presets; its background is drawn by the shell itself. The first
+preset, **Lilac**, is that look as a preset (Platinum Lilac, ADR-0105): its
+wallpaper is the default wallpaper `Boswas`.
 
 The presets were first made for the KDE Plasma image. What only Plasma and
 Konsole used is gone (ADR-0042 in
@@ -24,40 +25,66 @@ profiles, and the Plasma branch of `boswas-preset`.
 
 ## The design system
 
-All eleven presets are one family. Only the accent colour, light or dark, and
-the mood (the wallpaper motif) change; everything else is shared.
+Eleven presets: Lilac, the default, and ten earlier looks that are one
+family among themselves. A preset sets an accent colour, light or dark,
+and a mood (the wallpaper).
 
-* **Brand.** The Boswas OS mark (a lowercase "b": a pill-shaped stem in
-  front of a round bowl, a warm dot in the counter; drawn by
-  `desktop/branding/tools/build_mark.py`). The presets keep their own
-  palettes (navy, silver and gold among them); the mark brings its blues.
-  No teal (the retired accent) in any colour or artwork; the tests enforce
-  it.
-* **Typography.** Brand lettering in Inter (outlined wordmarks). The
-  wallpapers carry no lettering.
-* **Wallpaper geometry.** Every wallpaper is built from the mark itself:
-  * the *orbit*: rings concentric with the mark's bowl, around a focus point
-    on the right (the left side stays calm for desktop icons and windows);
+* **Brand.** The Boswas OS mark is the twin arcs: two lilac arches, one
+  behind the other (drawn by `desktop/branding/tools/build_mark.py`).
+  Lilac carries the brand's palette, Platinum Lilac. The ten earlier looks
+  keep their own palettes (navy, silver and gold among them) and show the
+  mark in one tone of their own, never in the brand's lilacs. No teal (a
+  retired accent) in any colour or artwork; the tests enforce it.
+* **Typography.** The wallpapers carry no lettering.
+* **Lilac's wallpaper** is the mark's picture at the size of a landscape:
+  two hills, one behind the other, and on the crest of each the light of
+  an arch of the mark, sharp along the crest and fading into the hill,
+  strongest at the crown and gone before the feet. The feet stand below
+  the picture, so only the crowns rise into it, low and to the right; the
+  upper half and the left stay empty for windows and icons, and the foot
+  of the picture is plain where the taskbar is. Behind the hills is one
+  soft light. On dark (Onyx) the ground is Obsidian and the light Platinum
+  Lilac on the back hill and Pastel Indigo on the front one; on light it is
+  Frost White with a lilac mist, the hills white, the light Pastel Indigo
+  and deep lilac. There is no orbit, no dot and no small mark: the arches
+  are the mark. The arch is the mark generator's (`ARCH_*` in the tool; a
+  test compares them).
+* **The earlier looks' geometry.** Each of the ten is built on an *orbit*,
+  kept from the marks before this one; it is their own motif now, not a
+  part of the mark:
+  * the *orbit*: rings around a focus point on the right (the left side
+    stays calm for desktop icons and windows);
   * the *trail*: an arc on one ring ending in the *dot*, a satellite in the
     accent colour;
-  * the *blade*: the mark's stem at large scale, as a glass plane, a light
+  * the *blade*: a beam left of the focus, as a glass plane, a light
     shaft, a dashed construction line (Carbon) or a hairline (Classic);
-  * the mark at the focus, faint (10 to 30 % opacity, at most 600 px high on
-    a 3840x2160 canvas): subtle, never a giant logo.
+  * the mark at the focus, in one tone and faint (10 to 30 % opacity, at
+    most 600 px high on a 3840x2160 canvas): subtle, never a giant logo.
 
   The motif sets the mood: a planet horizon lit in gold (Horizon), aurora
   ribbons (Aurora), an engineering grid and dial (Carbon), calm swells
   (Ocean), a rising warm current with embers (Ember), nebula clouds and stars
-  (Nebula), and so on. Artwork is smooth vector gradients without noise, so
-  the PNGs stay small.
+  (Nebula), and so on.
+* **Smooth, and one grain.** The earlier looks' artwork is smooth vector
+  gradients without noise, so their PNGs stay small. A slow gradient is
+  then drawn in steps of one level of 8 bits, which show as faint rings,
+  most of all on a light picture. Lilac, the picture a new user sees,
+  hides them with a fine grain: noise of about one level (`grain` in
+  `presets.json`: 0.03 on the dark artwork, 0.05 on the light one, the
+  spread as a part of the full range), added to the finished picture, as
+  much darker as lighter, with a fixed seed. It makes Lilac's PNGs three to
+  four times as large (about 1.5 to 2.5 MB each instead of 0.5). Lilac also
+  uses one light and one ambient glow only: every further translucent layer
+  over a slow gradient adds ripples of its own.
 * **Light and dark artwork.** Every wallpaper package has both:
   `contents/images/` holds the light artwork and `contents/images_dark/` the
   dark one. `boswas-preset` names the one that matches the preset's variant;
   Control Center (Personalization > Colour mode) switches to the other one
   when the user changes the mode.
 * **Lock screen art.** A calmer variant of the preset's own artwork: the
-  orbit moves right, the blade and the second trail go, the centre and left
-  stay free for a clock and a password field. It is rendered and installed;
+  orbit moves right, the blade and the second trail go (Lilac: the hills
+  stand lower and further right, their light is fainter); the centre and
+  left stay free for a clock and a password field. It is rendered and installed;
   the lock screen of the Boswas desktop does not show it (see
   [What a preset does not change](#what-a-preset-does-not-change)).
 * **Colour.** WCAG AA everywhere: normal text, secondary (muted) text, links
@@ -74,7 +101,7 @@ the mood (the wallpaper motif) change; everything else is shared.
 
 | Preset | Variant | Window | View | Header | Selection / text | Accent | Text / muted | Warning |
 |---|---|---|---|---|---|---|---|---|
-| **Prompt** (`prompt`) | dark | `#121212` | `#0A0A0A` | `#0A0A0A` | `#4ADE80` / `#0A0A0A` | `#4ADE80` | `#FFFFFF` / `#A8A8A8` | `#F5A54A` |
+| **Lilac** (`lilac`) | dark | `#171719` | `#0C0C0E` | `#0C0C0E` | `#C6A1FF` / `#18181B` | `#C6A1FF` | `#FAFAFA` / `#ACACB4` | `#F5A54A` |
 | **Horizon** (`horizon`) | dark | `#111A2B` | `#0D1524` | `#0B1220` | `#D9B26E` / `#0B1220` | `#D9B26E` | `#E8EEF6` / `#A8B3C7` | `#F09646` |
 | **Midnight** (`midnight`) | dark | `#0B0E14` | `#07090D` | `#06080B` | `#B39762` / `#0B0E14` | `#B39762` | `#D3DAE4` / `#8E98AA` | `#D98E4E` |
 | **Aurora** (`aurora`) | dark | `#0F1830` | `#0B1226` | `#0A1124` | `#7CC4FF` / `#06101F` | `#7CC4FF` | `#E6EEFA` / `#A3B2CC` | `#F2A04A` |
@@ -95,10 +122,10 @@ the complementary set, links) and the wallpaper parameters are in
 
 | Preset | Intent | Wallpaper motif |
 |---|---|---|
-| **Prompt** | The default (NEW ERA): the Boswas OS brand. Boot black, white text, signal grey, and the terminal green of the mark's cursor as the accent (deep green on the light artwork). For developers, students, security people and everyone else. Its wallpaper is also installed under the default wallpaper name `Boswas`. | A grid of character cells fading out from the mark, the blade as a green hairline, the cursor glowing under the orbit, a green glow rising from the lower left |
-| **Horizon** | The former flagship: deep navy, logo gold accent, silver detail. Modern, premium. | A planet horizon with a gold rim light under the orbit |
+| **Lilac** | The default (Platinum Lilac, ADR-0105): the Boswas OS brand. Obsidian views and Graphite windows, Pearl White text, and Pastel Indigo as the accent and the selection, with Carbon Black on it. Its wallpaper is also installed under the default wallpaper name `Boswas`. | Two hills with the light of the mark's arches on their crests, a soft lilac light behind them (Frost White with a lilac mist on the light artwork) |
+| **Horizon** | The former flagship: deep navy, a gold accent, silver detail. | A planet horizon with a gold rim light under the orbit |
 | **Midnight** | Developers and dim rooms: near-black surfaces, softened text (not pure white), muted gold. Low glare. | Almost nothing: faint meridians, a hairline blade |
-| **Aurora** | Futuristic: Boswas navy lit by a luminous ice-blue accent; the gold stays in the mark. | Aurora ribbons and light filaments |
+| **Aurora** | Futuristic: Boswas navy lit by a luminous ice-blue accent. | Aurora ribbons and light filaments |
 | **Slate** | Minimal enterprise: slate grey-blue, silver accent with dark text on selections. | A glass blade and one horizon hairline |
 | **Carbon** | Engineering and security: black, white text, bright gold focus colour; 7:1 text contrast. | An engineering grid, dial ticks, the blade as a dashed construction line |
 | **Pearl** | Clean light interface: ivory and pearl surfaces, navy text, gold highlights. | Pearl sheen and a glass blade with a gold edge |
@@ -111,6 +138,8 @@ the complementary set, links) and the wallpaper parameters are in
 
 `previews/<id>.svg` is the wallpaper with a schematic window and a panel in
 the preset's colours; Control Center shows it on the preset's card. The
+panel's first item is the simplified mark, in the cut for light backgrounds
+on a light panel. The
 sketch still shows the panel as the Plasma image had it: floating, and for
 Classic full width with labelled tasks (`"preview": {"panel": ...}` in
 `presets.json` selects the drawing). It is a drawing only: the Boswas
@@ -213,7 +242,7 @@ before they become parts of file names.
   the desktop. The login screen (`boswas-shell --greeter`) is system-wide,
   in the Prism dark theme with the default background. The lock screen art
   (`/usr/share/boswas/presets/lock/<id>.png`) and
-  `/usr/share/boswas/branding/login-background.png` (a copy of Prompt's)
+  `/usr/share/boswas/branding/login-background.png` (a copy of Lilac's)
   are installed and nothing in the tree reads them.
 
 ## Files
@@ -225,7 +254,7 @@ before they become parts of file names.
 | `tools/repack_png.py` | Re-deflates rendered PNGs at maximum compression (used by `install.sh`) |
 | `color-schemes/Boswas<Label>.colors` | Colour schemes for KDE applications (generated) |
 | `wallpapers/Boswas-<Label>/` | `metadata.json`, `light.svg`, `dark.svg`, `lock.svg` (generated) |
-| `wallpapers/Boswas/metadata.json` | The default wallpaper name `Boswas`; `install.sh` fills it with the default preset's (Prompt's) images |
+| `wallpapers/Boswas/metadata.json` | The default wallpaper name `Boswas`; `install.sh` fills it with the default preset's (Lilac's) images |
 | `previews/<id>.svg` | The wallpaper with a schematic window and panel in the preset colours (generated) |
 | `boswas_preset/`, `bin/boswas-preset` | The `boswas-preset` tool |
 | `man/boswas-preset.1` | Its manual page |
@@ -267,16 +296,19 @@ size; the shell scales it), and installs files with mode 0644 (the tool
 |---|---|
 | `/usr/share/color-schemes/Boswas<Label>.colors` | `color-schemes/` |
 | `/usr/share/wallpapers/Boswas-<Label>/` | `metadata.json`, `contents/images/3840x2160.png` (light), `contents/images_dark/3840x2160.png` (dark), `contents/screenshot.png` (480x270) |
-| `/usr/share/wallpapers/Boswas/` | Prompt's images, the default preset's (copies) |
+| `/usr/share/wallpapers/Boswas/` | Lilac's images, the default preset's (copies) |
 | `/usr/share/boswas/presets/lock/<id>.png` | `lock.svg`, 3840x2160 |
 | `/usr/share/boswas/presets/previews/<id>.png` | `previews/<id>.svg`, 480x270 |
 | `/usr/share/boswas/presets/presets.json` | `presets.json` |
-| `/usr/share/boswas/branding/login-background.png` | Prompt's lock screen art (copy) |
+| `/usr/share/boswas/branding/login-background.png` | Lilac's lock screen art (copy) |
 | `/usr/lib/boswas/python/boswas_preset/`, `/usr/bin/boswas-preset` | the tool |
 
 The wallpaper directories keep the layout Control Center reads
 (`metadata.json` with the name, `contents/images/` and
 `contents/images_dark/`).
 
-Everything installed takes about 29 MB (86 files; the second names are
+Everything installed takes about 35 MB (86 files; the second names are
 plain copies, because Debian packages should not contain hard links).
+Lilac's three pictures and their three copies are 11 MB of it, because of
+their grain (measured with librsvg 2.58; without the grain the whole is
+27 MB).

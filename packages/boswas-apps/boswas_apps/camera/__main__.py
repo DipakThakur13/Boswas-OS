@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
         return CameraWindow(arguments)
 
     return fluent.run(APP_ID, factory, argv=[argv[0] if argv else "boswas-camera", *qt_options],
-                      display_name="Camera", version=__version__, icon="camera-photo")
+                      display_name="Camera", version=__version__, icon="boswas-camera")
 
 
 if __name__ == "__main__":

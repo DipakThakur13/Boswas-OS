@@ -18,7 +18,7 @@ from . import PAGES
 REFRESH = {"high": 0.5, "normal": 1.0, "low": 4.0, "paused": None}
 REFRESH_TITLES = {"high": "High (every 0.5 s)", "normal": "Normal (every second)", "low": "Low (every 4 s)",
                   "paused": "Paused"}
-THEMES = {"desktop": "Use the desktop setting", "light": "Light", "dark": "Dark"}
+THEMES = {"desktop": "Use the desktop setting", "light": "Light", "dark": "Onyx"}
 START_PAGES = tuple(page for page in PAGES if page != "settings")
 CPU_VIEWS = ("overall", "cores")
 _MAX_BYTES = 64 * 1024

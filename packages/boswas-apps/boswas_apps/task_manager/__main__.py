@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     from .ui.window import TaskManagerWindow
 
     return fluent.run(APP_ID, TaskManagerWindow, argv=[PROGRAM, *arguments], display_name=DISPLAY_NAME,
-                      version=__version__, icon="utilities-system-monitor")
+                      version=__version__, icon="boswas-task-manager")
 
 
 if __name__ == "__main__":

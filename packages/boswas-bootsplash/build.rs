@@ -4,13 +4,12 @@
 //! SVG, font or image file. What is embedded is vector geometry, drawn at run
 //! time at the exact size of the display:
 //!
-//! * the official mark: its four filled paths (the gear, the arc, the
-//!   command prompt and the cursor, in that order), flattened to line
-//!   segments with sub-pixel precision in its 256-unit view box, each with
-//!   its flat colour and fill rule (the gear's ring is even-odd), and the
-//!   geometry of the parts that the intro animates: the gear's centre and
-//!   radii, the arc's centre, radius and the angles it covers, the bounds of
-//!   the prompt and of the cursor;
+//! * the official mark, the twin arcs: its two filled paths (the back arch
+//!   and the front arch, in that order), flattened to line segments with
+//!   sub-pixel precision in its 256-unit view box, each with its flat colour
+//!   and fill rule, and the geometry the intro needs to draw each arch from
+//!   its left foot to its right: the middle between its feet and the angles
+//!   its ink covers round that point;
 //! * the outlines of the printable ASCII glyphs of two weights of the
 //!   typeface, flattened the same way in em units, with their advances and
 //!   the pair kerning of the font's `kern` feature;
@@ -19,19 +18,22 @@
 //!
 //! Sources (repository root is two levels up; the staged package build tree
 //! keeps this layout):
-//!   desktop/branding/boswas-os-mark.svg        the mark, full colour
+//!   desktop/branding/boswas-os-mark.svg        the mark, for dark backgrounds
 //!   desktop/ui/tokens.json                     Boswas UI design tokens
+//! `BOSWAS_BOOTSPLASH_MARK_SVG` names another file to take the mark from (to
+//! look at a mark on the boot screen before it is the official one); a
+//! package is never built with it.
 //!
 //! The text is set in Inter, the Boswas UI typeface. Inter is not in the
 //! repository: its Regular and SemiBold fonts are read from the Debian
 //! package `fonts-inter` on the build machine (a build dependency of the
 //! Debian package; SIL OFL 1.1). Only the outlines of its printable ASCII
-//! glyphs end up in the programs. On a build machine without Inter they are
-//! taken from the repository's brand typeface instead, with a warning:
-//!   desktop/fonts/orbitron/static/Orbitron-Medium.ttf, Orbitron-SemiBold.ttf
-//! `BOSWAS_BOOTSPLASH_INTER_DIR` names the directory to look for the Inter
-//! fonts in instead; `BOSWAS_BOOTSPLASH_REQUIRE_INTER=1` (set by
-//! debian/rules) makes a build without them fail.
+//! glyphs end up in the programs. A build machine without Inter cannot
+//! build the boot screen: the build stops and says what to install (until
+//! the redesign of ADR-0105 it took the outlines of Orbitron from the
+//! repository instead; no text of the boot screen is set in Orbitron any
+//! more, in any build). `BOSWAS_BOOTSPLASH_INTER_DIR` names the directory
+//! to look for the Inter fonts in instead.
 //!
 //! For the tests only, the mark is also rendered once with resvg (the
 //! renderer of the rest of the system) and written next to the generated
@@ -52,8 +54,9 @@ const LAST_CHAR: u8 = 0x7e;
 
 /// Largest size of a logical pixel (`scene::MAX_UNIT`).
 const MAX_UNIT: f32 = 3.2;
-/// Largest height of the mark's ink in logical pixels (`scene::MARK_MAX`).
-const MARK_MAX: f32 = 200.0;
+/// Largest size of the mark's ink (its longer side) in logical pixels
+/// (`scene::MARK_MAX`).
+const MARK_MAX: f32 = 280.0;
 /// The largest error allowed when a curve is replaced by line segments, in
 /// display pixels at the largest size anything is drawn at.
 const FLATNESS_PX: f32 = 0.02;
@@ -67,23 +70,25 @@ const INTER_DIRS: &[&str] = &["/usr/share/fonts/opentype/inter", "/usr/share/fon
 /// Palette colours the boot screen uses: (Rust constant, token). A token is
 /// `brand.NAME` for a colour of the Boswas OS brand (`brand` in the token
 /// file), `family.shade`, a plain colour name, or `@role` for a role of the
-/// dark theme (`semantic.dark`).
+/// dark theme, Onyx (`semantic.dark`).
 const COLOURS: &[(&str, &str)] = &[
-    // The brand: boot black behind white text and the mark, signal grey for
-    // what is secondary, terminal green for the accents (the ring, the focus
-    // line of the text box).
-    ("BACKGROUND", "brand.boot-black"),
-    ("TEXT", "brand.white"),
-    ("TEXT_SECONDARY", "brand.signal-grey"),
-    ("TEXT_MUTED", "brand.signal-grey"),
-    ("ACCENT", "brand.terminal-green"),
+    // The brand, Platinum Lilac (ADR-0105): Obsidian behind Pearl White
+    // text and the twin arcs, Pastel Indigo for the accents (the ring, the
+    // focus line of the text box); what is secondary in the greys of the
+    // dark theme, which keep their contrast on Obsidian.
+    ("BACKGROUND", "brand.obsidian"),
+    ("TEXT", "brand.pearl-white"),
+    ("TEXT_SECONDARY", "@text-secondary"),
+    ("TEXT_MUTED", "@text-muted"),
+    ("ACCENT", "brand.pastel-indigo"),
     ("DANGER", "@danger"),
     ("WARNING", "@warning"),
-    // The faint bloom behind the mark, as on the boot menu (boot-splash.svg).
-    ("BLOOM_GREEN", "brand.terminal-green"),
-    ("BLOOM_DEEP", "brand.deep-green"),
-    // The light round the mark's cursor.
-    ("GLOW", "brand.terminal-green"),
+    // The faint bloom behind the mark: Pastel Indigo where the light comes
+    // from, a deeper lilac opposite.
+    ("BLOOM_LIGHT", "brand.pastel-indigo"),
+    ("BLOOM_DEEP", "lilac.600"),
+    // The light behind the arches, which breathes while the system starts.
+    ("LIGHT", "brand.pastel-indigo"),
 ];
 
 /// Type styles of the ramp the boot screen uses: (Rust constant, ramp entry).
@@ -96,14 +101,20 @@ fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let desktop = manifest.join("../../desktop");
-    let mark_svg = desktop.join("branding/boswas-os-mark.svg");
+    let mark_svg = match env::var_os("BOSWAS_BOOTSPLASH_MARK_SVG") {
+        Some(path) => {
+            println!("cargo:warning=the mark is taken from {}, not from desktop/branding", Path::new(&path).display());
+            PathBuf::from(path)
+        }
+        None => desktop.join("branding/boswas-os-mark.svg"),
+    };
     let tokens_json = desktop.join("ui/tokens.json");
     for path in [&mark_svg, &tokens_json] {
         println!("cargo:rerun-if-changed={}", path.display());
     }
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=BOSWAS_BOOTSPLASH_MARK_SVG");
     println!("cargo:rerun-if-env-changed=BOSWAS_BOOTSPLASH_INTER_DIR");
-    println!("cargo:rerun-if-env-changed=BOSWAS_BOOTSPLASH_REQUIRE_INTER");
 
     let mut code = String::from("// Generated by build.rs; do not edit.\n\n");
     let tokens: serde_json::Value =
@@ -188,26 +199,21 @@ fn main() {
     mark(&mut code, &out, &mark_svg);
 
     // Glyph outlines: printable ASCII in two weights.
-    let (family, licence, regular, semibold) = match find_inter() {
-        Some((regular, semibold)) => ("Inter", "SIL OFL 1.1, from the Debian package fonts-inter", regular, semibold),
-        None => {
-            if env::var("BOSWAS_BOOTSPLASH_REQUIRE_INTER").is_ok_and(|v| v == "1") {
-                panic!(
-                    "Inter-Regular and Inter-SemiBold (.otf or .ttf) were not found in {INTER_DIRS:?}: \
-                     install fonts-inter or set BOSWAS_BOOTSPLASH_INTER_DIR"
-                );
+    let Some((regular, semibold)) = find_inter() else {
+        panic!(
+            "Inter-Regular and Inter-SemiBold (.otf or .ttf) were not found (looked in {}): the boot screen's \
+             text is set in Inter. Install the Debian package fonts-inter, or set BOSWAS_BOOTSPLASH_INTER_DIR \
+             to the directory that has the two files",
+            match env::var_os("BOSWAS_BOOTSPLASH_INTER_DIR") {
+                Some(dir) => format!("{:?}, as BOSWAS_BOOTSPLASH_INTER_DIR says", PathBuf::from(dir)),
+                None => format!("{INTER_DIRS:?}"),
             }
-            println!(
-                "cargo:warning=Inter is not installed (Debian package fonts-inter): the boot screen's text is \
-                 built from Orbitron instead. Install it, or set BOSWAS_BOOTSPLASH_INTER_DIR, and rebuild."
-            );
-            let dir = desktop.join("fonts/orbitron/static");
-            ("Orbitron", "SIL OFL 1.1", dir.join("Orbitron-Medium.ttf"), dir.join("Orbitron-SemiBold.ttf"))
-        }
+        );
     };
     writeln!(
         code,
-        "\n/// The typeface the glyph outlines were taken from ({licence}).\npub const TYPEFACE: &str = \"{family}\";"
+        "\n/// The typeface the glyph outlines were taken from (SIL OFL 1.1, from the Debian package fonts-inter).\n\
+         pub const TYPEFACE: &str = \"Inter\";"
     )
     .unwrap();
     for (name, path, size) in [("REGULAR", &regular, largest[0]), ("SEMIBOLD", &semibold, largest[1])] {
@@ -377,9 +383,9 @@ fn outline_code(points: &[[f32; 2]], ends: &[usize], decimals: usize) -> String 
 }
 
 /// The parts of the mark, in the order of its paths: the format of the mark
-/// (`desktop/branding/tools/build_mark.py`) has the gear, the arc, the
-/// command prompt and the cursor, in that order.
-const PARTS: [&str; 4] = ["Gear", "Arc", "Prompt", "Cursor"];
+/// (`desktop/branding/tools/build_mark.py`) has the back arch, then the
+/// front arch, which is drawn over it.
+const PARTS: [&str; 2] = ["Back", "Front"];
 
 struct MarkShape {
     colour: Colour,
@@ -438,50 +444,35 @@ fn clock_angle(p: [f32; 2], centre: [f32; 2]) -> f32 {
     (p[0] - centre[0]).atan2(centre[1] - p[1]).to_degrees().rem_euclid(360.0)
 }
 
-fn distance(p: [f32; 2], centre: [f32; 2]) -> f32 {
-    (p[0] - centre[0]).hypot(p[1] - centre[1])
-}
-
-/// The nearest and the farthest of `points` from `centre`.
-fn radii(points: &[[f32; 2]], centre: [f32; 2]) -> (f32, f32) {
-    points.iter().map(|&p| distance(p, centre)).fold((f32::MAX, 0.0), |(near, far), d| (near.min(d), far.max(d)))
-}
-
-/// The arc: a band round a centre, open on one side. Its outer radius is
-/// half its larger extent; of the centres that radius allows (the band
-/// reaching its full extent on the three closed sides), the one the band's
-/// points are farthest from no more than the radius. Returns the centre, the
-/// radius of the band's middle, and the angles it covers: from `start`
-/// over `span` degrees, clockwise or not, beginning at its upper end (the
-/// sweep of the intro starts there).
-fn arc_geometry(points: &[[f32; 2]]) -> ([f32; 2], f32, f32, f32, bool) {
-    let b = bounds(points);
-    let outer = (b[2] - b[0]).max(b[3] - b[1]) / 2.0;
-    let (mx, my) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
-    let candidates = [[b[0] + outer, my], [b[2] - outer, my], [mx, b[1] + outer], [mx, b[3] - outer]];
-    let centre = candidates
-        .into_iter()
-        .min_by(|a, c| radii(points, *a).1.total_cmp(&radii(points, *c).1))
-        .expect("four candidates");
-    let (near, far) = radii(points, centre);
-    // The angles its points cover: all but the widest gap between them.
-    let mut angles: Vec<f32> = points.iter().map(|&p| clock_angle(p, centre)).collect();
-    angles.sort_by(f32::total_cmp);
-    let mut gap = (angles[0] + 360.0 - angles[angles.len() - 1], angles[angles.len() - 1], angles[0]);
-    for pair in angles.windows(2) {
-        if pair[1] - pair[0] > gap.0 {
-            gap = (pair[1] - pair[0], pair[0], pair[1]);
+/// An arch: a crescent that rises from its left foot over its crown and
+/// falls to its right foot. The intro draws it in that direction with a
+/// sweep round the middle between its feet (its leftmost and its rightmost
+/// point): a line from there turns clockwise, from the left foot over the
+/// top to the right one, and crosses the crescent nearly squarely all the
+/// way. Returns that middle and the angles the arch's points cover round
+/// it: from `start` (the left foot's side) clockwise over `span` degrees.
+fn arch_geometry(points: &[[f32; 2]], svg: &Path) -> ([f32; 2], f32, f32) {
+    let by_x = |a: &&[f32; 2], b: &&[f32; 2]| a[0].total_cmp(&b[0]);
+    let left = *points.iter().min_by(by_x).expect("an arch has points");
+    let right = *points.iter().max_by(by_x).expect("an arch has points");
+    let centre = [(left[0] + right[0]) / 2.0, (left[1] + right[1]) / 2.0];
+    let from = clock_angle(left, centre);
+    // Clockwise from the left foot, in -90..270: the feet are at 0 and 180.
+    let (mut first, mut last) = (f32::MAX, f32::MIN);
+    for &p in points {
+        if p == centre {
+            continue;
         }
+        let along = (clock_angle(p, centre) - from + 90.0).rem_euclid(360.0) - 90.0;
+        (first, last) = (first.min(along), last.max(along));
     }
-    // Clockwise from the end of the gap (gap.2) round to its start (gap.1).
-    let span = 360.0 - gap.0;
-    let height = |angle: f32| centre[1] - far * angle.to_radians().cos();
-    if height(gap.1) < height(gap.2) {
-        // The upper end is where the clockwise run ends: the sweep runs back.
-        (centre, (near + far) / 2.0, gap.1, span, false)
-    } else {
-        (centre, (near + far) / 2.0, gap.2, span, true)
-    }
+    assert!(
+        right[0] - left[0] > 1.0 && first > -45.0 && last < 225.0 && last - first > 90.0,
+        "{}: an arch rises from its left foot and falls to its right one (format of the mark): its points lie \
+         between {first:.1} and {last:.1} degrees round the middle between its feet",
+        svg.display()
+    );
+    (centre, (from + first).rem_euclid(360.0), last - first)
 }
 
 /// The mark: its paths with their colours, and the geometry of its parts.
@@ -490,26 +481,20 @@ fn mark(code: &mut String, out: &Path, svg: &Path) {
         .unwrap_or_else(|e| panic!("{}: {e}", svg.display()));
     let size = tree.size();
     assert!(size.width() == size.height(), "the mark's view box is square (format of the mark)");
-    // Fine enough at the largest size the mark is drawn at.
+    // Fine enough at the largest size the mark is drawn at: its ink, which
+    // is narrower than the view box, is at most MARK_MAX logical pixels on
+    // its longer side (half the tolerance covers the difference).
     let largest_px = MARK_MAX * MAX_UNIT;
     let mut shapes = Vec::new();
-    collect_paths(tree.root(), &mut shapes, FLATNESS_PX * size.height() / largest_px);
+    collect_paths(tree.root(), &mut shapes, FLATNESS_PX * size.height() / largest_px / 2.0);
     assert!(
         shapes.len() == PARTS.len() && shapes.iter().all(|s| !s.points.is_empty()),
-        "{}: the mark is four filled paths, gear, arc, prompt and cursor (format of the mark); found {}",
+        "{}: the mark is two filled paths, the back arch and the front arch (format of the mark); found {}",
         svg.display(),
         shapes.len()
     );
-    let [gear, arc, prompt, cursor] = &shapes[..] else { unreachable!() };
-
+    assert!(shapes.iter().all(|s| s.opacity == 1.0), "{}: the mark's fills are opaque", svg.display());
     let ink = shapes.iter().map(|s| bounds(&s.points)).reduce(union).unwrap();
-    // The gear is round: its centre is the middle of its extent, its radii
-    // the nearest and the farthest of its points (the inner edge of its
-    // ring and the corners of its teeth).
-    let gb = bounds(&gear.points);
-    let gear_centre = [(gb[0] + gb[2]) / 2.0, (gb[1] + gb[3]) / 2.0];
-    let (gear_inner, gear_outer) = radii(&gear.points, gear_centre);
-    let (arc_centre, arc_radius, arc_start, arc_span, clockwise) = arc_geometry(&arc.points);
 
     writeln!(code, "\n/// The official Boswas OS mark (`desktop/branding/boswas-os-mark.svg`), as vector geometry.")
         .unwrap();
@@ -532,17 +517,12 @@ fn mark(code: &mut String, out: &Path, svg: &Path) {
         )
         .unwrap();
     }
-    writeln!(code, "    ],").unwrap();
-    writeln!(code, "    gear: Gear {{ centre: {gear_centre:?}, inner: {gear_inner:?}, outer: {gear_outer:?} }},")
-        .unwrap();
-    writeln!(
-        code,
-        "    arc: Arc {{ centre: {arc_centre:?}, radius: {arc_radius:?}, start: {arc_start:?}, span: {arc_span:?}, \
-         clockwise: {clockwise} }},"
-    )
-    .unwrap();
-    writeln!(code, "    prompt: {:?},\n    cursor: {:?},", bounds(&prompt.points), bounds(&cursor.points)).unwrap();
-    writeln!(code, "}};").unwrap();
+    writeln!(code, "    ],\n    arches: [").unwrap();
+    for shape in &shapes {
+        let (centre, start, span) = arch_geometry(&shape.points, svg);
+        writeln!(code, "        Arch {{ centre: {centre:?}, start: {start:?}, span: {span:?} }},").unwrap();
+    }
+    writeln!(code, "    ],\n}};").unwrap();
 
     // The reference rendering for the tests: premultiplied RGBA8, the whole
     // view box at REFERENCE_PX square.
@@ -661,8 +641,8 @@ fn hex_colour(token: &str, hex: &str) -> Colour {
 }
 
 /// Resolve a colour in the token file: `brand.NAME` (for example
-/// `brand.boot-black`), `family.shade` (`neutral.950`), a plain name
-/// (`white`), or `@role` of the dark theme.
+/// `brand.obsidian`), `family.shade` (`lilac.600`), a plain name (`white`),
+/// or `@role` of the dark theme (`@text-muted`).
 fn token_colour(tokens: &serde_json::Value, token: &str) -> Colour {
     if let Some(role) = token.strip_prefix('@') {
         let reference = tokens["semantic"]["dark"][role]

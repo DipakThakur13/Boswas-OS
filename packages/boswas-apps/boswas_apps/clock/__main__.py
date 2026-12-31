@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from .ui.window import VERSION, ClockWindow
     return fluent.run(APP_ID, ClockWindow, argv=argv, display_name="Clock", version=VERSION,
-                      icon="preferences-system-time")
+                      icon="boswas-clock")
 
 
 if __name__ == "__main__":

@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     if not instance.start(arguments):
         return 0
     fluent.apply(app)
-    icon = fluent.icon("accessories-text-editor")
+    icon = fluent.icon("boswas-text-editor")
     if not icon.isNull():
         app.setWindowIcon(icon)
     editor = EditorApplication(fluent.config_dir(APP_ID), fluent.state_dir(APP_ID), app)

@@ -31,11 +31,12 @@ class _Delegate(QStyledItemDelegate):
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         box = rect.adjusted(4, 2, -4, -2)
-        if selected or hovered:
-            fluent.paint.rounded_rect(painter, box, fluent.theme().radius("control"),
-                                      "fill-subtle-pressed" if selected and hovered else "fill-subtle-hover")
         if selected:
-            fluent.paint.rounded_rect(painter, QRectF(box.left(), rect.center().y() - 7.5, 3, 16), 1.5, "accent")
+            fluent.paint.rounded_rect(painter, box, fluent.theme().radius("control"), "accent-soft")
+        if hovered:
+            fluent.paint.rounded_rect(painter, box, fluent.theme().radius("control"), "fill-subtle-hover")
+        if selected:
+            fluent.paint.rounded_rect(painter, QRectF(box.left(), rect.center().y() - 7.5, 3, 16), 1.5, "accent-text")
         fluent.paint.elided(painter, rect.adjusted(20, 0, -12, 0), text, fluent.font("body"), "text")
         painter.restore()
 

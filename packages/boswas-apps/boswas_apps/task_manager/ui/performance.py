@@ -75,11 +75,12 @@ class _ListDelegate(QStyledItemDelegate):
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         radius = fluent.theme().radius("control")
-        if selected or hovered:
-            paint.rounded_rect(painter, rect, radius, "fill-subtle-pressed" if selected and hovered
-                               else "fill-subtle-hover")
         if selected:
-            paint.rounded_rect(painter, QRectF(rect.left(), rect.center().y() - 8, 3, 16), 1.5, "accent")
+            paint.rounded_rect(painter, rect, radius, "accent-soft")
+        if hovered:
+            paint.rounded_rect(painter, rect, radius, "fill-subtle-hover")
+        if selected:
+            paint.rounded_rect(painter, QRectF(rect.left(), rect.center().y() - 8, 3, 16), 1.5, "accent-text")
         if item is None:
             return
         paint_mini(painter, graph_box, item.graphs[0] if item.graphs else None, item.kind)

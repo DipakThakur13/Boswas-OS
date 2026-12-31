@@ -39,6 +39,7 @@ mod dialogs;
 // The edge of the screen the taskbar is at, and where things go by it.
 mod edge;
 mod emoji;
+mod fade;
 mod glass;
 mod glyph;
 mod greetd;
@@ -726,6 +727,7 @@ fn run(mode: Mode) -> Result<i32, Box<dyn std::error::Error>> {
         night_light: false,
         capturing: Vec::new(),
         agent: Default::default(),
+        starting: Vec::new(),
         layouts: Vec::new(),
         layout: 0,
         thumbnails: HashMap::new(),
@@ -1314,6 +1316,7 @@ impl Shell {
                         background.paint(frame.canvas, frame.res.theme);
                         frame.area(Rect::new(0.0, 0.0, w, h), Action::Desktop);
                         if icons_here {
+                            frame.res.wallpaper_brightness = background.brightness();
                             desktop_icons::draw(&mut frame, st, (w, h));
                         }
                     }
@@ -1562,6 +1565,12 @@ impl Shell {
             surface.frame_pending = true;
         }
         surface.dirty = animating || scrolling;
+        // Toasts on their way in or out: drawn again on the next frame the
+        // compositor asks for, until they stand or are gone.
+        if role == Role::Toasts && st.notes.animating(now) {
+            surface.dirty = true;
+            surface.change = Change::All;
+        }
         // Magnified icons on their way: their cells again on the next frame.
         for cell in std::mem::take(&mut res.magnifying) {
             surface.touch_rect(cell);
@@ -1654,10 +1663,12 @@ impl Shell {
         consider(self.taskbar_hide_at);
         consider(self.auth_repeat_due());
         consider(self.prewarm_deadline(now));
-        // Finished transitions are cleaned up promptly.
-        if self.surfaces.iter().any(|s| s.anim.is_some()) {
-            consider(Some(now + Duration::from_millis(16)));
-        }
+        consider(self.st.starting.iter().map(|(_, at)| *at + taskbar::STARTING_MARK).min());
+        // A transition that ended is cleaned up at its end. Its frames need
+        // no clock of the shell's: each is drawn when the compositor's frame
+        // callback asks for it, at the display's own pace (ADR-0105; a
+        // 16 ms timer here was a 60 Hz clock on every display).
+        consider(self.surfaces.iter().filter_map(|s| s.anim.as_ref().map(Anim::end)).min());
         soonest
     }
 

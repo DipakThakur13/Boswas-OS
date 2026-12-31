@@ -453,7 +453,7 @@ def scenario_uefi(iso: Path, workdir: Path, outdir: Path, timeout: float) -> Non
 # Installers, installation wizards and browsers that must not start on their own
 # (matched on the full command line: process names are truncated to 15 characters).
 INSTALLER_PROCS = "(^|/)(calamares|ubiquity|debian-installer|anaconda|plasma-welcome|firefox|firefox-esr|chromium|konqueror)( |$)"
-PRESET_IDS = ("prompt", "horizon", "midnight", "aurora", "slate", "carbon", "pearl", "ocean", "ember", "nebula",
+PRESET_IDS = ("lilac", "horizon", "midnight", "aurora", "slate", "carbon", "pearl", "ocean", "ember", "nebula",
               "classic")
 
 
@@ -708,8 +708,9 @@ def scenario_usb(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
         check(sorted(presets) == sorted(PRESET_IDS), f"presets: eleven Boswas OS presets ({len(presets)})")
         previous = workdir / "usb-live-preset-previous.ppm"
         shutil.copyfile(shot, previous)
-        # Prompt is the default (its look is already on screen), so it goes last:
-        # then every preset, Prompt included, must visibly change the screen.
+        # Lilac is the default's look as a preset (much the same is already on
+        # screen), so it goes last: then every preset, Lilac included, must
+        # visibly change the screen.
         for preset in PRESET_IDS[1:] + PRESET_IDS[:1]:
             vm.nudge()
             rc, out = sh.run(in_session(f"boswas-preset apply {preset}") + " >/dev/null 2>&1; echo rc=$?; "

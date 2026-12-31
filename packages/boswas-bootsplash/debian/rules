@@ -11,7 +11,8 @@
 # The artwork is read at build time from the repository's desktop/
 # directory, two levels up (build.rs), and the Inter fonts from the package
 # fonts-inter (a build dependency): the outlines of their glyphs are built
-# into the daemon. A package must never be built with the fallback typeface.
+# into the daemon. There is no other typeface to fall back on: without
+# fonts-inter the build stops.
 
 PKG       := debian/boswas-bootsplash
 UNITS     := $(PKG)/usr/lib/systemd/system
@@ -22,7 +23,9 @@ FLAGS     := --release --locked
 
 export CARGO_HOME := $(CURDIR)/build/cargo-home
 export CARGO_TARGET_DIR := $(CURDIR)/build/target
-export BOSWAS_BOOTSPLASH_REQUIRE_INTER := 1
+# The mark is the repository's: build.rs can be pointed at another file to
+# look at a candidate on the boot screen, never for a package.
+unexport BOSWAS_BOOTSPLASH_MARK_SVG
 # Keep build paths out of the programs (reproducible builds).
 export RUSTFLAGS := --remap-path-prefix=$(CURDIR)=/usr/src/boswas-bootsplash --remap-path-prefix=$(CARGO_HOME)=/usr/share/cargo
 

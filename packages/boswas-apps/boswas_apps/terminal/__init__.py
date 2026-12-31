@@ -6,7 +6,7 @@ Modules without Qt (unit-testable on their own):
   keys       key and mouse events as the bytes an application expects
   grid       text of lines, selections, words, addresses in the text, search
   ptyhost    the child process on a pseudo-terminal
-  schemes    colour schemes: Boswas Prism from the UI tokens, classic ones from JSON
+  schemes    colour schemes: Boswas Onyx and Light from the UI tokens, classic ones from JSON
   settings   profiles and settings (JSON in the configuration directory)
   cli        the command line
 

@@ -31,7 +31,7 @@ and Makefiles.
 - It knows the language from the file's name, or from a first line that starts with `#!`. A new tab is plain
   text until you save it or choose a language.
 - The status bar shows the language. Click it to choose another one, or Plain text.
-- The colours follow dark and light and the contrast themes. They are only a way of showing the text: nothing of
+- The colours follow Onyx and Light and the contrast themes. They are only a way of showing the text: nothing of
   them is saved, copied or printed.
 - A very long text (more than two million characters) is shown without colours; the status bar says so.
 - "Syntax highlighting" in the View menu turns the colours off altogether.
