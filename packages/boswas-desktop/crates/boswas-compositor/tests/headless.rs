@@ -521,8 +521,10 @@ fn an_output_with_nothing_new_is_not_drawn_and_clients_still_get_frames() {
             queue.blocking_dispatch(client).unwrap();
         }
     };
-    // The window has appeared and been drawn.
-    for _ in 0..10 {
+    // The window has appeared and been drawn: its opening takes the normal
+    // duration of the motion tokens (180 ms since ADR-0106), eleven
+    // refreshes at 60 Hz, and is over well within twenty.
+    for _ in 0..20 {
         idle_frame(&mut client);
     }
     let drawn = |log: &str| log.lines().filter(|line| line.contains("stats: frame ")).count();

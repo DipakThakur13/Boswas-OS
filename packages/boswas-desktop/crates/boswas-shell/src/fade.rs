@@ -123,7 +123,7 @@ mod tests {
         assert_eq!(level(key, false, start, false), (0.0, false));
         // The pointer arrives: part of the layer in that very frame.
         let (first, moving) = level(key, true, start, false);
-        assert!(first >= 0.3 && first < 1.0 && moving, "{first}");
+        assert!((0.3..1.0).contains(&first) && moving, "{first}");
         // It only grows, whatever the display's pace, and stands after the
         // fast duration: then the control is not drawn again.
         for hz in [60u32, 120, 240] {
