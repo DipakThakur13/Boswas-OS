@@ -16,7 +16,7 @@ desktop/ui/tokens.json or the Boswas OS mark:
     python3 desktop/icons/tools/build_prism.py --table    # README name table
 
 Design rules (see desktop/icons/README.md; the look is the redesign of
-ADR-0105, "Platinum Lilac"):
+ADR-0106, "Platinum Lilac"):
   * every colour comes from desktop/ui/tokens.json: the palette (`color`)
     through the roles of the pack (`icon`). The Boswas OS mark keeps its
     own colours: its two paths are copied from
@@ -1553,16 +1553,35 @@ def g_docs():
             small(circle(176, 166, 9), "lilac", "deep", 2.5, box))
 
 
+def pill_point(deg: float, along: float, across: float) -> tuple[float, float]:
+    """A point of an upright pill through the middle of the canvas, turned by `deg`: `along` its length from the
+    middle, `across` its width."""
+    t = math.radians(deg)
+    return (128 + math.sin(t) * along + math.cos(t) * across, 128 - math.cos(t) * along + math.sin(t) * across)
+
+
 def pill_ring(deg: float, half: float, r: float) -> str:
     """The outline of an upright pill through the middle of the canvas, turned by `deg`: `half` from the middle
     to the centre of each round end, `r` its radius."""
-    t = math.radians(deg)
-    ux, uy, vx, vy = math.sin(t), -math.cos(t), math.cos(t), math.sin(t)
-
     def at(along: float, across: float) -> str:
-        return pt(128 + ux * along + vx * across, 128 + uy * along + vy * across)
+        return pt(*pill_point(deg, along, across))
     return (f"M{at(-half, -r)}L{at(half, -r)}A{n(r)} {n(r)} 0 0 1 {at(half, r)}"
             f"L{at(-half, r)}A{n(r)} {n(r)} 0 0 1 {at(-half, -r)}Z")
+
+
+def laced_pills(deg: float, half: float, r: float, w: float, tier: str, box: tuple) -> list[P]:
+    """Two pills at right angles, laced: the second lies on the first, and at two of their four crossings the
+    first is drawn again over the second, so that each passes over the other and under it in turn."""
+    first, second = pill_ring(deg, half, r), pill_ring(deg + 90, half, r)
+    out = bar(first, "lilac", w, tier, box=box) + bar(second, "lilac", w, tier, box=box)
+    paint, rim_ = paint_of("lilac", tier, box), edge_of("lilac", box)
+    reach = w / 2 + THIN               # as far as the other pill reaches from the crossing, its outline included
+    for a in (r, -r):
+        strand = line(pill_point(deg, a - reach - 6, a), pill_point(deg, a + reach + 6, a))
+        edges = "".join(line(pill_point(deg, a - reach, a + side * (w + THIN) / 2),
+                             pill_point(deg, a + reach, a + side * (w + THIN) / 2)) for side in (1, -1))
+        out += [S(strand, paint, w), S(edges, rim_, THIN)]
+    return out
 
 
 def bubble(x: float, y: float, w: float, h: float, tail_left: bool = True, under: tuple | None = None) -> str:
@@ -1584,13 +1603,10 @@ def bubble(x: float, y: float, w: float, h: float, tail_left: bool = True, under
 
 
 def g_assistant():
-    """The mark of Boswas AI: four lilac pills laced into a knot of eight lobes, the two upright ones in front
-    and lighter (the knot of ADR-0105, in the materials of the redrawn pack)."""
+    """The mark of Boswas AI (ADR-0105): four lilac pills laced into a knot of eight lobes, a lighter pair on a deeper one."""
     box = (12, 12, 244, 244)
-    back = "".join(pill_ring(deg, 64, 42) for deg in (45, 135))
-    front = "".join(pill_ring(deg, 64, 42) for deg in (0, 90))
-    return ([shadow(128, 240, 70, 7)] + bar(back, "lilac", 20, "body", box=box) +
-            bar(front, "lilac", 20, "light", box=box))
+    return ([shadow(128, 240, 70, 7)] + laced_pills(45, 64, 42, 20, "deep", box) +
+            laced_pills(0, 64, 42, 20, "light", box))
 
 
 def g_archive():
@@ -2095,6 +2111,18 @@ def y_fs(d: str, dim: bool = False, evenodd: bool = False) -> P:
     return FS(d, "sym", SOFT, DIM if dim else None, evenodd)
 
 
+def corner(w: float, h: float) -> float:
+    """The corner radius of a box of a symbolic icon, by its shorter side: the
+    three radii of the coloured icons (bodies, inner parts, small parts)."""
+    side = min(w, h)
+    return R if side >= 96 else R2 if side >= 48 else R3
+
+
+def y_box(x: float, y: float, w: float, h: float) -> str:
+    """A box of a symbolic icon, with the corner radius of its size."""
+    return rr(x, y, w, h, corner(w, h))
+
+
 SLASH = line((40, 40), (216, 216))
 
 
@@ -2124,7 +2152,7 @@ def s_wifi_offline():
 
 
 def wired(dim: bool = False) -> list[P]:
-    sockets = rr(88, 40, 80, 56, 14) + rr(24, 160, 80, 56, 14) + rr(152, 160, 80, 56, 14)
+    sockets = y_box(88, 40, 80, 56) + y_box(24, 160, 80, 56) + y_box(152, 160, 80, 56)
     wires = line((128, 96), (128, 136)) + line((64, 160), (64, 136), (192, 136), (192, 160))
     return [y_s(sockets + wires, dim)]
 
@@ -2161,7 +2189,7 @@ BOLT = poly((138, 82), (90, 138), (121, 138), (106, 174), (154, 118), (123, 118)
 def battery(level: float, charging: bool) -> list[P]:
     """Battery outline with a charge bar. While charging, a bolt: knocked out
     of the bar where the bar is, solid where it is not (one even-odd path)."""
-    out = [y_s(rr(24, 72, 184, 112, 24)), y_fs(rr(220, 108, 12, 40, 5))]
+    out = [y_s(y_box(24, 72, 184, 112)), y_fs(y_box(220, 108, 12, 40))]
     width = 136 * level
     bar_ = rr(48, 96, width, 64, min(8, width / 2)) if level > 0 else ""
     if charging:
@@ -2257,7 +2285,7 @@ def s_brightness():
 
 def s_night_light():
     """Crescent moon with two stars."""
-    return [y_s(crescent(112, 144, 80, 36, -36, 72)), y_f(circle(176, 56, 12)), y_f(circle(216, 104, 10))]
+    return [y_s(crescent(112, 136, 80, 36, -36, 72)), y_f(circle(176, 56, 12)), y_f(circle(216, 104, 10))]
 
 
 def s_airplane():
@@ -2274,7 +2302,7 @@ def a_close():
 
 def a_maximize():
     """Square."""
-    return [y_s(rr(72, 72, 112, 112, 16))]
+    return [y_s(y_box(72, 72, 112, 112))]
 
 
 def a_minimize():
@@ -2284,7 +2312,7 @@ def a_minimize():
 
 def a_restore():
     """Square in front of a second one."""
-    return [y_s("M104 72H168Q184 72 184 88V152"), y_s(rr(72, 104, 80, 80, 14))]
+    return [y_s("M104 72H168Q184 72 184 88V152"), y_s(y_box(72, 104, 80, 80))]
 
 
 def a_search():
@@ -2294,12 +2322,12 @@ def a_search():
 
 def a_app_grid():
     """Three-by-three grid of small filled squares."""
-    return [y_f("".join(rr(x, y, 32, 32, 6) for y in (32, 112, 192) for x in (32, 112, 192)))]
+    return [y_f("".join(y_box(x, y, 32, 32) for y in (32, 112, 192) for x in (32, 112, 192)))]
 
 
 def a_lock():
     """Padlock."""
-    return [y_s("M88 120V88A40 40 0 0 1 168 88V120"), y_s(rr(56, 120, 144, 96, 20)), y_f(circle(128, 168, 12))]
+    return [y_s("M88 120V88A40 40 0 0 1 168 88V120"), y_s(y_box(56, 120, 144, 96)), y_f(circle(128, 168, 12))]
 
 
 def a_shutdown():
@@ -2309,7 +2337,7 @@ def a_shutdown():
 
 def a_reboot():
     """Circular arrow."""
-    c, r = (128, 132), 88
+    c, r = (128, 120), 88
     return [y_s(arc(*c, r, 48, 318) + arrowhead(polar(*c, r, 318), arc_tangent(318), 40, 44))]
 
 
@@ -2321,7 +2349,7 @@ def a_logout():
 
 def a_suspend():
     """Crescent moon."""
-    return [y_s(crescent(120, 136, 92, 40, -40, 84))]
+    return [y_s(crescent(128, 128, 92, 40, -40, 84))]
 
 
 def a_chevron(points):
@@ -2374,7 +2402,7 @@ def a_refresh():
 def a_open():
     """Open folder."""
     return [y_s("M40 196V64Q40 40 64 40H100L124 64H184Q208 64 208 88V104"
-                "M40 200L66 128Q72 112 88 112H220Q238 112 232 128L210 192Q204 208 188 208H48Q36 208 40 200Z")]
+                "M40 200L66 128Q72 112 88 112H216Q234 112 228 128L206 192Q200 208 184 208H48Q36 208 40 200Z")]
 
 
 def a_settings():
@@ -2407,12 +2435,12 @@ def a_play():
 
 def a_pause():
     """Two upright bars."""
-    return [y_s(rr(64, 56, 40, 144, 12) + rr(152, 56, 40, 144, 12))]
+    return [y_s(y_box(64, 56, 40, 144) + y_box(152, 56, 40, 144))]
 
 
 def a_stop():
     """Square."""
-    return [y_s(rr(56, 56, 144, 144, 20))]
+    return [y_s(y_box(56, 56, 144, 144))]
 
 
 def a_record():
@@ -2447,7 +2475,7 @@ def a_seek_backward():
 
 def a_eject():
     """Triangle pointing up above a bar."""
-    return [y_s(poly((128, 48), (208, 136), (48, 136)) + line((48, 184), (208, 184)))]
+    return [y_s(poly((128, 64), (208, 152), (48, 152)) + line((48, 200), (208, 200)))]
 
 
 def a_shuffle():
@@ -2465,12 +2493,12 @@ def a_repeat():
 
 def a_task_view():
     """Two overlapping windows."""
-    return [y_s("M88 56H200Q216 56 216 72V152"), y_s(rr(40, 88, 144, 112, 16))]
+    return [y_s("M88 56H200Q216 56 216 72V152"), y_s(y_box(40, 88, 144, 112))]
 
 
 def a_copy():
     """Sheet in front of a second one."""
-    return [y_s("M104 40H200Q216 40 216 56V168"), y_s(rr(40, 72, 136, 152, 16))]
+    return [y_s("M104 40H200Q216 40 216 56V168"), y_s(y_box(40, 72, 136, 152))]
 
 
 def a_cut():
@@ -2481,17 +2509,17 @@ def a_cut():
 def a_paste():
     """Clipboard."""
     return [y_s("M88 56H72Q56 56 56 72V200Q56 216 72 216H184Q200 216 200 200V72Q200 56 184 56H168"),
-            y_s(rr(88, 40, 80, 40, 12))]
+            y_s(y_box(88, 40, 80, 40))]
 
 
 def a_undo():
     """Arrow turning back to the left."""
-    return [y_s("M56 104H152A52 52 0 0 1 152 208H104" + arrowhead((48, 104), (-1, 0), 40, 44))]
+    return [y_s("M56 88H152A52 52 0 0 1 152 192H104" + arrowhead((48, 88), (-1, 0), 40, 44))]
 
 
 def a_redo():
     """Arrow turning forward to the right."""
-    return [y_s("M200 104H104A52 52 0 0 0 104 208H152" + arrowhead((208, 104), (1, 0), 40, 44))]
+    return [y_s("M200 88H104A52 52 0 0 0 104 192H152" + arrowhead((208, 88), (1, 0), 40, 44))]
 
 
 def a_clear():
@@ -2512,13 +2540,13 @@ def a_new_document():
 def a_save():
     """Floppy disk."""
     return [y_s("M64 40H168L216 88V192Q216 216 192 216H64Q40 216 40 192V64Q40 40 64 40Z" +
-                "M88 40V88H152V40" + rr(88, 152, 80, 64, 8))]
+                "M88 40V88H152V40" + y_box(88, 152, 80, 64))]
 
 
 def a_print():
     """Printer with paper in and out."""
     return [y_s("M72 184H56Q40 184 40 168V104Q40 88 56 88H200Q216 88 216 104V168Q216 184 200 184H184"
-                "M72 88V56Q72 40 88 40H168Q184 40 184 56V88" + rr(72, 152, 112, 72, 10))]
+                "M72 88V56Q72 40 88 40H168Q184 40 184 56V88" + y_box(72, 152, 112, 72))]
 
 
 def a_edit():
@@ -2566,7 +2594,7 @@ def a_list_view():
 
 def a_grid_view():
     """Two-by-two grid of squares."""
-    return [y_s("".join(rr(x, y, 72, 72, 16) for y in (40, 136) for x in (40, 136)))]
+    return [y_s("".join(y_box(x, y, 72, 72) for y in (40, 136) for x in (40, 136)))]
 
 
 def a_zoom(plus: bool):
@@ -2639,7 +2667,7 @@ def a_bookmark():
 
 def a_sidebar():
     """Window with a side pane."""
-    return [y_s(rr(40, 56, 176, 144, 20) + line((104, 56), (104, 200)))]
+    return [y_s(y_box(40, 56, 176, 144) + line((104, 56), (104, 200)))]
 
 
 def a_sort(ascending: bool):
@@ -2652,12 +2680,12 @@ def a_sort(ascending: bool):
 
 def a_mail():
     """Envelope."""
-    return [y_s(rr(24, 56, 208, 144, 20) + line((40, 80), (128, 144), (216, 80)))]
+    return [y_s(y_box(24, 56, 208, 144) + line((40, 80), (128, 144), (216, 80)))]
 
 
 def a_unlock():
     """Padlock with an open shackle."""
-    return [y_s("M88 120V88A40 40 0 0 1 166 76"), y_s(rr(56, 120, 144, 96, 20)), y_f(circle(128, 168, 12))]
+    return [y_s("M88 120V88A40 40 0 0 1 166 76"), y_s(y_box(56, 120, 144, 96)), y_f(circle(128, 168, 12))]
 
 
 CAMERA_BODY = ("M56 72H84L100 48H156L172 72H200Q216 72 216 88V184Q216 200 200 200H56Q40 200 40 184V88"
@@ -2671,12 +2699,12 @@ def a_camera():
 
 def a_video_camera():
     """Video camera."""
-    return [y_s(rr(24, 72, 144, 112, 20) + poly((168, 116), (232, 80), (232, 176), (168, 140)))]
+    return [y_s(y_box(24, 72, 144, 112) + poly((168, 116), (232, 80), (232, 176), (168, 140)))]
 
 
 def a_picture():
     """Framed picture: hills and a sun."""
-    return [y_s(rr(40, 56, 176, 144, 20) + line((48, 184), (100, 136), (136, 168), (164, 144), (208, 184))),
+    return [y_s(y_box(40, 56, 176, 144) + line((48, 184), (100, 136), (136, 168), (164, 144), (208, 184))),
             y_f(circle(168, 100, 14))]
 
 
@@ -2687,7 +2715,7 @@ def a_clock():
 
 def a_calendar():
     """Calendar sheet with two rings."""
-    return [y_s(rr(40, 56, 176, 160, 20) + line((40, 104), (216, 104)) + line((88, 40), (88, 72)) +
+    return [y_s(y_box(40, 56, 176, 160) + line((40, 104), (216, 104)) + line((88, 40), (88, 72)) +
                 line((168, 40), (168, 72)))]
 
 
@@ -2700,7 +2728,7 @@ def a_accessibility():
 def a_keyboard():
     """Keyboard."""
     keys = "".join(circle(x, y, 9) for y in (104, 136) for x in (64, 96, 128, 160, 192))
-    return [y_s(rr(24, 56, 208, 144, 20) + line((88, 168), (168, 168))), y_f(keys)]
+    return [y_s(y_box(24, 56, 208, 144) + line((88, 168), (168, 168))), y_f(keys)]
 
 
 def a_mouse():
@@ -2710,17 +2738,17 @@ def a_mouse():
 
 def a_display():
     """Monitor on a stand."""
-    return [y_s(rr(24, 40, 208, 136, 20) + line((128, 176), (128, 216)) + line((88, 216), (168, 216)))]
+    return [y_s(y_box(24, 40, 208, 136) + line((128, 176), (128, 216)) + line((88, 216), (168, 216)))]
 
 
 def a_drive():
     """Drive with an activity light."""
-    return [y_s(rr(24, 72, 208, 112, 20) + line((56, 136), (120, 136))), y_f(circle(184, 136, 12))]
+    return [y_s(y_box(24, 72, 208, 112) + line((56, 136), (120, 136))), y_f(circle(184, 136, 12))]
 
 
 def a_usb():
     """USB stick."""
-    return [y_s(rr(72, 104, 112, 120, 20) + "M96 104V40H160V104"), y_f(circle(116, 72, 8) + circle(140, 72, 8))]
+    return [y_s(y_box(72, 104, 112, 120) + "M96 104V40H160V104"), y_f(circle(116, 72, 8) + circle(140, 72, 8))]
 
 
 def mic(dim: bool = False) -> list[P]:
@@ -2740,7 +2768,7 @@ def s_microphone_muted():
 
 def s_headphones():
     """Headphones."""
-    return [y_s("M40 168V136A88 88 0 0 1 216 136V168" + rr(40, 152, 48, 72, 16) + rr(168, 152, 48, 72, 16))]
+    return [y_s("M40 168V136A88 88 0 0 1 216 136V168" + y_box(40, 152, 48, 72) + y_box(168, 152, 48, 72))]
 
 
 def s_question():
@@ -2755,7 +2783,7 @@ def s_leaf():
 
 def s_gauge():
     """Gauge with its needle in the middle: the balanced profile."""
-    return [y_s(arc(128, 160, 96, 270, 90) + line((128, 160), (128, 96))), y_f(circle(128, 160, 16))]
+    return [y_s(arc(128, 168, 96, 270, 90) + line((128, 168), (128, 104))), y_f(circle(128, 168, 16))]
 
 
 def s_bolt():
@@ -2799,11 +2827,11 @@ def a_history():
 def a_rotate(right: bool):
     def build():
         if right:
-            turn = "M80 88A80 80 0 0 1 200 128" + arrowhead((200, 144), (0.2, 1), 34, 44)
-            box = rr(56, 120, 96, 96, 14)
+            turn = "M80 72A80 80 0 0 1 200 112" + arrowhead((200, 128), (0.2, 1), 34, 44)
+            box = y_box(56, 104, 96, 96)
         else:
-            turn = "M176 88A80 80 0 0 0 56 128" + arrowhead((56, 144), (-0.2, 1), 34, 44)
-            box = rr(104, 120, 96, 96, 14)
+            turn = "M176 72A80 80 0 0 0 56 112" + arrowhead((56, 128), (-0.2, 1), 34, 44)
+            box = y_box(104, 104, 96, 96)
         return [y_s(turn + box)]
     build.__doc__ = f"Sheet with an arrow turning {'clockwise' if right else 'anticlockwise'}."
     return build
@@ -2823,7 +2851,7 @@ def a_flip(horizontal: bool):
 
 def a_zoom_fit():
     """Picture inside four corners."""
-    return [y_s(corners(False) + rr(88, 104, 80, 56, 10))]
+    return [y_s(corners(False) + y_box(88, 104, 80, 56))]
 
 
 def a_zoom_original():
@@ -2840,12 +2868,12 @@ def a_save_as():
 
 def a_select_all():
     """Square inside four corners."""
-    return [y_s(corners(False) + rr(88, 88, 80, 80, 12))]
+    return [y_s(corners(False) + y_box(88, 88, 80, 80))]
 
 
 def a_touchpad():
     """Touchpad with its two buttons."""
-    return [y_s(rr(40, 56, 176, 144, 20) + line((40, 152), (216, 152)) + line((128, 152), (128, 200)))]
+    return [y_s(y_box(40, 56, 176, 144) + line((40, 152), (216, 152)) + line((128, 152), (128, 200)))]
 
 
 BOX = "M72 120H56Q40 120 40 136V200Q40 216 56 216H200Q216 216 216 200V136Q216 120 200 120H184"
@@ -2948,8 +2976,8 @@ def a_flag():
 
 def a_torch():
     """Hand torch, lit."""
-    return [y_s("M96 120H160L176 88V56H80V88Z" + rr(100, 120, 56, 104, 14) + line((128, 152), (128, 172)) +
-                line((128, 32), (128, 16)) + line((84, 34), (76, 20)) + line((172, 34), (180, 20)))]
+    return [y_s("M96 120H160L176 88V56H80V88Z" + y_box(100, 120, 56, 104) + line((128, 152), (128, 172)) +
+                line((128, 36), (128, 24)) + line((86, 38), (80, 27)) + line((170, 38), (176, 27)))]
 
 
 def a_repeat_one():
@@ -2970,18 +2998,18 @@ def a_music():
 
 def a_film():
     """Frame of film with a play triangle."""
-    return [y_s(rr(24, 56, 208, 144, 20) + poly((112, 100), (112, 156), (156, 128)) + line((64, 56), (64, 88)) +
+    return [y_s(y_box(24, 56, 208, 144) + poly((112, 100), (112, 156), (156, 128)) + line((64, 56), (64, 88)) +
                 line((64, 168), (64, 200)) + line((192, 56), (192, 88)) + line((192, 168), (192, 200)))]
 
 
 def a_picture_in_picture():
     """Window with a smaller, filled one in its corner."""
-    return [y_s("M104 200H56Q40 200 40 184V72Q40 56 56 56H200Q216 56 216 72V104"), y_fs(rr(136, 136, 88, 72, 12))]
+    return [y_s("M104 200H56Q40 200 40 184V72Q40 56 56 56H200Q216 56 216 72V104"), y_fs(y_box(136, 136, 88, 72))]
 
 
 def a_pulse():
     """Frame with a pulse line: activity over time."""
-    return [y_s(rr(24, 40, 208, 176, 20) + line((56, 136), (88, 136), (108, 92), (140, 172), (160, 120), (200, 120)))]
+    return [y_s(y_box(24, 40, 208, 176) + line((56, 136), (88, 136), (108, 92), (140, 172), (160, 120), (200, 120)))]
 
 
 def a_layers():
@@ -2992,8 +3020,9 @@ def a_layers():
 
 def a_gamepad():
     """Game controller."""
-    return [y_s("M76 72H180Q216 72 224 108L236 164Q240 196 212 196Q196 196 184 180L172 164H84L72 180"
-                "Q60 196 44 196Q16 196 20 164L32 108Q40 72 76 72Z" + line((72, 120), (104, 120)) +
+    body = transform("M76 72H180Q216 72 224 108L236 164Q240 196 212 196Q196 196 184 180L172 164H84L72 180"
+                     "Q60 196 44 196Q16 196 20 164L32 108Q40 72 76 72Z", 0.93, 8.96, 8.4)
+    return [y_s(body + line((72, 120), (104, 120)) +
                 line((88, 104), (88, 136))), y_f(circle(172, 120, 12))]
 
 
@@ -3011,25 +3040,25 @@ def a_success():
 # Weather (Boswas Weather): conditions and details.
 def raised_cloud(dy: float = -38) -> str:
     """The cloud of a condition with something under it (rain, snow, a bolt)."""
-    return cloud_path(132, 194 + dy)
+    return cloud_path(124, 194 + dy)
 
 
 def w_cloud():
     """Cloud outline."""
-    return [y_s(cloud_path(132, 200))]
+    return [y_s(cloud_path(124, 184))]
 
 
 def w_overcast():
     """Filled cloud."""
-    return [y_fs(cloud_path(132, 200))]
+    return [y_fs(cloud_path(124, 184))]
 
 
 def w_few_clouds(night: bool):
     def build():
-        sky = y_s(crescent(84, 84, 38, 18, -18, 34)) if night else y_s(circle(84, 84, 26))
-        out = [sky, y_s(cloud_path(150, 212, 0.82))]
+        sky = y_s(crescent(88, 92, 38, 18, -18, 34)) if night else y_s(circle(88, 92, 26))
+        out = [sky, y_s(cloud_path(150, 216, 0.82))]
         if not night:
-            out.append(y_s("".join(line(polar(84, 84, 46, a), polar(84, 84, 62, a)) for a in (0, 45, 90, 225, 270, 315))))
+            out.append(y_s("".join(line(polar(88, 92, 46, a), polar(88, 92, 62, a)) for a in (0, 45, 90, 225, 270, 315))))
         return out
     build.__doc__ = f"{'Crescent moon' if night else 'Sun with rays'} behind a cloud to its lower right."
     return build
@@ -3037,15 +3066,15 @@ def w_few_clouds(night: bool):
 
 def w_fog():
     """Cloud over two lines of mist."""
-    return [y_s(raised_cloud(-40) + line((40, 184), (176, 184)) + line((80, 216), (216, 216)))]
+    return [y_s(raised_cloud(-40) + line((32, 184), (168, 184)) + line((72, 216), (208, 216)))]
 
 
 def w_showers(scattered: bool):
     def build():
         if scattered:
-            drops = "".join(line((x, 186), (x - 10, 206)) for x in (96, 140, 184))
+            drops = "".join(line((x, 186), (x - 10, 206)) for x in (88, 132, 176))
         else:
-            drops = "".join(line((x, 180), (x - 22, 228)) for x in (96, 140, 184))
+            drops = "".join(line((x, 180), (x - 22, 228)) for x in (88, 132, 176))
         return [y_s(raised_cloud() + drops)]
     build.__doc__ = f"Cloud with {'three short drops' if scattered else 'three lines of rain'} under it."
     return build
@@ -3053,12 +3082,12 @@ def w_showers(scattered: bool):
 
 def w_snow():
     """Cloud with three snowflakes under it."""
-    return [y_s(raised_cloud())] + [y_f("".join(circle(x, y, 12) for x, y in ((92, 196), (136, 222), (180, 196))))]
+    return [y_s(raised_cloud())] + [y_f("".join(circle(x, y, 12) for x, y in ((84, 196), (128, 222), (172, 196))))]
 
 
 def w_storm():
     """Cloud with a lightning bolt under it."""
-    return [y_s(raised_cloud() + poly((140, 156), (104, 200), (128, 200), (116, 236), (160, 188), (134, 188)))]
+    return [y_s(raised_cloud() + poly((132, 156), (96, 200), (120, 200), (108, 232), (152, 188), (126, 188)))]
 
 
 def w_windy():
@@ -3074,18 +3103,18 @@ def w_humidity():
 
 def w_daytime(rising: bool):
     def build():
-        rays = "".join(line(polar(128, 168, 74, a), polar(128, 168, 96, a)) for a in (300, 330, 0, 30, 60))
-        tip, point = ((128, 200), (0, -1)) if rising else ((128, 240), (0, 1))
-        arrow = line((128, 200), (128, 240)) + arrowhead(tip, point, 20, 44)
-        return [y_s(arc(128, 168, 48, 270, 90) + rays + line((24, 168), (232, 168)) + arrow)]
+        rays = "".join(line(polar(128, 136, 74, a), polar(128, 136, 96, a)) for a in (300, 330, 0, 30, 60))
+        tip, point = ((128, 168), (0, -1)) if rising else ((128, 208), (0, 1))
+        arrow = line((128, 168), (128, 208)) + arrowhead(tip, point, 20, 44)
+        return [y_s(arc(128, 136, 48, 270, 90) + rays + line((24, 136), (232, 136)) + arrow)]
     build.__doc__ = f"Half a sun on the horizon, an arrow {'up' if rising else 'down'} under it."
     return build
 
 
 def w_temperature():
     """Thermometer with its bulb filled."""
-    return [y_s("M104 160V64A24 24 0 0 1 152 64V160A44 44 0 1 1 104 160Z" + line((128, 184), (128, 96))),
-            y_f(circle(128, 192, 20))]
+    return [y_s("M104 152V56A24 24 0 0 1 152 56V152A40 40 0 1 1 104 152Z" + line((128, 176), (128, 88))),
+            y_f(circle(128, 184, 20))]
 
 
 # Drawing (Boswas Snipping Tool): the editor's tools.
@@ -3102,14 +3131,14 @@ def d_pen():
 
 def d_highlighter():
     """Highlighter with a chisel tip over a line."""
-    return [y_s(poly((100, 144), (172, 72), (212, 112), (140, 184)) + poly((100, 144), (76, 176), (108, 208), (140, 184))),
-            y_s(line((40, 232), (216, 232)), dim=True)]
+    return [y_s(poly((100, 128), (172, 56), (212, 96), (140, 168)) + poly((100, 128), (76, 160), (108, 192), (140, 168))),
+            y_s(line((40, 216), (216, 216)), dim=True)]
 
 
 def d_eraser():
     """Eraser block on a line."""
-    return [y_s(poly((48, 156), (140, 64), (216, 140), (124, 232)) + line((92, 112), (168, 188)) +
-                line((124, 232), (224, 232)))]
+    return [y_s(poly((40, 140), (132, 48), (208, 124), (116, 216)) + line((84, 96), (160, 172)) +
+                line((116, 216), (216, 216)))]
 
 
 def d_crop():
@@ -3124,7 +3153,7 @@ def d_arrow():
 
 def d_rectangle():
     """Rounded rectangle outline."""
-    return [y_s(rr(40, 56, 176, 144, 20))]
+    return [y_s(y_box(40, 56, 176, 144))]
 
 
 def d_text():

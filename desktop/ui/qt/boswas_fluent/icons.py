@@ -7,7 +7,7 @@ then among the icons programs install for themselves in ``hicolor``, then
 takes the pack's symbolic glyph of that name, then asks Qt's icon theme
 (Breeze), and returns an empty QIcon when nobody has it. A program's own
 icon comes before a glyph of the pack that happens to have its name
-(ADR-0105: another vendor's application keeps its icon). That is the order Boswas Prism's ``Inherits=hicolor,breeze...`` asks
+(ADR-0106: another vendor's application keeps its icon). That is the order Boswas Prism's ``Inherits=hicolor,breeze...`` asks
 for: another program shows its own icon, not Breeze's drawing of it. Qt's
 own loader searches ``hicolor`` last whatever ``Inherits`` says, so the
 toolkit looks there itself.
@@ -321,7 +321,7 @@ def _lookup(name: str, color: str | None, symbolic: bool | None) -> QIcon:
     """The pack's icon of that name, then the icon a program installed for itself in hicolor, then the
     pack's symbolic glyph of that name, then Qt's theme.
 
-    The program's own icon comes before the pack's glyph (ADR-0105: another vendor's application keeps its
+    The program's own icon comes before the pack's glyph (ADR-0106: another vendor's application keeps its
     icon): an application whose entry says ``Icon=timer`` or ``Icon=flag`` is not shown as the pack's
     ``timer-symbolic`` or ``flag-symbolic``. Asked for with ``symbolic=True``, the glyph comes first.
     """

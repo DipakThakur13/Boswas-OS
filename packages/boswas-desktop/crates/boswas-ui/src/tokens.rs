@@ -153,10 +153,17 @@ pub struct Theme {
     pub on_accent: Rgba,
     /// The accent as ink on the theme's own surfaces: a small indicator, a
     /// mark, an outline, a caret, a link (`accent-text` in the token file).
-    /// With an accent that is a light fill (Platinum Lilac, ADR-0105) this
+    /// With an accent that is a light fill (Platinum Lilac, ADR-0106) this
     /// is the fill itself on dark and a deep shade of its hue on light,
     /// where the fill would not be seen.
     pub accent_text: Rgba,
+    /// The soft selection: what a selected row lies on, with the text
+    /// colours on it and a pill in [`Theme::accent_text`] beside it. As the
+    /// Qt toolkit's `accent-soft`: the accent at 22 % over the surface on
+    /// dark; on light the hue's shade 100 (Platinum Lilac for lilac), or
+    /// the accent at 40 % over the surface for a hue without one. In a
+    /// contrast theme the background (its selection is an outline).
+    pub accent_soft: Rgba,
     pub focus: Rgba,
     pub success: Rgba,
     pub warning: Rgba,
@@ -280,7 +287,7 @@ impl Theme {
 
 /// The hues of the palette that can be the accent colour. The first is the
 /// token file's own accent: lilac, the brand's Pastel Indigo as a fill with
-/// Carbon Black on it (Platinum Lilac, ADR-0105).
+/// Carbon Black on it (Platinum Lilac, ADR-0106).
 pub const ACCENT_HUES: [&str; 10] = ["lilac", "green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate"];
 
 /// The contrast text on the accent keeps (WCAG 2.1, 1.4.3).
@@ -310,14 +317,41 @@ pub fn readable_on(colour: Rgba, others: &[Rgba], towards: Rgba) -> Rgba {
     candidate
 }
 
-/// Where a fill moves to give its ink more contrast: away from the ink,
-/// towards white under dark ink and towards black under light ink.
-fn away_from(ink: Rgba) -> Rgba {
-    if ink.luminance() < 0.18 {
-        Rgba::WHITE
+/// Where a fill moves to give its ink more contrast: of the text colour
+/// and the surface, the one further from that ink (the surface where the
+/// ink is dark, as on the lilac accent of the light scheme; the text colour
+/// on the dark one). As the Qt toolkit's `_off_ink`.
+fn away_from(ink: Rgba, text: Rgba, surface: Rgba) -> Rgba {
+    if text.contrast(ink) >= surface.contrast(ink) {
+        text
     } else {
-        Rgba::BLACK
+        surface
     }
+}
+
+/// How much of the accent lies over the surface in a soft selection, where
+/// the hue has no shade of its own for it (dark, light): the toolkit's
+/// `accent-soft`.
+const ACCENT_SOFT: (f32, f32) = (0.22, 0.4);
+/// How far the hover fill moves towards its ink for the pressed fill, the
+/// same for every hue (the toolkit's `accent-pressed`): a pressed accent
+/// stays a light fill, never a family's deep shade.
+const ACCENT_PRESSED: f32 = 0.14;
+
+/// The accent fills of a theme once its accent is known: the pressed fill
+/// from the hover fill, and the soft selection (`light_soft`: the hue's own
+/// shade for it on light, where it has one).
+fn with_fills(mut theme: Theme, light_soft: Option<Rgba>) -> Theme {
+    let off = away_from(theme.on_accent, theme.text, theme.surface);
+    let hold = |fill: Rgba| readable(readable(fill, theme.on_accent, theme.accent), theme.on_accent, off);
+    theme.accent_hover = hold(theme.accent_hover);
+    theme.accent_pressed = hold(Rgba { a: 255, ..theme.accent_hover.mix(theme.on_accent, ACCENT_PRESSED) });
+    theme.accent_soft = match (theme.scheme, light_soft) {
+        (Scheme::Light, Some(shade)) => shade,
+        (Scheme::Light, None) => Rgba { a: 255, ..theme.surface.mix(theme.accent, ACCENT_SOFT.1) },
+        (Scheme::Dark, _) => Rgba { a: 255, ..theme.surface.mix(theme.accent, ACCENT_SOFT.0) },
+    };
+    theme
 }
 
 /// A translucent surface drawn from the blurred wallpaper under a tint.
@@ -434,6 +468,8 @@ impl Tokens {
                 // A token file without the role draws its marks in the
                 // accent itself, as every palette before Platinum Lilac.
                 accent_text: get("accent-text").or_else(|_| get("accent"))?,
+                // Made in `with_fills`.
+                accent_soft: get("surface")?,
                 focus: get("focus")?,
                 success: get("success")?,
                 warning: get("warning")?,
@@ -481,6 +517,7 @@ impl Tokens {
                 accent_pressed: c.selected_background,
                 on_accent: c.selected_text,
                 accent_text: c.selected_background,
+                accent_soft: c.background,
                 focus: c.text,
                 success: c.text,
                 warning: c.text,
@@ -494,7 +531,12 @@ impl Tokens {
                 .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect())
                 .unwrap_or_default()
         };
-        let (dark, light) = (theme(Scheme::Dark)?, theme(Scheme::Light)?);
+        // The shade 100 of a hue, where its family has one: its own soft
+        // selection on light (Platinum Lilac is lilac's).
+        let shade_100 = |hue: &str| resolve(&raw, &format!("{hue}.100"));
+        let own_hue = |scheme: Scheme| raw["semantic"][scheme.key()]["accent"].as_str().and_then(|r| r.split_once('.')).map(|(family, _)| family.to_owned());
+        let based = |scheme: Scheme| -> Result<Theme, String> { Ok(with_fills(theme(scheme)?, own_hue(scheme).and_then(|hue| shade_100(&hue)))) };
+        let (dark, light) = (based(Scheme::Dark)?, based(Scheme::Light)?);
         let contrast = CONTRAST_THEMES.iter().map(|name| contrast(name)).collect::<Result<Vec<_>, String>>()?;
         let accented = |base: &Theme, hue: &str| -> Option<Theme> {
             let reference = |role: &str| raw["semantic"][base.scheme.key()][role].as_str().and_then(|r| r.split_once('.'));
@@ -502,21 +544,21 @@ impl Tokens {
                 let (_, shade) = reference(role)?;
                 resolve(&raw, &format!("{hue}.{shade}"))
             };
-            let fill = |role: &str| Some(readable(shade(role)?, base.on_accent, away_from(base.on_accent)));
+            let fill = |role: &str| Some(readable(shade(role)?, base.on_accent, away_from(base.on_accent, base.text, base.surface)));
             let surfaces = [base.background, base.surface, base.surface_raised, base.chrome];
             let ink = |role: &str| Some(readable_on(shade(role)?, &surfaces, base.text));
             // The focus ring follows the accent where the token file's own
             // is a shade of its accent, and stays the file's otherwise.
             let own = reference("accent").map(|(family, _)| family);
             let focus_follows = own.is_some() && reference("focus").map(|(family, _)| family) == own;
-            Some(Theme {
+            let accented = Theme {
                 accent: fill("accent")?,
-                accent_hover: fill("accent-hover")?,
-                accent_pressed: fill("accent-pressed")?,
+                accent_hover: shade("accent-hover")?,
                 accent_text: if reference("accent-text").is_some() { ink("accent-text")? } else { fill("accent")? },
                 focus: if focus_follows { ink("focus")? } else { base.focus },
                 ..*base
-            })
+            };
+            Some(with_fills(accented, shade_100(hue)))
         };
         let accented = ACCENT_HUES
             .iter()
@@ -726,7 +768,7 @@ mod tests {
         assert_eq!(t.radius_control, 8.0);
         assert_eq!((t.radius_flyout, t.radius_panel), (16.0, 20.0));
         assert!(t.radius_pill >= 999.0);
-        // Platinum Lilac (ADR-0105): the palette sheet's eleven colours.
+        // Platinum Lilac (ADR-0106): the palette sheet's eleven colours.
         let hex = |reference: &str| t.color(reference).unwrap_or_else(|| panic!("{reference} is in the token file"));
         assert_eq!((hex("lilac.50"), hex("lilac.100"), hex("lilac.300")), (Rgba::rgb(0xF2, 0xEA, 0xFF), Rgba::rgb(0xE8, 0xDA, 0xFE), Rgba::rgb(0xC6, 0xA1, 0xFF)));
         let (dark, light) = (Theme::dark(), Theme::light());
@@ -743,7 +785,7 @@ mod tests {
         assert!((100..=240).contains(&t.motion_fast_ms) && (100..=240).contains(&t.motion_slow_ms));
         assert!(t.motion_fast_ms < t.motion_normal_ms && t.motion_normal_ms < t.motion_slow_ms);
         assert_eq!(t.display_family, "Inter", "the display face is Inter (no Orbitron)");
-        // The icon pack's four materials (ADR-0105).
+        // The icon pack's four materials (ADR-0106).
         for material in ["lilac", "silver", "carbon", "white"] {
             assert!(t.icon_material(material).is_some(), "{material}");
         }
@@ -874,9 +916,32 @@ mod tests {
         // fill away from its ink, an ink towards the text colour.
         let grey = Rgba::rgb(0x80, 0x80, 0x80);
         let ink = Rgba::rgb(0x18, 0x18, 0x1B);
-        let moved = readable(grey, ink, away_from(ink));
+        let moved = readable(grey, ink, away_from(ink, ink, Rgba::WHITE));
         assert!(moved.luminance() > grey.luminance() && ink.contrast(moved) >= TEXT_CONTRAST && ink.contrast(moved) < TEXT_CONTRAST + 0.8);
-        assert_eq!(away_from(Rgba::WHITE), Rgba::BLACK);
+        assert_eq!(away_from(Rgba::WHITE, Rgba::WHITE, Rgba::BLACK), Rgba::BLACK);
+        // A pressed accent stays a light fill: the hover fill a little
+        // towards its ink, for every hue (green's shade 500 is a deep
+        // green; no fill is drawn with it).
+        for scheme in [Scheme::Dark, Scheme::Light] {
+            for hue in ACCENT_HUES {
+                let theme = Theme::accented(scheme, hue);
+                assert!(theme.accent_pressed.luminance() < theme.accent_hover.luminance() + 1e-4, "{scheme:?} {hue}: pressed is the deeper");
+                assert!(theme.accent_pressed.luminance() > 0.18, "{scheme:?} {hue}: and still a light fill: {:?}", theme.accent_pressed);
+            }
+        }
+        // The soft selection: Platinum Lilac on light, the accent at 22 %
+        // over the surface on dark; the text colours read on it and its
+        // pill (the accent's ink) is seen on it.
+        assert_eq!(Some(Theme::light().accent_soft), t.color("lilac.100"));
+        assert_eq!(Theme::dark().accent_soft, Rgba { a: 255, ..Theme::dark().surface.mix(Theme::dark().accent, 0.22) });
+        assert_eq!(Theme::accented(Scheme::Light, "green").accent_soft, Rgba { a: 255, ..Theme::light().surface.mix(Theme::accented(Scheme::Light, "green").accent, 0.4) }, "a hue without a shade 100");
+        for scheme in [Scheme::Dark, Scheme::Light] {
+            for hue in ACCENT_HUES {
+                let theme = Theme::accented(scheme, hue);
+                assert!(theme.text.contrast(theme.accent_soft) >= 7.0 && theme.text_secondary.contrast(theme.accent_soft) >= TEXT_CONTRAST, "{scheme:?} {hue}");
+                assert!(theme.accent_text.contrast(theme.accent_soft) >= 3.0, "{scheme:?} {hue}: the pill on the soft fill {:.2}", theme.accent_text.contrast(theme.accent_soft));
+            }
+        }
         assert_eq!(readable_on(ink, &[Rgba::WHITE, grey.mix(Rgba::WHITE, 0.6)], Rgba::BLACK), ink, "unchanged when it already holds");
     }
 
@@ -909,6 +974,7 @@ mod tests {
             }
             assert!(theme.on_accent.contrast(theme.accent) >= CONTRAST_TEXT, "{name}: text on the accent");
             assert_eq!(theme.accent_text, c.selected_background, "{name}: marks stay the selected background");
+            assert_eq!(theme.accent_soft, c.background, "{name}: a selection is an outline, not a fill");
             assert_eq!(theme.stroke("divider").a, 255, "{name}: outlines are opaque");
             assert_eq!(theme.fill("subtle-hover").a, 0, "{name}: no translucent hover layer");
             assert_eq!(theme.fill("control"), c.button_face);

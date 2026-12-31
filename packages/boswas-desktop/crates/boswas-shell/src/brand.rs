@@ -1,4 +1,4 @@
-//! The Boswas OS mark, as the shell draws it: the twin arcs (ADR-0105),
+//! The Boswas OS mark, as the shell draws it: the twin arcs (ADR-0106),
 //! on the Start button, in the simplified cut with thicker crowns that the
 //! usage guide gives for 47 pixels and less. The full cut is here for
 //! anything larger (nothing in the shell draws one today: the background

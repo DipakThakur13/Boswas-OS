@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QS
 SP = QStyle.StandardPixmap
 
 # Status dots: the level of the view model -> the token colour it is drawn in. What is running or in progress
-# ("active") is the accent as ink (lilac by default, ADR-0105) with a halo around it, so that it is told from
+# ("active") is the accent as ink (lilac by default, ADR-0106) with a halo around it, so that it is told from
 # "ok" by its shape as well as by its colour.
 DOT_COLOURS = {"ok": "success", "active": "accent-text", "warning": "warning", "error": "danger"}
 HALO_LEVELS = frozenset({"active"})

@@ -610,7 +610,7 @@ pub fn draw(f: &mut Frame, st: &State) {
             f.canvas.fill_rounded_rect(cx - pw / 2.0, mark, pw, idle_h, idle_h / 2.0, color);
         } else if st.starting.iter().any(|(id, _)| *id == task.id) {
             // Started a moment ago, no window yet: the mark of a running
-            // application, faint, from the click on (ADR-0105).
+            // application, faint, from the click on (ADR-0106).
             f.canvas.fill_rounded_rect(cx - idle_w / 2.0, mark, idle_w, idle_h, idle_h / 2.0, theme.text_muted.alpha(0.5));
         }
         let count = if st.desktop.taskbar.badges { badge_count(st, task) } else { 0 };
@@ -1198,7 +1198,7 @@ mod tests {
         assert_eq!(all.len(), list.len());
     }
 
-    /// Other vendors' applications keep their own icons (ADR-0105): a
+    /// Other vendors' applications keep their own icons (ADR-0106): a
     /// button's icon is the `Icon` of the application's desktop entry, or
     /// for a window without an entry its application id as it is. Nothing
     /// maps an application to an icon of the Boswas pack, and a window

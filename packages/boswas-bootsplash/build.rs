@@ -30,7 +30,7 @@
 //! Debian package; SIL OFL 1.1). Only the outlines of its printable ASCII
 //! glyphs end up in the programs. A build machine without Inter cannot
 //! build the boot screen: the build stops and says what to install (until
-//! the redesign of ADR-0105 it took the outlines of Orbitron from the
+//! the redesign of ADR-0106 it took the outlines of Orbitron from the
 //! repository instead; no text of the boot screen is set in Orbitron any
 //! more, in any build). `BOSWAS_BOOTSPLASH_INTER_DIR` names the directory
 //! to look for the Inter fonts in instead.
@@ -72,7 +72,7 @@ const INTER_DIRS: &[&str] = &["/usr/share/fonts/opentype/inter", "/usr/share/fon
 /// file), `family.shade`, a plain colour name, or `@role` for a role of the
 /// dark theme, Onyx (`semantic.dark`).
 const COLOURS: &[(&str, &str)] = &[
-    // The brand, Platinum Lilac (ADR-0105): Obsidian behind Pearl White
+    // The brand, Platinum Lilac (ADR-0106): Obsidian behind Pearl White
     // text and the twin arcs, Pastel Indigo for the accents (the ring, the
     // focus line of the text box); what is secondary in the greys of the
     // dark theme, which keep their contrast on Obsidian.

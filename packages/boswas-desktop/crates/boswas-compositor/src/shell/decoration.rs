@@ -47,7 +47,7 @@ pub const BUTTON_WIDTH: i32 = 46;
 pub const RESIZE_MARGIN: i32 = 8;
 /// How far the shadow reaches beyond the frame: the blur of the window
 /// elevation plus its fall (40 + 12 with Platinum Lilac's soft, shallow
-/// shadow, ADR-0105), with a little room.
+/// shadow, ADR-0106), with a little room.
 pub const SHADOW_MARGIN: i32 = 56;
 /// Part of each shadow corner piece that lies under the frame. It is larger
 /// than the corner radius plus the blur, so the corner pieces end where the

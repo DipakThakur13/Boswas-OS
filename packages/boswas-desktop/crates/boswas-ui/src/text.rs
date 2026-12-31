@@ -24,7 +24,7 @@ pub enum Face {
     #[default]
     Ui,
     /// The display face of the tokens (`type.display-family`: Inter since
-    /// Platinum Lilac, ADR-0105); short labels only.
+    /// Platinum Lilac, ADR-0106); short labels only.
     Display,
     /// Colour emoji: the system's emoji font (Noto Color Emoji) where one
     /// is installed, else the UI face with its fallbacks, which draw what
@@ -431,7 +431,7 @@ mod tests {
 
     /// Inter as Debian's `fonts-inter` installs it, a build dependency of
     /// the package: the fonts that are there on every machine the package's
-    /// tests run on. (Until ADR-0105 these tests read the Orbitron files of
+    /// tests run on. (Until ADR-0106 these tests read the Orbitron files of
     /// the repository, which nothing in this package reads any more.)
     /// `None`, with a message, where it is not installed.
     fn inter_fonts() -> Option<PathBuf> {

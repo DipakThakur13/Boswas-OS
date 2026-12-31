@@ -39,7 +39,7 @@ class ThemeTest(unittest.TestCase):
     def test_values_come_from_the_file(self):
         data = json.loads(support.TOKENS.read_text(encoding="utf-8"))
         dark, light = Theme("dark"), Theme("light")
-        # Platinum Lilac (ADR-0105): the accent is one fill in both schemes, Pastel Indigo, with Carbon Black on
+        # Platinum Lilac (ADR-0106): the accent is one fill in both schemes, Pastel Indigo, with Carbon Black on
         # it; the accent as ink is the fill on Onyx and lilac.700 on Light.
         self.assertEqual(dark.color("accent"), data["color"]["lilac"]["300"])
         self.assertEqual(light.color("accent"), data["color"]["lilac"]["300"])

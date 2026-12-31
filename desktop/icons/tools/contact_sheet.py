@@ -7,7 +7,7 @@ Usage: contact_sheet.py OUTPUT.png [--theme DIR] [--light] [--aliases]
                         [--names NAME,...] [--light] [--aliases] [--columns N]
                         [--sizes 128,48,32] [--renderer rsvg|qt]
 
-Without --prism the sheet shows the legacy Boswas theme (build_icons.py).
+Without --prism the sheet shows the earlier Boswas theme (build_icons.py).
 With --prism it shows Boswas Prism (build_prism.py): every context, or the
 ones named by --contexts, or only the icons named by --names (theme names,
 aliases included, in the order given); --light takes the symbolic icons
@@ -145,11 +145,8 @@ def main(argv: list[str]) -> int:
     cols = args.columns
     rows = (len(entries) + cols - 1) // cols
     width, height = cols * cell_w, rows * cell_h
-    if args.prism:
-        # The backgrounds of the two schemes (Frost White, Obsidian); a review aid's own colours.
-        bg, fg = ("#FAF9FC", "#52525B") if args.light else ("#0C0C0E", "#ACACB4")
-    else:
-        bg, fg = ("#EFF1F5", "#232A36") if args.light else ("#111A2B", "#A8B3C7")
+    # The backgrounds of the two schemes (Frost White, Obsidian); a review aid's own colours.
+    bg, fg = ("#FAF9FC", "#52525B") if args.light else ("#0C0C0E", "#ACACB4")
 
     renderer = args.renderer or ("rsvg" if shutil.which("rsvg-convert") else "qt")
     if renderer == "qt":

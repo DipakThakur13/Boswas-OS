@@ -204,7 +204,7 @@ class ValidationTest(unittest.TestCase):
         data = model.CalendarData()
         self.assertTrue(data.ensure_default())
         self.assertFalse(data.ensure_default())
-        self.assertEqual(data.calendars[0].color, "lilac")                       # the brand's lilac (ADR-0105)
+        self.assertEqual(data.calendars[0].color, "lilac")                       # the brand's lilac (ADR-0106)
         self.assertIn("green", model.COLORS)                                     # older calendars hold it
         work = data.add_calendar("  Work ")
         self.assertEqual((work.name, work.color), ("Work", "azure"))               # the first colour not in use

@@ -1,4 +1,4 @@
-//! Hover layers that fade (ADR-0105).
+//! Hover layers that fade (ADR-0106).
 //!
 //! The layer of light under the pointer (a row of Start, a menu's entry, a
 //! button) no longer jumps: it is there at once at a part of its strength,

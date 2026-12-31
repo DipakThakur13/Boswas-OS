@@ -6,7 +6,7 @@ components: the boot screen, the login screen, the desktop shell, the
 window frames and the lock screen. They share one design system, **Boswas
 UI** ([desktop/ui](../../desktop/ui/README.md)): the Fluent design
 language (the layout, geometry, materials and motion that Windows 11
-users know) with Boswas's own colours (the Platinum Lilac palette, ADR-0105), icons (Boswas
+users know) with Boswas's own colours (the Platinum Lilac palette, ADR-0106), icons (Boswas
 Prism) and typeface (Inter). The Boswas OS mark, in the palette's blues
 with a warm dot (ADR-0047), is the Start button; brand lettering is in
 Inter.
@@ -61,7 +61,7 @@ since), and nothing else was opened there.
 | Surface | What users see |
 |---------|----------------|
 | Boot menu (USB/DVD) | Boswas OS mark, Inter wordmark, "Boswas OS v3 Alpha - Live session" (default), "Install Boswas OS" |
-| Boot, shutdown, restart, disk unlock | The Boswas boot screen, drawn from vector outlines at the display's size (ADR-0050): the mark, the twin arcs, is drawn arch by arch on Obsidian with a faint bloom of lilac, with no name written; a soft light then breathes behind it and a Pastel Indigo progress ring turns close under it (the redesign of ADR-0105; nothing blinks). For encrypted disks the mark glides up and the prompt slides in: "Unlock your disk", the disk's name and a text box with one dot per character, a Caps Lock hint and a line for a rejected passphrase. Normally the TPM unlocks the disk and nothing is asked (ADR-0070); when it refuses, the prompt asks for the recovery key: "Recovery key ID: 1A2B3C4D", why the TPM did not unlock the disk, and a box for the 48 digits that adds the dashes itself. Shutdown and restart show the mark, the ring and one line of text |
+| Boot, shutdown, restart, disk unlock | The Boswas boot screen, drawn from vector outlines at the display's size (ADR-0050): the mark, the twin arcs, is drawn arch by arch on Obsidian with a faint bloom of lilac, with no name written; a soft light then breathes behind it and a Pastel Indigo progress ring turns close under it (the redesign of ADR-0106; nothing blinks). For encrypted disks the mark glides up and the prompt slides in: "Unlock your disk", the disk's name and a text box with one dot per character, a Caps Lock hint and a line for a rejected passphrase. Normally the TPM unlocks the disk and nothing is asked (ADR-0070); when it refuses, the prompt asks for the recovery key: "Recovery key ID: 1A2B3C4D", why the TPM did not unlock the disk, and a box for the 48 digits that adds the dashes itself. Shutdown and restart show the mark, the ring and one line of text |
 | Login screen | The Boswas login screen: first the clock over the background, then, after a key or a click, the people who can sign in and a password field. Another user name can be typed. A power button offers sleep, restart and shut down (the lock screen has none). If graphics cannot start, a text login takes its place |
 | Desktop | The background (or the preset's wallpaper) with the desktop icons (the Trash and the files of the desktop folder), the taskbar with the Boswas mark as the Start button and the widgets button at its left end, Boswas Prism icons |
 | Lock screen | First the clock, with the weather of the home place chosen in Weather in the lower left corner (ADR-0051), then, after a key or a click, the user's name and a password field; applications are neither shown nor given input, and no notifications appear |
@@ -110,11 +110,11 @@ Power on -> Boswas boot menu -> Boswas boot splash -> Boswas OS desktop (signed 
 compositor starts it over a trusted connection and restarts it if it
 exits; open windows are not affected. `boswas-shell(1)` is the reference.
 
-- **Background:** drawn in code from the palette, exact at every
-  resolution: Obsidian lit by a deep lilac in Onyx, Frost White lit by
-  Platinum Lilac in Light, with the mark, faint, in a halo of hairline
-  rings on the right (ADR-0105). A preset replaces it with the preset's
-  wallpaper. The names of the desktop's icons take their ink from the
+- **Background:** a desktop preset's wallpaper. Where none is set, the
+  shell draws a plain one from the palette, exact at every resolution:
+  Obsidian with a soft glow of deep lilac in Onyx, Frost White with a
+  mist of Platinum Lilac in Light, and nothing on it (ADR-0106). The
+  names of the desktop's icons take their ink from the
   picture under them: dark where it is light, white with a shadow where
   it is not.
 - **Desktop icons** (ADR-0060): on the primary monitor's background, the
@@ -482,7 +482,7 @@ exits; open windows are not affected. `boswas-shell(1)` is the reference.
 - **Icons:** the Boswas Prism icon pack
   ([icons](../../desktop/icons/README.md)): applications, places, devices,
   file types, and the symbolic status and action icons. Since the
-  redesign of ADR-0105 a coloured icon is a single object without a tile
+  redesign of ADR-0106 a coloured icon is a single object without a tile
   in four materials (lilac, brushed silver, carbon, white), softly lit
   from the top, with a thin outline and a low soft shadow; a large lilac
   face carries a wave of a second lilac. Another colour is there only
@@ -523,7 +523,7 @@ draw their own frame (GTK applications, Firefox) keep it. Windows open,
 close, minimise and come back with short animations, and desktops slide
 when switched; `[appearance] reduced_motion` turns that off. Motion is
 one family for the compositor, the shell and the applications (the
-`motion` tokens, ADR-0105): what appears takes 180 ms and slows into
+`motion` tokens, ADR-0106): what appears takes 180 ms and slows into
 place, what leaves 120 ms, what travels far (to the taskbar and back, to
 another desktop, Task View) 240 ms; nothing overshoots or bounces, and
 no animation holds input back. Each is a function of the time since it
@@ -717,7 +717,7 @@ shared (ADR-0066). This path has not been tested with a real portal yet.
   frames): at the start the mark is drawn (the back arch from its left
   foot to its right, then the front arch), a soft light comes up behind
   it and breathes slowly while the system starts, and the ring fades in
-  under it (the redesign of ADR-0105: Obsidian, the twin arcs, Pastel
+  under it (the redesign of ADR-0106: Obsidian, the twin arcs, Pastel
   Indigo; nothing blinks); the ring fills with the boot's progress when the
   boot reports one; for a passphrase the mark glides up and the prompt
   slides in; at the end the screen fades. On a device whose TPM unlocks
@@ -999,7 +999,7 @@ Boswas Terminal starts bash with `/usr/share/boswas/terminal/bashrc`.
 - **Welcome:** `boswas-welcome` shows the version, kernel, architecture,
   session (live or installed), AppArmor state and device agent state.
 - **Prompt:** user and host in bold lilac (the terminal's magenta, which the
-  Boswas colour scheme draws as lilac: ADR-0105), the directory in faint
+  Boswas colour scheme draws as lilac: ADR-0106), the directory in faint
   text, and a failed command's exit code in brackets, in yellow (the
   terminal's own colours, so they suit a dark or a light scheme).
 - **Quiet option:** `touch ~/.config/boswas/no-welcome` turns the welcome
@@ -1063,7 +1063,7 @@ Boswas Terminal starts bash with `/usr/share/boswas/terminal/bashrc`.
   4.5:1 or more; the tests check it. The accent is a light fill with dark
   text on it in both schemes (Carbon Black on Pastel Indigo, 8.4:1); a
   line, a mark or a link in the accent's hue is a deeper shade on Light
-  (ADR-0105). Each of the ten accent colours is moved, where needed, so
+  (ADR-0106). Each of the ten accent colours is moved, where needed, so
   that text keeps 4.5:1, in the shell and in the Qt applications alike.
 
 Settings > Accessibility (ADR-0049) holds the rest; each setting is a key
@@ -1198,6 +1198,6 @@ choices that matter:
   size), and a frame repaints only the items that changed: a frame of the
   ring is its 36 by 36 pixels at 1080p, about 13 µs on the build machine
   (ADR-0050); a step of the breath of the light behind the mark, 36 times
-  in four seconds, is 0.6 ms there (the redesign of ADR-0105).
+  in four seconds, is 0.6 ms there (the redesign of ADR-0106).
 - The device agent and session agent are the existing device-management
   services, unchanged.

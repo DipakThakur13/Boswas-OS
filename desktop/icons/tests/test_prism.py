@@ -155,7 +155,7 @@ transform-crop-symbolic draw-arrow-symbolic draw-rectangle-symbolic draw-text-sy
 # programs of the image and the best-known ones beside them. The pack never
 # draws one of these names, and a Boswas program never asks for one (it asks
 # for a Boswas or a generic name instead): such a program shows the icon its
-# own package installs (ADR-0105).
+# own package installs (ADR-0106).
 THIRD_PARTY = set("""
 systemsettings hwinfo org.kde.konsole org.kde.dolphin org.kde.plasma-systemmonitor firefox-esr konqueror
 org.kde.kcalc kwrite org.kde.kwrite kate org.kde.kate gvim gwenview org.kde.gwenview okular org.kde.okular
@@ -903,6 +903,66 @@ class Symbolic(unittest.TestCase):
                         self.assertLess(width, SW)
                 filled = [el for el in root.iter(f"{SVG_NS}path") if el.get("fill") != "none"]
                 self.assertTrue(lines or filled)
+
+    def test_symbolic_icons_sit_in_their_canvas(self):
+        """One optical size: the ink of every symbolic icon, its strokes
+        included, lies inside the canvas with a pixel to spare at 16 px
+        (16 to 240 units) and is centred to half a pixel at 16 px. The few
+        that are not centred are named, with the reason."""
+        off_centre = {
+            "media-playback-start-symbolic": "a triangle is centred by its weight, not by its box",
+            "view-sort-ascending-symbolic": "the lines of a list begin at the left",
+            "view-sort-descending-symbolic": "the lines of a list begin at the left",
+            "object-rotate-right-symbolic": "the sheet lies under the start of the arrow",
+            "object-rotate-left-symbolic": "the sheet lies under the start of the arrow",
+            "document-preview-symbolic": "the magnifying glass hangs over the sheet's corner",
+            "weather-few-clouds-night-symbolic": "the moon is smaller than the sun with its rays, the cloud stays",
+        }
+        extent = generator().extent
+        sizes = []
+        for path in svg_files(DARK, SYMBOLIC):
+            with self.subTest(icon=path.name):
+                root = ET.fromstring(path.read_text(encoding="utf-8"))
+                boxes = []
+                for el in root.iter(f"{SVG_NS}path"):
+                    x0, y0, x1, y1 = extent(el.get("d"))
+                    half = float(el.get("stroke-width", "0")) / 2 if el.get("stroke") else 0
+                    boxes.append((x0 - half, y0 - half, x1 + half, y1 + half))
+                x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+                x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+                self.assertGreaterEqual(min(x0, y0), 15.5, (x0, y0))
+                self.assertLessEqual(max(x1, y1), 240.5, (x1, y1))
+                limit = 12.5 if path.stem in off_centre else 8.5
+                self.assertLessEqual(abs((x0 + x1) / 2 - 128), limit)
+                self.assertLessEqual(abs((y0 + y1) / 2 - 128), limit)
+                if path.stem in off_centre:
+                    self.assertGreater(max(abs((x0 + x1) / 2 - 128), abs((y0 + y1) / 2 - 128)), 8.5,
+                                       "centred now: take it out of the list")
+                sizes.append(max(x1 - x0, y1 - y0))
+        # Most icons are 12 to 14 px on their longer side at 16 px; none is larger.
+        sizes.sort()
+        self.assertTrue(192 <= sizes[len(sizes) // 2] <= 208, sizes[len(sizes) // 2])
+        self.assertLessEqual(sizes[-1], 224.5)
+
+    def test_boxes_have_the_corner_radii_of_the_coloured_icons(self):
+        """A box of a symbolic icon takes its corner radius from its size,
+        and the radii are those of the coloured icons (20, 12, 6): the
+        generator's symbolic drawings call rr() with a radius of their own
+        only for a pill."""
+        module = generator()
+        self.assertEqual((module.R, module.R2, module.R3), (20, 12, 6))
+        self.assertEqual([module.corner(w, h) for w, h in ((144, 96), (96, 200), (80, 56), (48, 72), (40, 144), (12, 40))],
+                         [20, 20, 12, 12, 6, 6])
+        source = GENERATOR.read_text(encoding="utf-8")
+        symbolic = source[source.index("# Symbolic status and action icons"):source.index("# The icon list: (context")]
+        self.assertGreater(symbolic.count("y_box("), 30)
+        for args in re.findall(r"\brr\(([^()]*)\)", symbolic):
+            parts = [part.strip() for part in args.split(",")]
+            try:
+                w, h, r = (float(v) for v in parts[2:5])
+            except ValueError:
+                continue      # a bar whose width is worked out (the charge of the battery)
+            self.assertGreaterEqual(r, min(w, h) / 2 - 2, f"rr({args}) is not a pill: use y_box()")
 
     def test_window_buttons_are_sharp_at_16px(self):
         """The caption buttons' straight lines lie on pixel centres at 16 px

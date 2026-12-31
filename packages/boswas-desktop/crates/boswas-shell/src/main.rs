@@ -1666,7 +1666,7 @@ impl Shell {
         consider(self.st.starting.iter().map(|(_, at)| *at + taskbar::STARTING_MARK).min());
         // A transition that ended is cleaned up at its end. Its frames need
         // no clock of the shell's: each is drawn when the compositor's frame
-        // callback asks for it, at the display's own pace (ADR-0105; a
+        // callback asks for it, at the display's own pace (ADR-0106; a
         // 16 ms timer here was a 60 Hz clock on every display).
         consider(self.surfaces.iter().filter_map(|s| s.anim.as_ref().map(Anim::end)).min());
         soonest

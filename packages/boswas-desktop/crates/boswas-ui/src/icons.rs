@@ -506,7 +506,7 @@ mod tests {
         assert!(themes.windows(2).all(|w| w[0] <= w[1]), "directories in lookup order: {themes:?}");
     }
 
-    /// Other vendors' applications keep their own icons (ADR-0105). The
+    /// Other vendors' applications keep their own icons (ADR-0106). The
     /// shell asks for an application's icon by its own name first (the
     /// `Icon` of its desktop entry, or its application id) and only then by
     /// a generic name: its own name is looked for in the whole chain, down

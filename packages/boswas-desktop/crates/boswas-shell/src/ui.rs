@@ -831,6 +831,22 @@ impl Frame<'_> {
         level
     }
 
+    /// A row that can be the selected one of its list (the chosen screen
+    /// mode, the default sound output, a search result): selected, it lies
+    /// on the soft selection fill (Platinum Lilac on Light, the accent at
+    /// 22 % over the surface on Onyx, as in the Qt toolkit), with the text
+    /// colours on it; the caller draws its pill in the accent's ink. The
+    /// hover and pressed layers lie over either. A contrast theme marks a
+    /// selection with its outline, as before.
+    pub fn selectable_row(&mut self, rect: Rect, radius: f32, touch: Touch, selected: bool) {
+        let contrast = self.theme().is_contrast();
+        if selected && !contrast {
+            let soft = self.theme().accent_soft;
+            self.canvas.fill_rounded_rect(rect.x, rect.y, rect.w, rect.h, radius, soft);
+        }
+        self.state_layer(rect, radius, touch, selected && contrast);
+    }
+
     /// The hover and pressed layer of a control without a fill of its own.
     /// The pressed layer shows at once; the hover layer fades.
     pub fn state_layer(&mut self, rect: Rect, radius: f32, touch: Touch, selected: bool) {

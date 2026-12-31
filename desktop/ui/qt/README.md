@@ -3,7 +3,7 @@
 The PySide6 (Qt 6 Widgets) toolkit of Boswas OS applications. It makes a
 Qt application look and behave like the rest of the Boswas desktop: Fluent
 layout, geometry and motion, with the colours, radii, type and durations of
-[`../tokens.json`](../tokens.json) (Platinum Lilac, ADR-0105), the Boswas icons and Inter, and
+[`../tokens.json`](../tokens.json) (Platinum Lilac, ADR-0106), the Boswas icons and Inter, and
 Boswas glass: windows show the desktop background, blurred and tinted, under
 translucent panes, cards, menus and dialogs ([Glass](#glass-glass)).
 
@@ -575,7 +575,7 @@ icons are drawn from pixmaps kept per size.
 
 | Name | What it does |
 |------|--------------|
-| `fluent.icon(name, *fallbacks, color=None, symbolic=None)` | A freedesktop icon name from the Boswas pack, then the icon a program installed for itself in `hicolor` (so another program shows its own icon, not Breeze's drawing of it and not a glyph of the pack that has its name: ADR-0105; Qt's own loader would search `hicolor` last), then the pack's symbolic glyph of that name, then Qt's icon theme. `*-symbolic` icons are painted in the text colour of the current scheme (disabled: the disabled colour; `color="accent"`: a token colour) and follow a scheme change. `"go-next"` finds `go-next-symbolic` when neither the pack nor a program has a coloured icon of that name; `symbolic=True` prefers the symbolic one |
+| `fluent.icon(name, *fallbacks, color=None, symbolic=None)` | A freedesktop icon name from the Boswas pack, then the icon a program installed for itself in `hicolor` (so another program shows its own icon, not Breeze's drawing of it and not a glyph of the pack that has its name: ADR-0106; Qt's own loader would search `hicolor` last), then the pack's symbolic glyph of that name, then Qt's icon theme. `*-symbolic` icons are painted in the text colour of the current scheme (disabled: the disabled colour; `color="accent"`: a token colour) and follow a scheme change. `"go-next"` finds `go-next-symbolic` when neither the pack nor a program has a coloured icon of that name; `symbolic=True` prefers the symbolic one |
 | `fluent.glyph_icon(glyph, color="text-secondary")` | The toolkit's own glyphs: `chevron-down/up/left/right`, `check`, `dash`, `close`, `more`, `restore`, `grip` |
 | `fluent.pixmap(icon_or_name, size, *, color=None, enabled=True, ratio=1.0)` | A rendered pixmap (does not follow a scheme change: prefer `IconWidget`) |
 | `fluent.icons.cached_pixmap(qicon, size, ratio=1.0, enabled=True)` | The same, kept (the last 256 renderings; emptied when the theme is applied again): for icons drawn at many sizes |
@@ -628,7 +628,7 @@ Constructor arguments after `*` are keyword-only. Every widget takes
 | `StatusIcon(kind="info", size=16, parent=None)` | `info`, `success`, `warning`, `danger`, `attention`, `neutral`, `busy`: a shape per state |
 | `Badge(text="", parent=None, *, kind="neutral", icon=None)`, `InfoBadge(value=None, parent=None, *, kind="attention")` | A word in a pill; a dot or a count |
 | `TagChip(text="", parent=None, *, icon=None, closable=False, checkable=False)` | Signals `toggled(bool)`, `removed` |
-| `Avatar(name="", parent=None, *, size=32, picture=None)` | Picture, else initials on an icon hue |
+| `Avatar(name="", parent=None, *, size=32, picture=None)` | Picture, else initials on a tone of the palette (the lilac, silver and carbon of the icon pack: `AVATAR_TONES`), else a figure |
 | `ListItem(title="", subtitle="", icon=None, trailing=None, parent=None, *, clickable=True)` | A row for widget lists: `set_leading(w)`, `set_trailing(w)`, `set_selected(bool)`, `set_icon(icon, size=None)`, `set_icon_magnification(m)`; signal `clicked` |
 | `EmptyState(title="", text="", icon=None, action_text=None, parent=None)` | Signal `action_triggered`; `action_button` |
 | `Skeleton(parent=None, *, width=None, height=16, radius=None)`, `Separator(orientation=Qt.Horizontal, parent=None)` | A loading placeholder; a divider |
@@ -679,7 +679,7 @@ that is a window of its own.
 
 ### The accent
 
-Platinum Lilac (ADR-0105) uses its signature hue in two ways, and the
+Platinum Lilac (ADR-0106) uses its signature hue in two ways, and the
 toolkit keeps them apart by name:
 
 | Name | What it is | Light | Onyx |
@@ -706,7 +706,7 @@ and the focus ring to 3:1; what is drawn on the accent's fill has 4.5:1 as
 text and tells the state of a control that is filled with it (the check,
 the dot, the thumb of a switch). Exempt, as in WCAG: disabled controls;
 placeholder text is held to 3:1. The accent's fill itself is not held to
-3:1 against the page since ADR-0105: on Light it is a soft fill, and no
+3:1 against the page since ADR-0106: on Light it is a soft fill, and no
 state is told by its edge alone. Where a token colour misses 4.5:1 as text
 (today: `success` in the light scheme, the pressed fill of some hues), the
 derived colours `*-text`, `*-fill` and `accent-fill-hover/-pressed` move it

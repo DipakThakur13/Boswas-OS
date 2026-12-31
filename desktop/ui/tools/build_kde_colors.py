@@ -10,7 +10,7 @@ desktop:
     desktop/ui/color-schemes/BoswasPrism.colors        Boswas Onyx, dark (the default)
     desktop/ui/color-schemes/BoswasPrismLight.colors   Boswas Light
 
-The files keep the names they had before Platinum Lilac (ADR-0105): a
+The files keep the names they had before Platinum Lilac (ADR-0106): a
 person's settings and the presets name a scheme by its file.
 
 This file also holds the terminal palette of the Boswas scheme (TERMINAL,
@@ -155,7 +155,7 @@ def render(tokens: dict, scheme: str) -> str:
 # shades carry the text and the 300 shades are the intense ones. On the
 # light background only the darkest shades reach 4.5:1, so the intense
 # colours repeat them (bold text still stands out by its weight). Platinum
-# Lilac (ADR-0105): magenta is the signature hue, lilac (Pastel Indigo on
+# Lilac (ADR-0106): magenta is the signature hue, lilac (Pastel Indigo on
 # Onyx, lilac.700 on Light); green stays a green, because programs mean
 # "good" by it; black and white are the greys of the schemes (onyx, frost)
 # and bright black is their muted text.

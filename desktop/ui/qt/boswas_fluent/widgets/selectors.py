@@ -299,7 +299,7 @@ class SegmentedControl(_Selector):
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         # A pill track with the chosen segment a pill in it: the soft selection on Light (Platinum Lilac), the
-        # accent on Onyx, with the ink of the accent on it (ADR-0105).
+        # accent on Onyx, with the ink of the accent on it (ADR-0106).
         paint.rounded_rect(painter, self.rect(), self.height() / 2, "fill-control", "stroke-control")
         rect = self.indicator_rect()
         if rect is not None:

@@ -154,7 +154,7 @@ pub fn draw(f: &mut Frame, dialog: &ChooserDialog, panel: Rect) {
         let row = Rect::new(x - 8.0, y, w + 16.0, ROW - 4.0);
         let chosen = dialog.selected == Some(index);
         let touch = f.hit(row, Action::Dialog(Act::Output(index)));
-        f.state_layer(row, radius, touch, chosen);
+        f.selectable_row(row, radius, touch, chosen);
         if chosen {
             f.canvas.fill_rounded_rect(row.x, row.y + (row.h - 16.0) / 2.0, 3.0, 16.0, 1.5, theme.accent_text);
         }

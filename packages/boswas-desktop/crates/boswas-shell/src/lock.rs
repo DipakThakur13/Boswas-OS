@@ -267,7 +267,7 @@ pub fn draw(f: &mut Frame, st: &State, interactive: bool) {
             f.area(full, Action::Lock(Act::Wake));
         }
         // The clock in the display face of the tokens, which is Inter
-        // SemiBold since Platinum Lilac (ADR-0105; Orbitron before).
+        // SemiBold since Platinum Lilac (ADR-0106; Orbitron before).
         let size = (h * 0.12).clamp(52.0, 124.0);
         let clock = TextStyle::new(size, Rgba::WHITE).weight(600).face(Face::Display);
         let y = (h * 0.16).max(24.0);

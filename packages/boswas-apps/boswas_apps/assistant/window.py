@@ -209,8 +209,9 @@ class ComposerBox(QFrame):
 
     def paintEvent(self, _event) -> None:
         focus = self.composer.hasFocus()
-        fluent.paint.rounded_rect(QPainter(self), self.rect(), 20, "card", "accent" if focus else "stroke-strong",
-                                  2 if focus else 1)
+        # The outline of the box that has the keyboard: the accent as ink (a line has to stand out on the page).
+        fluent.paint.rounded_rect(QPainter(self), self.rect(), 20, "card",
+                                  "accent-text" if focus else "stroke-strong", 2 if focus else 1)
 
 
 # --- the conversation's blocks ----------------------------------------------------------------------------------
@@ -262,7 +263,9 @@ class Question(QWidget):
 
 class Bubble(QFrame):
     def paintEvent(self, _event) -> None:
-        fluent.paint.rounded_rect(QPainter(self), self.rect(), 18, "fill-subtle-pressed", "stroke-surface")
+        # What the person wrote lies on the soft selection (Platinum Lilac on Light, a lilac tint on Onyx), which
+        # the toolkit holds readable under the text colours (ADR-0106).
+        fluent.paint.rounded_rect(QPainter(self), self.rect(), 18, "accent-soft")
 
 
 class Reply(QWidget):

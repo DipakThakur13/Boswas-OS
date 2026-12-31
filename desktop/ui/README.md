@@ -7,7 +7,7 @@ generated from it or built on it.
 |------|------------|
 | `tokens.json` | The single source of truth: the palette, the dark and light themes, strokes, fills and materials, the icons' materials, radii, spacing, type, elevation, motion and the fixed sizes of the shell |
 | `tools/build_kde_colors.py` | Generates the KDE colour schemes from the tokens, and holds the terminal palette of the Boswas scheme (Python 3 standard library) |
-| `color-schemes/BoswasPrism.colors`, `color-schemes/BoswasPrismLight.colors` | The generated KDE schemes, Boswas Onyx and Boswas Light (committed; do not edit by hand; the files keep their names from before ADR-0105) |
+| `color-schemes/BoswasPrism.colors`, `color-schemes/BoswasPrismLight.colors` | The generated KDE schemes, Boswas Onyx and Boswas Light (committed; do not edit by hand; the files keep their names from before ADR-0106) |
 | `tests/test_tokens.py` | Unit tests (standard library only) |
 | `qt/` | `boswas_fluent`, the PySide6 toolkit that gives the Boswas applications this look ([qt/README.md](qt/README.md), ADR-0039) |
 
@@ -19,7 +19,7 @@ they are colours of the same palette.
 ## The design language
 
 `"name": "Boswas UI"`, `"version": 5`, `"palette": "Platinum Lilac"`, and a
-`design` field that says what version 5 is (ADR-0105): two schemes and one
+`design` field that says what version 5 is (ADR-0106): two schemes and one
 signature hue.
 
 | | Light | Onyx (the dark scheme, the default) |
@@ -174,7 +174,7 @@ draw with:
 | `pane-tint`, `card-tint`, `flyout-tint` | The tints of the glass that lies on the backdrop: navigation panes (`@background`), cards and rows (`@surface`), flyouts, menus and dialogs (`@surface`) |
 | `taskbar-tint`, `taskbar` | The shell's taskbar (ADR-0063): `@chrome` at 0.72, one value for both schemes (the tests pin the keys of each scheme's table), raised for legibility like the backdrop. It is neither a window backdrop nor a flyout and keeps the chrome colour below Start |
 | `dark` / `light`: `pane`, `card`, `flyout` | Their opacities (dark 0.34, 0.6, 0.88; light 0.4, 0.74, 0.9): the more a surface stands over content, the more opaque |
-| `dark` / `light`: `highlight`, `highlight-hover`, `glow`, `shadow` | The white top hairline of glass (stronger under the pointer; dark 0.1 and 0.18), the white inner glow below the top edge (dark 0.03) and the black of the lower hairline: all fainter than before ADR-0105 |
+| `dark` / `light`: `highlight`, `highlight-hover`, `glow`, `shadow` | The white top hairline of glass (stronger under the pointer; dark 0.1 and 0.18), the white inner glow below the top edge (dark 0.03) and the black of the lower hairline: all fainter than before ADR-0106 |
 
 With `[appearance] transparency = false` or a high-contrast preset the
 toolkit, the shell and the compositor draw every surface opaque. The
@@ -190,7 +190,7 @@ toolkit.
 
 ### The icons' materials (`icon.materials`, `icon.hues`, `icon.light`)
 
-The Boswas icon pack ([`../icons`](../icons/README.md), ADR-0105) draws
+The Boswas icon pack ([`../icons`](../icons/README.md), ADR-0106) draws
 single objects without a tile in four **materials**, each a set of palette
 references:
 
@@ -214,7 +214,7 @@ and the contact shadow.
 them and only where the colour says something: `coral` (a limit, an
 error), `sun` (a warning) and `mint` (it works). The other hues of that
 table (`azure`, `sky`, `iris`, `orchid`, `slate`) and the materials
-`paper`, `metal` and `glass` are the families of the pack before ADR-0105:
+`paper`, `metal` and `glass` are the families of the pack before ADR-0106:
 they are still in the file, and the generator no longer draws with them.
 The tests keep every family running from light to deep and every glyph at
 3:1 or more against the deeper end of what it is drawn on.
@@ -226,11 +226,11 @@ The tests keep every family running from light to deep and every glyph at
 | `radius` | control 8 (text boxes of the Qt toolkit, list rows, small controls), card 12, window 12, flyout 16 (menus, flyouts, toasts, dialogs), panel 20 (Start, quick settings, the notification centre, the calendar, the widgets board), tooltip 8, pill 999 (buttons, toggles, tiles, chips, the shell's text boxes; clamped to half the height) |
 | `spacing.unit` | 4 (every distance is a multiple) |
 | `type.family` | Inter, then Noto Sans, Lato, DejaVu Sans |
-| `type.display-family` | Inter (since ADR-0105; Orbitron before): display headings, the lock screen's clock, the big times of Clock; the wordmarks are outlines (see [`../branding`](../branding/README.md)) |
+| `type.display-family` | Inter (since ADR-0106; Orbitron before): display headings, the lock screen's clock, the big times of Clock; the wordmarks are outlines (see [`../branding`](../branding/README.md)) |
 | `type.scale` | 12, 14, 16, 20, 28, 40 |
 | `type.ramp` | Size, line height and weight of each step: caption 12/16/400, body 14/20/400, body-strong 14/20/600, body-large 16/22/400, subtitle 20/28/600, title 28/36/600, title-large 40/52/600 |
 | `elevation` | Five levels as blur, y offset and opacity, soft and shallow: desktop (none), tooltip (8, 2, 14 %), flyout (24, 8, 18 %), window (40, 12, 24 %), dialog (56, 16, 30 %) |
-| `motion` | fast 120 ms, normal 180 ms, slow 240 ms (ADR-0105; 150, 200 and 250 before). `curves`: `decelerate` (0.1, 0.9, 0.2, 1.0), `accelerate` (0.7, 0.0, 1.0, 0.5) and `standard` (0.8, 0.0, 0.2, 1.0), the control points of a cubic Bézier curve. With reduced motion every duration is 0 |
+| `motion` | fast 120 ms, normal 180 ms, slow 240 ms (ADR-0106; 150, 200 and 250 before). `curves`: `decelerate` (0.1, 0.9, 0.2, 1.0), `accelerate` (0.7, 0.0, 1.0, 0.5) and `standard` (0.8, 0.0, 0.2, 1.0), the control points of a cubic Bézier curve. With reduced motion every duration is 0 |
 
 The desktop animates with these: windows open, close, minimise and come
 back, desktops slide, flyouts open and close. `[appearance]
@@ -286,7 +286,7 @@ shell and the window frames:
 | Boswas Light | `color-schemes/BoswasPrismLight.colors` | `/usr/share/color-schemes/BoswasPrismLight.colors` |
 
 The files and the `ColorScheme=` identifiers keep the names they had
-before ADR-0105 (a person's settings and the presets name a scheme by
+before ADR-0106 (a person's settings and the presets name a scheme by
 them); the names KDE shows are the new ones.
 
 The selection is the same in both: the accent as a fill, Carbon Black on

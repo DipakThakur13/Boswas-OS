@@ -8,7 +8,7 @@ Indigo on Onyx, lilac.700 on Light: it has to stand out on the background);
 the selection is the accent's fill with its ink on it (Carbon Black on Pastel
 Indigo). The scheme with the key ``prism`` follows the desktop: it is Boswas
 Onyx while the desktop is dark and Boswas Light otherwise. The keys are the
-ones a person's settings hold since before Platinum Lilac (ADR-0105); only the
+ones a person's settings hold since before Platinum Lilac (ADR-0106); only the
 names people read changed.
 
 The classic schemes are data files beside this module (``schemes/*.json``);

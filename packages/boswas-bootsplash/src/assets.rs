@@ -212,7 +212,7 @@ mod tests {
         let parts: Vec<Part> = MARK.shapes.iter().map(|s| s.part).collect();
         assert_eq!(parts, [Part::Back, Part::Front]);
         // On dark backgrounds the back arch is Platinum Lilac and the front
-        // arch Pastel Indigo (ADR-0105): flat, opaque fills.
+        // arch Pastel Indigo (ADR-0106): flat, opaque fills.
         let colours: Vec<Rgb> = MARK.shapes.iter().map(|s| s.colour).collect();
         assert_eq!(colours, [Rgb::new(0xE8, 0xDA, 0xFE), Rgb::new(0xC6, 0xA1, 0xFF)]);
         assert!(MARK.shapes.iter().all(|s| s.opacity == 1.0 && !s.even_odd));
@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn tokens_come_from_the_token_file() {
-        // desktop/ui/tokens.json, Platinum Lilac (ADR-0105): the brand's
+        // desktop/ui/tokens.json, Platinum Lilac (ADR-0106): the brand's
         // Obsidian, Pearl White and Pastel Indigo, the greys of the dark
         // theme (Onyx), a deeper lilac of the lilac ramp, the dark theme's
         // danger and warning. The palette's named colours are fixed.

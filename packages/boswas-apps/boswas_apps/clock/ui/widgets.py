@@ -15,7 +15,7 @@ from ...reminders import textfmt
 
 def display_font(style: str = "title-large") -> QFont:
     """The display face of the brand (``type.display-family`` of the token file: Inter since Platinum Lilac,
-    ADR-0105) in SemiBold at a step of the type ramp, for the big times of Clock; the interface's families
+    ADR-0106) in SemiBold at a step of the type ramp, for the big times of Clock; the interface's families
     where that face is not installed."""
     font = QFont(fluent.font(style))
     theme = fluent.theme()

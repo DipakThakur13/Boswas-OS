@@ -139,7 +139,7 @@ class WindowTest(ClockCase):
 
 
 class LookTest(ClockCase):
-    """The big times in the brand's display face (Inter since ADR-0105), the days of an alarm that is off without
+    """The big times in the brand's display face (Inter since ADR-0106), the days of an alarm that is off without
     the accent, the timer's buttons round."""
 
     def test_the_big_times_are_in_the_display_face(self):

@@ -1422,7 +1422,7 @@ impl Udev {
         // blank itself, where the display has one), not the moment this
         // function happens to run. The two differ whenever the compositor
         // was busy when the event came (a frame of another monitor, a
-        // burst of input). Until ADR-0105 the moments of handling were
+        // burst of input). Until ADR-0106 the moments of handling were
         // compared: an event handled a few milliseconds late made the next
         // one, handled on time, look early, so that frame was held back by
         // a timer, and so was every frame after it, each starting that much

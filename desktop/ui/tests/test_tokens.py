@@ -144,7 +144,7 @@ class Tokens(unittest.TestCase):
             self.assertLessEqual(levels["highlight"], levels["highlight-hover"])
 
     def test_platinum_lilac_is_the_default_look(self):
-        """Platinum Lilac (ADR-0105): the palette sheet's eleven colours are in the file under their roles. The
+        """Platinum Lilac (ADR-0106): the palette sheet's eleven colours are in the file under their roles. The
         accent is one fill in both schemes, Pastel Indigo, with Carbon Black on it; lilac as ink ('accent-text':
         a link, an indicator, the focus ring) is lilac.700 on Light and Pastel Indigo on Onyx, and it is what
         has to stand out on the page; the three signature lilacs are too light to be ink on white."""

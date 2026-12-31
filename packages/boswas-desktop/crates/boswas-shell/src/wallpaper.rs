@@ -2,7 +2,7 @@
 //!
 //! The background the shell draws itself is the fallback, shown while no
 //! wallpaper is set: plain and quiet, in the brand's colours (Platinum
-//! Lilac, ADR-0105: Obsidian with a soft glow of deep lilac in the dark
+//! Lilac, ADR-0106: Obsidian with a soft glow of deep lilac in the dark
 //! scheme, Frost White with a mist of Platinum Lilac in the light one),
 //! and nothing on it: no mark, no line. No image file is decoded, it is
 //! exact at every resolution, and it is rendered once per output size.

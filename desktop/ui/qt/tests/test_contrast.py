@@ -16,7 +16,7 @@ from boswas_fluent.tokens import ACCENTS, SCHEMES, TEXT_CONTRAST, Theme, contras
 
 PAGE = ("background", "layer", "surface")                     # what a page is made of
 SURFACES = PAGE + ("surface-raised", "flyout", "tooltip", "input-active", "card")
-# The parts of a control that are drawn in the accent hue as a line or a mark (ADR-0105): the selection pill, a
+# The parts of a control that are drawn in the accent hue as a line or a mark (ADR-0106): the selection pill, a
 # progress bar, the filled part of a slider, the underline of a focused text box, a progress ring, the dot of a
 # slider's thumb. The accent itself is a fill behind 'on-accent' and need not stand out from the page.
 ACCENT_MARK = "accent-text"
@@ -115,7 +115,7 @@ class ContrastTest(unittest.TestCase):
 
     def test_selections(self):
         """A selected row is the soft selection behind the text colours; the chosen segment carries the ink of
-        the accent; the pill beside a selected row stands out on it (ADR-0105)."""
+        the accent; the pill beside a selected row stands out on it (ADR-0106)."""
         for theme in themes():
             soft = theme.color("accent-soft")
             for text in ("text", "text-secondary"):

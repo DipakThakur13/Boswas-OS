@@ -332,7 +332,7 @@ impl Notes {
     /// up, or a toast that is leaving has left. Nothing here keeps time for
     /// the frames of a toast that slides: those are drawn when the
     /// compositor asks for them, at the pace of the display (before
-    /// ADR-0105 this woke the shell every 16 ms while a toast moved, which
+    /// ADR-0106 this woke the shell every 16 ms while a toast moved, which
     /// is a 60 Hz clock whatever the display is).
     pub fn next_deadline(&self, _now: Instant) -> Option<Instant> {
         let leaving = self.toasts.iter().filter(|t| t.anim.closing).map(|t| t.anim.end());

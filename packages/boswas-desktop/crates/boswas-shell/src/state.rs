@@ -656,7 +656,7 @@ mod tests {
 
     /// The icon packs of the tree draw Boswas's own programs and the
     /// system's places, actions, devices and file types; they never draw
-    /// another vendor's application (ADR-0105: third-party applications
+    /// another vendor's application (ADR-0106: third-party applications
     /// keep their own icons). Looked up as the shell looks icons up, with
     /// nothing but the tree's packs to find them in, none of these names is
     /// found; the same lookup finds the pack's own.

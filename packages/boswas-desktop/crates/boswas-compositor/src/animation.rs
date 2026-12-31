@@ -6,7 +6,7 @@
 //! `appearance.reduced_motion` nothing here runs.
 //!
 //! Durations and curves are the motion tokens of Boswas UI, one family
-//! with the shell and the toolkit (ADR-0105): what enters takes the normal
+//! with the shell and the toolkit (ADR-0106): what enters takes the normal
 //! duration and decelerates, what leaves is a step faster and accelerates,
 //! what travels far (to the taskbar and back, to another desktop) takes
 //! the slow duration on its way in and the normal one on its way out. No

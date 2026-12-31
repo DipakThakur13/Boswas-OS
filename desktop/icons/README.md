@@ -5,10 +5,13 @@ Two icon packs, each as a pair of themes with the same icons:
 | Pack | Themes | Palette | Generator | Draws |
 |------|--------|---------|-----------|-------|
 | **Boswas Prism** (the default of the native Boswas desktop) | `Boswas-Prism/`, `Boswas-Prism-Light/` | Platinum Lilac, `desktop/ui/tokens.json` | `tools/build_prism.py` | Boswas programs and generic application names, places, devices, mimetypes, symbolic status and action icons |
-| **Boswas** (legacy, navy and gold) | `Boswas/`, `Boswas-Light/` | The first brand palette, in `tools/build_icons.py` | `tools/build_icons.py` | Boswas programs, generic application names and Windows mimetypes |
+| **Boswas** (the earlier pack, under its names) | `Boswas/`, `Boswas-Light/` | The same | `tools/build_icons.py`, with the drawings of `tools/build_prism.py` | A part of what Prism draws: Boswas programs, generic application names and Windows mimetypes |
 
-The two generators are independent: each draws its own shapes. The theme
-names and the icon file names of both packs are an interface (the toolkit,
+There is one set of drawings: `tools/build_prism.py` draws every icon, and
+`tools/build_icons.py` writes the ones the earlier pack names. Every icon
+Boswas ships is in the one style of ADR-0106; nothing under `desktop/icons`
+is drawn by hand, kept from an older look or stored in another format. The
+theme names and the icon file names of both packs are an interface (the toolkit,
 the shell, the compositor, the presets and the package tests use them) and
 do not change when a design does. Everything a pack does not draw comes from
 Breeze (and Adwaita, hicolor) through `Inherits`.
@@ -21,7 +24,7 @@ programs ...): such a program shows the icon its own package installs. See
 
 ## Boswas Prism
 
-The look is the redesign of ADR-0105, "Platinum Lilac": the owner's sheet of
+The look is the redesign of ADR-0106, "Platinum Lilac": the owner's sheet of
 eight system icons (Files, Settings, Terminal, Software, Browser, Photos,
 Calculator, Music) is the reference, and the pack is drawn after it. The
 names of the themes and of the icons are those of the pack before (the
@@ -160,10 +163,21 @@ window).
   where it is not (one even-odd path, no mask). Straight lines and box edges
   lie on 8 + 16k units where the drawing allows it, the pixel centres at
   16 px, so that a 1 px line stays sharp there (the caption buttons are
-  tested for it). Their drawings did not change with ADR-0105, only the
-  ink: beside a coloured icon at the same size a symbolic line is four
-  times the coloured icon's outline, which is what sets a control apart
-  from an object.
+  tested for it).
+* **One family with the coloured icons.** A symbolic icon is a control, a
+  coloured one an object, and that is told by the line: at any size a
+  symbolic line is five times the coloured icon's outline (16 units against
+  3), one weight for the whole set (1 px at 16 px, 1.25 px at 20, 1.5 px at
+  24). What the two share: round caps and joins everywhere; the corner
+  radii (a box of a symbolic icon takes 20, 12 or 6 units by its shorter
+  side, the radii of the coloured icons' bodies, inner parts and small
+  parts; a pill stays a pill); and the place in the canvas (the ink,
+  strokes included, lies within 16 to 240 units, a pixel to spare at 16 px,
+  and is centred to half a pixel at 16 px; the tests name the seven icons
+  that are not centred and why). A symbolic icon is 12 to 14 px on its
+  longer side at 16 px, a coloured one about 15: the difference is kept,
+  because scaling the set up by a twelfth would take its lines off the pixel
+  centres at 16 px.
 * **Self-contained SVG for Qt, resvg and librsvg.** Only `path`, `g` (the
   placed mark), linear and radial gradients in user space (a soft shadow is
   a radial gradient made elliptical by `gradientTransform`), solid fills
@@ -198,7 +212,7 @@ The colour roles of the pack are the `icon` section of the tokens:
 
 The section also still holds the materials `paper`, `metal` and `glass` and
 the hues `azure`, `sky`, `iris`, `sun`, `orchid` and `slate` of the pack
-before ADR-0105. The generator no longer draws with them (the tests fail if
+before ADR-0106. The generator no longer draws with them (the tests fail if
 a coloured icon does); they stay because other readers of the token file
 name them.
 
@@ -272,8 +286,7 @@ with the same drawing and their own id prefix. This table is printed by
 | apps | Lock Screen | carbon | Screen with a lilac display and a white padlock in front of it. | `boswas-lock` |
 | apps | Scanner | silver | Flatbed scanner: a silver body, a carbon lid lifted at the back, a lilac scan light, a sheet going in. | `boswas-scanner` |
 | apps | Boswas Docs | carbon | Open book on a carbon cover: lines of text on the left page, a lilac question mark on the right. | `boswas-docs` |
-| apps | Boswas AI | lilac | The mark of Boswas AI: four lilac pills laced into a knot of eight lobes, the two upright ones in front
-and lighter (the knot of ADR-0105, in the materials of the redrawn pack). | `boswas-assistant` |
+| apps | Boswas AI | lilac | The mark of Boswas AI (ADR-0105): four lilac pills laced into a knot of eight lobes, a lighter pair on a deeper one. | `boswas-assistant` |
 | apps | Web App | white | Application window with a lilac title bar, a small planet in front (a website as an app). | `boswas-web-app` |
 | apps | Reminders | white | White note with three lines, each behind a lilac check box; the first is ticked. | `boswas-reminders` |
 | places | Folder | lilac | Folder: brushed silver back with a tab, a white sheet, a lilac front with a lighter wave along its top. | `folder` |
@@ -722,8 +735,9 @@ reference sheet are drawn in the materials the sheet shows; that the logo
 icons carry the mark's two paths unchanged, centred on a carbon tile, and
 that the generator refuses a mark file that breaks the contract; that
 symbolic icons have one colour, lines of 16 units with round caps and
-joins, and differ between the themes only in the colour; that the caption
-buttons are sharp at 16 px; that aliases match their design; that both
+joins, and differ between the themes only in the colour; that their ink
+lies inside the canvas and is centred, and that their boxes have the corner
+radii of the coloured icons; that the caption buttons are sharp at 16 px; that aliases match their design; that both
 `index.theme` files are valid and inherit `hicolor` first; that, resolved
 the way the icon theme specification says, an application's own icon wins
 over Breeze's drawing of it, the pack's icons win over both and the generic
@@ -736,7 +750,7 @@ What the tests do not see is whether an icon looks right: that is looked
 at on contact sheets (see *Previewing*), at every size from 256 to 16 px,
 on a dark and on a light background.
 
-## Boswas (legacy pack)
+## Boswas (the earlier pack)
 
 Two icon themes with the same icons:
 
@@ -745,152 +759,117 @@ Two icon themes with the same icons:
 | Boswas | `Boswas/` | `hicolor,breeze-dark,breeze` | Dark panels |
 | Boswas Light | `Boswas-Light/` | `hicolor,breeze` | Light panels, so symbolic tray icons fall back to dark-on-light Breeze |
 
-The pack of the first Boswas look, kept installed for whoever chose it; it
-is not the default and its drawings do not change. The themes only draw
-Boswas programs, generic application names, settings categories and
-Windows-file icons. Everything else (toolbar actions, places, status and
-tray icons, symbolic menu-category icons) comes from Breeze through
-`Inherits`, and another vendor's application shows its own icon: `hicolor`
-comes first in `Inherits`, as in Boswas Prism (since ADR-0105; until then
-this pack drew a generic globe under `firefox-esr` and its own tiles under
-`org.kde.dolphin`, `kate`, `okular`, `wine` and more, and Breeze's drawings
-came before a program's own icon).
+The pack of the first Boswas look (navy tiles, silver line art, one gold
+accent), kept installed under its names because the image's checks and the
+package tests name the two themes. Since the redesign of ADR-0106 every icon
+pack Boswas ships is drawn in one style, so this pack has **no drawings of
+its own**: each of its icons is the Boswas Prism drawing of the same name,
+written by `tools/build_icons.py` with the function Prism's generator draws
+it with. A file here and the Prism file of the same name differ in the
+generator's header line and in nothing else; a test holds that. Change a
+drawing in `tools/build_prism.py`, run both generators, and both packs
+change.
+
+What is left of the pack is its list of names: Boswas programs, generic
+application names, settings categories and the Windows file types (the
+names it always had, less the other vendors' ones). It draws no places, no
+devices and no symbolic icons: with these themes those come from Breeze
+through `Inherits`, and another vendor's application shows its own icon
+(`hicolor` comes first, as in Boswas Prism).
+
+So the pack now holds nothing that Boswas Prism does not hold, and a person
+who chooses it gets Prism's application icons with Breeze's folders, devices
+and symbolic icons. Whether the two themes stay (as themes that only inherit
+Boswas Prism) or leave the image is an open decision; until it is taken they
+are installed as they are.
 
 ### Files
 
 | Path | What it is |
 |------|------------|
-| `tools/build_icons.py` | The generator: every glyph is defined here, one function per design |
-| `tools/legacy-mark.svg` | The gold and silver Boswas OS mark this pack keeps drawing: a kept copy of the mark that `desktop/branding/tools/trace_mark.py` traced from `desktop/branding/source/boswas-os-logo.png` (do not edit) |
+| `tools/build_icons.py` | The generator: the pack's list of names (`NAMES`); the drawings are `build_prism.py`'s |
 | `Boswas/scalable/apps/*.svg`, `Boswas/scalable/mimetypes/*.svg` | Generated icons (committed; do not edit by hand) |
 | `Boswas/index.theme`, `Boswas-Light/index.theme` | Theme descriptions |
 | `install.sh` | Installs both themes into a `DESTDIR` |
-| `tools/contact_sheet.py` | Renders a review sheet of all icons (PNG, via `rsvg-convert`) |
+| `tools/contact_sheet.py` | Renders a review sheet of all icons |
 | `tests/test_icons.py` | Unit tests (standard library only) |
 
 `Boswas-Light/` holds only its `index.theme`: `install.sh` copies the icons
 from `Boswas/` into both themes as real files (no symlinks).
 
-### Design rules
-
-The icons are one family with the first Boswas OS launcher icon
-(`desktop/branding/boswas-mark.svg`) and follow the navy, gold and silver
-palette of the first brand; its values are in `tools/build_icons.py` and in
-`PALETTE` of the tests.
-
-* **Grid.** 256x256 viewBox, scalable SVG. KDE renders them at 16 to 512 px;
-  they are checked at 256, 48, 32, 22 and 16 px.
-* **Tile.** Applications and settings categories sit on the launcher tile:
-  a rounded square `x=8 y=8 240x240 rx=56`, gradient Navy `#162034` to
-  `#080C16` (top left to bottom right), with a 3 px gold edge (`#FBD693` at
-  85 % to `#B5935C` at 45 %). The edge keeps the tile visible on dark panels.
-* **Glyph.** Bold geometric line art, stroke width 14, round caps and joins,
-  inside roughly 56..200. Silver gradient `#D4DDEC` to `#6E7A8F`, lit from the
-  top left; the same gradient vector (72,48 to 184,208) is used in every
-  icon so they shade alike. Filled details (dots, knobs) use the same paint.
-* **One gold accent.** Each icon has exactly one gold element (`#FBD693` to
-  `#B5935C`, same vector): the part that carries the meaning (the cursor of
-  the terminal, the pencil of the editor, the badge on a Windows icon).
-* **Brand geometry.** The ring and dot of the mark recur where they fit (the
-  hub of the settings gear, the lens of the camera, the update center), and
-  the "i" of Hardware has the blade-shaped stem of the mark. The
-  logo itself appears only in `boswas-logo` and `boswas-install`, and its
-  path data is copied from `tools/legacy-mark.svg` at build time, never
-  redrawn. That file keeps the gold and silver mark this pack was designed
-  with; the current Boswas OS mark (`desktop/branding/boswas-os-mark.svg`)
-  is drawn by Boswas Prism.
-* **Overlaps.** When an accent overlaps a line (a pencil over a page, a badge
-  over a window), a halo in the tile gradient is drawn under it. The tile
-  gradient is in user space, so the halo is invisible and only interrupts the
-  line. No masks or clip paths.
-* **Windows compatibility.** A generic application window (frame and title
-  bar) with a gold badge: shield (application), download arrow (installer),
-  check (status), gear (Compatibility Manager), wrench (repair). No vendor
-  logo anywhere: the browser is a generic globe.
-* **Mimetypes.** Flat light pages (gradient `#E8EEF6` to `#AEB7C7`, folded
-  corner in silver, faint `#3C485C` outline for white backgrounds) with the
-  application window in Navy 800 `#111A2B` and a gold badge. Same 256 grid
-  as the apps.
-* **Self-contained, Qt-safe SVG.** KDE draws icons with Qt's SVG renderer,
-  which supports a subset of SVG. The icons use only paths, rectangles,
-  solid colours and linear gradients in user space (a horizontal or
-  vertical stroke has a bounding box without area, which an
-  `objectBoundingBox` gradient would not paint). No `<image>`, external
-  `href`, `<script>`, `<text>`, CSS, masks, clip paths, filters or nested
-  `<svg>`. Every id is prefixed with the file's own name (for example
-  `utilities-terminal-silver`), so files can be combined. UTF-8, LF.
-* **Palette only.** Every colour comes from the brand palette; the retired
-  teal accent is rejected by the tests (as by `tests/static/test_sources.sh`).
+Gone with ADR-0106: the old drawings (the navy tile, the silver glyphs, the
+gold accent), their palette, and `tools/legacy-mark.svg`, the traced gold
+and silver mark that only this pack's logo icons still drew. The logo icons
+are Prism's now (the twin arcs on a carbon tile).
 
 ### Icons
 
-55 designs, written as 71 files (aliases are separate files with the same
+54 designs, written as 71 files (aliases are separate files with the same
 drawing and their own id prefix). This table is printed by
 `tools/build_icons.py --table`; the tests check that it matches.
 
 <!-- BEGIN ICON TABLE -->
-| Design | Glyph | Theme icon names |
+| Design | Drawing (Boswas Prism's) | Theme icon names |
 |---|---|---|
-| Settings | Eight-tooth gear, gold hub. | `preferences-system` |
-| Hardware | Processor chip with pins, gold "i" (dot and blade stem). | `boswas-hardware` |
-| Terminal | Console window with a prompt chevron, gold cursor. | `utilities-terminal` |
-| File Manager | Folder, gold pocket edge. | `system-file-manager` |
-| System Monitor | Screen with a gold activity trace. | `utilities-system-monitor` |
-| Web Browser | Globe with equator, gold meridian (a generic browser, not a vendor logo). | `web-browser` |
-| Calculator | Calculator with plus, minus, times and equals keys, gold display. | `accessories-calculator` |
-| Text Editor | Page with text lines, gold pencil. | `accessories-text-editor` |
-| Image Viewer | Picture frame with mountains, gold sun. | `boswas-photos`, `preferences-desktop-wallpaper` |
-| Document Viewer | Open book, gold bookmark ribbon. | `boswas-document-viewer` |
-| Archive Manager | Archive box with lid, gold handle slot. | `utilities-file-archiver` |
-| Screenshot | Viewfinder corners, gold shutter dot. | `boswas-snipping-tool` |
-| Help | Ring, gold question mark. | `help-browser` |
-| Report a Bug | Beetle with legs and antennae, gold head. | `tools-report-bug` |
-| Emoji | Smiling face, gold smile. | `preferences-desktop-emoticons` |
-| Network | Wireless arcs, gold source dot. | `preferences-system-network` |
-| Bluetooth | Bluetooth rune, gold pairing dots. | `preferences-system-bluetooth` |
-| Audio | Speaker, gold sound waves. | `preferences-desktop-sound` |
-| Display | Monitor on a stand, gold foot. | `preferences-desktop-display`, `preferences-desktop-display-randr` |
-| Power | Battery, gold lightning bolt. | `preferences-system-power-management` |
-| Users | Two people, the one behind in gold. | `preferences-system-users`, `system-users` |
-| Storage | Two stacked drive units, gold activity light. | `boswas-storage` |
-| Personalization | Paint palette, one gold paint dot. | `preferences-desktop-theme-global` |
-| Privacy | Padlock, gold keyhole. | `preferences-system-privacy`, `preferences-desktop-user-password` |
-| Devices | Mouse, gold scroll wheel. | `preferences-desktop-peripherals`, `preferences-desktop-mouse` |
-| Updates | Two circling arrows around a gold download arrow. | `system-software-update` |
-| Notifications | Bell, gold clapper. | `preferences-desktop-notification-bell` |
-| Accessibility | Ring, gold figure with outstretched arms. | `preferences-desktop-accessibility` |
-| Keyboard | Keyboard with two key rows, gold space bar. | `preferences-desktop-keyboard` |
-| Language and Region | Speech bubble, gold letter A (drawn as strokes). | `preferences-desktop-locale` |
-| Firewall | Brick wall, one gold brick. | `preferences-security-firewall` |
-| Fonts | Letters "Aa" drawn as strokes, the small a in gold. | `preferences-desktop-font` |
-| Window Management | Two overlapping windows, gold title bar on the front one. | `preferences-system-windows`, `preferences-system-windows-actions` |
-| Calendar | Calendar page with binder rings and days, one gold day. | `office-calendar`, `x-office-calendar` |
-| Clock | Clock face, gold minute hand. | `preferences-system-time` |
-| Media Player | Ring, gold play triangle. | `multimedia-player`, `applications-multimedia` |
-| Camera | Camera body with lens ring, gold lens centre. | `camera-photo` |
-| Boswas OS | The traced Boswas OS mark in gold and silver (copied from tools/legacy-mark.svg). | `boswas-logo`, `boswas-os`, `start-here`, `start-here-kde`, `start-here-kde-plasma`, `distributor-logo` |
-| Boswas Store | Shopping bag, gold handle. | `boswas-store` |
-| Compatibility Manager | Application window, gold gear. | `boswas-compat-manager` |
-| Device Agent | Laptop, gold heartbeat on the screen. | `boswas-device-agent` |
-| Security Center | Shield, gold check mark. | `boswas-security-center` |
-| Control Center | Three sliders, the middle knob gold. | `boswas-control-center` |
-| Update Center | Circling arrow around a gold dot (the ring and dot of the mark). | `boswas-update-center` |
-| Software Center | Grid of application tiles, one a gold disc. | `boswas-software-center` |
-| Install Boswas OS | The official mark with a gold download badge. | `boswas-install` |
-| Windows Application | Application window, gold sandbox shield. | `boswas-windows-application` |
-| Windows Installer | Application window, gold badge with a download arrow. | `boswas-windows-installer` |
-| Compatibility Status | Application window, gold badge with a check mark. | `boswas-compat-status` |
-| Repair Application | Application window, gold wrench. | `boswas-repair` |
-| Application Sandbox | Shield enclosing a gold application window. | `boswas-sandbox` |
-| Application Policy | Clipboard holding an application window, gold clip. | `boswas-app-policy` |
-| Windows Program (mimetype) | Page with an application window and a gold sandbox shield. | `application-x-ms-dos-executable`, `application-x-msdownload`, `application-vnd.microsoft.portable-executable`, `application-x-ms-ne-executable` |
-| Windows Installer Package (mimetype) | Page with an application window and a gold download badge. | `application-x-msi` |
-| Windows Shortcut (mimetype) | Page with an application window and a gold shortcut-arrow badge. | `application-x-ms-shortcut` |
+| Settings | Brushed silver gear with a lilac ring and a carbon centre. | `preferences-system`, `boswas-control-center` |
+| Hardware | Carbon processor chip with silver pins and a lilac disc with an "i". | `boswas-hardware` |
+| Terminal | Carbon slab with round corners, a white prompt chevron and a lilac cursor. | `utilities-terminal` |
+| File Manager | Brushed silver folder holding a white sheet, its lilac front with a lighter wave along its top. | `system-file-manager` |
+| System Monitor | Carbon gauge with a lilac scale that ends in a coral limit, and a white needle. | `utilities-system-monitor` |
+| Web Browser | Lilac planet with a white cap and a carbon ring (Boswas's own web view; not another vendor's browser). | `web-browser` |
+| Calculator | Carbon calculator with a white display, three white keys and one lilac key. | `accessories-calculator` |
+| Text Editor | White page with carbon text lines and a lilac pencil writing on it. | `accessories-text-editor` |
+| Image Viewer | Two frames: a white one with lilac mountains and a carbon sun, in front of a silver one. | `boswas-photos`, `preferences-desktop-wallpaper` |
+| Document Viewer | Open book on a lilac cover, a deeper lilac bookmark ribbon. | `boswas-document-viewer` |
+| Archive Manager | Brushed silver box with a lilac lid and a carbon zip running down its front. | `utilities-file-archiver` |
+| Screenshot | A picture (lilac mountains, a carbon sun) inside four carbon selection corners. | `boswas-snipping-tool` |
+| Help | Lilac disc with a wave and a carbon question mark. | `help-browser` |
+| Report a Bug | Lilac beetle with a carbon head, legs, antennae and spots. | `tools-report-bug` |
+| Emoji | Lilac face with carbon eyes and a smile. | `preferences-desktop-emoticons` |
+| Network | Lilac wireless arcs above a carbon dot. | `preferences-system-network` |
+| Bluetooth | Lilac capsule with a wave and a carbon Bluetooth rune. | `preferences-system-bluetooth` |
+| Audio | Brushed silver loudspeaker with lilac sound waves. | `preferences-desktop-sound` |
+| Display | Screen: a carbon bezel around a lilac display, on a silver stand. | `preferences-desktop-display`, `preferences-desktop-display-randr` |
+| Power | Brushed silver battery with a lilac charge and a carbon lightning bolt. | `preferences-system-power-management` |
+| Users | Two people: a lilac one in front of a silver one. | `preferences-system-users`, `system-users` |
+| Storage | Two stacked brushed silver drives with carbon slots and lilac status lights. | `boswas-storage` |
+| Personalization | White paint palette with dots in the four materials: lilac, silver, carbon and a deeper lilac. | `preferences-desktop-theme-global` |
+| Privacy | Lilac padlock with a wave, a silver shackle and a carbon keyhole. | `preferences-system-privacy`, `preferences-desktop-user-password` |
+| Devices | White mouse with a lilac scroll wheel. | `preferences-desktop-peripherals`, `preferences-desktop-mouse` |
+| Updates | Two lilac arrows circling a silver download arrow. | `system-software-update` |
+| Notifications | Lilac bell with a wave, a silver knob and a carbon clapper. | `preferences-desktop-notification-bell` |
+| Accessibility | Lilac disc with a wave and a carbon figure with outstretched arms. | `preferences-desktop-accessibility` |
+| Keyboard | Brushed silver keyboard with white keys and a lilac space bar. | `preferences-desktop-keyboard` |
+| Language and Region | Lilac speech bubble with a carbon letter A in front of a silver one. | `preferences-desktop-locale` |
+| Firewall | Brushed silver brick wall with carbon joints and one lilac brick. | `preferences-security-firewall` |
+| Fonts | White card with a large carbon A and a small lilac a. | `preferences-desktop-font` |
+| Window Management | Two overlapping windows: a silver title bar behind, a lilac one in front. | `preferences-system-windows`, `preferences-system-windows-actions` |
+| Calendar | White calendar page with a lilac header, silver binder rings and one lilac day. | `office-calendar`, `x-office-calendar` |
+| Clock | Clock: a white face in a lilac rim, carbon hands and a deeper lilac second hand. | `preferences-system-time` |
+| Media Player | Two beamed notes: carbon stems and beam, lilac heads. | `multimedia-player`, `applications-multimedia` |
+| Camera | Brushed silver camera with a lens (a silver ring, carbon glass, a lilac ring), a lilac shutter button. | `camera-photo` |
+| Boswas OS | The Boswas OS application icon: the mark (the twin arcs, in the branding's cut for small sizes) on a carbon tile. | `boswas-logo`, `boswas-os`, `start-here`, `start-here-kde`, `start-here-kde-plasma`, `distributor-logo` |
+| Boswas Store | Lilac shopping bag with two waves across its lower part, carbon handles and a carbon download arrow. | `boswas-store` |
+| Compatibility Manager | Application window with a silver title bar, the Settings gear in front. | `boswas-compat-manager` |
+| Device Agent | Laptop whose lilac display shows a carbon heartbeat. | `boswas-device-agent` |
+| Security Center | Lilac shield with a wave and a carbon check mark. | `boswas-security-center` |
+| Update Center | Lilac arrow circling a carbon dot (a ring and a dot). | `boswas-update-center` |
+| Software Center | Lilac box with a wave, a white tile and a carbon disc rising out of it. | `boswas-software-center` |
+| Install Boswas OS | The Boswas OS application icon (the mark on its carbon tile) with a lilac badge and a download arrow. | `boswas-install` |
+| Windows Application | Application window with a silver title bar, a lilac sandbox shield. | `boswas-windows-application` |
+| Windows Installer | Application window with a silver title bar, a lilac badge with a download arrow. | `boswas-windows-installer` |
+| Compatibility Status | Application window with a silver title bar, a mint badge with a white check mark: it works. | `boswas-compat-status` |
+| Repair Application | Application window with a silver title bar, a brushed silver wrench in front. | `boswas-repair` |
+| Application Sandbox | Lilac shield with a wave, enclosing an application window. | `boswas-sandbox` |
+| Application Policy | Brushed silver clipboard holding a sheet with an application window, a lilac clip. | `boswas-app-policy` |
+| Windows Program (mimetype) | Page with an application window and a lilac sandbox shield. | `application-x-ms-dos-executable`, `application-x-msdownload`, `application-vnd.microsoft.portable-executable`, `application-x-ms-ne-executable` |
+| Windows Installer Package (mimetype) | Page with an application window and a lilac badge with a download arrow. | `application-x-msi` |
+| Windows Shortcut (mimetype) | Page with an application window and a lilac badge with a shortcut arrow. | `application-x-ms-shortcut` |
 <!-- END ICON TABLE -->
 
 Notes on names:
 
-* **Only Boswas and generic names** (ADR-0105). Taken out of the pack: the
+* **Only Boswas and generic names** (ADR-0106). Taken out of the pack: the
   names `systemsettings`, `org.kde.konsole`, `org.kde.dolphin`,
   `org.kde.plasma-systemmonitor`, `firefox-esr`, `konqueror`,
   `org.kde.kcalc`, `kwrite`, `org.kde.kwrite`, `kate`, `org.kde.kate`,
@@ -898,61 +877,51 @@ Notes on names:
   `org.kde.spectacle`, `org.kde.khelpcenter` and `wine-stable`, under which
   it repeated a generic drawing; the six designs that only another
   program's name used (`kfind`, `kwalletmanager`, `partitionmanager`,
-  `kmenuedit`, `htop`, `wine`); and four designs now carry the Boswas name
+  `kmenuedit`, `htop`, `wine`); and four designs carry the Boswas name
   Prism gives them: `boswas-hardware` (was `hwinfo`), `boswas-photos` (was
   `gwenview`), `boswas-document-viewer` (was `okular`) and
   `boswas-snipping-tool` (was `spectacle`).
+* **One design fewer than names suggest.** `boswas-control-center` was a
+  drawing of its own (three sliders); it is the Settings gear now, as in
+  Prism.
 * **Windows programs.** Debian's shared-mime-info names `.exe` and `.dll`
   files `application/vnd.microsoft.portable-executable` (a subclass of
   `application/x-msdownload`, whose alias is `application/x-ms-dos-executable`),
   and KDE looks up the icon of the exact type before its generic icon. The
   program page is therefore installed under all four names.
-* **KDE System Settings** uses the `preferences-*` names for its modules, so
-  those modules show Boswas tiles; modules without a Boswas icon keep
-  Breeze's.
-* Kickoff's menu categories use `*-symbolic` names and stay Breeze.
 
 ### Regenerating
 
-The generator needs Python 3 (standard library only) and reads
-`tools/legacy-mark.svg`:
+The generator needs Python 3 (standard library only) and what
+`build_prism.py` reads (`desktop/ui/tokens.json`, the mark):
 
 ```sh
 python3 desktop/icons/tools/build_icons.py          # rewrite desktop/icons/Boswas/scalable
+python3 desktop/icons/tools/build_icons.py --check  # exit 1 if the committed icons are stale
 python3 desktop/icons/tools/build_icons.py --table  # print the table above
 ```
 
-It is deterministic and removes SVGs it no longer generates. Commit the
-regenerated files; the tests fail when they are stale.
+It is deterministic and removes SVGs it no longer generates. Run it after
+`build_prism.py` whenever a drawing, a token or the mark changed, and commit
+the regenerated files; the tests fail when they are stale.
 
 ### Adding an icon
 
-1. Write a glyph function in `tools/build_icons.py` (`def g_name():`), with
-   a one-line docstring describing the drawing. Return a list of elements
-   built with the helpers: `stroke(d)` (silver line art, width 14),
-   `stroke(d, GOLD)` or `solid(d, GOLD)` for the one accent,
-   `fill(d)` for silver dots, `knock(d)` for a halo under an overlapping
-   accent. Path helpers: `rr`, `circle`, `ellipse`, `arc`, `line`, `poly`,
-   `polar`, `gear`, `shield`, `pencil`, `arrowhead`; `window()` and
-   `badge_disc()` for Windows-compatibility icons.
-2. Add a row to `ICONS`: theme name, title, glyph, `APPS` or `MIME`, aliases.
-3. Run the generator, render a contact sheet (below) and look at the icon
-   at 256, 48 and 32 px next to its neighbours.
-4. Paste the new `--table` output between the markers above, add the name
-   to the test's required list if a component depends on it, and run the
-   tests.
+Draw it for Boswas Prism (see *Adding an icon* there). If this pack is to
+hold it too, add its name to `NAMES` in `tools/build_icons.py` and to the
+lists of `tests/test_icons.py`, run the generator and paste the new
+`--table` output between the markers above. A name Prism does not draw is
+refused.
 
 ### Previewing
-
-`tools/contact_sheet.py` composes all icons at 128, 48 and 32 px with their
-names and renders the sheet with `rsvg-convert`. Write previews outside the
-repository (the tool refuses a path inside it):
 
 ```sh
 python3 desktop/icons/tools/contact_sheet.py /tmp/boswas-icons.png
 python3 desktop/icons/tools/contact_sheet.py /tmp/boswas-icons-light.png --light
 python3 desktop/icons/tools/contact_sheet.py /tmp/boswas-icons-all.png --aliases
 ```
+
+Write previews outside the repository (the tool refuses a path inside it).
 
 ### Installing
 
@@ -973,12 +942,12 @@ cd desktop/icons && python3 -B -m unittest discover -s tests -v
 ```
 
 `tests/test_icons.py` checks that the pack holds exactly the listed names,
-in both installed themes, that no application icon is named after another
-program, that every SVG parses, has the 256 viewBox, is
-self-contained and Qt-safe, uses only the palette (no teal) and
-file-prefixed ids, that the logo carries the path data of the kept mark,
-that aliases match their design, that both `index.theme` files are valid
-and inherit `hicolor` first,
-that `install.sh` installs real files with the right modes, that the table
-above is current, and that the committed SVGs match a fresh run of the
-generator byte for byte.
+in both installed themes, and that no application icon is named after
+another program; that every icon is the Boswas Prism file of the same name
+but for the generator's header line; that nothing of the old look is left
+(its colours, its tile, a drawing kept by hand, a picture in another
+format, a link); that ids are unique and prefixed; that both `index.theme`
+files are valid and inherit `hicolor` first; that `install.sh` installs
+real files with the right modes; that the table above is current; and that
+the committed SVGs match a fresh run of the generator byte for byte. What
+the drawings look like is tested with Boswas Prism.

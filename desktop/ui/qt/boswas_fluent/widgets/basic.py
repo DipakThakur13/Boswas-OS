@@ -264,15 +264,28 @@ class Button(QPushButton):
     def __init__(self, text: str = "", parent: QWidget | None = None, *, icon: QIcon | str | None = None,
                  accent: bool = False, subtle: bool = False) -> None:
         super().__init__(text, parent)
-        if icon is not None:
-            self.setIcon(to_icon(icon))
+        # An icon given by its name follows the button: on the accent's fill (an accent button, a button that is
+        # checked) a symbolic icon is drawn in the accent's ink, as the text is; an icon given as a QIcon is the
+        # caller's and stays as it is.
+        self._icon_name = icon if isinstance(icon, str) else ""
         if accent:
             self.setProperty("accent", True)
         if subtle:
             self.setProperty("subtle", True)
+        if self._icon_name:
+            self._name_icon()
+            self.toggled.connect(lambda _on: self._name_icon())
+        elif icon is not None:
+            self.setIcon(to_icon(icon))
+
+    def _name_icon(self) -> None:
+        filled = bool(self.property("accent")) or (self.isCheckable() and self.isChecked())
+        self.setIcon(icons.icon(self._icon_name, color="on-accent" if filled else None))
 
     def set_accent(self, accent: bool) -> None:
         self.setProperty("accent", accent)
+        if self._icon_name:
+            self._name_icon()
         repolish(self)
 
     def set_subtle(self, subtle: bool) -> None:
@@ -795,8 +808,16 @@ def initials(name: str) -> str:
     return letters.upper()
 
 
+# The tones behind a person's initials: faces of the icon pack's materials (``icon.materials`` of the token file:
+# lilac, brushed silver, carbon), so that an avatar looks like the rest (ADR-0106). (name, material, the key of
+# its fill); the initials are the material's ``glyph``.
+AVATAR_TONES = (("lilac", "lilac", "to"), ("lilac-light", "lilac", "light"), ("lilac-deep", "lilac", "deep"),
+                ("silver", "silver", "to"), ("silver-light", "silver", "from"), ("carbon", "carbon", "from"))
+
+
 class Avatar(QWidget):
-    """A person as a circle: their picture, else their initials on one of the icon hues, else a figure."""
+    """A person as a circle: their picture, else their initials on one of the palette's tones (lilac, silver,
+    carbon: ``AVATAR_TONES``), else a figure."""
 
     def __init__(self, name: str = "", parent: QWidget | None = None, *, size: int = 32,
                  picture: QPixmap | QImage | str | None = None) -> None:
@@ -827,12 +848,22 @@ class Avatar(QWidget):
         self._picture = picture if isinstance(picture, QPixmap) and not picture.isNull() else None
         self.update()
 
+    def tones(self) -> dict[str, tuple[str, str]]:
+        """The tones the token file has: name -> (the fill, the colour of the initials), as token references."""
+        materials = current_theme().tokens.get("icon", {}).get("materials", {})
+        found = {}
+        for name, material, key in AVATAR_TONES:
+            entry = materials.get(material) if isinstance(materials, dict) else None
+            if isinstance(entry, dict) and isinstance(entry.get(key), str) and isinstance(entry.get("glyph"), str):
+                found[name] = (entry[key], entry["glyph"])
+        return found
+
     def hue(self) -> str:
-        """The icon hue behind the initials (stable for a name)."""
-        hues = sorted(current_theme().tokens.get("icon", {}).get("hues", {}))
-        if not hues:
+        """The tone behind the initials (stable for a name); "" where the token file has none: the accent."""
+        tones = list(self.tones())
+        if not tones:
             return ""
-        return hues[hashlib.sha256(self._name.encode("utf-8")).digest()[0] % len(hues)]
+        return tones[hashlib.sha256(self._name.encode("utf-8")).digest()[0] % len(tones)]
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -848,8 +879,7 @@ class Avatar(QWidget):
             painter.drawPixmap(box, self._picture, source)
             return
         theme = current_theme()
-        hue = theme.tokens.get("icon", {}).get("hues", {}).get(self.hue())
-        fill, text = ("accent", "on-accent") if not hue else (hue["from"], hue["glyph"])
+        fill, text = self.tones().get(self.hue(), ("accent", "on-accent"))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(qcolor(fill, theme))
         painter.drawEllipse(box)

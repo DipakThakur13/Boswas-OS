@@ -1,6 +1,6 @@
 //! What the boot screen shows, and how little of it is redrawn.
 //!
-//! The picture (Platinum Lilac, ADR-0105): Obsidian with a faint bloom of
+//! The picture (Platinum Lilac, ADR-0106): Obsidian with a faint bloom of
 //! lilac behind the mark ([`crate::backdrop`]), the twin arcs a little above
 //! the middle ([`crate::mark`]) with a soft light behind them that breathes
 //! while the system starts, and, close under the mark, a progress ring in

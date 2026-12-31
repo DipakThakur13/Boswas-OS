@@ -31,7 +31,7 @@ INSTALLED_TOKENS = Path("/usr/share/boswas/ui/tokens.json")
 SCHEMES = ("dark", "light")
 DEFAULT_SCHEME = "dark"
 # The palette hues the desktop's accent colour can be (``[appearance] accent``); the first is the token file's
-# own accent (lilac, Platinum Lilac's signature hue: ADR-0105). Another hue takes the same shades of its family as
+# own accent (lilac, Platinum Lilac's signature hue: ADR-0106). Another hue takes the same shades of its family as
 # the token file's accent takes of its own.
 ACCENTS = ("lilac", "green", "iris", "azure", "sky", "mint", "sun", "coral", "orchid", "slate")
 DEFAULT_ACCENT = ACCENTS[0]
@@ -238,7 +238,7 @@ DERIVED_COLOURS = ("layer", "card", "flyout", "tooltip", "smoke", "input-active"
                    # colours behind 'on-accent' text
                    "accent-fill-hover", "accent-fill-pressed", "info-fill", "success-fill", "warning-fill",
                    "danger-fill",
-                   # selections (ADR-0105): 'accent-soft' lies behind 'text' (a selected row), 'accent-selected'
+                   # selections (ADR-0106): 'accent-soft' lies behind 'text' (a selected row), 'accent-selected'
                    # behind 'on-accent' (the chosen segment: the soft fill on Light, the accent itself on Onyx)
                    "accent-soft", "accent-selected",
                    # the glyph on a status colour (a status icon)
@@ -469,7 +469,7 @@ class Theme:
             return self._readable(self.color(role), [self.color("on-accent")],
                                   (self.color("accent"), self._off_ink()))
         if key == "accent-fill-pressed":
-            # The hover fill moved a fixed part of the way towards the ink (ADR-0105), for every hue alike, and
+            # The hover fill moved a fixed part of the way towards the ink (ADR-0106), for every hue alike, and
             # held readable like the hover fill. The token file's 'accent-pressed' is the nearest shade of lilac
             # (lilac.500) for a reader without colour arithmetic; no fill is drawn with it here.
             pressed = blend(self.color("accent-fill-hover"), self.color("on-accent"),

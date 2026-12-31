@@ -678,7 +678,7 @@ fn draw_outputs(f: &mut Frame, st: &State, panel: Rect) {
         }
         let row = Rect::new(panel.x + 8.0, y, panel.w - 16.0, LIST_ROW - 4.0);
         let touch = f.hit(row, Action::Quick(Act::Output(device.id)));
-        f.state_layer(row, radius, touch, device.is_default);
+        f.selectable_row(row, radius, touch, device.is_default);
         if device.is_default {
             f.canvas.fill_rounded_rect(row.x, row.y + (row.h - 16.0) / 2.0, 3.0, 16.0, 1.5, theme.accent_text);
         }

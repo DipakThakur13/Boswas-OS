@@ -539,7 +539,7 @@ class IconTest(Base):
             self.assertIs(fluent.icon("only-breeze-draws-this"), breeze)
 
     def test_a_programs_own_icon_wins_over_a_glyph_of_the_pack_with_its_name(self):
-        """ADR-0105: another vendor's application keeps its icon. The pack has symbolic glyphs with everyday
+        """ADR-0106: another vendor's application keeps its icon. The pack has symbolic glyphs with everyday
         names (timer-symbolic, flag-symbolic, ...); a program whose entry says Icon=timer shows the icon it
         installed in hicolor, not the pack's glyph. Without such a program the name still finds the glyph, and
         asked for as a glyph (symbolic=True) it is the glyph."""

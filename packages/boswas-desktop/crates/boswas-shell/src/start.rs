@@ -1273,7 +1273,7 @@ fn draw_results(f: &mut Frame, st: &State, geo: &Geometry) {
         // under the pointer grows (ADR-0076); a contrast theme keeps its
         // outlines.
         if theme.is_contrast() {
-            f.state_layer(row, radius, touch, selected);
+            f.selectable_row(row, radius, touch, selected);
         }
         if selected {
             f.canvas.fill_rounded_rect(row.x, row.y + (row.h - 16.0) / 2.0, 3.0, 16.0, 1.5, theme.accent_text);

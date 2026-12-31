@@ -106,7 +106,7 @@ pub fn draw(f: &mut Frame, st: &crate::state::State, panel: Rect) {
         let rect = Rect::new(panel.x + 8.0, y, panel.w - 16.0, ROW_H);
         let enabled = mode.possible(p.outputs);
         let touch = if enabled { f.hit(rect, Action::Projection(Act::Choose(mode))) } else { Default::default() };
-        f.state_layer(rect, radius, touch, mode == p.current);
+        f.selectable_row(rect, radius, touch, mode == p.current);
         if mode == p.current {
             f.canvas.fill_rounded_rect(rect.x, rect.y + (rect.h - 16.0) / 2.0, 3.0, 16.0, 1.5, theme.accent_text);
         }

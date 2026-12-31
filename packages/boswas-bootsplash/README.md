@@ -7,7 +7,7 @@ Obsidian, with a progress ring close under it; the passphrase prompt for an
 encrypted disk, which slides in as the mark glides up; and the shutdown and
 restart screens, where the mark signs off. Everything is drawn at run time
 from vector outlines at the exact size of the display, and moves at its
-refresh rate. Its colours are Platinum Lilac's (the redesign of ADR-0105)
+refresh rate. Its colours are Platinum Lilac's (the redesign of ADR-0106)
 and its type and motion Boswas UI's (`desktop/ui/tokens.json`). Two small
 Rust programs take the place of Plymouth and of the Plymouth theme in
 `desktop/branding/plymouth/`.
@@ -225,7 +225,7 @@ the display at all.
 | Keystroke in the text box, or a frame of its shake | 0.23 ms: 12,844 pixels, 0.62 % | 0.70 to 0.89 ms: 49,876 pixels, 0.60 % |
 | Blink of the caret | 1.5 µs: 18 pixels | 2.1 to 3.0 µs |
 
-These were measured for the redesign of ADR-0105 on a machine of four
+These were measured for the redesign of ADR-0106 on a machine of four
 cores, in five runs, three of them while it was building other things (a
 load average of about eleven), two with it nearly idle; medians within a
 run, the range where the runs differed (the busy runs were not the slow
@@ -280,7 +280,7 @@ Inter is not in the repository. `build.rs` reads `Inter-Regular.otf` and
 Debian package `fonts-inter` installs them; it is a build dependency of the
 Debian package and is in the builder container. Without it nothing is
 built: the build stops and says what to install. (Until the redesign of
-ADR-0105 a plain `cargo build` on a machine without Inter took the
+ADR-0106 a plain `cargo build` on a machine without Inter took the
 outlines of Orbitron from the repository instead; the boot screen reads no
 Orbitron file any more, and no text of it is set in Orbitron in any
 build.) `BOSWAS_BOOTSPLASH_INTER_DIR` names another directory to take the
@@ -297,7 +297,7 @@ installed or copied into the initramfs.
 
 As built with Rust 1.85 and stripped, the two programs together are 1.48 MB
 in the initramfs before compression (the daemon 0.99 MB, the client 0.49
-MB) and 0.72 MB after `gzip -6` (measured for the redesign of ADR-0105; the
+MB) and 0.72 MB after `gzip -6` (measured for the redesign of ADR-0106; the
 version before it was 1.44 MB and 0.71 MB). (With the bitmap of the mark
 and the glyph atlases of an earlier version they were 1.76 MB and 0.61 MB:
 coordinates compress less well than mostly empty bitmaps.) The two font files
@@ -309,7 +309,7 @@ the programs.
 
 | Output | When | Notes |
 |--------|------|-------|
-| DRM/KMS dumb buffers (`src/output/drm.rs`) | A `/dev/dri/card*` with a connected display | No GPU acceleration, no libdrm (the `drm` crate issues the ioctls). Every connected display gets its own buffer and layout. The mode already set is kept when possible (no mode switch, no flicker); the animation runs at that mode's refresh rate (the fastest display's, 240 frames a second at most). A display that shows none of its modes yet gets its native size (that of the mode it prefers) at the highest refresh rate it offers there, progressive, the preferred mode between equal rates: the rule of the desktop's compositor (`default_mode`), so a display of 120 or 144 Hz is not started at the 60 Hz its preferred mode often has, and the hand-over needs no second mode switch. If the driver refuses that mode, the preferred mode of the same size is set instead (since the redesign of ADR-0105; before it, the preferred mode was always the one set). A buffer is filled before it is put on its display and again right after: the first mode-set can empty it (seen with `bochs` after it had replaced the firmware frame buffer; only the ring was visible then). What the display showed before (the kernel console) is put back on hide and quit |
+| DRM/KMS dumb buffers (`src/output/drm.rs`) | A `/dev/dri/card*` with a connected display | No GPU acceleration, no libdrm (the `drm` crate issues the ioctls). Every connected display gets its own buffer and layout. The mode already set is kept when possible (no mode switch, no flicker); the animation runs at that mode's refresh rate (the fastest display's, 240 frames a second at most). A display that shows none of its modes yet gets its native size (that of the mode it prefers) at the highest refresh rate it offers there, progressive, the preferred mode between equal rates: the rule of the desktop's compositor (`default_mode`), so a display of 120 or 144 Hz is not started at the 60 Hz its preferred mode often has, and the hand-over needs no second mode switch. If the driver refuses that mode, the preferred mode of the same size is set instead (since the redesign of ADR-0106; before it, the preferred mode was always the one set). A buffer is filled before it is put on its display and again right after: the first mode-set can empty it (seen with `bochs` after it had replaced the firmware frame buffer; only the ring was visible then). What the display showed before (the kernel console) is put back on hide and quit |
 | Frame buffer (`src/output/fbdev.rs`) | No DRM device, `/dev/fb0` exists | 32 bits per pixel with 8-bit channels, or RGB565. Before every frame the device is asked whether it is still the one that was opened; once it is not (a real driver replaced `efifb` or `vesafb`), nothing more is written into the old mapping and the daemon looks for the new device. It cannot keep a frame for the next program, so `quit --retain` is a plain quit here. A device that reports the timings of its mode (a pixel clock) is paced by the refresh rate they give; `efifb`, `vesafb`, `simplefb` and the kernel's emulation on a DRM driver report none: frames are then drawn 60 times a second. In RGB565 the background's gentle shading is truncated to 5 and 6 bits without dithering of its own and may show bands |
 | Headless (`src/output/headless.rs`) | `--headless=WxH --out=DIR` | For tests and review; frames are saved on request |
 
@@ -597,7 +597,7 @@ device never contain such an entry.
 
 ## What is verified and what is not
 
-Verified by tests (209 tests with the twin arcs, the redesign of ADR-0105:
+Verified by tests (209 tests with the twin arcs, the redesign of ADR-0106:
 Rust 1.97, unoptimised, and the frame costs in a release build; clippy
 clean; `cargo check --tests` and a release build with Rust 1.85):
 
@@ -625,7 +625,7 @@ clean; `cargo check --tests` and a release build with Rust 1.85):
   sandbox enforcement (Landlock fully enforced on this kernel), the password
   agent;
 * the Debian package built with Rust 1.85 and was lintian-clean before the
-  redesign of ADR-0105; with it, the two programs were built with Rust 1.85
+  redesign of ADR-0106; with it, the two programs were built with Rust 1.85
   (`cargo build --release --locked`), the package was not built again.
 
 Verified by booting a virtual machine (QEMU without KVM, `-vga std`, kernel
@@ -669,7 +669,7 @@ read from inside the machine):
 
 Verified on the round-8 image in QEMU (ADR-0072: QEMU 8.2 without KVM,
 OVMF with Secure Boot, swtpm, standard VGA, Debian 13's kernel 6.12.118
-and initramfs-tools): the picture before the redesign of ADR-0105 (the mark
+and initramfs-tools): the picture before the redesign of ADR-0106 (the mark
 of concept B4, in white and terminal green), the passphrase prompt
 at the first start of an installed system, the recovery-key prompt with
 a wrong and the right key, and the LUKS unlock that followed, with a
@@ -689,7 +689,7 @@ Not verified:
 * the mode set on a display that shows nothing yet (its native size at its
   highest refresh rate, with the preferred mode to fall back on), and the
   refresh rate taken from a frame buffer's timings: both are new with the
-  redesign of ADR-0105 and tested as arithmetic only. No display of 120 Hz
+  redesign of ADR-0106 and tested as arithmetic only. No display of 120 Hz
   or more has shown the boot screen; that it presents a frame per refresh
   there is tested with a mock display;
 * that graphics mode put back after systemd's reset of the console, and
