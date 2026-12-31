@@ -1501,6 +1501,16 @@ pub mod testing {
     //! Drawing helpers for the unit tests of the surfaces.
     use super::*;
 
+    /// The processor time this thread has used. The tests that hold a
+    /// drawing to a limit measure with it: it is what the code costs,
+    /// whether or not the machine has other work, such as another package
+    /// building beside these tests (the clock on the wall failed a package
+    /// build that way, ADR-0107).
+    pub fn cpu_time() -> std::time::Duration {
+        let now = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+        std::time::Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+    }
+
     /// Runs `draw` on a fresh canvas and returns the canvas and the hits.
     pub fn render(width: f32, height: f32, scale: f32, scheme: Scheme, pointer: Option<(f32, f32)>, focus: Option<&Action>, draw: impl FnOnce(&mut Frame)) -> (Canvas, Vec<Hit>) {
         render_with(Resources::new(Theme::of(scheme)), width, height, scale, pointer, focus, draw)

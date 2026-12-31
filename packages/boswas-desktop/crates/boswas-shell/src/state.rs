@@ -770,6 +770,7 @@ mod tests {
     /// figures. An unoptimised build only checks that it all works.
     #[test]
     fn start_at_200_percent_stays_within_a_frame() {
+        use crate::ui::testing::cpu_time;
         use std::time::Duration;
         let st = with_many_apps(State::for_tests());
         let (sw, sh, scale) = (832.0 + 2.0 * PAD, 918.0 + 2.0 * PAD, 2.0);
@@ -793,12 +794,12 @@ mod tests {
         };
         let mut whole = Vec::new();
         for _ in 0..9 {
-            let started = Instant::now();
+            let started = cpu_time();
             spare.reset();
             draw(&mut res, &mut spare, None);
             let _ = crate::damage::changed_rect(front.data(), spare.data(), pw, ph);
             std::mem::swap(&mut front, &mut spare);
-            whole.push(started.elapsed());
+            whole.push(cpu_time() - started);
         }
         let tiles: Vec<Rect> = hits.iter().filter(|h| matches!(h.action, Action::Start(start::Act::App(_)))).map(|h| h.rect).collect();
         assert!(tiles.len() >= 8);
@@ -806,7 +807,7 @@ mod tests {
         let mut pointer = None;
         for tile in &tiles {
             let to = Some(tile.center());
-            let started = Instant::now();
+            let started = cpu_time();
             let rects: Vec<_> = crate::ui::hover_changes(&hits, (sw, sh), pointer, to).iter().map(|r| crate::ui::device_rect(r, scale)).collect();
             let clip = spare.begin_clip(&rects);
             draw(&mut res, &mut spare, to);
@@ -816,7 +817,7 @@ mod tests {
                     crate::damage::copy_rect(spare.data(), front.pixmap_mut().data_mut(), pw, changed);
                 }
             }
-            hover.push(started.elapsed());
+            hover.push(cpu_time() - started);
             pointer = to;
         }
         let (whole, hover) = (median(whole), median(hover));

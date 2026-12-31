@@ -418,6 +418,7 @@ fn draw_slice(res: &mut crate::ui::Resources, st: &crate::state::State, step: &S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::testing::cpu_time;
 
     /// The preparation of Start at 200 % (its largest: 3.2 million pixels)
     /// in slices, over the blurred wallpaper (glass): its panel is planned
@@ -451,12 +452,12 @@ mod tests {
         let mut aside = Duration::ZERO;
         let looked_up = res.icons.looked_up();
         for step in &steps {
-            let started = Instant::now();
+            let started = cpu_time();
             if step.plan {
                 res.planned = Some(Plan::default());
                 draw_slice(&mut res, &st, step, &mut canvas);
                 let plan = res.planned.take().unwrap();
-                each.push(started.elapsed());
+                each.push(cpu_time() - started);
                 assert_eq!(plan.panels.len(), 1, "Start's panel is planned");
                 assert_eq!(res.panel_count(), 0, "and not made yet");
                 assert!(plan.icons.iter().any(|(name, _)| name == "system-shutdown-symbolic"), "so are Start's own icons: {:?}", plan.icons);
@@ -480,7 +481,7 @@ mod tests {
                 continue;
             }
             draw_slice(&mut res, &st, step, &mut canvas);
-            each.push(started.elapsed());
+            each.push(cpu_time() - started);
         }
         assert_eq!(res.icons.looked_up(), looked_up, "no icon was looked up on the event loop");
         let all: Duration = each.iter().sum();
