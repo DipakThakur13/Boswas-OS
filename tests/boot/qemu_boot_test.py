@@ -549,6 +549,8 @@ def wait_boot_menu(vm: "VM", start: float, limit: float, label: str, outdir: Pat
 # session's; WAYLAND_SOCKET and BOSWAS_COMPOSITOR_FD name descriptors that
 # exist only inside the shell itself and must never be passed on.
 SHELL_PID = "p=$(pgrep -u boswas -x boswas-shell | head -1)"
+# The kernel keeps 15 characters of a process name, and pgrep -x compares with those.
+COMPOSITOR_COMM = "boswas-compositor"[:15]
 
 
 def session_env(sh: "Shell") -> str:
@@ -666,7 +668,7 @@ def scenario_usb(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
         desktop_up = False
         deadline = time.time() + min(900, timeout)
         while time.time() < deadline:
-            rc, out = sh.run("pgrep -u boswas -x boswas-compositor >/dev/null && "
+            rc, out = sh.run(f"pgrep -u boswas -x {COMPOSITOR_COMM} >/dev/null && "
                              "pgrep -u boswas -x boswas-shell >/dev/null && echo running")
             if "running" in out:
                 desktop_up = True
@@ -791,7 +793,7 @@ def scenario_usb(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
               "(screenshot usb-live-lock-screen.png)")
         # The login screen: ending the session returns to greetd's greeter
         # (the automatic sign-in of the live session happens once, at boot).
-        sh.run("sudo -n pkill -u boswas -x boswas-compositor")
+        sh.run(f"sudo -n pkill -u boswas -x {COMPOSITOR_COMM}")
         for _ in range(6):
             vm.pump(15)
             vm.nudge()
