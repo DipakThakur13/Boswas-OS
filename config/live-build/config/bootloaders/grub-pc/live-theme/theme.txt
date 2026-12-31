@@ -1,8 +1,10 @@
 # Boswas OS boot menu theme (GRUB, live/installer ISO).
 # Background: splash.png, rendered at build time from
 # desktop/branding/boot-splash.svg (1920x1080, 16:9; the menu panel spans
-# x 100-700 and y 282-532 of its viewBox -133.333 0 1066.667 600, which is
-# x 21.875-78.125 % and y 47-88.7 % of the screen). GRUB runs at the display's own mode
+# x 101.3-698.7 and y 282-532 of its viewBox -133.333 0 1066.667 600, which is
+# x 22-78 % and y 47-88.7 % of the screen). Percentages here are whole numbers:
+# GRUB reads no others. "23.75%" is "unrecognized number" to it, and it then
+# shows its plain text menu instead of this one (ADR-0107). GRUB runs at the display's own mode
 # (config.cfg) and fits the picture to it, so on a 16:9 display nothing is
 # stretched, and the menu stays on its panel on every display (ADR-0086).
 # Fonts: the menu in Inter SemiBold, the face of the interface and of the
@@ -23,9 +25,9 @@ message-color: "#FAFAFA"
 terminal-font: "Unifont Regular 16"
 
 + boot_menu {
-	left = 23.75%
+	left = 24%
 	top = 49%
-	width = 52.5%
+	width = 52%
 	height = 38%
 	item_font = "Inter SemiBold Regular 18"
 	item_color = "#ACACB4"
@@ -42,9 +44,9 @@ terminal-font: "Unifont Regular 16"
 
 + progress_bar {
 	id = "__timeout__"
-	left = 21.875%
+	left = 22%
 	top = 100%-60
-	width = 56.25%
+	width = 56%
 	height = 22
 	font = "Inter SemiBold Regular 16"
 	text_color = "#FAFAFA"

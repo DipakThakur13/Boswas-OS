@@ -178,6 +178,25 @@ def boswas_screen(stats: dict) -> bool:
     return stats["onyx"] > 0.45 and stats["mark"] > 0.0008 and stats["black"] < 0.5
 
 
+def boot_menu_screen(path: Path) -> bool:
+    """GRUB's menu in the Boswas theme: a Boswas screen with the countdown's bar along the bottom (theme.txt:
+    22 to 78 % of the width, 60 to 38 pixels above the edge), Gunmetal #303034 filling up in lilac.700 #6540B8.
+    The boot screen, which comes next, has the same background and mark and nothing at the bottom: it was once
+    taken for a menu that GRUB had not been able to draw (ADR-0107)."""
+    if not boswas_screen(analyse(path)):
+        return False
+    w, h, px = read_ppm(path)
+    x0, x1 = int(w * 0.24), int(w * 0.76)
+    for y in range(h - 60, h - 38):
+        bar = 0
+        for x in range(x0, x1):
+            r, g, b = px[3 * (y * w + x):3 * (y * w + x) + 3]
+            bar += (abs(r - 0x30) + abs(g - 0x30) + abs(b - 0x34) <= 9 or abs(r - 0x65) + abs(g - 0x40) + abs(b - 0xB8) <= 9)
+        if bar >= 0.95 * (x1 - x0):          # a row of the bar above or below its text
+            return True
+    return False
+
+
 def longest_run(px: bytes, w: int, y: int) -> int:
     """The longest unbroken run of Pastel Indigo in row Y."""
     best = run = 0
@@ -432,10 +451,9 @@ def scenario_uefi(iso: Path, workdir: Path, outdir: Path, timeout: float) -> Non
         log("uefi-secureboot: waiting for the Boswas boot menu")
         # The Boswas boot menu: Onyx, with the mark and its lilac while GRUB counts down.
         while time.time() - start < min(timeout, 600) and vm.alive():
-            time.sleep(10)
+            time.sleep(3)
             shot = vm.screendump(f"t{int(time.time() - start):04d}")
-            stats = analyse(shot)
-            if boswas_screen(stats):
+            if boot_menu_screen(shot):
                 menu = shot
                 shutil.copyfile(shot, workdir / "menu.ppm")
                 to_png(shot, outdir / "uefi-secureboot-boot-menu.png")
@@ -520,17 +538,25 @@ def wait_boot_menu(vm: "VM", start: float, limit: float, label: str, outdir: Pat
     while time.time() - start < limit and vm.alive():
         time.sleep(2)
         shot = vm.screendump(f"t{int(time.time() - start):04d}")
-        if boswas_screen(analyse(shot)):
+        if boot_menu_screen(shot):
             shutil.copyfile(shot, workdir / f"{label}-menu.ppm")
             to_png(shot, outdir / f"{label}-boot-menu.png")
             return workdir / f"{label}-menu.ppm"
     return None
 
 
+# There is no sudo without a password, in the live session neither (ADR-0087). The test types the live user's, as a
+# person does: `sudo -n` on its console asks this helper. The password is the one the live session's guide names.
+LIVE_SUDO = ("printf '#!/bin/sh\\necho live\\n' > ~/.askpass; chmod 700 ~/.askpass; export SUDO_ASKPASS=$HOME/.askpass; "
+             "sudo() { [ \"$1\" = -n ] && shift; command sudo -A \"$@\"; }; ")
+
+
 # The desktop shell of the live user's session. Its environment is the
 # session's; WAYLAND_SOCKET and BOSWAS_COMPOSITOR_FD name descriptors that
 # exist only inside the shell itself and must never be passed on.
 SHELL_PID = "p=$(pgrep -u boswas -x boswas-shell | head -1)"
+# The kernel keeps 15 characters of a process name, and pgrep -x compares with those.
+COMPOSITOR_COMM = "boswas-compositor"[:15]
 
 
 def session_env(sh: "Shell") -> str:
@@ -614,7 +640,7 @@ def scenario_usb(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
         if not check(vm.expect(rb"\$ ", 120) is not None, "Live USB: the live user is signed in"):
             return
         vm.send("export TERM=dumb PAGER=cat SYSTEMD_PAGER= SYSTEMD_COLORS=0 PS1='$ '; stty -echo cols 250; "
-                "sudo -n dmesg -n 1\n")
+                + LIVE_SUDO + "sudo -n dmesg -n 1\n")
         vm.pump(3)
         sh = Shell(vm)
 
@@ -648,7 +674,7 @@ def scenario_usb(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
         desktop_up = False
         deadline = time.time() + min(900, timeout)
         while time.time() < deadline:
-            rc, out = sh.run("pgrep -u boswas -x boswas-compositor >/dev/null && "
+            rc, out = sh.run(f"pgrep -u boswas -x {COMPOSITOR_COMM} >/dev/null && "
                              "pgrep -u boswas -x boswas-shell >/dev/null && echo running")
             if "running" in out:
                 desktop_up = True
@@ -773,7 +799,7 @@ def scenario_usb(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
               "(screenshot usb-live-lock-screen.png)")
         # The login screen: ending the session returns to greetd's greeter
         # (the automatic sign-in of the live session happens once, at boot).
-        sh.run("sudo -n pkill -u boswas -x boswas-compositor")
+        sh.run(f"sudo -n pkill -u boswas -x {COMPOSITOR_COMM}")
         for _ in range(6):
             vm.pump(15)
             vm.nudge()
@@ -1396,7 +1422,7 @@ def scenario_android(iso: Path, workdir: Path, outdir: Path, timeout: float) -> 
                 vm.send("live\n")
             vm.expect(rb"\$ ", 120)
         vm.send("export TERM=dumb PAGER=cat SYSTEMD_PAGER= SYSTEMD_COLORS=0 PS1='$ '; stty -echo cols 250; "
-                "sudo -n dmesg -n 1\n")
+                + LIVE_SUDO + "sudo -n dmesg -n 1\n")
         vm.pump(3)
         sh = Shell(vm)
         # Test setup only: the live system keeps its changes in RAM; Android images and
@@ -1860,7 +1886,7 @@ def scenario_serial(iso: Path, workdir: Path, outdir: Path, timeout: float, fixt
         # Quiet console: keep kernel messages (audit, firewall log) from
         # interleaving with command output on ttyS0.
         vm.send("export TERM=dumb PAGER=cat SYSTEMD_PAGER= SYSTEMD_COLORS=0 PS1='$ '; stty -echo cols 250; "
-                "sudo -n dmesg -n 1\n")
+                + LIVE_SUDO + "sudo -n dmesg -n 1\n")
         vm.pump(3)
         sh = Shell(vm)
 
@@ -1906,9 +1932,12 @@ def scenario_serial(iso: Path, workdir: Path, outdir: Path, timeout: float, fixt
         check(out.split() == ["2", "1", "176", "1"],
               f"Boswas sysctl hardening applied, user namespaces still available ({' '.join(out.split())})")
 
-        rc, out = sh.run("wine --version 2>/dev/null")
-        version = next((line for line in out.splitlines() if line.startswith("wine-")), "")
-        check(version.startswith("wine-10."), f"Wine runs ({version or 'no version output'})")
+        # Wine runs only in the sandbox (ADR-0069): started directly its loader enters the boswas-wine-direct
+        # profile, which lets it load no library. That Wine itself works is winapp_checks' to show.
+        rc, out = sh.run("test -x /usr/lib/wine/wine64 && test -x /usr/lib/wine/wine && echo installed; "
+                         "wine --version 2>&1; echo rc=$?")
+        check("installed" in out.split() and "wine-1" not in out and "rc=0" not in out.split(),
+              f"Wine is installed and refused when it is started outside the sandbox ({' '.join(out.split())[:160]})")
         # The native desktop: installed, and no Plasma shell, KWin or SDDM
         # beside it; the running session is verified below.
         rc, out = sh.run("boswas-compositor --version; /usr/libexec/boswas/boswas-shell --version; "

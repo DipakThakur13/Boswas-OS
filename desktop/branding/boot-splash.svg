@@ -26,6 +26,6 @@
   <rect x="384" y="220" width="32" height="3" rx="1.5" fill="#C6A1FF"/>
 
   <!-- Menu area (GRUB draws the boot menu from y = 49%, inside y 282-532; x 21.875 % to 78.125 %) -->
-  <rect x="100" y="282" width="600" height="250" rx="12" fill="#171719" fill-opacity="0.80"/>
-  <rect x="100.5" y="282.5" width="599" height="249" rx="11.5" fill="none" stroke="#FAFAFA" stroke-opacity="0.08"/>
+  <rect x="101.333" y="282" width="597.333" height="250" rx="12" fill="#171719" fill-opacity="0.80"/>
+  <rect x="101.833" y="282.5" width="596.333" height="249" rx="11.5" fill="none" stroke="#FAFAFA" stroke-opacity="0.08"/>
 </svg>

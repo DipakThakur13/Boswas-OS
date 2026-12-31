@@ -56,7 +56,7 @@ for c in boswas boswas-info boswas-status; do
 	check "command /usr/bin/$c present and executable" test -x "$root/usr/bin/$c"
 done
 info="$(chroot "$root" /usr/bin/boswas --json info 2>/dev/null)"
-check "boswas info runs inside the image" python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["os"]["name"]=="Boswas OS" and d["os"]["base"]["codename"]=="trixie" and d["os"]["desktop"].startswith("Boswas Desktop 1.")' "$info"
+check "boswas info runs inside the image" python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["os"]["name"]=="Boswas OS" and d["os"]["base"]["codename"]=="trixie" and d["os"]["desktop"]=="Boswas Desktop "+sys.argv[2]' "$info" "$BOSWAS_VERSION_ID"
 check "image build ID matches the build manifest" python3 -c '
 import json, sys
 info = json.loads(sys.argv[1]); latest = json.load(open(sys.argv[2]))
