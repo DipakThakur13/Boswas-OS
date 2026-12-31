@@ -2,7 +2,7 @@
   <title>Boswas OS boot menu background (live/installer ISO)</title>
   <!-- @BOSWAS_VERSION@ is substituted from config/boswas/release.conf by
        build/scripts/render-branding.sh. Colours: brand and Boswas UI tokens (Platinum Lilac,
-       ADR-0105): Obsidian, a faint lilac light behind the mark as on the boot screen, the
+       ADR-0106): Obsidian, a faint lilac light behind the mark as on the boot screen, the
        wordmark, grey text, a Pastel Indigo rule, a Graphite menu panel with a hairline edge. -->
   <defs>
     <radialGradient id="boot-light-lilac" gradientUnits="userSpaceOnUse" cx="400" cy="96" r="360">

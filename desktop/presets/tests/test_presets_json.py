@@ -14,9 +14,11 @@ PALETTE_KEYS = {
 }
 VARIANT_KEYS = {"base", "glow", "glow_opacity", "ambient", "ambient_opacity", "ring", "ring_opacity",
                 "accent", "accent_hi", "mark", "mark_opacity", "motif_colors"}
-# Lilac, the default, is drawn from the arches of the mark: no orbit, no dot, no small mark.
-LILAC_KEYS = {"base", "glow", "glow_opacity", "ambient", "ambient_opacity", "hills", "arcs", "arc_opacity",
-              "rim", "soft", "hairline", "grain"}
+# Lilac, the default, is the mark's two arches as light: its own parameters (tools/lilac_wallpaper.py).
+LILAC_KEYS = {"ground", "glow", "glow_opacity", "back", "front"}
+LILAC_ARCH_KEYS = {"band", "band_opacity", "line", "line_opacity", "halo_opacity"}
+LILAC_SHAPE_KEYS = {"depth", "line", "halo", "veil", "rise", "fall", "glow_at", "glow_size", "lock_shift",
+                    "lock_calm"}
 PRESET_KEYS = {"id", "label", "name", "description", "variant", "preview", "palette", "wallpaper"}
 
 
@@ -29,7 +31,7 @@ class PresetsJsonTest(unittest.TestCase):
         self.assertEqual([p["id"] for p in self.presets], support.PRESET_IDS)
 
     def test_lilac_is_the_default(self):
-        """Platinum Lilac (ADR-0105): the default preset is the brand's own, first in the list."""
+        """Platinum Lilac (ADR-0106): the default preset is the brand's own, first in the list."""
         self.assertEqual(self.data["default"], "lilac")
         self.assertEqual(self.presets[0]["id"], "lilac")
         self.assertEqual(self.data["schema"], 2)
@@ -88,12 +90,29 @@ class PresetsJsonTest(unittest.TestCase):
         self.assertEqual((c["text"], c["muted"]), (brand["pearl-white"], brand["os-grey"]))
         self.assertEqual((c["accent_text"], c["link"]), (brand["pastel-indigo"], brand["pastel-indigo"]))
         wallpaper = lilac["wallpaper"]
-        self.assertEqual(wallpaper["dark"]["base"][0], brand["obsidian"])
-        self.assertEqual(wallpaper["light"]["base"][0], brand["frost-white"])
-        # The light on the hills has the mark's colours: on dark Platinum Lilac behind Pastel Indigo, on
-        # light Pastel Indigo behind deep lilac.
-        self.assertEqual(wallpaper["dark"]["arcs"], [brand["platinum-lilac"], brand["pastel-indigo"]])
-        self.assertEqual(wallpaper["light"]["arcs"], [brand["pastel-indigo"], brand["deep-lilac"]])
+        self.assertEqual(wallpaper["dark"]["ground"], brand["obsidian"])
+        self.assertEqual(wallpaper["light"]["ground"], brand["frost-white"])
+        # The crest lines have the mark's colours: on dark Platinum Lilac behind Pastel Indigo, on light
+        # Pastel Indigo behind deep lilac. Every colour of the picture is one of the token palette's.
+        self.assertEqual((wallpaper["dark"]["back"]["line"], wallpaper["dark"]["front"]["line"]),
+                         (brand["platinum-lilac"], brand["pastel-indigo"]))
+        self.assertEqual((wallpaper["light"]["back"]["line"], wallpaper["light"]["front"]["line"]),
+                         (brand["pastel-indigo"], brand["deep-lilac"]))
+        palette = set()
+
+        def walk(node):
+            for value in node.values() if isinstance(node, dict) else ():
+                if isinstance(value, dict):
+                    walk(value)
+                elif isinstance(value, str) and value.startswith("#"):
+                    palette.add(value.upper())
+        walk(tokens["color"])
+        walk(tokens["brand"])
+        for variant in ("dark", "light"):
+            v = wallpaper[variant]
+            for colour in (v["ground"], v["glow"], v["back"]["band"], v["back"]["line"], v["front"]["band"],
+                           v["front"]["line"]):
+                self.assertIn(colour, palette, f"{variant}: {colour} is not a colour of desktop/ui/tokens.json")
 
     def test_nothing_of_the_brand_before_this_one_is_left(self):
         """No terminal green as an accent, no boot black, no preset named after the command prompt."""
@@ -117,10 +136,10 @@ class PresetsJsonTest(unittest.TestCase):
             with self.subTest(preset=p["id"]):
                 wp = p["wallpaper"]
                 self.assertEqual(wp["motif"], p["id"])
-                x, y = wp["focus"]
-                self.assertTrue(0 < x < 3840 and 0 < y < 2160)
                 if p["id"] == "lilac":
                     continue                    # its own parameters: test_lilac_wallpaper_parameters
+                x, y = wp["focus"]
+                self.assertTrue(0 < x < 3840 and 0 < y < 2160)
                 self.assertEqual(set(wp), {"motif", "focus", "mark_height", "dark", "light"})
                 self.assertTrue(200 <= wp["mark_height"] <= 600, "the mark stays subtle")
                 for variant in ("dark", "light"):
@@ -136,25 +155,36 @@ class PresetsJsonTest(unittest.TestCase):
 
     def test_lilac_wallpaper_parameters(self):
         wp = self.presets[0]["wallpaper"]
-        self.assertEqual(set(wp), {"motif", "focus", "span", "dark", "light"})
+        self.assertEqual(set(wp), {"motif", "focus", "span", "shape", "dark", "light"})
+        self.assertEqual(set(wp["shape"]), LILAC_SHAPE_KEYS)
+        # The arches are larger than the picture: an arch is wider than the canvas, and the crown of the
+        # front one is in the upper right, at the edge or beyond it.
+        self.assertGreater(wp["span"], 3840)
         x, y = wp["focus"]
-        # The crown of the front hill: in the lower right, so that the upper half and the left stay empty.
-        self.assertTrue(x > 3840 / 2 and y > 2160 / 2, wp["focus"])
-        self.assertTrue(1600 <= wp["span"] <= 3200)
+        self.assertTrue(x > 3840 * 0.75 and 0 < y < 2160 / 2, wp["focus"])
+        shape = wp["shape"]
+        self.assertTrue(400 <= shape["depth"] <= 1600, "the light fades inwards over a long way")
+        self.assertTrue(1.0 <= shape["line"] <= 3.0, "the crest line is thin")
+        self.assertTrue(0 < shape["halo"] <= 120 and 0 < shape["lock_calm"] <= 1)
+        self.assertTrue(0 < shape["rise"] <= 1 and 0 < shape["fall"] <= 1)
         for variant in ("dark", "light"):
             v = wp[variant]
             self.assertEqual(set(v), LILAC_KEYS)
-            self.assertEqual((len(v["base"]), len(v["hills"]), len(v["arcs"]), len(v["arc_opacity"])), (3, 2, 2, 2))
-            for value in [*v["base"], v["glow"], v["ambient"], *v["hills"], *v["arcs"]]:
+            self.assertTrue(0.0 < v["glow_opacity"] <= 0.8)
+            for value in (v["ground"], v["glow"]):
                 self.assertRegex(value, support.HEX)
-            # Faint: a light, never a picture of the logo.
-            for key in ("glow_opacity", "ambient_opacity"):
-                self.assertTrue(0.0 <= v[key] <= 0.5, f"{variant}.{key}")
-            self.assertTrue(all(0.0 < value <= 0.45 for value in v["arc_opacity"]), v["arc_opacity"])
-            self.assertTrue(0.3 <= v["rim"] <= 1.0 and 20 <= v["soft"] <= 120 and v["hairline"] >= 0)
-            # The grain hides the 8-bit steps of the slow gradients and is itself not to be seen: a
-            # spread of 0.06 is about a level and a half of 255 either way.
-            self.assertTrue(0.0 <= v["grain"] <= 0.06, v["grain"])
+            for name in ("back", "front"):
+                part = v[name]
+                self.assertEqual(set(part), LILAC_ARCH_KEYS)
+                self.assertRegex(part["band"], support.HEX)
+                self.assertRegex(part["line"], support.HEX)
+                self.assertTrue(0.0 < part["halo_opacity"] <= part["band_opacity"] <= part["line_opacity"] <= 1.0,
+                                "a line of light, the light under it, and a trace over it")
+                self.assertLess(part["halo_opacity"], part["line_opacity"])
+            # The back arch is the fainter one.
+            self.assertLess(v["back"]["line_opacity"], v["front"]["line_opacity"])
+        # Restrained on dark: the light under an arch is a veil.
+        self.assertLessEqual(max(wp["dark"][name]["band_opacity"] for name in ("back", "front")), 0.2)
 
     def test_no_teal_hue_in_ui_palettes(self):
         """Teal was retired as the accent: no UI colour may come close to it."""

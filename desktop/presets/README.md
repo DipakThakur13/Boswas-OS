@@ -8,10 +8,10 @@ Applying a preset sets what the Boswas desktop (`boswas-compositor`,
 `boswas-shell`) takes from it: light or dark for the shell, the window
 frames and the lock screen, and the wallpaper. For KDE applications a user
 may have installed it also sets their colours. A new user starts with the
-Boswas Prism look ([`../ui/`](../ui/README.md)), which is not one of the
-eleven presets; its background is drawn by the shell itself. The first
-preset, **Lilac**, is that look as a preset (Platinum Lilac, ADR-0105): its
-wallpaper is the default wallpaper `Boswas`.
+default look, **Boswas Lilac** (Platinum Lilac, ADR-0106), with no preset
+applied: the shell draws its background itself
+([`../ui/`](../ui/README.md)). The first preset, **Lilac**, is that look
+as a preset: its wallpaper is a picture, the default wallpaper `Boswas`.
 
 The presets were first made for the KDE Plasma image. What only Plasma and
 Konsole used is gone (ADR-0042 in
@@ -36,19 +36,43 @@ and a mood (the wallpaper).
   mark in one tone of their own, never in the brand's lilacs. No teal (a
   retired accent) in any colour or artwork; the tests enforce it.
 * **Typography.** The wallpapers carry no lettering.
-* **Lilac's wallpaper** is the mark's picture at the size of a landscape:
-  two hills, one behind the other, and on the crest of each the light of
-  an arch of the mark, sharp along the crest and fading into the hill,
-  strongest at the crown and gone before the feet. The feet stand below
-  the picture, so only the crowns rise into it, low and to the right; the
-  upper half and the left stay empty for windows and icons, and the foot
-  of the picture is plain where the taskbar is. Behind the hills is one
-  soft light. On dark (Onyx) the ground is Obsidian and the light Platinum
-  Lilac on the back hill and Pastel Indigo on the front one; on light it is
-  Frost White with a lilac mist, the hills white, the light Pastel Indigo
-  and deep lilac. There is no orbit, no dot and no small mark: the arches
-  are the mark. The arch is the mark generator's (`ARCH_*` in the tool; a
-  test compares them).
+* **Lilac's wallpaper** is the mark at the size of the screen, made of
+  light: the mark's two arches (the leaning crescent: crown at 0.58 of its
+  width, right foot higher), so large that the picture's edges cut them.
+  An arch is 4800 pixels wide on the 3840 by 2160 canvas; the feet stand
+  far outside it, below and to the left; the back arch's crown is in the
+  right half and the front arch leaves the picture on the right before its
+  crown. What is seen are two long curves that sweep up from the lower
+  left. Each arch is a band of light, not a body: a thin bright line along
+  its outer edge, the crest, and under it light that fades inwards over
+  900 pixels to nothing. Nothing is filled, and nothing has an edge but
+  the two crest lines. The back arch is the fainter and lighter one, and it
+  goes out where it comes to the front arch. Behind both is one broad, very
+  soft glow. On dark (Onyx) the ground is Obsidian and the lines are
+  Platinum Lilac and Pastel Indigo; on light the ground is Frost White,
+  the bands a mist of Platinum Lilac and Pastel Indigo, and the crest
+  lines a little deeper (Pastel Indigo and deep lilac) so that they are
+  seen. The upper left is the plain ground to the bit, and the left edge
+  and the foot of the picture stay calm, for the icons and the taskbar
+  (tests hold both). There is no orbit, no dot and no small mark.
+* **Lilac is computed, not rendered from an SVG** (`tools/lilac_wallpaper.py`).
+  A slow gradient that is rasterised into 8 bits a channel shows as
+  rings, each one level of 255. `rsvg-convert` rounds every layer to 8
+  bits where it draws it (cairo's image surface), and has no option to
+  dither or to keep more bits, so the rings cannot be removed inside that
+  pipeline; noise added afterwards (the "grain" this picture had for a
+  day) only hides them in part and made the PNGs four times as large. So
+  the tool adds the light up in floating point for every pixel of the
+  output and rounds once, with an ordered dither (a 16 by 16 Bayer matrix,
+  a threshold added before rounding). A threshold covers two pixels across
+  and two down, so that a screen of half the picture's size still gets a
+  dithered picture: with single-pixel thresholds the scaler's own rounding
+  brought the rings back, which was tried. The tool uses +, -, *, / and
+  integer arithmetic only, so the bytes are the same on every machine. The
+  three files `wallpapers/Boswas-Lilac/{light,dark,lock}.svg` are a
+  **sketch** of the same picture, drawn from the same parameters and
+  functions, for the preview card that shows a window over it; a test
+  compares a rendering of the sketch with the computed picture.
 * **The earlier looks' geometry.** Each of the ten is built on an *orbit*,
   kept from the marks before this one; it is their own motif now, not a
   part of the mark:
@@ -65,24 +89,16 @@ and a mood (the wallpaper).
   ribbons (Aurora), an engineering grid and dial (Carbon), calm swells
   (Ocean), a rising warm current with embers (Ember), nebula clouds and stars
   (Nebula), and so on.
-* **Smooth, and one grain.** The earlier looks' artwork is smooth vector
-  gradients without noise, so their PNGs stay small. A slow gradient is
-  then drawn in steps of one level of 8 bits, which show as faint rings,
-  most of all on a light picture. Lilac, the picture a new user sees,
-  hides them with a fine grain: noise of about one level (`grain` in
-  `presets.json`: 0.03 on the dark artwork, 0.05 on the light one, the
-  spread as a part of the full range), added to the finished picture, as
-  much darker as lighter, with a fixed seed. It makes Lilac's PNGs three to
-  four times as large (about 1.5 to 2.5 MB each instead of 0.5). Lilac also
-  uses one light and one ambient glow only: every further translucent layer
-  over a slow gradient adds ripples of its own.
+* **Smooth.** The earlier looks' artwork is smooth vector gradients
+  without noise, rendered by `rsvg-convert`; their slow gradients have the
+  8-bit rings described above, faintly. Only Lilac is computed.
 * **Light and dark artwork.** Every wallpaper package has both:
   `contents/images/` holds the light artwork and `contents/images_dark/` the
   dark one. `boswas-preset` names the one that matches the preset's variant;
   Control Center (Personalization > Colour mode) switches to the other one
   when the user changes the mode.
 * **Lock screen art.** A calmer variant of the preset's own artwork: the
-  orbit moves right, the blade and the second trail go (Lilac: the hills
+  orbit moves right, the blade and the second trail go (Lilac: the arches
   stand lower and further right, their light is fainter); the centre and
   left stay free for a clock and a password field. It is rendered and installed;
   the lock screen of the Boswas desktop does not show it (see
@@ -122,7 +138,7 @@ the complementary set, links) and the wallpaper parameters are in
 
 | Preset | Intent | Wallpaper motif |
 |---|---|---|
-| **Lilac** | The default (Platinum Lilac, ADR-0105): the Boswas OS brand. Obsidian views and Graphite windows, Pearl White text, and Pastel Indigo as the accent and the selection, with Carbon Black on it. Its wallpaper is also installed under the default wallpaper name `Boswas`. | Two hills with the light of the mark's arches on their crests, a soft lilac light behind them (Frost White with a lilac mist on the light artwork) |
+| **Lilac** | The default (Platinum Lilac, ADR-0106): the Boswas OS brand. Obsidian views and Graphite windows, Pearl White text, and Pastel Indigo as the accent and the selection, with Carbon Black on it. Its wallpaper is also installed under the default wallpaper name `Boswas`. | The mark's two arches as light, cut by the picture's edges: two crest lines sweeping up from the lower left, light fading in under each, one soft glow behind (Frost White with a lilac mist on the light artwork) |
 | **Horizon** | The former flagship: deep navy, a gold accent, silver detail. | A planet horizon with a gold rim light under the orbit |
 | **Midnight** | Developers and dim rooms: near-black surfaces, softened text (not pure white), muted gold. Low glare. | Almost nothing: faint meridians, a hairline blade |
 | **Aurora** | Futuristic: Boswas navy lit by a luminous ice-blue accent. | Aurora ribbons and light filaments |
@@ -153,7 +169,7 @@ boswas-preset --json list          # {"presets": [{"id", "name", "description",
                                    #   "variant", "accent", "preview"}], "current"}
 boswas-preset current              # the current preset id
 boswas-preset apply ocean          # apply for the signed-in user
-boswas-preset reset                # back to the default look, Boswas Prism
+boswas-preset reset                # back to the default look, Boswas Lilac
 ```
 
 Control Center > Personalization calls the same commands. `apply` and
@@ -174,7 +190,7 @@ Control Center > Personalization calls the same commands. `apply` and
    matching artwork. `boswas-compositor` reads the file as its last
    configuration layer (it may contain the `[appearance]` table only) and
    passes both values to the shell: window frames, panel, launcher and lock
-   screen switch between the Prism dark and light themes, and the shell
+   screen switch between Onyx (dark) and Light, and the shell
    shows the wallpaper;
 2. merges the colour groups (`[Colors:*]`, `[WM]`) of
    `/usr/share/color-schemes/Boswas<Label>.colors` into the user's
@@ -206,22 +222,24 @@ Running applications pick the new colours up when they next read
 `boswas-preset current` reports the recorded choice, if it names one of the
 presets. Files written by earlier versions, which ran KDE's `kwriteconfig6`
 for this, have the same format and are read as before. A user who has not
-applied a preset has the Boswas Prism look, and `current` prints nothing
+applied a preset has the default look, Boswas Lilac, and `current` prints nothing
 (`{"current": null}` with `--json`).
 
-`boswas-preset reset` returns to Prism after a preset: it removes
-`~/.config/boswas/appearance.toml` (the compositor and the shell fall back
-to Prism), merges the Boswas Prism colours
-(`/usr/share/color-schemes/BoswasPrism.colors`) into `~/.config/kdeglobals`,
-removes `Current` from `~/.config/boswasrc` (and the file, if nothing else
-is in it) and asks the compositor to reload. `~/.config/boswas/compositor.toml`,
-the user's own settings, is not touched. Control Center's "Reset to Boswas
-Default" button runs it.
+`boswas-preset reset` returns to the default look, Boswas Lilac, after a
+preset: it removes `~/.config/boswas/appearance.toml` (the compositor and the
+shell fall back to the default), merges the default colours for KDE
+applications (`/usr/share/color-schemes/BoswasPrism.colors`, the scheme of
+[`../ui/`](../ui/README.md), whose file keeps that name) into
+`~/.config/kdeglobals`, removes `Current` from `~/.config/boswasrc` (and the
+file, if nothing else is in it) and asks the compositor to reload.
+`~/.config/boswas/compositor.toml`, the user's own settings, is not touched.
+Control Center's "Reset to Boswas Default" button runs it. The name is the
+constant `DEFAULT_LOOK = "Boswas Lilac"` in `boswas_preset/cli.py`.
 
 Exit status: 0 success, 1 a step failed (the message names the step:
 `appearance`, `colours` or `record`) or the presets file is unreadable,
 2 unknown preset, 3 usage error, 4 run as root. With `--json`, success
-prints `{"applied": "<id>"}` or `{"reset": true, "default": "Boswas Prism"}`
+prints `{"applied": "<id>"}` or `{"reset": true, "default": "Boswas Lilac"}`
 and errors print `{"error", "code", "step"}`.
 
 The preset list comes from `/usr/share/boswas/presets/presets.json`
@@ -232,15 +250,15 @@ before they become parts of file names.
 ### What a preset does not change
 
 - the accent colour of the panel, launcher, window frames and lock screen:
-  they use the Prism accent in every preset;
-- the icon theme (Boswas Prism stays) and the panel;
+  they use the accent of the default look (or the person's own) in every preset;
+- the icon theme (the Boswas icon pack stays) and the panel;
 - the colours of Boswas Terminal: it has its own colour schemes. Its
   default one follows light or dark like the rest of the desktop and takes
   no colour from a preset;
 - the lock and login screens' background. The lock screen is per user: it
   follows the preset's light or dark variant and has the same background as
   the desktop. The login screen (`boswas-shell --greeter`) is system-wide,
-  in the Prism dark theme with the default background. The lock screen art
+  in Onyx with the default background. The lock screen art
   (`/usr/share/boswas/presets/lock/<id>.png`) and
   `/usr/share/boswas/branding/login-background.png` (a copy of Lilac's)
   are installed and nothing in the tree reads them.
@@ -251,9 +269,10 @@ before they become parts of file names.
 |---|---|
 | `presets.json` | The presets: names, light or dark, palettes, wallpaper parameters, the panel of the preview sketch |
 | `tools/build_presets.py` | The generator (Python 3 standard library) |
+| `tools/lilac_wallpaper.py` | Computes Lilac's pictures (light, dark, lock, any size) and writes them as PNG (Python 3 standard library) |
 | `tools/repack_png.py` | Re-deflates rendered PNGs at maximum compression (used by `install.sh`) |
 | `color-schemes/Boswas<Label>.colors` | Colour schemes for KDE applications (generated) |
-| `wallpapers/Boswas-<Label>/` | `metadata.json`, `light.svg`, `dark.svg`, `lock.svg` (generated) |
+| `wallpapers/Boswas-<Label>/` | `metadata.json`, `light.svg`, `dark.svg`, `lock.svg` (generated; for Lilac the three are the sketch for its preview) |
 | `wallpapers/Boswas/metadata.json` | The default wallpaper name `Boswas`; `install.sh` fills it with the default preset's (Lilac's) images |
 | `previews/<id>.svg` | The wallpaper with a schematic window and panel in the preset colours (generated) |
 | `boswas_preset/`, `bin/boswas-preset` | The `boswas-preset` tool |
@@ -273,7 +292,14 @@ BOSWAS_PRESETS_FULL_INSTALL=1 python3 -B -m unittest discover -s tests -p test_i
 The tests check `presets.json`, that the generated files are up to date and
 that nothing is generated for Plasma or Konsole, the colour schemes (every
 group and key, valid colours, the contrast rules, the warning colours), the
-wallpaper sources (inlining and rendering them), the absence of teal, and
+wallpaper sources (inlining and rendering them), Lilac's computed picture
+(the arch is the mark's and the picture's edges cut it; the upper left is
+the ground to the bit; the left edge and the foot are calm; each arch is a
+line of light with a fainter light under it and nothing beyond its depth;
+the back arch goes out under the front one; the dither's table, and that a
+slow gradient is scattered, not stepped; the same bytes every time; the
+PNG it writes; that the sketch shows the same picture), the absence of
+teal, and
 `boswas-preset` in a temporary home: the three files it writes, the merge
 into `kdeglobals`, what stays in `boswasrc`, the refusal of symbolic links
 and other odd targets, a failing write, `reset`, the request to the
@@ -289,8 +315,9 @@ desktop/presets/install.sh DESTDIR
 needs `python3` and `rsvg-convert` (librsvg2-bin). It refuses to run if the
 generated files are stale, inlines the brand assets with
 `build/scripts/inline-svg.py`, renders every wallpaper at 3840x2160 (one
-size; the shell scales it), and installs files with mode 0644 (the tool
-0755):
+size; the shell scales it), computes Lilac's pictures with
+`tools/lilac_wallpaper.py` instead (about ten seconds each), and installs
+files with mode 0644 (the tool 0755):
 
 | Installed | From |
 |---|---|
@@ -307,8 +334,8 @@ The wallpaper directories keep the layout Control Center reads
 (`metadata.json` with the name, `contents/images/` and
 `contents/images_dark/`).
 
-Everything installed takes about 35 MB (86 files; the second names are
+Everything installed takes about 29 MB (86 files; the second names are
 plain copies, because Debian packages should not contain hard links).
-Lilac's three pictures and their three copies are 11 MB of it, because of
-their grain (measured with librsvg 2.58; without the grain the whole is
-27 MB).
+Lilac's three pictures are 0.6 MB (light), 0.9 MB (dark) and 0.7 MB (lock),
+and with their three copies 4.6 MB of the whole (measured with librsvg 2.58
+for the other looks).

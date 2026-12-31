@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="75" viewBox="0 0 800 75">
   <title>Boswas OS installer banner (Debian Installer, graphical frontend)</title>
-  <!-- Colours: brand and Boswas UI tokens (Platinum Lilac, ADR-0105): Obsidian to Graphite, a faint
+  <!-- Colours: brand and Boswas UI tokens (Platinum Lilac, ADR-0106): Obsidian to Graphite, a faint
        lilac light behind the mark, the wordmark, grey text, a rule along the bottom from Pastel
        Indigo to lilac.700. The mark, the wordmark and "Installer" stand on one line. -->
   <defs>

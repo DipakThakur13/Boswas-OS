@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw the Boswas OS mark and write its files.
 
-The mark (the twin arcs, Platinum Lilac, ADR-0105) is two arches that rise
+The mark (the twin arcs, Platinum Lilac, ADR-0106) is two arches that rise
 and fall like two hills, one behind the other. Each is a crescent: thin at
 its feet, thickest at its crown, leaning a little to the right (it rises
 slowly and falls faster, and its right foot stands higher than its left).

@@ -8,7 +8,7 @@
 #   OUTPUT_DIR/installer-banner.png  800x75   Debian Installer banner
 #   OUTPUT_DIR/inter-semibold-{16,18}.pf2   GRUB fonts: Inter SemiBold, the
 #                                    face of the interface and of the wordmark
-#                                    (boot menu text, ADR-0086, ADR-0105), from
+#                                    (boot menu text, ADR-0086, ADR-0106), from
 #                                    Debian's fonts-inter
 set -euo pipefail
 # shellcheck source=build/scripts/lib.sh

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Set the Boswas OS wordmarks in Inter capitals, as outlines.
 
-The brand's wordmark (the twin arcs, Platinum Lilac, ADR-0105): "BOSWAS OS"
+The brand's wordmark (the twin arcs, Platinum Lilac, ADR-0106): "BOSWAS OS"
 in capitals, widely tracked, as the header of the palette sheet sets it:
 "BOSWAS" in Inter SemiBold and "OS" in Inter Regular and a grey, so the
 name carries the weight. The wordmarks are converted to SVG paths, so

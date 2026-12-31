@@ -25,25 +25,29 @@
             },
             "wallpaper": {
                 "motif": "lilac",
-                "focus": [2980, 1330],
-                "span": 2600,
+                "focus": [4500, 560],
+                "span": 4800,
+                "shape": {
+                    "depth": 900, "line": 1.6, "halo": 60, "veil": [140, 50],
+                    "rise": 1.0, "fall": 0.9,
+                    "glow_at": [0.5, 500], "glow_size": [2600, 1500],
+                    "lock_shift": [200, 260], "lock_calm": 0.8
+                },
                 "dark": {
-                    "base": ["#0C0C0E", "#0D0C11", "#110F17"],
-                    "glow": "#9B6FF2", "glow_opacity": 0.26,
-                    "ambient": "#6540B8", "ambient_opacity": 0.14,
-                    "hills": ["#16131F", "#0F0E14"],
-                    "arcs": ["#E8DAFE", "#C6A1FF"],
-                    "arc_opacity": [0.18, 0.28],
-                    "rim": 0.62, "soft": 64, "hairline": 1.2, "grain": 0.03
+                    "ground": "#0C0C0E",
+                    "glow": "#9B6FF2", "glow_opacity": 0.22,
+                    "back": {"band": "#D7BEFF", "band_opacity": 0.07, "line": "#E8DAFE", "line_opacity": 0.55,
+                             "halo_opacity": 0.03},
+                    "front": {"band": "#C6A1FF", "band_opacity": 0.14, "line": "#C6A1FF", "line_opacity": 0.8,
+                              "halo_opacity": 0.05}
                 },
                 "light": {
-                    "base": ["#FAF9FC", "#F8F5FD", "#F4EEFE"],
-                    "glow": "#C6A1FF", "glow_opacity": 0.34,
-                    "ambient": "#E8DAFE", "ambient_opacity": 0,
-                    "hills": ["#F6F1FE", "#FAF9FC"],
-                    "arcs": ["#C6A1FF", "#9B6FF2"],
-                    "arc_opacity": [0.42, 0.4],
-                    "rim": 0.62, "soft": 64, "hairline": 0, "grain": 0.05
+                    "ground": "#FAF9FC",
+                    "glow": "#E8DAFE", "glow_opacity": 0.7,
+                    "back": {"band": "#E8DAFE", "band_opacity": 0.6, "line": "#C6A1FF", "line_opacity": 0.6,
+                             "halo_opacity": 0.1},
+                    "front": {"band": "#C6A1FF", "band_opacity": 0.3, "line": "#9B6FF2", "line_opacity": 0.7,
+                              "halo_opacity": 0.1}
                 }
             }
         },

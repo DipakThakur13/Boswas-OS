@@ -1,6 +1,6 @@
 # Boswas brand assets
 
-The brand (the twin arcs, Platinum Lilac, ADR-0105): two lilac arches that
+The brand (the twin arcs, Platinum Lilac, ADR-0106): two lilac arches that
 rise and fall like two hills, one behind the other, and the wordmark
 "BOSWAS OS" in Inter capitals, widely tracked. They are used where the
 product is named: the boot screen, the boot menu, the installer banner,
@@ -74,10 +74,10 @@ back arch is Platinum Lilac and the front arch Pastel Indigo
 the front arch deep lilac (`-light.svg`). `-mono.svg` is both arches in
 white, with the gap, for recolouring. The fills are flat: the boot screen's
 rasteriser and the icon generator read flat colours. `boot-black`,
-`terminal-green`, `deep-green`, `signal-grey`, `gold` and `silver` in the
-token file are colours of the marks before this one. The brand's art does
-not use them (a test holds that); they stay in the file until nothing else
-in the tree reads them.
+`terminal-green`, `gold` and `silver` in the token file are colours of the
+marks before this one. The brand's art does not use them (a test holds
+that); they stay in the file until nothing else in the tree reads them
+(`deep-green` and `signal-grey` have left it).
 
 **Clear space**: the thickness of a crown (a tenth of the mark's width) on
 every side. **Do not:** set the arches upright or mirror them (they lean
@@ -289,7 +289,7 @@ stem, a round bowl and a dot) in the interface's blue palette.
 The final logo of that round (concept B4, December 2026) was the Boswas
 Group gear and arc holding a command prompt, in boot black, white and
 terminal green, with the wordmark in Orbitron. The twin arcs replace it
-(Platinum Lilac, ADR-0105): the owner's reference shows two lilac arcs and
+(Platinum Lilac, ADR-0106): the owner's reference shows two lilac arcs and
 the palette's name, and the mark is drawn from that reference's
 proportions, a third higher, so that it holds in a square.
 

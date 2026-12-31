@@ -1,7 +1,7 @@
 /* Boswas Control Plane dashboard. Same-origin stylesheet only: no inline
    styles, no web fonts, no external resources (Content-Security-Policy). */
 
-/* Colours: Platinum Lilac, the palette of Boswas OS (desktop/ui/tokens.json, ADR-0105). The bars are
+/* Colours: Platinum Lilac, the palette of Boswas OS (desktop/ui/tokens.json, ADR-0106). The bars are
    Onyx in both schemes. The accent, Pastel Indigo, is a fill that carries Carbon Black (--on-accent);
    lilac as ink (links, the focus ring, a marked edge) is --accent-strong: lilac.700 on light, Pastel
    Indigo on dark. Status colours keep their meaning. */

@@ -27,7 +27,7 @@ for cursors by name.
 * **Colours from the tokens.** `desktop/ui/tokens.json` gives the fill
   (`white`), the outline (`neutral.950`) and the one accent: the turning arc
   of the busy ring uses the light theme's `accent-text` (`lilac.700`, the
-  brand's lilac as ink on a light surface; Platinum Lilac, ADR-0105), fading
+  brand's lilac as ink on a light surface; Platinum Lilac, ADR-0106), fading
   to white along its tail. The accent itself, Pastel Indigo, is a fill that
   carries dark ink and would not show on the white ring. The generator holds
   no colour value of its own except the black of the shadow.

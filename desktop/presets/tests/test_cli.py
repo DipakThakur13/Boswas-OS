@@ -356,7 +356,7 @@ class ApplyTest(CliTestCase):
         (self.config / "boswas" / "compositor.toml").write_text('[keyboard]\nlayout = "in"\n', encoding="utf-8")
         code, out, err = self.run_cli("--json", "reset", env=env)
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(json.loads(out), {"reset": True, "default": "Boswas Prism"})
+        self.assertEqual(json.loads(out), {"reset": True, "default": "Boswas Lilac"})
         self.assertFalse((self.config / "boswas" / "appearance.toml").exists(), "the preset file is gone")
         self.assertTrue((self.config / "boswas" / "compositor.toml").exists(), "the user's own settings are kept")
         merged = support.parse_ini(self.config / "kdeglobals")
@@ -367,7 +367,7 @@ class ApplyTest(CliTestCase):
         self.assertEqual(self.run_cli("--json", "current", env=env)[1], '{\n  "current": null\n}\n')
         # A second reset, with nothing to remove, works the same; so does one in an empty home.
         code, out, err = self.run_cli("reset", env=env)
-        self.assertEqual((code, out, err), (0, "Reset to Boswas Prism.\n", ""))
+        self.assertEqual((code, out, err), (0, "Reset to Boswas Lilac.\n", ""))
         with tempfile.TemporaryDirectory(dir=self.home) as config:
             self.assertEqual(self.run_cli("reset", env=dict(env, XDG_CONFIG_HOME=str(Path(config) / "new")))[0], 0)
             self.assertEqual(sorted(p.name for p in (Path(config) / "new").iterdir()), ["kdeglobals"])

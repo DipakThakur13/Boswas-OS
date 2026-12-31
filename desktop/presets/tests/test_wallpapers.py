@@ -78,49 +78,43 @@ class WallpaperPackageTest(unittest.TestCase):
                 if path.name != "lock.svg":
                     self.assertRegex(text, r'd="M[\d.]+ [\d.]+A[\d.]+ [\d.]+ 0 0 1 ')  # the blade
 
-    def test_lilac_is_drawn_from_the_arches_of_the_mark(self):
-        """Two hills, the back one first; on each crest the light of an arch of the mark, kept inside the
-        hill and softened; no orbit, no dot. The arch is the mark generator's."""
+    def test_lilacs_sources_are_a_sketch_of_its_picture(self):
+        """Lilac's pictures are computed (tools/lilac_wallpaper.py, test_lilac_wallpaper.py); the three SVG
+        files are a sketch of the same picture for the preview: the ground, the glow, and for each arch its
+        light, kept inside the arch, and its crest line. No orbit, no dot, no hill."""
         generator = support.load_module("build_presets", support.PRESETS_DIR / "tools" / "build_presets.py")
-        mark = support.load_module("build_mark", support.REPO / "desktop" / "branding" / "tools" / "build_mark.py")
-        self.assertEqual((generator.ARCH_SPAN, generator.ARCH_STEP), (mark.SPAN, mark.STEP))
-        self.assertEqual((generator.ARCH_OUTER, generator.ARCH_INNER, generator.ARCH_LIFT),
-                         (mark.FULL["outer"], mark.FULL["inner"], mark.FULL["lift"]))
         lilac = support.presets()[0]
         wp = lilac["wallpaper"]
-        k = wp["span"] / generator.ARCH_SPAN
         for name in ("dark.svg", "light.svg", "lock.svg"):
             path = wallpaper_dir(lilac) / name
             text = path.read_text(encoding="utf-8")
+            variant = "light" if name == "light.svg" else "dark"
             with self.subTest(file=name):
                 root = ET.parse(path).getroot()
+                self.assertIn("a sketch", root.find(SVG + "title").text)
                 self.assertEqual(list(root.iter(SVG + "circle")), [], "no orbit and no dot")
-                self.assertEqual(len(list(root.iter(SVG + "clipPath"))), 2, "two hills")
-                self.assertEqual(text.count("feGaussianBlur"), 2, "the light on each crest is soft")
-                # The grain: added to the whole finished picture, as much darker as lighter (k4 = -k3 / 2),
-                # with a fixed seed, so that two renderings are the same picture.
-                variant = "light" if name == "light.svg" else "dark"
-                grain = re.findall(r'<feTurbulence type="fractalNoise" [^>]*seed="7"[^>]*/>.*?'
-                                   r'<feComposite in="SourceGraphic" in2="grey" operator="arithmetic" k1="0" '
-                                   r'k2="1" k3="([\d.]+)" k4="(-[\d.]+)"/>', text)
-                self.assertEqual(len(grain), 1)
-                self.assertEqual(float(grain[0][0]), wp[variant]["grain"])
-                self.assertAlmostEqual(float(grain[0][1]), -wp[variant]["grain"] / 2, places=3)
-                body = [child for child in root if child.tag != SVG + "title" and child.tag != SVG + "defs"]
-                self.assertEqual([(child.tag, bool(re.fullmatch(r"url\(#w-grain\d+\)", child.get("filter", ""))))
-                                  for child in body], [(SVG + "g", True)], "everything is drawn under the grain")
-                # The hills' crests: paths that start at a left foot and follow the arch's outer edge.
-                feet = [float(x) for x in re.findall(r'<path d="M(-?[\d.]+) [\d.]+C[^"]*V[\d.]+H[^"]*Z" fill="url', text)]
-                self.assertEqual(len(feet), 2)
-                self.assertAlmostEqual(feet[1] - feet[0], generator.ARCH_STEP * k, delta=0.02)
-                # The crown of the front hill is where presets.json puts it (lower on the lock screen).
-                crown_x, _ = generator._arch_crown()
-                focus_x = wp["focus"][0] + (260 if name == "lock.svg" else 0)
-                self.assertAlmostEqual(feet[1] + crown_x * k, focus_x, delta=0.02)
-        # The light and the dark artwork differ in colour only.
-        shape = [re.sub(r"#[0-9A-F]{6}|stop-opacity=\"[\d.]+\"|<title>[^<]*</title>", "", (wallpaper_dir(lilac) / name)
-                        .read_text(encoding="utf-8")) for name in ("dark.svg", "light.svg")]
-        self.assertEqual(re.findall(r' d="[^"]+Z"', shape[0]), re.findall(r' d="[^"]+Z"', shape[1]))
+                self.assertEqual(len(list(root.iter(SVG + "clipPath"))), 2, "the inside of each arch")
+                self.assertEqual(len(list(root.iter(SVG + "mask"))), 2)
+                self.assertEqual(len(list(root.iter(SVG + "radialGradient"))), 1, "one glow")
+                self.assertIn(f'<rect width="3840" height="2160" fill="{wp[variant]["ground"]}"/>', text)
+                # Nothing is filled but the ground and the glow: the arches are strokes of their crests.
+                # (The one black path is in the back arch's mask: where the front arch hides it.)
+                fills = re.findall(r'<path d="[^"]+" fill="([^"]+)"', text)
+                self.assertEqual(sorted(set(fills)), ["#000000", "none"])
+                self.assertEqual(fills.count("#000000"), 1)
+                self.assertRegex(text, r'<mask [^>]*>(?:(?!</mask>).)*fill="#000000"/></mask>')
+                crests = re.findall(r'<path d="(M[^"]+)" fill="none" stroke="(#[0-9A-F]{6})"', text)
+                self.assertEqual([colour for _, colour in crests], [wp[variant]["back"]["line"],
+                                                                     wp[variant]["front"]["line"]])
+                # The crests are the mark's arch, a step apart, where presets.json puts them.
+                back_left, front_left, base, k = generator.LILAC.layout(wp, lock=name == "lock.svg")
+                feet = [tuple(float(n) for n in re.match(r"M(-?[\d.]+) (-?[\d.]+)C", d).groups()) for d, _ in crests]
+                self.assertAlmostEqual(feet[0][0], back_left, delta=0.01)
+                self.assertAlmostEqual(feet[1][0], front_left, delta=0.01)
+                self.assertAlmostEqual(feet[1][0] - feet[0][0], generator.LILAC.ARCH_STEP * k, delta=0.02)
+                self.assertEqual(feet[0][1], feet[1][1])
+                self.assertAlmostEqual(feet[0][1], base, delta=0.01)
+                self.assertGreater(base, 2160, "the feet stand below the picture")
 
     def test_previews(self):
         for p in support.presets():

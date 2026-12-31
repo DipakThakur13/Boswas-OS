@@ -25,7 +25,7 @@ Design rules (see desktop/cursors/README.md):
     soft shadow to the lower right. The colours come from
     desktop/ui/tokens.json: white, neutral.950 for the outline and, for
     the turning arc of the busy ring, the light theme's lilac as ink
-    (accent-text; Platinum Lilac, ADR-0105);
+    (accent-text; Platinum Lilac, ADR-0106);
   * the grid is 32 units for the nominal size 24, so one unit is one pixel
     at the default size. Edges that run along an axis sit on whole units and
     stay sharp at 24, 48 and 96;

@@ -14,7 +14,12 @@
 //! - Start opens and closes, faded and slid by the compositor with the
 //!   drawing the shell sent once: its frames come a refresh apart too, and
 //!   the shell draws no frame of the transition.
-//! - A pointer on the taskbar draws only the controls it touches.
+//! - A pointer on the taskbar draws only the controls it touches, and a
+//!   selection band dragged over the desktop only the band, not the whole
+//!   background (which it did until ADR-0106).
+//! - With `[appearance] reduced_motion = true` none of it moves: Start is
+//!   there in a frame or two and gone in as few, and a banner is drawn
+//!   where it stands, not on its way.
 //!
 //! The headless back end draws with pixman and has no vertical blank (a
 //! timer stands in for it): this holds the pacing and the damage, and says
@@ -44,6 +49,7 @@ const REFRESH_MS: f64 = 1000.0 / HERTZ as f64;
 const KEY_ENTER: u32 = 28;
 const KEY_LEFTMETA: u32 = 125;
 const KEY_SYSRQ: u32 = 99;
+const BTN_LEFT: u32 = 0x110;
 
 struct Session {
     root: PathBuf,
@@ -91,6 +97,20 @@ impl Session {
     /// What was logged since `mark` (a length of the log).
     fn since(&self, mark: usize) -> String {
         self.log().get(mark..).unwrap_or_default().to_owned()
+    }
+
+    /// Waits until the shell has drawn its taskbar; `false`, with a
+    /// message, where it does not (no font is installed).
+    fn ready(&self) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline && !self.log().contains("stats: draw Taskbar") {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let drawn = self.log().contains("stats: draw Taskbar");
+        if !drawn {
+            eprintln!("skipped: the shell drew no taskbar (no font is installed?)\n{}", self.log());
+        }
+        drawn
     }
 
     /// The shell's process: the child of the compositor that runs the shell.
@@ -152,7 +172,8 @@ fn paced(frames: &[Frame]) -> Vec<f64> {
     frames.iter().map(|frame| frame.interval).filter(|interval| *interval > 0.0 && *interval < 4.0 * REFRESH_MS).collect()
 }
 
-fn start() -> Option<Session> {
+/// A desktop; `more` is added to the compositor's configuration.
+fn start(more: &str) -> Option<Session> {
     let shell = PathBuf::from(env!("CARGO_BIN_EXE_boswas-shell"));
     let compositor = shell.with_file_name("boswas-compositor");
     if !compositor.is_file() {
@@ -169,7 +190,7 @@ fn start() -> Option<Session> {
     std::fs::write(
         &config,
         format!(
-            "[policy]\nprivileged_protocols = \"all\"\nlock_idle_max_seconds = 0\n[lock]\nidle_seconds = 0\ncommand = [\"{0}\", \"--lock\"]\n[shell]\ncommand = [\"{0}\"]\n[xwayland]\nenabled = false\n",
+            "[policy]\nprivileged_protocols = \"all\"\nlock_idle_max_seconds = 0\n[lock]\nidle_seconds = 0\ncommand = [\"{0}\", \"--lock\"]\n[shell]\ncommand = [\"{0}\"]\n[xwayland]\nenabled = false\n{more}",
             shell.display()
         ),
     )
@@ -217,16 +238,10 @@ fn start() -> Option<Session> {
 
 #[test]
 fn frames_come_at_the_displays_pace_and_only_what_changed_is_drawn() {
-    let Some(mut session) = start() else {
+    let Some(mut session) = start("") else {
         return;
     };
-    // The shell starts, draws, and prepares its flyouts while it is idle.
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline && !session.log().contains("stats: draw Taskbar") {
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    if !session.log().contains("stats: draw Taskbar") {
-        eprintln!("skipped: the shell drew no taskbar (no font is installed?)\n{}", session.log());
+    if !session.ready() {
         return;
     }
     // The pointer away from everything, then quiet.
@@ -244,6 +259,7 @@ fn frames_come_at_the_displays_pace_and_only_what_changed_is_drawn() {
     assert!(frames(&quiet).len() <= 2, "a still desktop draws nothing:\n{quiet}");
     assert!(quiet.matches("stats: draw ").count() <= 2, "the shell draws nothing while nothing changes:\n{quiet}");
     let refreshes = u64::from(2 * HERTZ);
+    eprintln!("still desktop: {} frames, {woken} wake-ups of the shell in 2 s", frames(&quiet).len());
     assert!(woken < refreshes / 4, "the shell's main thread woke {woken} times in 2 s on a still desktop ({refreshes} refreshes): a timer runs");
 
     // 2. A banner (the notification of a screenshot: Print shows the
@@ -272,6 +288,7 @@ fn frames_come_at_the_displays_pace_and_only_what_changed_is_drawn() {
     let pace = median(paced(&frames(&toast)));
     assert!(pace > 0.5 * REFRESH_MS && pace < 1.6 * REFRESH_MS, "a sliding banner's frames come {pace:.1} ms apart on a {HERTZ} Hz output (a refresh is {REFRESH_MS:.1} ms; 16.7 would be a 60 Hz clock)");
     let slide_share = median(frames(&toast).iter().map(|frame| frame.drawn).collect());
+    eprintln!("a banner sliding in: {} drawings, frames {pace:.1} ms apart, {:.1} % of the screen each", slides.len(), slide_share * 100.0);
     assert!(slide_share < 0.3, "a frame of the slide draws {:.0} % of the screen", slide_share * 100.0);
     // It stands: nothing more is drawn, and the shell sleeps again.
     std::thread::sleep(Duration::from_millis(800));
@@ -304,14 +321,15 @@ fn frames_come_at_the_displays_pace_and_only_what_changed_is_drawn() {
         session.key(KEY_LEFTMETA);
         std::thread::sleep(Duration::from_millis(600));
     }
-    let start = session.since(mark);
-    let transition = frames(&start);
+    let opened = session.since(mark);
+    let transition = frames(&opened);
     // Three openings of 180 ms and three closings of 120 ms at 120 Hz are
     // about a hundred frames; half of that at 60.
     assert!(transition.len() >= 60, "Start's transitions are drawn at the display's pace: {} frames in 0.9 s of motion", transition.len());
     let pace = median(paced(&transition));
     assert!(pace > 0.5 * REFRESH_MS && pace < 1.6 * REFRESH_MS, "Start's frames come {pace:.1} ms apart on a {HERTZ} Hz output");
-    let drawn = drawings(&start, "Flyout");
+    let drawn = drawings(&opened, "Flyout");
+    eprintln!("Start opened and closed three times: {} frames, {pace:.1} ms apart, {} drawings of the shell", transition.len(), drawn.len());
     let whole = drawn.iter().filter(|share| **share > 0.5).count();
     assert!(whole <= 6, "the shell draws Start once per opening at most, not every frame: {whole} whole drawings of {}", drawn.len());
 
@@ -331,5 +349,64 @@ fn frames_come_at_the_displays_pace_and_only_what_changed_is_drawn() {
     let sent = median(parts.iter().copied().filter(|share| *share > 0.0).collect());
     assert!(sent < 0.25, "a hover on the taskbar sends {:.0} % of it", sent * 100.0);
     let screen = median(frames(&hover).iter().map(|frame| frame.drawn).collect());
+    eprintln!("a pointer along the taskbar: {} drawings sending {:.1} % of it, {:.2} % of the screen per frame", parts.len(), sent * 100.0, screen * 100.0);
     assert!(screen < 0.05, "and the compositor draws {:.1} % of the screen for it", screen * 100.0);
+
+    // A selection band dragged over the empty desktop: the band, not the
+    // background.
+    session.call(json!({"cmd": "pointer", "x": 120.0, "y": 240.0}));
+    std::thread::sleep(Duration::from_millis(300));
+    let mark = session.log().len();
+    session.call(json!({"cmd": "button", "button": BTN_LEFT, "pressed": true}));
+    for step in 0..90 {
+        session.call(json!({"cmd": "pointer", "x": 120.0 + f64::from(step) * 2.0, "y": 240.0 + f64::from(step) * 2.5}));
+        std::thread::sleep(Duration::from_micros(1_000_000 / u64::from(HERTZ)));
+    }
+    session.call(json!({"cmd": "button", "button": BTN_LEFT, "pressed": false}));
+    std::thread::sleep(Duration::from_millis(400));
+    let band = session.since(mark);
+    let parts: Vec<f64> = drawings(&band, "Wallpaper").into_iter().filter(|share| *share > 0.0).collect();
+    assert!(parts.len() >= 20, "the band follows the pointer: {} drawings\n{band}", parts.len());
+    let sent = median(parts.clone());
+    let screen = median(frames(&band).iter().map(|frame| frame.drawn).collect());
+    eprintln!("a selection band on the desktop: {} drawings sending {:.1} % of the background, {:.1} % of the screen per frame", parts.len(), sent * 100.0, screen * 100.0);
+    assert!(sent < 0.25 && screen < 0.25, "a band of a few hundred pixels sends {:.0} % of the background and draws {:.0} % of the screen", sent * 100.0, screen * 100.0);
+
+    // 5. Reduced motion: the same actions, and nothing on its way.
+    drop(session);
+    let Some(mut session) = start("[appearance]\nreduced_motion = true\n") else {
+        return;
+    };
+    if !session.ready() {
+        return;
+    }
+    session.call(json!({"cmd": "pointer", "x": f64::from(SIZE.0) / 2.0, "y": f64::from(SIZE.1) / 3.0}));
+    std::thread::sleep(Duration::from_secs(4));
+    session.key(KEY_LEFTMETA);
+    std::thread::sleep(Duration::from_millis(700));
+    session.key(KEY_LEFTMETA);
+    std::thread::sleep(Duration::from_millis(700));
+    let mark = session.log().len();
+    for _ in 0..3 {
+        session.key(KEY_LEFTMETA);
+        std::thread::sleep(Duration::from_millis(600));
+        session.key(KEY_LEFTMETA);
+        std::thread::sleep(Duration::from_millis(600));
+    }
+    let still = frames(&session.since(mark));
+    eprintln!("reduced motion, Start opened and closed three times: {} frames", still.len());
+    assert!(!still.is_empty(), "Start is shown");
+    assert!(still.len() <= 30, "with reduced motion Start is there and gone without a transition: {} frames for three openings and closings (about a hundred with motion)", still.len());
+    session.key(KEY_SYSRQ);
+    std::thread::sleep(Duration::from_millis(1500));
+    let mark = session.log().len();
+    session.key(KEY_ENTER);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < deadline && drawings(&session.since(mark), "Toasts").is_empty() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    let banner = drawings(&session.since(mark), "Toasts");
+    eprintln!("reduced motion, a banner: {} drawings", banner.len());
+    assert!(!banner.is_empty() && banner.len() <= 4, "with reduced motion a banner is drawn where it stands: {} drawings (about twenty on its way)", banner.len());
 }

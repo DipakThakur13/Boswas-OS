@@ -130,7 +130,10 @@ class PresetCard(Card):
             footer.addWidget(Badge(preset.variant_label, None if variant_icon.isNull() else variant_icon, parent=self))
         self.current_badge = None
         if preset.current:
-            check = icon("checkmark", "dialog-ok-apply", fallback=SP.SP_DialogApplyButton)
+            # On the accent's fill the mark is drawn in the accent's ink (on Onyx the text colour is white).
+            check = fluent.icon("checkmark", "dialog-ok-apply", color="on-accent")
+            if check.isNull():
+                check = icon(fallback=SP.SP_DialogApplyButton)
             self.current_badge = Badge("Current", check, strong=True, parent=self)
             footer.addWidget(self.current_badge)
         footer.addStretch(1)

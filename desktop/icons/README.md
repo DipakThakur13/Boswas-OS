@@ -286,7 +286,7 @@ with the same drawing and their own id prefix. This table is printed by
 | apps | Lock Screen | carbon | Screen with a lilac display and a white padlock in front of it. | `boswas-lock` |
 | apps | Scanner | silver | Flatbed scanner: a silver body, a carbon lid lifted at the back, a lilac scan light, a sheet going in. | `boswas-scanner` |
 | apps | Boswas Docs | carbon | Open book on a carbon cover: lines of text on the left page, a lilac question mark on the right. | `boswas-docs` |
-| apps | Boswas AI | lilac | The mark of Boswas AI (ADR-0105): four lilac pills laced into a knot of eight lobes, a lighter pair on a deeper one. | `boswas-assistant` |
+| apps | Boswas AI | lilac | The mark of Boswas AI (ADR-0105): four lilac pills laced into a knot of eight lobes, a light pair on a deeper. | `boswas-assistant` |
 | apps | Web App | white | Application window with a lilac title bar, a small planet in front (a website as an app). | `boswas-web-app` |
 | apps | Reminders | white | White note with three lines, each behind a lilac check box; the first is ticked. | `boswas-reminders` |
 | places | Folder | lilac | Folder: brushed silver back with a tab, a white sheet, a lilac front with a lighter wave along its top. | `folder` |

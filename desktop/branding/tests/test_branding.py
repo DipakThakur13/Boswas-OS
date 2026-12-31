@@ -319,8 +319,8 @@ class MarkGenerator(unittest.TestCase):
                 self.assertLessEqual(colours, self.palette, f"not in desktop/ui/tokens.json: {colours - self.palette}")
 
     def test_nothing_of_the_brand_before_this_one_is_left(self):
-        """Terminal green, deep green and boot black are no colours of the brand's art any more (ADR-0105)."""
-        old = {self.tokens["brand"][name].upper() for name in ("terminal-green", "deep-green", "boot-black")}
+        """Terminal green, deep green and boot black are no colours of the brand's art any more (ADR-0106)."""
+        old = {"#4ADE80", "#15803D", "#0A0A0A"}        # terminal green, deep green, boot black
         files = [BRANDING / name for name in MARKS] + [FAVICON, APP_ICON, *COMPOSED, THEME]
         files += sorted(BRANDING.glob("wordmark-*.svg"))
         for path in files:
@@ -514,7 +514,7 @@ class ComposedArtwork(unittest.TestCase):
         self.assertIn("@BOSWAS_VERSION@", (BRANDING / "boot-splash.svg").read_text(encoding="utf-8"))
 
     def test_boot_menu_fonts_are_made_and_loaded_under_the_names_the_theme_uses(self):
-        # The menu in Inter SemiBold, the face of the interface and of the wordmark (ADR-0105):
+        # The menu in Inter SemiBold, the face of the interface and of the wordmark (ADR-0106):
         # render-branding.sh makes each size with grub-mkfont under the family "Inter SemiBold" (GRUB then
         # calls it "Inter SemiBold Regular <size>"), from Debian's fonts-inter, and config.cfg loads it;
         # anything else is Unifont.

@@ -1097,8 +1097,10 @@ impl Shell {
             let Some((_, view)) = self.desk_view_now() else {
                 return;
             };
-            let touched = in_band(&view.visible(size), press.at, position);
+            let shown = view.visible(size);
+            let touched = in_band(&shown, press.at, position);
             let desk = &mut self.st.desk;
+            let before = desk.band;
             desk.band = Some((press.at, position));
             let mut selected = if press.ctrl || press.shift { desk.band_base.clone() } else { Vec::new() };
             for key in touched {
@@ -1106,8 +1108,23 @@ impl Shell {
                     selected.push(key);
                 }
             }
+            // What is drawn differently: the band as it was and as it is,
+            // and the icons it took or let go. Only that is drawn again,
+            // not the whole background (at 3840 by 2160 a drawing of all
+            // of it for every motion of the pointer took 12 ms, ADR-0106).
+            let mut changed: Vec<Rect> = [before, desk.band]
+                .into_iter()
+                .flatten()
+                .map(|(a, b)| Rect::new(a.0.min(b.0) - 2.0, a.1.min(b.1) - 2.0, (a.0 - b.0).abs() + 4.0, (a.1 - b.1).abs() + 4.0))
+                .collect();
+            changed.extend(shown.iter().filter(|(key, _)| desk.selected.contains(key) != selected.contains(key)).map(|(_, rect)| rect.inset(-2.0)));
             desk.selected = selected;
-            return self.mark(Role::Wallpaper);
+            if let Some(index) = self.desk_surface() {
+                for rect in changed {
+                    self.surfaces[index].touch_rect(rect);
+                }
+            }
+            return;
         }
         let Some(key) = press.key.clone() else {
             return;

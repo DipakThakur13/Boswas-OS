@@ -10,7 +10,7 @@
 # Debian's fonts-inter and loaded in config.cfg); Unifont for the message and
 # the terminal, and for any character the two sizes do not have. Colours are
 # brand colours and Boswas UI tokens (desktop/ui/tokens.json, Platinum Lilac,
-# ADR-0105), like the boot screen: Obsidian background, Pearl White text,
+# ADR-0106), like the boot screen: Obsidian background, Pearl White text,
 # onyx.300 for the other entries, Pastel Indigo for the selection. The
 # countdown's bar fills in lilac.700 on Gunmetal: its text is drawn over both,
 # and Pearl White reads on both (6.5:1 on lilac.700), which it would not on

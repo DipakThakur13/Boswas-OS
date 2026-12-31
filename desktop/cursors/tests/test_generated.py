@@ -231,7 +231,7 @@ class DrawingTest(unittest.TestCase):
         self.assertEqual(generator.colour(generator.OUTLINE_COLOUR), self.outline)
         self.assertEqual(generator.colour(generator.ACCENT_COLOUR), self.accent)
         # The arc turns on a white track: it is the accent as ink, which shows there (3:1, as a part of a
-        # control), and it is the brand's lilac, not the green of the brand before it (ADR-0105).
+        # control), and it is the brand's lilac, not the green of the brand before it (ADR-0106).
         self.assertEqual(generator.ACCENT_COLOUR, "semantic.light.accent-text")
         red, green, blue = channels(self.accent)
         self.assertTrue(blue > red > green, f"{self.accent} is a lilac")

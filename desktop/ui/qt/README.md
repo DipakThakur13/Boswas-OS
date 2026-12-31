@@ -619,7 +619,7 @@ Constructor arguments after `*` are keyword-only. Every widget takes
 | `PasswordBox(parent=None, *, placeholder="", reveal_button=True)` | QLineEdit; `password()`, `set_revealed(bool)`, `is_revealed()` |
 | `NumberBox(parent=None, *, value=0, minimum=0, maximum=100, step=1, decimals=0, suffix="")` | QDoubleSpinBox; `int_value()`; signal `valueChanged(float)` |
 | `ToggleSwitch(name="", parent=None, *, checked=False, on_text="On", off_text="Off", show_state=True)` | QAbstractButton: `isChecked()`, `setChecked()`, signal `toggled(bool)` |
-| `Button(text="", parent=None, *, icon=None, accent=False, subtle=False)` | QPushButton, a pill; `set_accent(bool)`, `set_subtle(bool)` |
+| `Button(text="", parent=None, *, icon=None, accent=False, subtle=False)` | QPushButton, a pill; `set_accent(bool)`, `set_subtle(bool)`. An icon given by its name is drawn in the accent's ink (`on-accent`) while the button is filled with the accent (an accent button, a checked one), in the text colour otherwise; an icon given as a QIcon stays as it is |
 | `IconButton(icon=None, tooltip="", parent=None, *, size=32, icon_size=16, checkable=False)` | QToolButton with an icon only. A `size` under 32 is the size it has (the dynamic property `fluentSize` tells the style sheet, whose least size for a tool button is 32) |
 | `HyperlinkButton(text="", url=None, parent=None)` | Opens `url` with `open_url` when clicked |
 | `ProgressRing(parent=None, *, size=32, stroke=None, indeterminate=True)` | `set_value(0..100)`, `set_indeterminate(bool)`; spins only while visible |

@@ -274,7 +274,7 @@ class DashboardFilesTests(unittest.TestCase):
         self.assertEqual(re.findall(r"https?://[^\"]*", svg), ["http://www.w3.org/2000/svg"])
 
     def test_the_colours_are_platinum_lilac_and_text_reads_on_every_surface(self):
-        """The palette of Boswas OS (desktop/ui/tokens.json, ADR-0105), in both schemes: the bars Onyx,
+        """The palette of Boswas OS (desktop/ui/tokens.json, ADR-0106), in both schemes: the bars Onyx,
         the accent a Pastel Indigo fill that carries Carbon Black, lilac as ink for links and the focus
         ring. Text, muted text and links keep 4.5:1 on every surface, the focus ring 3:1."""
         css = read("app.css")

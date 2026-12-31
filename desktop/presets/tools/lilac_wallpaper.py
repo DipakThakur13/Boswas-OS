@@ -17,10 +17,15 @@ slow gradient that is rasterised into 8 bits a channel shows as rings (each
 ring one level of 255), and rsvg-convert rounds every layer to 8 bits where it
 draws it, with no way to ask for more. So the light is added up in floating
 point for every pixel of the output, and only the finished value is rounded,
-with a dither: noise of one level (uniform, from a fixed table) is added
-before the rounding, so that the place where a value steps to the next level
-is scattered instead of drawn as a line. The noise is the same for the three
-channels of a pixel.
+with an ordered dither: before the rounding a threshold between 0 and 1 is
+added, taken from a 16 by 16 table (a Bayer matrix), so that the place where
+a value steps to the next level is spread over a pattern instead of drawn as
+a line. A threshold covers two pixels across and two down: a screen of half
+the picture's size then shows each block as one pixel, and the picture stays
+free of rings when it is scaled to 1920 by 1080 (the scaler rounds to 8 bits
+again; a dither of single pixels is averaged away there and the rings come
+back, which was tried). The threshold is the same for the three channels of
+a pixel. The pattern repeats, so the PNG stays under a megabyte.
 
 The arch is the mark's (ARCH_* in build_presets.py, which a test compares with
 desktop/branding/tools/build_mark.py); the colours and strengths are in
@@ -51,7 +56,8 @@ W, H = 3840.0, 2160.0
 ARCH_SPAN, ARCH_STEP, ARCH_LIFT = 160.0, 72.0, 16.0
 ARCH_OUTER = ((48.0, 124.0), (128.0, 142.0))
 
-NOISE_SIDE = 256            # the dither's table is this many pixels wide and high, and repeats
+DITHER_SIDE = 16            # the dither's table: a Bayer matrix of this size
+DITHER_BLOCK = 2            # a threshold covers this many pixels across and down
 
 
 def rgb(value: str) -> tuple[float, float, float]:
@@ -146,19 +152,46 @@ class Arch:
 # --------------------------------------------------------------------------
 # The picture
 # --------------------------------------------------------------------------
-def noise_rows(width: int) -> list[list[float]]:
-    """The dither: NOISE_SIDE rows of uniform noise in [0, 1), each as wide as the picture (the table
-    repeats across and down). A fixed sequence (a linear congruential generator, its high bits)."""
-    state = 20261231
-    table = []
-    for _ in range(NOISE_SIDE):
-        row = []
-        for _ in range(NOISE_SIDE):
-            state = (state * 1103515245 + 12345) % 2147483648
-            row.append((state >> 7) / 16777216.0)
-        table.append(row)
-    repeats = width // NOISE_SIDE + 1
-    return [(row * repeats)[:width] for row in table]
+def layout(wallpaper: dict, lock: bool = False) -> tuple[float, float, float, float]:
+    """Where the arches stand on the canvas: the left foot of the back arch, of the front arch, the height
+    of both left feet, and k, the canvas pixels to a unit of the mark."""
+    k = wallpaper["span"] / ARCH_SPAN
+    fx, fy = wallpaper["focus"]                               # the crown of the front arch
+    if lock:
+        # Lower and further right: the middle stays free for the clock and the password field.
+        fx, fy = fx + wallpaper["shape"]["lock_shift"][0], fy + wallpaper["shape"]["lock_shift"][1]
+    _, crown_x, crown_y = crown()
+    front_left = fx - crown_x * k
+    return front_left - ARCH_STEP * k, front_left, fy + crown_y * k, k
+
+
+def band(z: float) -> float:
+    """The light of an arch at z of the way into it (0 at the crest, 1 where it has gone): level at its end."""
+    return (1.0 - z) ** 3 if 0.0 <= z < 1.0 else 0.0
+
+
+def glow(r2: float) -> float:
+    """The glow at the squared distance r2 from its middle (1 at its rim): level at the middle and the rim."""
+    return (1.0 - r2) ** 3 if r2 < 1.0 else 0.0
+
+
+def dither_rows(width: int) -> list[list[float]]:
+    """The dither: the thresholds for the rows of the picture, DITHER_SIDE * DITHER_BLOCK of them and then
+    again from the first. A Bayer matrix: every threshold between 0 and 1 once in the table, the near ones
+    far apart."""
+    matrix = [[0]]
+    while len(matrix) < DITHER_SIDE:
+        side = len(matrix)
+        matrix = [[4 * matrix[y % side][x % side] + ((0, 2), (3, 1))[y // side][x // side]
+                   for x in range(2 * side)] for y in range(2 * side)]
+    cells = DITHER_SIDE * DITHER_SIDE
+    repeats = width // (DITHER_SIDE * DITHER_BLOCK) + 1
+    rows = []
+    for line in matrix:
+        wide = [(value + 0.5) / cells for value in line for _ in range(DITHER_BLOCK)]
+        row = (wide * repeats)[:width]
+        rows.extend([row] * DITHER_BLOCK)
+    return rows
 
 
 def render(wallpaper: dict, variant: str, width: int, height: int, lock: bool = False) -> list[bytes]:
@@ -167,16 +200,10 @@ def render(wallpaper: dict, variant: str, width: int, height: int, lock: bool = 
     shape = wallpaper["shape"]
     scale = width / W
     xs = [(i + 0.5) / scale for i in range(width)]
-    k = wallpaper["span"] / ARCH_SPAN
-    fx, fy = wallpaper["focus"]                               # the crown of the front arch
-    if lock:
-        # Lower and further right, and fainter: the middle stays free for the clock and the password field.
-        fx, fy = fx + shape["lock_shift"][0], fy + shape["lock_shift"][1]
-    calm = shape["lock_calm"] if lock else 1.0
-    _, crown_x, crown_y = crown()
-    front_left, base = fx - crown_x * k, fy + crown_y * k
+    back_left, front_left, base, k = layout(wallpaper, lock)
+    calm = shape["lock_calm"] if lock else 1.0                # the lock screen's picture is fainter
     reach = (shape["rise"], shape["fall"])
-    back = Arch(front_left - ARCH_STEP * k, base, k, xs, reach)
+    back = Arch(back_left, base, k, xs, reach)
     front = Arch(front_left, base, k, xs, reach)
 
     depth = shape["depth"]                    # how far the light reaches into an arch, in canvas pixels
@@ -185,55 +212,56 @@ def render(wallpaper: dict, variant: str, width: int, height: int, lock: bool = 
     half = max(line, 0.75 / scale) * 3.0      # the line's light is within `half` of the crest
     line_gain = line * 3.0 / half
     halo = shape["halo"]                      # a little light spills over the crest, this far
-    veil = shape["veil"]                      # the back arch goes out over this distance under the front one
+    before, after = shape["veil"]             # the back arch goes out from `before` the front crest to `after` it
+    veil = before + after
 
     ground = rgb(v["ground"])
     glow_c = rgb(v["glow"])
-    glow_x, glow_y = fx - ARCH_STEP * k * shape["glow_at"][0], fy + shape["glow_at"][1]
+    glow_x = front_left + crown()[1] * k - ARCH_STEP * k * shape["glow_at"][0]
+    glow_y = base - crown()[2] * k + shape["glow_at"][1]
     glow_rx, glow_ry = shape["glow_size"]
     glow_dx = [((x - glow_x) / glow_rx) ** 2 for x in xs]
     glow_a = v["glow_opacity"] * calm
 
-    layers = []                               # (arch, band colour, band strength, line colour, line strength)
-    for name, arch in (("back", back), ("front", front)):
-        part = v[name]
-        layers.append((arch, rgb(part["band"]), part["band_opacity"] * calm,
-                       rgb(part["line"]), part["line_opacity"] * calm, part["halo_opacity"] * calm))
-    (b_arch, b_band, b_band_a, b_line, b_line_a, b_halo_a), (f_arch, f_band, f_band_a, f_line, f_line_a,
-                                                             f_halo_a) = layers
-    noise = noise_rows(width)
+    b_band, f_band = rgb(v["back"]["band"]), rgb(v["front"]["band"])
+    b_line, f_line = rgb(v["back"]["line"]), rgb(v["front"]["line"])
+    b_band_a, f_band_a = v["back"]["band_opacity"] * calm, v["front"]["band_opacity"] * calm
+    b_line_a, f_line_a = v["back"]["line_opacity"] * calm * line_gain, v["front"]["line_opacity"] * calm * line_gain
+    b_halo_a, f_halo_a = v["back"]["halo_opacity"] * calm, v["front"]["halo_opacity"] * calm
+    thresholds = dither_rows(width)
     rows = []
     for j in range(height):
         y = (j + 0.5) / scale
         gy = ((y - glow_y) / glow_ry) ** 2
         # The glow: strongest at its middle, level there and at its rim.
-        glow = [glow_a * (1.0 - gx - gy) ** 3 if gx + gy < 1.0 else 0.0 for gx in glow_dx]
+        lit = [glow_a * (1.0 - gx - gy) ** 3 if gx + gy < 1.0 else 0.0 for gx in glow_dx]
         # The distance below each crest (negative above it).
-        fd = [(y - crest) * lean for crest, lean in zip(f_arch.crest, f_arch.lean)]
-        bd = [(y - crest) * lean for crest, lean in zip(b_arch.crest, b_arch.lean)]
-        # The back arch goes out where it lies under the front one.
-        shown = [s if d <= 0.0 else (s * (1.0 - d / veil) ** 2 if d < veil else 0.0)
-                 for s, d in zip(b_arch.strength, fd)]
+        fd = [(y - crest) * lean for crest, lean in zip(front.crest, front.lean)]
+        bd = [(y - crest) * lean for crest, lean in zip(back.crest, back.lean)]
+        # The back arch goes out as it comes to the front one and is gone a little under its crest.
+        shown = [s if d <= -before else (s * (1.0 - (d + before) / veil) ** 2 if d < after else 0.0)
+                 for s, d in zip(back.strength, fd)]
+        # Inside an arch its light, falling off inwards; just outside it a little that spills over.
         b_in = [s * b_band_a * (1.0 - d / depth) ** 3 if 0.0 <= d < depth else
                 (s * b_halo_a * (1.0 + d / halo) ** 3 if -halo < d < 0.0 else 0.0) for s, d in zip(shown, bd)]
-        b_on = [s * b_line_a * line_gain * (1.0 - (d / half) ** 2) ** 3 if -half < d < half else 0.0
-                for s, d in zip(shown, bd)]
         f_in = [s * f_band_a * (1.0 - d / depth) ** 3 if 0.0 <= d < depth else
                 (s * f_halo_a * (1.0 + d / halo) ** 3 if -halo < d < 0.0 else 0.0)
-                for s, d in zip(f_arch.strength, fd)]
-        f_on = [s * f_line_a * line_gain * (1.0 - (d / half) ** 2) ** 3 if -half < d < half else 0.0
-                for s, d in zip(f_arch.strength, fd)]
+                for s, d in zip(front.strength, fd)]
+        # The crest lines.
+        b_on = [s * b_line_a * (1.0 - (d / half) ** 2) ** 3 if -half < d < half else 0.0 for s, d in zip(shown, bd)]
+        f_on = [s * f_line_a * (1.0 - (d / half) ** 2) ** 3 if -half < d < half else 0.0
+                for s, d in zip(front.strength, fd)]
         channels = []
-        dither = noise[j % NOISE_SIDE]
+        dither = thresholds[j % len(thresholds)]
         for c in range(3):
             g0, gl, bb, bl, fb, fl = ground[c], glow_c[c], b_band[c], b_line[c], f_band[c], f_line[c]
-            values = [g0 + a * (gl - g0) for a in glow]
+            values = [g0 + a * (gl - g0) for a in lit]
             values = [p + a * (bb - p) for p, a in zip(values, b_in)]
             values = [p + a * (bl - p) for p, a in zip(values, b_on)]
             values = [p + a * (fb - p) for p, a in zip(values, f_in)]
             values = [p + a * (fl - p) for p, a in zip(values, f_on)]
-            # Rounded here and nowhere before: with the noise, a value of 12.3 becomes 13 in three pixels of
-            # ten, not a ring where 12 ends.
+            # Rounded here and nowhere before: with the threshold, a value of 12.3 becomes 13 in three
+            # pixels of ten, not a ring where 12 ends.
             channels.append(bytes([int(p + n) for p, n in zip(values, dither)]))
         row = bytearray(width * 3)
         row[0::3], row[1::3], row[2::3] = channels
@@ -242,11 +270,22 @@ def render(wallpaper: dict, variant: str, width: int, height: int, lock: bool = 
 
 
 def png(rows: list[bytes], width: int, height: int) -> bytes:
-    """An 8-bit RGB PNG of the rows, every row with the filter "none", deflated at the highest level."""
+    """An 8-bit RGB PNG of the rows, deflated at the highest level. The row filters are fixed: "sub" (each
+    byte less the one a pixel before) for every first row of a dither block and "up" (less the byte above)
+    for the rows after it, which differ from the row above in few places."""
     def chunk(kind: bytes, body: bytes) -> bytes:
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
     packer = zlib.compressobj(9)
-    data = b"".join(packer.compress(b"\x00" + row) for row in rows) + packer.flush()
+    parts = []
+    above = b""
+    for index, row in enumerate(rows):
+        if index % DITHER_BLOCK:
+            line = b"\x02" + bytes([(a - b) & 255 for a, b in zip(row, above)])
+        else:
+            line = b"\x01" + row[:3] + bytes([(a - b) & 255 for a, b in zip(row[3:], row)])
+        parts.append(packer.compress(line))
+        above = row
+    data = b"".join(parts) + packer.flush()
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
             + chunk(b"sRGB", b"\x00") + chunk(b"IDAT", data) + chunk(b"IEND", b""))
 

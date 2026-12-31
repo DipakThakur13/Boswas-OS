@@ -1603,7 +1603,7 @@ def bubble(x: float, y: float, w: float, h: float, tail_left: bool = True, under
 
 
 def g_assistant():
-    """The mark of Boswas AI (ADR-0105): four lilac pills laced into a knot of eight lobes, a lighter pair on a deeper one."""
+    """The mark of Boswas AI (ADR-0105): four lilac pills laced into a knot of eight lobes, a light pair on a deeper."""
     box = (12, 12, 244, 244)
     return ([shadow(128, 240, 70, 7)] + laced_pills(45, 64, 42, 20, "deep", box) +
             laced_pills(0, 64, 42, 20, "light", box))

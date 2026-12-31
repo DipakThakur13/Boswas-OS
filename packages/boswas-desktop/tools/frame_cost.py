@@ -92,6 +92,8 @@ CHECKS = {
     "hover in Start": {"part": 0.45},
     "Start opened and closed": {"part": 0.75},
     "a toast": {"part": 0.25},
+    "a selection band dragged on the desktop": {"part": 0.30, "shell_part": ("Wallpaper", 0.25)},
+    "a window dragged": {"part": 0.60},
     "typing on the on-screen keyboard": {"part": 0.50, "shell_part": ("Keyboard", 0.25)},
 }
 
@@ -305,12 +307,24 @@ def window_drag(desk: Desk) -> None:
     shown = desk.send(cmd="windows") or []
     if not shown:
         return
-    geometry = shown[0].get("geometry") or {}
-    x, y = geometry.get("x", 200) + 200, geometry.get("y", 100) + 14
+    # The title bar is the 32 pixels above the window's content.
+    x, y = shown[0].get("x", 200) + shown[0].get("width", 600) / 3, shown[0].get("y", 100) - 16
     desk.send(cmd="pointer", x=x, y=y)
     desk.send(cmd="button", button=agentdesk.BUTTONS["left"], pressed=True)
     desk.move([(x, y), (x + 300, y + 120), (x - 100, y + 200), (x, y)], 2.0)
     desk.send(cmd="button", button=agentdesk.BUTTONS["left"], pressed=False)
+    time.sleep(0.4)
+
+
+def desktop_band(desk: Desk) -> None:
+    # A selection band dragged over the empty desktop, at the left where no window stands.
+    w, h = desk.width, desk.height
+    x, y = w * 0.06, h * 0.30
+    desk.send(cmd="pointer", x=x, y=y)
+    desk.send(cmd="button", button=agentdesk.BUTTONS["left"], pressed=True)
+    desk.move([(x, y), (x + w * 0.10, y + h * 0.25), (x + w * 0.02, y + h * 0.40), (x, y)], 2.0)
+    desk.send(cmd="button", button=agentdesk.BUTTONS["left"], pressed=False)
+    desk.send(cmd="pointer", x=w - 3, y=h // 3)
     time.sleep(0.4)
 
 
@@ -334,6 +348,7 @@ ACTIONS = [
     ("quick settings opened and closed", quick_settings, False),
     ("the notification centre opened and closed", notification_centre, False),
     ("a toast", toast, False),
+    ("a selection band dragged on the desktop", desktop_band, False),
     ("Task View opened and closed", task_view, True),
     ("a window minimised and brought back", window_minimize, True),
     ("a window dragged", window_drag, True),

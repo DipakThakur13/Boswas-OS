@@ -5,6 +5,8 @@ presets.json is the single source of truth. This tool turns it into:
 
   color-schemes/Boswas<Label>.colors                   colour schemes for KDE applications
   wallpapers/Boswas-<Label>/{metadata.json,light.svg,dark.svg,lock.svg}
+                                                        (for Lilac the three are sketches for its preview:
+                                                        its pictures are computed by lilac_wallpaper.py)
   wallpapers/Boswas/metadata.json                       the default wallpaper (the default preset's, Lilac)
   previews/<id>.svg                                     schematic desktop previews
 
@@ -24,6 +26,7 @@ Python 3 standard library only.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import math
 import sys
@@ -46,15 +49,20 @@ MARK_CX, MARK_CY = 128.0, 128.0          # the middle of the mark's view box
 MARK_RING = 118.0                         # the radius the orbit's rings are counted from
 MARK_STEM = (-30.0, 10.0, 24.0, 236.0)    # the beam's bounding box (x, y, w, h)
 
-# An arch of the mark (the twin arcs, ADR-0105), as build_mark.py draws it
-# (SPAN, STEP and the cut FULL): its feet are ARCH_SPAN apart, the right one
-# ARCH_LIFT higher; the control points of its outer and inner edge are measured
-# from the left foot, x to the right and y up; the front arch stands ARCH_STEP
-# to the right of the back one. The Lilac wallpaper is drawn from these, at a
-# large scale; the tests compare them with the mark's generator.
-ARCH_SPAN, ARCH_STEP, ARCH_LIFT = 160.0, 72.0, 16.0
-ARCH_OUTER = ((48.0, 124.0), (128.0, 142.0))
-ARCH_INNER = ((48.0, 70.0), (100.0, 128.0))
+# Lilac, the default, is the mark's two arches as light. Its pictures are
+# computed by lilac_wallpaper.py, beside this file, which also has the arch
+# (ARCH_*; a test compares it with the mark's generator), where the arches
+# stand and how their light falls off; the sketch drawn here uses them.
+
+
+def _beside(name: str):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+LILAC = _beside("lilac_wallpaper")
 
 AUTHOR = "Boswas Group"
 LICENSE = "MIT"
@@ -744,127 +752,90 @@ MOTIFS = {
 
 # Lilac, the default -------------------------------------------------------------
 #
-# Platinum Lilac (ADR-0105). The wallpaper is the mark's picture at the size of a
-# landscape: two hills, one behind the other, each with the light of an arch of
-# the mark on its crest, thickest at the crown and gone at the feet. The feet
-# stand below the picture, so only the crowns rise into it, low and to the right;
-# the upper half and the left stay empty for windows and icons. There is no
-# orbit, no dot and no small mark: the arches are the mark.
+# Platinum Lilac (ADR-0106). Lilac's pictures are not rendered from an SVG: they
+# are computed in floating point and dithered by lilac_wallpaper.py, because a
+# picture of slow gradients that is rasterised layer by layer into 8 bits shows
+# rings. What is drawn here is a sketch of the same picture, from the same
+# parameters and the same functions, for the small preview that shows a window
+# over it: the ground, the glow, and for each arch its light (strokes of the
+# crest of growing width, clipped to the inside of the arch and blurred into one
+# another) and its crest line. In the sketch the back arch ends at the front
+# arch's crest; in the picture it goes out softly.
 
-def _arch_crown() -> tuple[float, float]:
-    """Where the crown of an arch's outer edge is, from its left foot (x to the right, y up)."""
-    best = (0.0, 0.0)
-    for i in range(1001):
-        t = i / 1000
-        u = 1 - t
-        x = 3 * u * u * t * ARCH_OUTER[0][0] + 3 * u * t * t * ARCH_OUTER[1][0] + t ** 3 * ARCH_SPAN
-        y = 3 * u * u * t * ARCH_OUTER[0][1] + 3 * u * t * t * ARCH_OUTER[1][1] + t ** 3 * ARCH_LIFT
-        if y > best[1]:
-            best = (x, y)
-    return best
+SKETCH_STEPS = 8            # the light of an arch is drawn in this many strokes
 
 
-def _light(svg: Svg, colour: str, strength: float, cx: float, cy: float, r: float, sy: float = 1.0) -> str:
-    """A light that falls off smoothly from (cx, cy) to nothing at r (sy flattens it): many stops on a cosine,
-    their opacities written to three places, so that no ring shows where two stops meet."""
-    gid = svg.new_id("light")
-    stops = "".join(f'<stop offset="{num(i / 12)}" stop-color="{colour}" '
-                    f'stop-opacity="{strength * (0.5 + 0.5 * math.cos(math.pi * i / 12)) ** 1.5:.3f}"/>'
-                    for i in range(13))
-    transform = ""
-    if sy != 1.0:
-        transform = f' gradientTransform="translate({num(cx)} {num(cy)}) scale(1 {num(sy)}) translate({num(-cx)} {num(-cy)})"'
-    svg.define(f'<radialGradient id="{gid}" gradientUnits="userSpaceOnUse" cx="{num(cx)}" cy="{num(cy)}" '
-               f'r="{num(r)}"{transform}>{stops}</radialGradient>')
-    return f"url(#{gid})"
-
-
-def _hill(svg: Svg, left: float, base: float, k: float, body: tuple[str, str], arc: tuple[str, float],
-          rim: float, soft: float, hairline: float) -> None:
-    """A hill whose crest is an arch of the mark, its left foot at (left, base), k pixels to a unit of the mark.
-    body: the colour of the hill under its crest and the colour it sinks into below; arc: the colour and the
-    strongest opacity of the light on the crest. The light is the arch's crescent, from its outer edge `rim`
-    of the way to its inner edge, softened by `soft` and kept inside the hill: sharp along the crest, fading
-    inwards, strongest at the crown and gone before the feet."""
-    def at(p: tuple[float, float]) -> str:
-        return f"{num(left + p[0] * k)} {num(base - p[1] * k)}"
-
-    def between(i: int) -> tuple[float, float]:
-        (ox, oy), (ix, iy) = ARCH_OUTER[i], ARCH_INNER[i]
-        return ox + (ix - ox) * rim, oy + (iy - oy) * rim
-    foot, far = at((0.0, 0.0)), at((ARCH_SPAN, ARCH_LIFT))
-    outer = f"M{foot}C{at(ARCH_OUTER[0])} {at(ARCH_OUTER[1])} {far}"
-    crown_x, crown_y = _arch_crown()
-    cx, top = left + crown_x * k, base - crown_y * k
-    floor = max(base, float(H)) + 40
-    colour, ground = body
-    fill = svg.linear([(0, colour), (0.35, mix(colour, ground, 0.45)), (1, ground)], 0, top, 0, top + 0.7 * crown_y * k)
-    shape = f"{outer}V{num(floor)}H{num(left)}Z"
-    svg.add(f'<path d="{shape}" fill="{fill}"/>')
-    light, strength = arc
-    clip = svg.new_id("hill")
-    svg.define(f'<clipPath id="{clip}"><path d="{shape}"/></clipPath>')
-    crescent = f"{outer}C{at(between(1))} {at(between(0))} {foot}Z"
-    paint = _light(svg, light, strength, cx, top + 0.1 * crown_y * k, 0.56 * ARCH_SPAN * k, 0.8)
-    svg.add(f'<g clip-path="url(#{clip})"><path d="{crescent}" fill="{paint}" filter="{svg.blur(soft)}"/></g>')
-    if hairline > 0:
-        edge = _light(svg, light, min(1.0, strength * hairline), cx, top, 0.5 * ARCH_SPAN * k, 0.8)
-        svg.add(f'<path d="{outer}" fill="none" stroke="{edge}" stroke-width="2.5"/>')
+def _even_stops(colour: str, values: list[float]) -> str:
+    """Stops at even distances, their opacities written to three places."""
+    last = len(values) - 1
+    return "".join(f'<stop offset="{num(i / last)}" stop-color="{colour}" stop-opacity="{value:.3f}"/>'
+                   for i, value in enumerate(values))
 
 
 def lilac_wallpaper_svg(p: dict, variant: str, lock: bool = False) -> str:
     wp = p["wallpaper"]
-    v = wp[variant]
+    v, shape = wp[variant], wp["shape"]
     kind = "lock screen" if lock else f"{variant} wallpaper"
-    svg = Svg("w", W, H, f"{p['name']} {kind}")
-    light = not is_dark(v["base"][1])
-    fx, fy = wp["focus"]                     # the crown of the front hill
-    k = wp["span"] / ARCH_SPAN
-    if lock:
-        # Lower and further right: the middle stays free for the clock and the password field.
-        fx, fy = fx + 260, fy + 300
-    crown_x, crown_y = _arch_crown()
-    front_left, base = fx - crown_x * k, fy + crown_y * k
-    back_left = front_left - ARCH_STEP * k
+    svg = Svg("w", W, H, f"{p['name']} {kind}, a sketch (the picture is computed by tools/lilac_wallpaper.py)")
+    back_left, front_left, base, k = LILAC.layout(wp, lock)
+    calm = shape["lock_calm"] if lock else 1.0
+    _, crown_x, crown_y = LILAC.crown()
+    span = LILAC.ARCH_SPAN * k
+    floor = max(base, float(H)) + 40
 
-    grain = v["grain"]
-    if grain > 0:
-        # A slow gradient is drawn in steps of one level of 8 bits, which show as rings, most of all on the
-        # light picture. A fine grain of about one level, added to the finished picture and darkening as
-        # much as it lightens, hides them. It is the one thing in the presets that is not smooth: it makes
-        # the PNG three to four times as large.
-        fid = svg.new_id("grain")
-        svg.define(f'<filter id="{fid}" filterUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{H}" '
-                   f'color-interpolation-filters="sRGB">'
-                   f'<feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="7" result="noise"/>'
-                   f'<feColorMatrix in="noise" type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1" '
-                   f'result="grey"/>'
-                   f'<feComposite in="SourceGraphic" in2="grey" operator="arithmetic" k1="0" k2="1" '
-                   f'k3="{num(grain)}" k4="{grain / -2:.3f}"/></filter>')
-        svg.add(f'<g filter="url(#{fid})">')
-    _base(svg, v)
-    # The light behind the hills: low, wide, and brightest between the two crowns. One light and one
-    # ambient glow only: every translucent layer is rounded to 8 bits where it is drawn, and many of them
-    # over a slow gradient show as ripples.
-    gx, gy = fx - ARCH_STEP * k * 0.5, fy + 200
-    svg.add(f'<rect width="{W}" height="{H}" fill="{_light(svg, v["glow"], v["glow_opacity"], gx, gy, 2300, 0.6)}"/>')
-    if v["ambient_opacity"] > 0:
-        svg.add(f'<rect width="{W}" height="{H}" '
-                f'fill="{_light(svg, v["ambient"], v["ambient_opacity"], W + 200, H + 200, 2400)}"/>')
+    svg.add(f'<rect width="{W}" height="{H}" fill="{v["ground"]}"/>')
+    # The glow.
+    gx = front_left + crown_x * k - LILAC.ARCH_STEP * k * shape["glow_at"][0]
+    gy = base - crown_y * k + shape["glow_at"][1]
+    rx, ry = shape["glow_size"]
+    gid = svg.new_id("glow")
+    svg.define(f'<radialGradient id="{gid}" gradientUnits="userSpaceOnUse" cx="{num(gx)}" cy="{num(gy)}" '
+               f'r="{num(rx)}" gradientTransform="translate({num(gx)} {num(gy)}) scale(1 {num(ry / rx)}) '
+               f'translate({num(-gx)} {num(-gy)})">'
+               + _even_stops(v["glow"], [v["glow_opacity"] * calm * LILAC.glow((i / 12) ** 2) for i in range(13)])
+               + "</radialGradient>")
+    svg.add(f'<rect width="{W}" height="{H}" fill="url(#{gid})"/>')
 
-    ground = v["base"][0] if light else v["base"][2]
-    calm = 0.8 if lock else 1.0
-    back_arc, front_arc = v["arcs"]
-    back_opacity, front_opacity = v["arc_opacity"]
-    _hill(svg, back_left, base, k, (v["hills"][0], ground), (back_arc, back_opacity * calm),
-          rim=v["rim"], soft=v["soft"], hairline=v["hairline"])
-    _hill(svg, front_left, base, k, (v["hills"][1], ground), (front_arc, front_opacity * calm),
-          rim=v["rim"], soft=v["soft"], hairline=v["hairline"])
-    # The foot of the picture stays plain, where the taskbar is.
-    fade = svg.linear([(0, ground, 0), (1, ground, 0.9)], 0, H - 560, 0, H)
-    svg.add(f'<rect y="{H - 560}" width="{W}" height="560" fill="{fade}"/>')
-    if grain > 0:
-        svg.add("</g>")
+    def arch(left: float) -> tuple[str, str]:
+        """The crest of an arch whose left foot is at (left, base), and the area under it."""
+        def at(point: tuple[float, float]) -> str:
+            return f"{num(left + point[0] * k)} {num(base - point[1] * k)}"
+        crest = (f"M{at((0.0, 0.0))}C{at(LILAC.ARCH_OUTER[0])} {at(LILAC.ARCH_OUTER[1])} "
+                 f"{at((LILAC.ARCH_SPAN, LILAC.ARCH_LIFT))}")
+        return crest, f"{crest}V{num(floor)}H{num(left)}Z"
+
+    front_crest, front_under = arch(front_left)
+    depth = shape["depth"]
+    for name, left in (("back", back_left), ("front", front_left)):
+        part = v[name]
+        crest, under = arch(left)
+        # How strong the light is along the arch: a mask, white where it is strongest.
+        places = [left + span * i / 16 for i in range(17)]
+        strength = LILAC.Arch(left, base, k, places, (shape["rise"], shape["fall"])).strength
+        along = svg.new_id("along")
+        svg.define(f'<linearGradient id="{along}" gradientUnits="userSpaceOnUse" x1="{num(left)}" y1="0" '
+                   f'x2="{num(left + span)}" y2="0">' + _even_stops("#FFFFFF", strength) + "</linearGradient>")
+        mask = svg.new_id("shown")
+        hidden = f'<path d="{front_under}" fill="#000000"/>' if name == "back" else ""
+        svg.define(f'<mask id="{mask}" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{H}">'
+                   f'<rect width="{W}" height="{H}" fill="url(#{along})"/>{hidden}</mask>')
+        inside = svg.new_id("inside")
+        svg.define(f'<clipPath id="{inside}"><path d="{under}"/></clipPath>')
+        # The light: stroke i reaches i / SKETCH_STEPS of the way in; together they are band() at each depth.
+        wanted = [part["band_opacity"] * calm * LILAC.band((i - 0.5) / SKETCH_STEPS)
+                  for i in range(1, SKETCH_STEPS + 1)]
+        strokes = []
+        for i in range(SKETCH_STEPS, 0, -1):
+            over = wanted[i] if i < SKETCH_STEPS else 0.0
+            alpha = 1.0 - (1.0 - wanted[i - 1]) / (1.0 - over)
+            strokes.append(f'<path d="{crest}" stroke-width="{num(2 * depth * i / SKETCH_STEPS)}" '
+                           f'stroke-opacity="{alpha:.3f}"/>')
+        svg.add(f'<g clip-path="url(#{inside})" mask="url(#{mask})">'
+                f'<g fill="none" stroke="{part["band"]}" filter="{svg.blur(depth / SKETCH_STEPS / 2)}">'
+                + "".join(strokes) + "</g></g>")
+        svg.add(f'<path d="{crest}" fill="none" stroke="{part["line"]}" '
+                f'stroke-opacity="{num(part["line_opacity"] * calm)}" stroke-width="{num(shape["line"] * 2.4)}" '
+                f'mask="url(#{mask})"/>')
     return svg.render()
 
 

@@ -13,6 +13,9 @@
 # lock screen art as /usr/share/boswas/branding/login-background.png, and
 # the boswas-preset tool.
 #
+# The pictures of Lilac, the default, are computed by tools/lilac_wallpaper.py
+# (floating point, dithered: no rings), not rendered from its SVG sketch.
+#
 # Needs python3 and rsvg-convert (librsvg2-bin).
 #
 # Usage: install.sh DESTDIR
@@ -56,6 +59,16 @@ render() {
 	python3 "$here/tools/repack_png.py" "$stage/rendered.png" "$2"
 }
 
+# compute VARIANT OUTPUT.png WIDTHxHEIGHT [--lock]
+# Lilac's pictures are not rendered from an SVG: tools/lilac_wallpaper.py adds
+# their light up in floating point and dithers when it rounds to 8 bits, so
+# that the slow gradients show no rings (rsvg-convert rounds every layer where
+# it draws it).
+compute() {
+	python3 "$here/tools/lilac_wallpaper.py" --presets "$here/presets.json" --variant "$1" --size "$3" \
+		${4:+"$4"} -o "$2"
+}
+
 # Second name for an installed file: a plain copy (Debian packages should
 # not contain hard links; lintian package-contains-hardlink).
 alias_file() {
@@ -67,12 +80,13 @@ python3 -c '
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 for p in data["presets"]:
-    print(p["id"], p["label"], p["variant"], "default" if p["id"] == data["default"] else "-")
+    print(p["id"], p["label"], p["variant"], "default" if p["id"] == data["default"] else "-",
+          "computed" if p["wallpaper"]["motif"] == "lilac" else "drawn")
 ' "$here/presets.json" > "$stage/presets.txt"
 
 default_id=
 default_label=
-while read -r id label variant default; do
+while read -r id label variant default kind; do
 	echo "install.sh: $id" >&2
 	scheme="Boswas$label"
 	wall="Boswas-$label"
@@ -87,15 +101,22 @@ while read -r id label variant default; do
 	# the dark one. boswas-preset and Control Center name these paths.
 	w="$share/wallpapers/$wall"
 	inst "$here/wallpapers/$wall/metadata.json" "$w/metadata.json"
-	render "$here/wallpapers/$wall/light.svg" "$stage/light.png" 3840 2160
+	if [ "$kind" = computed ]; then
+		compute light "$stage/light.png" 3840x2160
+		compute dark "$stage/dark.png" 3840x2160
+		compute "$primary" "$stage/screenshot.png" 480x270
+		compute "$primary" "$stage/lock.png" 3840x2160 --lock
+	else
+		render "$here/wallpapers/$wall/light.svg" "$stage/light.png" 3840 2160
+		render "$here/wallpapers/$wall/dark.svg" "$stage/dark.png" 3840 2160
+		render "$here/wallpapers/$wall/$primary.svg" "$stage/screenshot.png" 480 270
+		render "$here/wallpapers/$wall/lock.svg" "$stage/lock.png" 3840 2160
+	fi
 	inst "$stage/light.png" "$w/contents/images/3840x2160.png"
-	render "$here/wallpapers/$wall/dark.svg" "$stage/dark.png" 3840 2160
 	inst "$stage/dark.png" "$w/contents/images_dark/3840x2160.png"
-	render "$here/wallpapers/$wall/$primary.svg" "$stage/screenshot.png" 480 270
 	inst "$stage/screenshot.png" "$w/contents/screenshot.png"
 
 	# Lock screen art
-	render "$here/wallpapers/$wall/lock.svg" "$stage/lock.png" 3840 2160
 	inst "$stage/lock.png" "$data/lock/$id.png"
 
 	# Control Center preview
