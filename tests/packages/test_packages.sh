@@ -207,8 +207,10 @@ import sys
 import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
 read_only = {"firmware-report", "android-service", "realm-discover", "realm-status", "tpm-status", "switch-user"}
-# Showing the disk's recovery key asks for an administrator every time (no kept authorization).
-fresh = {"recovery-key-show"}
+# Showing the disk's recovery key asks for an administrator every time (no kept authorization), and so do
+# writing a system file and putting one back (ADR-0090, ADR-0091): the stricter of the two, as the policy and
+# packages/boswas-sysops/tests/test_policy_safety.py have held since then.
+fresh = {"recovery-key-show", "install-file", "restore-file"}
 seen = set()
 for action in root.findall("action"):
     ann = {a.get("key"): a.text for a in action.findall("annotate")}
@@ -394,6 +396,11 @@ check "desktop: session entry, session target, lock-screen PAM service and compo
 		grep -qx '@include common-auth' '$extract/etc/pam.d/boswas-lock' &&
 		test -x '$extract/usr/lib/systemd/system-sleep/boswas-lock' &&
 		test -s '$extract/usr/share/boswas/compositor/compositor.toml' && test -s '$extract/usr/share/boswas/compositor/greeter.toml'"
+# The look a new account starts with (ADR-0106): Onyx, the dark scheme, with the lilac accent.
+check "desktop: the compositor's defaults are the Onyx scheme (dark) with the lilac accent" \
+	python3 -IB -c 'import sys, tomllib
+c = tomllib.load(open(sys.argv[1], "rb"))["appearance"]
+assert (c["scheme"], c["accent"]) == ("dark", "lilac"), c' "$extract/usr/share/boswas/compositor/compositor.toml"
 check "desktop: greetd is configured by a drop-in and /etc/boswas/greetd.toml (a conffile); greetd's own file is not shipped" \
 	bash -c "grep -qx 'ExecStart=/usr/sbin/greetd --config /etc/boswas/greetd.toml' '$extract/usr/lib/systemd/system/greetd.service.d/10-boswas.conf' &&
 		grep -q '\\./etc/boswas/greetd.toml\$' <<<\"\$1\" && ! grep -q '\\./etc/greetd/' <<<\"\$1\" &&

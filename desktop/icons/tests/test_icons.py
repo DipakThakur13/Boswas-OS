@@ -57,6 +57,9 @@ boswas-store boswas-compat-manager boswas-device-agent boswas-security-center
 boswas-control-center boswas-update-center boswas-software-center boswas-install
 boswas-windows-application boswas-windows-installer boswas-compat-status
 boswas-repair boswas-sandbox boswas-app-policy
+boswas-files boswas-terminal boswas-text-editor boswas-calculator boswas-task-manager boswas-archive-manager
+boswas-calendar boswas-clock boswas-media-player boswas-camera boswas-scanner boswas-weather boswas-reminders
+boswas-docs boswas-assistant
 """.split()
 REQUIRED_MIME = """
 application-x-ms-dos-executable application-x-msdownload application-x-msi

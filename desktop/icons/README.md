@@ -804,7 +804,7 @@ are Prism's now (the twin arcs on a carbon tile).
 
 ### Icons
 
-54 designs, written as 71 files (aliases are separate files with the same
+59 designs, written as 86 files (aliases are separate files with the same
 drawing and their own id prefix). This table is printed by
 `tools/build_icons.py --table`; the tests check that it matches.
 
@@ -813,15 +813,15 @@ drawing and their own id prefix). This table is printed by
 |---|---|---|
 | Settings | Brushed silver gear with a lilac ring and a carbon centre. | `preferences-system`, `boswas-control-center` |
 | Hardware | Carbon processor chip with silver pins and a lilac disc with an "i". | `boswas-hardware` |
-| Terminal | Carbon slab with round corners, a white prompt chevron and a lilac cursor. | `utilities-terminal` |
-| File Manager | Brushed silver folder holding a white sheet, its lilac front with a lighter wave along its top. | `system-file-manager` |
-| System Monitor | Carbon gauge with a lilac scale that ends in a coral limit, and a white needle. | `utilities-system-monitor` |
+| Terminal | Carbon slab with round corners, a white prompt chevron and a lilac cursor. | `utilities-terminal`, `boswas-terminal` |
+| File Manager | Brushed silver folder holding a white sheet, its lilac front with a lighter wave along its top. | `system-file-manager`, `boswas-files` |
+| System Monitor | Carbon gauge with a lilac scale that ends in a coral limit, and a white needle. | `utilities-system-monitor`, `boswas-task-manager` |
 | Web Browser | Lilac planet with a white cap and a carbon ring (Boswas's own web view; not another vendor's browser). | `web-browser` |
-| Calculator | Carbon calculator with a white display, three white keys and one lilac key. | `accessories-calculator` |
-| Text Editor | White page with carbon text lines and a lilac pencil writing on it. | `accessories-text-editor` |
+| Calculator | Carbon calculator with a white display, three white keys and one lilac key. | `accessories-calculator`, `boswas-calculator` |
+| Text Editor | White page with carbon text lines and a lilac pencil writing on it. | `accessories-text-editor`, `boswas-text-editor` |
 | Image Viewer | Two frames: a white one with lilac mountains and a carbon sun, in front of a silver one. | `boswas-photos`, `preferences-desktop-wallpaper` |
 | Document Viewer | Open book on a lilac cover, a deeper lilac bookmark ribbon. | `boswas-document-viewer` |
-| Archive Manager | Brushed silver box with a lilac lid and a carbon zip running down its front. | `utilities-file-archiver` |
+| Archive Manager | Brushed silver box with a lilac lid and a carbon zip running down its front. | `utilities-file-archiver`, `boswas-archive-manager` |
 | Screenshot | A picture (lilac mountains, a carbon sun) inside four carbon selection corners. | `boswas-snipping-tool` |
 | Help | Lilac disc with a wave and a carbon question mark. | `help-browser` |
 | Report a Bug | Lilac beetle with a carbon head, legs, antennae and spots. | `tools-report-bug` |
@@ -844,10 +844,10 @@ drawing and their own id prefix). This table is printed by
 | Firewall | Brushed silver brick wall with carbon joints and one lilac brick. | `preferences-security-firewall` |
 | Fonts | White card with a large carbon A and a small lilac a. | `preferences-desktop-font` |
 | Window Management | Two overlapping windows: a silver title bar behind, a lilac one in front. | `preferences-system-windows`, `preferences-system-windows-actions` |
-| Calendar | White calendar page with a lilac header, silver binder rings and one lilac day. | `office-calendar`, `x-office-calendar` |
-| Clock | Clock: a white face in a lilac rim, carbon hands and a deeper lilac second hand. | `preferences-system-time` |
-| Media Player | Two beamed notes: carbon stems and beam, lilac heads. | `multimedia-player`, `applications-multimedia` |
-| Camera | Brushed silver camera with a lens (a silver ring, carbon glass, a lilac ring), a lilac shutter button. | `camera-photo` |
+| Calendar | White calendar page with a lilac header, silver binder rings and one lilac day. | `office-calendar`, `x-office-calendar`, `boswas-calendar` |
+| Clock | Clock: a white face in a lilac rim, carbon hands and a deeper lilac second hand. | `preferences-system-time`, `boswas-clock` |
+| Media Player | Two beamed notes: carbon stems and beam, lilac heads. | `multimedia-player`, `applications-multimedia`, `boswas-media-player` |
+| Camera | Brushed silver camera with a lens (a silver ring, carbon glass, a lilac ring), a lilac shutter button. | `camera-photo`, `boswas-camera` |
 | Boswas OS | The Boswas OS application icon: the mark (the twin arcs, in the branding's cut for small sizes) on a carbon tile. | `boswas-logo`, `boswas-os`, `start-here`, `start-here-kde`, `start-here-kde-plasma`, `distributor-logo` |
 | Boswas Store | Lilac shopping bag with two waves across its lower part, carbon handles and a carbon download arrow. | `boswas-store` |
 | Compatibility Manager | Application window with a silver title bar, the Settings gear in front. | `boswas-compat-manager` |
@@ -862,6 +862,11 @@ drawing and their own id prefix). This table is printed by
 | Repair Application | Application window with a silver title bar, a brushed silver wrench in front. | `boswas-repair` |
 | Application Sandbox | Lilac shield with a wave, enclosing an application window. | `boswas-sandbox` |
 | Application Policy | Brushed silver clipboard holding a sheet with an application window, a lilac clip. | `boswas-app-policy` |
+| Scanner | Flatbed scanner: a silver body, a carbon lid lifted at the back, a lilac scan light, a sheet going in. | `boswas-scanner` |
+| Weather | White cloud in front of a lilac sun. | `boswas-weather` |
+| Reminders | White note with three lines, each behind a lilac check box; the first is ticked. | `boswas-reminders` |
+| Boswas Docs | Open book on a carbon cover: lines of text on the left page, a lilac question mark on the right. | `boswas-docs` |
+| Boswas AI | The mark of Boswas AI (ADR-0105): four lilac pills laced into a knot of eight lobes, a light pair on a deeper. | `boswas-assistant` |
 | Windows Program (mimetype) | Page with an application window and a lilac sandbox shield. | `application-x-ms-dos-executable`, `application-x-msdownload`, `application-vnd.microsoft.portable-executable`, `application-x-ms-ne-executable` |
 | Windows Installer Package (mimetype) | Page with an application window and a lilac badge with a download arrow. | `application-x-msi` |
 | Windows Shortcut (mimetype) | Page with an application window and a lilac badge with a shortcut arrow. | `application-x-ms-shortcut` |
