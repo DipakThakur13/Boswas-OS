@@ -399,6 +399,7 @@ class Shell:
         self.vm, self.n = vm, 0
 
     def run(self, cmd: str, timeout: float = 180) -> tuple[int | None, str]:
+        self.vm.nudge()          # a person at the machine: the screen neither turns off nor locks under the test
         self.n += 1
         tag = f"{self.n}"
         # The markers are assembled by the shell, so the echoed command line
@@ -1692,12 +1693,16 @@ def winapp_gui_check(vm: "VM", sh: "Shell", outdir: Path, timeout: float) -> Non
     sh.run(f"( env {env.strip()} boswas-winapp launch local.gui-test --quiet --timeout 90 "
            f"--exe 'C:\\windows\\notepad.exe' >/dev/null 2>&1 & )")
     vm.pump(70)
-    to_png(vm.screendump("winapp-gui"), outdir / "winapp-gui.png")
+    vm.nudge()
+    vm.pump(3)
+    shot = vm.screendump("winapp-gui")
+    to_png(shot, outdir / "winapp-gui.png")
+    lit = analyse(shot)["black"] < 0.6
     vm.pump(45)
     rc, out = sh.run("boswas-winapp --json status local.gui-test")
     # Without a working display Notepad exits at once; running until the
     # 90 s timeout means its window loop ran.
-    check('"confinement": "boswas-winapp (enforce)"' in out and '"timed_out": true' in out,
+    check('"confinement": "boswas-winapp (enforce)"' in out and '"timed_out": true' in out and lit,
           "a Windows GUI program (Notepad) runs on the session's display, confined (screenshot winapp-gui.png)")
     sh.run("boswas-winapp remove local.gui-test")
 
@@ -1979,7 +1984,11 @@ def scenario_serial(iso: Path, workdir: Path, outdir: Path, timeout: float, fixt
         check('user = "boswas"' in out, "greetd's automatic sign-in names the live user that exists (boswas)")
         if session_up:
             vm.pump(60)
-            to_png(vm.screendump("desktop"), outdir / "serial-desktop.png")
+            vm.nudge()
+            vm.pump(5)
+            shot = vm.screendump("desktop")
+            to_png(shot, outdir / "serial-desktop.png")
+            check(desktop_screen(shot), "the desktop is on the screen after the checks (screenshot serial-desktop.png)")
             if fixtures is not None:
                 winapp_gui_check(vm, sh, outdir, timeout)
             device_management_checks(vm, sh, outdir, workdir, fixtures, timeout)
