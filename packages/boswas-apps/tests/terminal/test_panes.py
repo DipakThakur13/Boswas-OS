@@ -45,7 +45,8 @@ def terminal_descriptors():
         except OSError:
             continue
         if target.startswith(("/dev/ptmx", "/dev/pts/")) or "pidfd" in target:
-            found.append(target)
+            # In a container /dev/ptmx is a link to the multiplexer of the container's own /dev/pts.
+            found.append("/dev/ptmx" if target == "/dev/pts/ptmx" else target)
     return sorted(found)
 
 

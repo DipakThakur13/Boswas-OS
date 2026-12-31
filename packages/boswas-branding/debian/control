@@ -24,12 +24,9 @@ Description: Boswas OS visual identity
   * the Boswas UI design tokens (the Prism palette) and the Prism colour
     schemes for KDE applications
   * Boswas Prism, the icon pack of the Boswas desktop: applications,
-    places, devices, file types and symbolic status and action icons; the
-    earlier Boswas and Boswas Light icon themes stay available
+    places, devices, file types and symbolic status and action icons
   * Boswas-Cursors, the pointer theme of the desktop, registered as the
     system's default cursor theme
-  * Orbitron, the display typeface of the earlier brand (SIL Open Font
-    License 1.1); the brand's lettering is now set in Inter
   * eleven Boswas OS presets (Lilac, the default in the brand's colours,
     and Horizon, Midnight, Aurora, Slate, Carbon, Pearl, Ocean, Ember,
     Nebula, Classic): light or dark, wallpapers, lock screen art and

@@ -222,14 +222,9 @@ Plasma.
   (`type.display-family`).
 * **The boot menu** is set in Inter SemiBold: `build/scripts/render-branding.sh`
   makes two GRUB fonts (16 and 18 pixels) from `fonts-inter`.
-* **Orbitron** (`../fonts/orbitron/`, SIL OFL 1.1) was the display
-  typeface of the brand before this one. The brand no longer uses it: no
-  wordmark, no artwork and not the boot menu. `boswas-branding` still
-  installs its six static weights in `/usr/share/fonts/truetype/orbitron/`,
-  unmodified, with the licence, because the package tests and other parts
-  of the tree still name the font; it can leave the image when they do not.
-  "Orbitron" is a Reserved Font Name, so a modified version must not use
-  that name.
+* **Orbitron** was the display
+  typeface of the brand before this one. Nothing reads it since ADR-0106,
+  and it left the tree and the image with ADR-0107.
 * **The Control Plane dashboard** uses the system UI font: its
   Content-Security-Policy and tests allow no web fonts. It sets the name
   as the wordmark does (capitals, semibold, widely tracked).

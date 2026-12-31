@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """Render a contact sheet of a Boswas icon theme, for review.
 
-Usage: contact_sheet.py OUTPUT.png [--theme DIR] [--light] [--aliases]
-                        [--columns N] [--sizes 128,48,32] [--renderer rsvg|qt]
-       contact_sheet.py OUTPUT.png --prism [--contexts apps,places,...]
+Usage: contact_sheet.py OUTPUT.png [--theme DIR] [--contexts apps,places,...]
                         [--names NAME,...] [--light] [--aliases] [--columns N]
                         [--sizes 128,48,32] [--renderer rsvg|qt]
 
-Without --prism the sheet shows the earlier Boswas theme (build_icons.py).
-With --prism it shows Boswas Prism (build_prism.py): every context, or the
-ones named by --contexts, or only the icons named by --names (theme names,
+The sheet shows Boswas Prism (build_prism.py): every context, or the ones
+named by --contexts, or only the icons named by --names (theme names,
 aliases included, in the order given); --light takes the symbolic icons
 from Boswas-Prism-Light and puts everything on a light background.
 
@@ -37,7 +34,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent.parent
 sys.path.insert(0, str(HERE))
-import build_icons  # noqa: E402  (same directory)
+import build_prism  # noqa: E402  (same directory)
 
 PAD = 16
 LABEL = 22
@@ -92,10 +89,9 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("output", type=Path)
     parser.add_argument("--theme", type=Path, default=None,
-                        help="theme directory (default: Boswas, or Boswas-Prism with --prism)")
-    parser.add_argument("--prism", action="store_true", help="show Boswas Prism instead of the legacy theme")
-    parser.add_argument("--contexts", default="", help="with --prism: comma-separated contexts (default: all)")
-    parser.add_argument("--names", default="", help="with --prism: comma-separated icon names (default: all)")
+                        help="theme directory (default: Boswas-Prism)")
+    parser.add_argument("--contexts", default="", help="comma-separated contexts (default: all)")
+    parser.add_argument("--names", default="", help="comma-separated icon names (default: all)")
     parser.add_argument("--light", action="store_true", help="light background")
     parser.add_argument("--aliases", action="store_true", help="also show alias files")
     parser.add_argument("--columns", type=int, default=6)
@@ -110,33 +106,25 @@ def main(argv: list[str]) -> int:
         parser.error("write previews outside the repository")
     sizes = [int(s) for s in args.sizes.split(",")]
 
-    entries = []
-    if args.prism:
-        import build_prism  # same directory
-        contexts = [c for c in args.contexts.split(",") if c] or list(build_prism.CONTEXTS)
-        unknown = sorted(set(contexts) - set(build_prism.CONTEXTS))
-        if unknown:
-            parser.error(f"unknown context: {', '.join(unknown)}")
-        dark = args.theme or build_prism.ICONS_DIR / build_prism.DARK
-        light = dark.parent / build_prism.LIGHT
-        names = [x for x in args.names.split(",") if x]
-        found = {}
-        for theme, context, file_name, design, _title, _glyph, _hue in build_prism.all_files():
-            symbolic = context in build_prism.SYMBOLIC
-            wanted = build_prism.LIGHT if symbolic and args.light else build_prism.DARK
-            chosen = file_name in names if names else (args.aliases or file_name == design)
-            if theme == wanted and context in contexts and chosen:
-                root = light if theme == build_prism.LIGHT else dark
-                found.setdefault(file_name, root / "scalable" / context / f"{file_name}.svg")
-        missing = [x for x in names if x not in found]
-        if missing:
-            parser.error(f"no such icon: {', '.join(missing)}")
-        entries = [found[x] for x in names] if names else list(found.values())
-    else:
-        theme_dir = args.theme or build_icons.DEFAULT_OUTPUT
-        for kind, file_name, design, _title, _glyph in build_icons.all_files():
-            if args.aliases or file_name == design:
-                entries.append(theme_dir / "scalable" / kind / f"{file_name}.svg")
+    contexts = [c for c in args.contexts.split(",") if c] or list(build_prism.CONTEXTS)
+    unknown = sorted(set(contexts) - set(build_prism.CONTEXTS))
+    if unknown:
+        parser.error(f"unknown context: {', '.join(unknown)}")
+    dark = args.theme or build_prism.ICONS_DIR / build_prism.DARK
+    light = dark.parent / build_prism.LIGHT
+    names = [x for x in args.names.split(",") if x]
+    found = {}
+    for theme, context, file_name, design, _title, _glyph, _hue in build_prism.all_files():
+        symbolic = context in build_prism.SYMBOLIC
+        wanted = build_prism.LIGHT if symbolic and args.light else build_prism.DARK
+        chosen = file_name in names if names else (args.aliases or file_name == design)
+        if theme == wanted and context in contexts and chosen:
+            root = light if theme == build_prism.LIGHT else dark
+            found.setdefault(file_name, root / "scalable" / context / f"{file_name}.svg")
+    missing = [x for x in names if x not in found]
+    if missing:
+        parser.error(f"no such icon: {', '.join(missing)}")
+    entries = [found[x] for x in names] if names else list(found.values())
 
     big = sizes[0]
     cell_w = big + sum(s + 8 for s in sizes[1:]) + 2 * PAD

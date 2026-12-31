@@ -1,36 +1,23 @@
 #!/bin/sh
-# Install the Boswas icon themes under DESTDIR.
+# Install the Boswas icon themes under DESTDIR:
 #
-#   legacy (default)  $DESTDIR/usr/share/icons/Boswas/        (dark panels; inherits Breeze Dark)
-#                     $DESTDIR/usr/share/icons/Boswas-Light/  (light panels; inherits Breeze)
-#   prism             $DESTDIR/usr/share/icons/Boswas-Prism/        (dark panels)
-#                     $DESTDIR/usr/share/icons/Boswas-Prism-Light/  (light panels)
-#   all               both packs
+#   $DESTDIR/usr/share/icons/Boswas-Prism/        (dark panels)
+#   $DESTDIR/usr/share/icons/Boswas-Prism-Light/  (light panels)
 #
-# The two themes of a pack get the same coloured icons, as real files (no
-# symlinks): the legacy pack from Boswas/, Prism from Boswas-Prism/. The
-# symbolic icons of Prism (status, actions) differ per theme and come from
-# the theme's own directory. Files are installed 0644 and directories 0755.
-# Nothing else is touched: no icon cache is built (dh_icons or the packaging
-# does that).
+# The two themes get the same coloured icons, from Boswas-Prism/, as real
+# files (no symlinks). The symbolic icons (status, actions) differ per theme
+# and come from the theme's own directory. Files are installed 0644 and
+# directories 0755. Nothing else is touched: no icon cache is built (dh_icons
+# or the packaging does that).
 #
-# Usage: desktop/icons/install.sh DESTDIR [legacy|prism|all]
+# Usage: desktop/icons/install.sh DESTDIR
 set -eu
 
-usage() {
-	echo "usage: $0 DESTDIR [legacy|prism|all]" >&2
+if [ "$#" -ne 1 ] || [ -z "$1" ]; then
+	echo "usage: $0 DESTDIR" >&2
 	exit 2
-}
-
-if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then
-	usage
 fi
 destdir=$1
-pack=${2:-legacy}
-case "$pack" in
-	legacy|prism|all) ;;
-	*) usage ;;
-esac
 src=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 umask 022
 
@@ -43,23 +30,12 @@ copy_icons() {
 	done
 }
 
-if [ "$pack" = legacy ] || [ "$pack" = all ]; then
-	for theme in Boswas Boswas-Light; do
-		install -D -m 0644 "$src/$theme/index.theme" "$destdir/usr/share/icons/$theme/index.theme"
-		for context in apps mimetypes; do
-			copy_icons Boswas "$theme" "$context"
-		done
+for theme in Boswas-Prism Boswas-Prism-Light; do
+	install -D -m 0644 "$src/$theme/index.theme" "$destdir/usr/share/icons/$theme/index.theme"
+	for context in apps places devices mimetypes; do
+		copy_icons Boswas-Prism "$theme" "$context"
 	done
-fi
-
-if [ "$pack" = prism ] || [ "$pack" = all ]; then
-	for theme in Boswas-Prism Boswas-Prism-Light; do
-		install -D -m 0644 "$src/$theme/index.theme" "$destdir/usr/share/icons/$theme/index.theme"
-		for context in apps places devices mimetypes; do
-			copy_icons Boswas-Prism "$theme" "$context"
-		done
-		for context in status actions; do
-			copy_icons "$theme" "$theme" "$context"
-		done
+	for context in status actions; do
+		copy_icons "$theme" "$theme" "$context"
 	done
-fi
+done

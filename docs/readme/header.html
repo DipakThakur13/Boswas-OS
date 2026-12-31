@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<!-- The picture at the top of README.md. header.png is this page, 1600 x 640 at a scale of 1.5, taken with Chromium:
+     chromium --headless --allow-file-access-from-files --window-size=1600,640 --force-device-scale-factor=1.5 --screenshot=docs/readme/header.png docs/readme/header.html
+     The mark, the wordmark and the Boswas Group logo are the files of desktop/branding; the colours are
+     Platinum Lilac's (desktop/ui/tokens.json, ADR-0106); the face is Inter (fonts-inter). -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Boswas OS</title>
+<style>
+  html, body { margin: 0 }
+  body { width: 1600px; height: 640px; position: relative; overflow: hidden; background: #0C0C0E;
+         color: #FAFAFA; font-family: Inter, sans-serif; }
+  .light { position: absolute; inset: 0;
+           background: radial-gradient(760px 420px at 50% 26%, rgba(127, 82, 219, .30), transparent 72%),
+                       radial-gradient(900px 560px at 92% 108%, rgba(75, 46, 140, .34), transparent 70%); }
+  .arcs { position: absolute; inset: 0; width: 1600px; height: 640px; }
+  .row { position: absolute; top: 96px; left: 0; right: 0; display: flex; justify-content: center;
+         align-items: center; gap: 44px; }
+  .tile { width: 200px; height: 200px; border-radius: 46px; box-sizing: border-box; border: 1px solid #303034;
+          display: grid; place-items: center; box-shadow: 0 18px 44px rgba(0, 0, 0, .42); overflow: hidden; }
+  .group { background: #141414 }
+  .group img { width: 172px; height: 172px; }
+  .os { background: #171719; border-color: rgba(198, 161, 255, .38) }
+  .os img { width: 156px; height: 156px; margin-top: -4px; }
+  .presents { font-size: 15px; letter-spacing: .24em; color: #ACACB4; padding-left: .24em; }
+  .word { position: absolute; top: 344px; left: 0; right: 0; text-align: center; }
+  .word img { height: 72px; }
+  p { position: absolute; top: 440px; left: 0; right: 0; margin: 0; text-align: center; font-size: 26px;
+      color: #D4D4D8; }
+  p b { color: #C6A1FF; font-weight: 600; }
+  .pills { position: absolute; top: 504px; left: 0; right: 0; display: flex; justify-content: center; gap: 12px; }
+  .pills span { padding: 8px 17px; border-radius: 99px; background: rgba(48, 48, 52, .55);
+                border: 1px solid #3E3E44; font-size: 17px; font-weight: 500; }
+  .pills b { color: #C6A1FF; font-weight: 600; }
+</style>
+<div class="light"></div>
+<svg class="arcs" viewBox="0 0 1600 640" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="a" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#E8DAFE" stop-opacity="0"/><stop offset=".45" stop-color="#E8DAFE" stop-opacity=".34"/><stop offset="1" stop-color="#E8DAFE" stop-opacity="0"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#C6A1FF" stop-opacity="0"/><stop offset="1" stop-color="#C6A1FF" stop-opacity=".55"/></linearGradient>
+  </defs>
+  <path d="M-60 700 C 220 250 520 40 800 40 C 1080 40 1290 190 1450 440" stroke="url(#a)" stroke-width="1.5"/>
+  <path d="M1330 700 C 1400 540 1500 420 1680 330" stroke="url(#b)" stroke-width="2"/>
+</svg>
+<div class="row">
+  <div class="tile group"><img src="../../desktop/branding/source/boswas-group-logo.png" alt=""></div>
+  <div class="presents">PRESENTS</div>
+  <div class="tile os"><img src="../../desktop/branding/boswas-os-mark.svg" alt=""></div>
+</div>
+<div class="word"><img src="../../desktop/branding/wordmark-boswas-os.svg" alt="BOSWAS OS"></div>
+<p>The desktop OS for <b>developers</b>, students, security people and everyone else</p>
+<div class="pills"><span><b>v3 Alpha</b> · 3.0~alpha1</span><span>Debian 13 “trixie”</span><span>Wayland desktop in Rust</span><span>AI agents built in</span><span>MIT License</span></div>
+</html>

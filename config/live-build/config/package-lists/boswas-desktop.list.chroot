@@ -70,9 +70,9 @@ firefox-esr
 
 # Fonts (Inter: the Boswas UI typeface and the face of the brand's
 # lettering. Hack: the monospace font of Boswas Terminal. Lato: the
-# fallback for secondary text in Boswas artwork; Orbitron, the display
-# typeface of the earlier brand, ships in boswas-branding. Liberation is metric-compatible with common Windows fonts
-# for documents and Wine applications. Noto Color Emoji: the colour emoji
+# fallback for secondary text in Boswas artwork. Liberation is
+# metric-compatible with common Windows fonts for documents and Wine
+# applications. Noto Color Emoji: the colour emoji
 # of the shell's emoji panel, Super+., and of applications)
 fonts-hack
 fonts-inter

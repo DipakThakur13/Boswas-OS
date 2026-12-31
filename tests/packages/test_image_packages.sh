@@ -73,12 +73,12 @@ for f in \
 	usr/share/icons/Boswas-Prism/index.theme usr/share/icons/Boswas-Prism-Light/index.theme \
 	usr/share/icons/Boswas-Prism/scalable/apps/boswas-control-center.svg \
 	usr/share/icons/Boswas-Prism/scalable/status/network-wired-symbolic.svg \
-	usr/share/icons/Boswas/index.theme usr/share/icons/Boswas-Light/index.theme usr/bin/boswas-preset \
+	usr/bin/boswas-preset \
 	usr/bin/boswas-control-center usr/share/boswas/compositor/compositor.toml usr/share/boswas/compositor/version \
 	etc/boswas/greetd.toml etc/pam.d/boswas-lock usr/lib/systemd/user/boswas-session.target \
 	usr/share/icons/hicolor/scalable/apps/boswas-logo.svg \
 	usr/share/boswas/branding/boswas-about-logo.svg usr/share/boswas/branding/login-background.png \
-	usr/share/boswas/branding/boswas-os-mark.svg usr/share/fonts/truetype/orbitron/Orbitron-SemiBold.ttf \
+	usr/share/boswas/branding/boswas-os-mark.svg \
 	usr/share/boswas/kde-settings/kdeglobals \
 	etc/issue.d/boswas.issue; do
 	check "branding/identity file /$f" test -s "$root/$f"
