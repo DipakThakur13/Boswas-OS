@@ -444,9 +444,10 @@ check "boot screen: conflicts with plymouth and puts its client under that name 
 check "icons: Boswas Prism is the default icon theme and reads its colours from the token file" \
 	bash -c "grep -qx 'Theme=Boswas-Prism' desktop/defaults/kde-settings/kdeglobals.header &&
 		grep -q 'tokens.json' desktop/icons/tools/build_prism.py"
-check "Orbitron is shipped with its SIL OFL 1.1 licence" \
-	bash -c "grep -q 'SIL OPEN FONT LICENSE Version 1.1' desktop/fonts/orbitron/OFL.txt &&
-		test \$(ls desktop/fonts/orbitron/static/Orbitron-*.ttf | wc -l) -eq 6"
+check "the earlier brand's typeface and icon themes are gone from the tree and from the packaging (ADR-0107)" \
+	bash -c "! ls -d desktop/fonts desktop/icons/Boswas desktop/icons/Boswas-Light desktop/icons/tools/build_icons.py 2>/dev/null | grep -q . &&
+		! grep -rqi orbitron packages/*/debian/rules packages/*/debian/control packages/*/debian/copyright config/live-build/config/package-lists &&
+		! grep -rqE 'icons/Boswas(-Light)?/' packages/*/debian/rules desktop/icons/install.sh"
 
 check "agent and Control Plane share one command set (schema enum == model)" python3 -B -c '
 import json, sys

@@ -122,10 +122,9 @@ test to match your machine.
 - **The mark is one drawing (ADR-0106).** `desktop/branding/boswas-os-mark.svg` is written by
   `desktop/branding/tools/build_mark.py`: a view box of 256, exactly two paths, the back arch then the front one,
   flat fills. The boot screen's `build.rs`, the shell and the icon generator read it and stop on anything else.
-- **Other vendors keep their own icons (ADR-0106).** No icon pack of Boswas names, aliases or stands in for an
+- **Other vendors keep their own icons (ADR-0106).** The icon pack neither names, aliases nor stands in for an
   application of another vendor, and a Boswas application asks for its icon under its own name (`boswas-clock`),
-  not a generic one. The icons are generated: change `desktop/icons/tools/build_prism.py`, run it, then
-  `desktop/icons/tools/build_icons.py` (the earlier packs are written from the same drawings), and paste
+  not a generic one. The icons are generated: change `desktop/icons/tools/build_prism.py`, run it, and paste
   `--table` into the README; the tests fail for a file that was edited by hand.
 - **Frames are the display's (ADR-0106).** No code assumes 60 Hz. An animation is a function of the time since it
   began, drawn once per frame callback; the shell keeps no timer for frames, and a transition's only deadline is

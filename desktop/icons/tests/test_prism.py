@@ -347,18 +347,20 @@ def drawn_boxes(root: ET.Element) -> tuple[tuple, list[tuple]]:
 
 
 class SourceTree(unittest.TestCase):
+    def test_only_the_two_themes_and_their_tools(self):
+        """One set of drawings, written by one generator: the earlier themes Boswas and Boswas-Light left with
+        ADR-0107, and nothing is kept beside the generated themes."""
+        self.assertEqual(sorted(p.name for p in ICONS.iterdir()),
+                         ["Boswas-Prism", "Boswas-Prism-Light", "README.md", "install.sh", "tests", "tools"])
+        self.assertEqual(sorted(p.name for p in (ICONS / "tools").iterdir() if p.name != "__pycache__"),
+                         ["build_prism.py", "contact_sheet.py"])
+
     def test_required_icons_exist(self):
         for context, names in REQUIRED.items():
             for name in names:
                 self.assertTrue((DARK / "scalable" / context / f"{name}.svg").is_file(), (context, name))
                 if context in SYMBOLIC:
                     self.assertTrue((LIGHT / "scalable" / context / f"{name}.svg").is_file(), (context, name))
-
-    def test_required_names_cover_the_legacy_pack(self):
-        legacy = {p.stem for p in (ICONS / "Boswas/scalable/apps").glob("*.svg")} - THIRD_PARTY
-        self.assertLessEqual(legacy, {p.stem for p in (DARK / "scalable/apps").glob("*.svg")})
-        legacy_mime = {p.stem for p in (ICONS / "Boswas/scalable/mimetypes").glob("*.svg")}
-        self.assertLessEqual(legacy_mime, {p.stem for p in (DARK / "scalable/mimetypes").glob("*.svg")})
 
     def test_only_svg_icons(self):
         for theme in (DARK, LIGHT):
@@ -1013,11 +1015,11 @@ class ThemeIndex(unittest.TestCase):
             self.assertTrue(any((source / directory).glob("*.svg")), directory)
         extra = set(theme.sections()) - {"Icon Theme"} - set(directories)
         self.assertEqual(extra, set())
-        # The same default sizes as the legacy theme (and Breeze).
-        legacy = read_theme(ICONS / "Boswas/index.theme")["Icon Theme"]
-        for key, value in legacy.items():
-            if key.endswith(("Default", "Sizes")):
-                self.assertEqual(head[key], value, key)
+        # Breeze's default sizes, so that choosing the theme does not resize a KDE application's icons.
+        small, large = "16,22,32,48", "16,22,32,48,64,128,256"
+        for use, default, sizes in (("Desktop", "48", large), ("Toolbar", "22", small), ("MainToolbar", "22", small),
+                                    ("Small", "16", small), ("Panel", "48", large), ("Dialog", "32", large)):
+            self.assertEqual((head[f"{use}Default"], head[f"{use}Sizes"]), (default, sizes), use)
 
     def test_dark_theme(self):
         # hicolor first: an application's own icon before Breeze's drawing of it.
@@ -1124,7 +1126,7 @@ class Lookup(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         root = Path(cls.tmp.name)
-        subprocess.run(["sh", str(ICONS / "install.sh"), str(root), "prism"], check=True)
+        subprocess.run(["sh", str(ICONS / "install.sh"), str(root)], check=True)
         cls.icons = root / "usr/share/icons"
         hicolor = {"48x48/apps": {"Size": 48, "Context": "Applications", "Type": "Threshold"},
                    "scalable/apps": {"Size": 128, "MinSize": 8, "MaxSize": 512, "Context": "Applications",
@@ -1228,7 +1230,7 @@ class Install(unittest.TestCase):
     def test_install_prism(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "root"
-            icons = self.install(dest, "prism")
+            icons = self.install(dest)
             self.assertEqual(sorted(p.name for p in dest.iterdir()), ["usr"])
             self.assertEqual(sorted(p.name for p in icons.iterdir()), ["Boswas-Prism", "Boswas-Prism-Light"])
             for theme, src in (("Boswas-Prism", DARK), ("Boswas-Prism-Light", LIGHT)):
@@ -1257,23 +1259,9 @@ class Install(unittest.TestCase):
                                  {p.relative_to(src): p.read_bytes() for p in svg_files(src, SYMBOLIC)})
             self.assertNotEqual(tree("Boswas-Prism", SYMBOLIC), tree("Boswas-Prism-Light", SYMBOLIC))
 
-    def test_install_all_and_default(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            everything = self.install(Path(tmp) / "all", "all")
-            self.assertEqual(sorted(p.name for p in everything.iterdir()),
-                             ["Boswas", "Boswas-Light", "Boswas-Prism", "Boswas-Prism-Light"])
-            # Without a pack the legacy themes are installed, as before.
-            default = self.install(Path(tmp) / "default")
-            legacy = self.install(Path(tmp) / "legacy", "legacy")
-            self.assertEqual(sorted(p.name for p in default.iterdir()), ["Boswas", "Boswas-Light"])
-            for a, b in ((default, legacy), (default, everything)):
-                for theme in ("Boswas", "Boswas-Light"):
-                    self.assertEqual({p.relative_to(a): p.read_bytes() for p in (a / theme).rglob("*") if p.is_file()},
-                                     {p.relative_to(b): p.read_bytes() for p in (b / theme).rglob("*") if p.is_file()})
-
     def test_usage_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for args in ([], [tmp, "everything"], [tmp, "prism", "extra"], [""]):
+            for args in ([], [tmp, "extra"], [""]):
                 result = subprocess.run(["sh", str(ICONS / "install.sh"), *args], capture_output=True)
                 self.assertEqual(result.returncode, 2, args)
             self.assertEqual(list(Path(tmp).iterdir()), [])

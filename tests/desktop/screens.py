@@ -161,7 +161,7 @@ class Desk:
         if not (share / "icons").exists():
             # As the package installs them: the light theme gets its coloured icons from the dark one there.
             stage = self.root / "stage"
-            subprocess.run(["sh", str(REPO / "desktop" / "icons" / "install.sh"), str(stage), "prism"], check=True,
+            subprocess.run(["sh", str(REPO / "desktop" / "icons" / "install.sh"), str(stage)], check=True,
                            stdout=subprocess.DEVNULL)
             (share / "icons").symlink_to(stage / "usr" / "share" / "icons")
         self._default_wallpaper()

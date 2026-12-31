@@ -1117,14 +1117,13 @@ else the icon a program installed for itself in `hicolor`, else Breeze
 (Dark), else Adwaita (ADR-0052). Boswas Prism's application icons have
 Boswas names (`boswas-*`) or generic names of the icon naming
 specification and the desktops, never the name of another program, so a
-program's own icon is what shows for it (ADR-0106: no pack of Boswas
-names, aliases or stands in for another vendor's application, and the
-tests of both generators and of the shell hold it). The Boswas
+program's own icon is what shows for it (ADR-0106: the pack
+neither names, aliases nor stands in for another vendor's application,
+and the tests of its generator and of the shell hold it). The Boswas
 applications ask for their icons under their own names
 (`boswas-calculator`, `boswas-clock`, ...), so that a generic name stays
-free for the program that owns it. The earlier packs `Boswas` and
-`Boswas-Light` hold the same drawings as Boswas Prism under their names.
-`desktop/icons/README.md` lists every name.
+free for the program that owns it. `desktop/icons/README.md` lists every
+name.
 
 - **GTK** follows `Inherits` as written.
 - **`boswas-ui`** (the shell, and the compositor's window frames, window

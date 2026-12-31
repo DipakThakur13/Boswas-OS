@@ -669,7 +669,7 @@ mod tests {
             "vlc", "org.videolan.VLC", "steam", "code", "com.visualstudio.code", "org.inkscape.Inkscape", "inkscape", "blender", "discord", "slack",
             "spotify", "telegram", "org.telegram.desktop", "zoom", "skype", "org.kde.kate", "org.kde.konsole", "org.kde.dolphin", "org.gnome.Nautilus",
         ];
-        for theme in ["Boswas-Prism", "Boswas-Prism-Light", "Boswas", "Boswas-Light"] {
+        for theme in ["Boswas-Prism", "Boswas-Prism-Light"] {
             if !icons.join(theme).join("index.theme").is_file() {
                 continue;
             }

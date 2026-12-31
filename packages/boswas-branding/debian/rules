@@ -26,7 +26,6 @@ SHARE  := $(PKG)/usr/share
 BRAND  := $(SHARE)/boswas/branding
 KDEDEF := $(SHARE)/boswas/kde-settings
 FLUENT := $(PKG)/usr/lib/boswas/python/boswas_fluent
-ORBITRON := Regular Medium SemiBold Bold ExtraBold Black
 
 %:
 	dh $@
@@ -60,14 +59,6 @@ override_dh_auto_install:
 	install -D -m 0644 $(B)/boswas-os-mark.svg $(BRAND)/boswas-os-mark.svg
 	install -D -m 0644 $(B)/boswas-login-logo.svg $(BRAND)/boswas-login-logo.svg
 	install -D -m 0644 $(B)/boswas-logo.svg $(SHARE)/icons/hicolor/scalable/apps/boswas-logo.svg
-	# Orbitron (SIL OFL 1.1, not packaged by Debian), the display typeface of the
-	# earlier brand: the brand's lettering is Inter now (ADR-0106), and the font
-	# stays installed for what still names it. The static instances only; the
-	# variable font would duplicate the family in font pickers.
-	for weight in $(ORBITRON); do \
-		install -D -m 0644 $(DESK)/fonts/orbitron/static/Orbitron-$$weight.ttf \
-			$(SHARE)/fonts/truetype/orbitron/Orbitron-$$weight.ttf || exit 1; \
-	done
 	# Boswas UI: the design tokens (for tools that read them) and the Prism
 	# colour schemes for KDE applications
 	install -D -m 0644 $(DESK)/ui/tokens.json $(SHARE)/boswas/ui/tokens.json
@@ -79,10 +70,9 @@ override_dh_auto_install:
 	install -m 0644 $(DESK)/ui/qt/boswas_fluent/*.py $(FLUENT)/
 	install -m 0644 $(DESK)/ui/qt/boswas_fluent/widgets/*.py $(FLUENT)/widgets/
 	# The eleven presets (colour schemes, wallpapers, lock-screen art,
-	# boswas-preset) and the icon themes: Boswas Prism (the default) and the
-	# earlier Boswas themes
+	# boswas-preset) and the icon pack, Boswas Prism
 	sh $(DESK)/presets/install.sh $(CURDIR)/$(PKG)
-	sh $(DESK)/icons/install.sh $(CURDIR)/$(PKG) all
+	sh $(DESK)/icons/install.sh $(CURDIR)/$(PKG)
 	# The pointer theme of the desktop. The maintainer scripts register it
 	# as Debian's default cursor theme (the x-cursor-theme alternative).
 	sh $(DESK)/cursors/install.sh $(CURDIR)/$(PKG)

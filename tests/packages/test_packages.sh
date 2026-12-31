@@ -309,11 +309,10 @@ for path in (logo, mark, about):
     else:
         assert not tags & GRADIENTS and "url(" not in text and SVG + "rect" not in tags, path
 PYEOF
-# Orbitron stays installed (ADR-0106): the brand's lettering is Inter now, and the font is kept for what names it.
-check "branding: Orbitron, the display typeface of the earlier brand, is still shipped (6 static weights, 0644) with its SIL OFL 1.1 licence" \
-	bash -c "test \$(grep -cE '^-rw-r--r-- root/root .* \./usr/share/fonts/truetype/orbitron/Orbitron-(Regular|Medium|SemiBold|Bold|ExtraBold|Black)\.ttf$' <\"\$1\") -eq 6 &&
-		grep -q 'SIL OPEN FONT LICENSE Version 1.1' '$extract/usr/share/doc/boswas-branding/copyright' &&
-		grep -q 'Reserved Font Name: \"Orbitron\"' '$extract/usr/share/doc/boswas-branding/copyright'" _ "$listing_file"
+# What the redesign left behind (ADR-0107): the earlier brand's typeface, which nothing reads, and the earlier
+# icon themes, which held only Boswas Prism's drawings.
+check_not "no Boswas package ships the Orbitron typeface or the earlier icon themes Boswas and Boswas-Light" \
+	grep -qE '\./usr/share/(fonts/truetype/orbitron|icons/Boswas(-Light)?)/' "$listing_file"
 # The boot screen (boswas-bootsplash): the daemon and its client, the
 # initramfs integration, and no file named plymouth on the root file system.
 splash_deb="$debs/boswas-bootsplash_${BOSWAS_VERSION_ID}_amd64.deb"

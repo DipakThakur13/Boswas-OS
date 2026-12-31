@@ -219,8 +219,12 @@ python3 -IB -c 'import sys; sys.path.insert(0, "/usr/lib/boswas/python"); import
 	|| fail "Boswas Control Center does not import"
 QT_QPA_PLATFORM=offscreen python3 -IB -c 'import sys; sys.path.insert(0, "/usr/lib/boswas/python"); import boswas_control_center.ui.main_window' \
 	|| fail "Boswas Control Center's window (all pages) does not import"
-for theme in Boswas-Prism Boswas-Prism-Light Boswas Boswas-Light; do
+for theme in Boswas-Prism Boswas-Prism-Light; do
 	[ -f "/usr/share/icons/$theme/index.theme" ] || fail "icon theme $theme missing"
+done
+# What the redesign left behind (ADR-0107): the earlier icon themes and the earlier brand's typeface.
+for gone in /usr/share/icons/Boswas /usr/share/icons/Boswas-Light /usr/share/fonts/truetype/orbitron; do
+	[ ! -e "$gone" ] || fail "$gone is in the image"
 done
 grep -qx 'Theme=Boswas-Prism' /usr/share/boswas/kde-settings/kdeglobals || fail "the default icon theme is not Boswas Prism"
 [ "$(boswas-preset --json list | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["presets"]))')" = 11 ] \

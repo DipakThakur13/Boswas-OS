@@ -38,13 +38,11 @@ created by the milestone that implements them.
 │   │                                       tools, tests
 │   │   └── qt/                             boswas_fluent, the PySide6 toolkit of the
 │   │                                       Boswas applications (ADR-0039), its tests
-│   ├── fonts/orbitron/                     display typeface of the earlier brand (SIL OFL 1.1)
 │   ├── presets/                            the eleven presets (colour schemes, wallpapers,
 │   │                                       Konsole; Plasma Global Themes, unused on the
 │   │                                       native desktop), boswas-preset
 │   ├── icons/                              Boswas-Prism and Boswas-Prism-Light (the
-│   │                                       default icon pack, generated from the tokens),
-│   │                                       the earlier Boswas and Boswas-Light themes
+│   │                                       icon pack, generated from the tokens)
 │   ├── terminal/                           Boswas prompt and welcome
 │   └── defaults/                           defaults for KDE applications and Firefox
 ├── installer/
