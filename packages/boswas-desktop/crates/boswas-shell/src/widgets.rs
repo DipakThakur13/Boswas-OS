@@ -103,10 +103,12 @@ impl Kind {
     fn icon(self) -> &'static str {
         match self {
             Kind::Weather => "boswas-weather",
-            Kind::Calendar => "office-calendar",
-            Kind::Clock => "preferences-system-time",
-            Kind::System => "utilities-system-monitor",
-            Kind::Media => "multimedia-player",
+            // The Boswas applications' own names (ADR-0106), not the
+            // generic ones another program's icon could answer to.
+            Kind::Calendar => "boswas-calendar",
+            Kind::Clock => "boswas-clock",
+            Kind::System => "boswas-task-manager",
+            Kind::Media => "boswas-media-player",
             Kind::Photos => "boswas-photos",
         }
     }

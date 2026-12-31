@@ -988,6 +988,95 @@ the figure to trust. Not measured: a real GPU or OpenGL ES, the DRM back
 end, more than one output, the time from input to commit during the
 preparation, the three-minute releases end to end.
 
+Measured on 2026-12-31 for ADR-0106 (frames at the display's pace) with
+`packages/boswas-desktop/tools/frame_cost.py`, which starts the headless
+compositor with the real shell, drives it through the control socket and
+reads the same statistics: release builds of the finished round, the
+output at 120 Hz, at 1920x1080 and at 3840x2160 (scale 1), each action
+once unmeasured and then three times. The machine is the development
+container: 4 shared cores of an Intel Xeon at 2.3 GHz, no graphics chip,
+so everything is drawn in software with pixman. **These are not frame
+times of a graphics chip**, and the headless back end has no vertical
+blank (a timer stands in for it). A refresh at 120 Hz is 8.33 ms. Per
+cell: how many frames (the shell: drawings), then median / 95th / 99th
+percentile / worst in ms, then how many were over 8.33 ms.
+
+1920x1080:
+
+| Action | Compositor's frames | Screen drawn per frame | Shell's drawings |
+|--------|---------------------|------------------------|------------------|
+| Start opened and closed | 232: 1.4 / 2.4 / 3.2 / 3.7; 0 over | 39 % | 253: 0.0 / 0.9 / 2.2 / 2.7; 0 over |
+| Hovering in Start | 1,012: 0.1 / 1.6 / 2.2 / 2.5; 0 over | 5 % | 457: 0.1 / 0.5 / 1.1 / 2.9; 0 over |
+| Hovering on the taskbar | 903: 0.1 / 0.1 / 0.1 / 0.2; 0 over | under 1 % | 1,572: 0.1 / 0.4 / 0.5 / 0.9; 0 over |
+| Quick settings opened and closed | 235: 0.2 / 0.5 / 0.6 / 0.7; 0 over | 6 % | 257: 0.0 / 0.8 / 0.9 / 0.9; 0 over |
+| The notification centre opened and closed | 231: 0.8 / 1.2 / 1.5 / 2.0; 0 over | 20 % | 254: 0.0 / 0.9 / 1.2 / 1.2; 0 over |
+| A toast (in, three seconds, out) | 116: 0.2 / 0.3 / 0.4 / 0.4; 0 over | 2 % | 121: 1.3 / 1.9 / 2.2 / 3.2; 0 over |
+| A selection band dragged on the desktop | 723: 0.1 / 0.2 / 1.4 / 2.4; 0 over | 1 % | 726: 0.2 / 0.5 / 0.7 / 4.9; 0 over |
+| Task View opened and closed | 308: 6.5 / 7.7 / 8.5 / 9.0; 4 over | 100 % | none |
+| A window minimised and brought back | 474: 2.2 / 3.0 / 4.3 / 5.4; 0 over | 36 % | 18: 0.9 / 1.0 / 1.3 / 1.3; 0 over |
+| A window dragged | 718: 0.1 / 0.2 / 0.3 / 2.0; 0 over | 1 % | 726: 0.1 / 0.3 / 0.4 / 4.8; 0 over |
+| Typing on the on-screen keyboard | 98: 0.1 / 0.2 / 0.2 / 0.2; 0 over | 1 % | 140: 2.1 / 2.7 / 3.3 / 3.4; 0 over |
+
+3840x2160:
+
+| Action | Compositor's frames | Screen drawn per frame | Shell's drawings |
+|--------|---------------------|------------------------|------------------|
+| Start opened and closed | 230: 3.4 / 4.1 / 4.3 / 4.7; 0 over | 13 % | 247: 0.0 / 2.0 / 2.9 / 3.7; 0 over |
+| Hovering in Start | 1,010: 0.1 / 3.2 / 3.6 / 4.2; 0 over | 1 % | 124: 0.0 / 1.5 / 2.9 / 3.8; 0 over |
+| Hovering on the taskbar | 903: 0.1 / 0.1 / 0.1 / 0.2; 0 over | under 1 % | 669: 0.3 / 0.6 / 0.7 / 4.3; 0 over |
+| Quick settings opened and closed | 231: 0.4 / 0.6 / 0.8 / 1.0; 0 over | 2 % | 254: 0.0 / 1.4 / 1.5 / 1.6; 0 over |
+| The notification centre opened and closed | 231: 1.6 / 2.3 / 2.8 / 2.9; 0 over | 10 % | 253: 0.0 / 1.6 / 2.0 / 7.5; 0 over |
+| A toast | 116: 0.2 / 0.3 / 0.6 / 0.9; 0 over | 1 % | 121: 1.3 / 1.8 / 2.0 / 2.1; 0 over |
+| A selection band dragged on the desktop | 723: 0.2 / 0.4 / 1.7 / 2.7; 0 over | 1 % | 721: 0.6 / 1.4 / 1.9 / 22.5; 6 over |
+| Task View opened and closed | 100: 25.0 / 32.1 / 38.2 / 39.1; 94 over | 100 % | none |
+| A window minimised and brought back | 465: 2.4 / 7.1 / 9.3 / 13.3; 9 over | 15 % | 19: 1.6 / 2.1 / 2.3 / 2.3; 0 over |
+| A window dragged | 719: 0.1 / 0.2 / 0.2 / 1.9; 0 over | under 1 % | 723: 0.1 / 0.3 / 0.3 / 15.2; 6 over |
+| Typing on the on-screen keyboard | 74: 0.1 / 0.2 / 0.2 / 0.2; 0 over | under 1 % | 75: 0.6 / 3.9 / 4.5 / 5.4; 0 over |
+
+What the numbers say. In software, on this machine, every action but two
+stays within a refresh of a 120 Hz display at both sizes, at the 99th
+percentile. The two that do not:
+
+- **Task View** fades the whole screen (a dimming layer and one picture
+  of the cards over the windows), so every frame of its 240 ms draws all
+  of the output: 6.5 ms at 1920x1080 (four frames of 308 over a refresh)
+  and 25 ms at 3840x2160, where it shows about ten frames of the thirty
+  the display has in that time. That is what a full-screen blend costs
+  without a graphics chip; it draws what changes, and it was left as it
+  is. It was not measured with OpenGL ES.
+- **A window going to the taskbar and back** at 3840x2160: 9 of 465
+  frames over a refresh (99th percentile 9.3 ms), the frames in which the
+  picture of the window is still large.
+
+One defect was found with the tool and corrected: dragging a selection
+band over the desktop drew the whole background again for every motion of
+the pointer (the shell: median 2.0 ms at 1920x1080 and 12.6 ms at
+3840x2160, all 356 drawings over a refresh there); now only the band and
+the icons it takes or lets go are drawn (0.2 and 0.6 ms). The single
+drawings of 15 and 22 ms in the two drag rows are the first after the
+press, on a shared machine; the percentiles are the figures to read.
+
+Also for ADR-0106, by tests and not by measurement: the shell's own
+16 ms timers for transitions and sliding toasts are gone (a 60 Hz clock
+on every display); `crates/boswas-shell/tests/frames.rs` runs the real
+compositor and shell at 120 Hz and found, in debug builds, a still
+desktop drawing nothing with 2 or 3 wake-ups of the shell's main thread
+in two seconds, a banner's and Start's frames 8.3 ms apart, a hover on
+the taskbar sending 1 % of it, and with reduced motion 9 frames for three
+openings and closings of Start where motion takes 115. The compositor's
+check for frames that are reported too early now compares the times the
+frames were shown (the kernel's time stamp of the vertical blank), not
+the moments their events were handled; that is a unit test of the rule
+(`a_vertical_blank_is_never_early_however_late_its_event_was_handled`)
+and reasoning about the DRM back end, not an observation.
+
+Not measured, and so not known: any frame time with a graphics chip or
+with OpenGL ES, live blur included; the DRM back end and a real vertical
+blank; whether the early-frame correction changes what a 120 or 144 Hz
+monitor shows; more than one output; a 60 Hz and a 120 Hz monitor side by
+side; variable refresh rate; scales other than 1 in this round; the
+applications' own frames (the Qt toolkit).
+
 ## Glass, measured
 
 For ADR-0063, on the build machine (4 cores, no GPU). **Contrast** of

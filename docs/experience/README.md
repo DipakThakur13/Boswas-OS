@@ -1158,6 +1158,30 @@ and the colour filters have not run on real graphics hardware
 No performance figures have been measured on real hardware yet. The design
 choices that matter:
 
+- **Every monitor at its highest refresh rate, and frames at its pace**
+  (ADR-0106). The compositor sets each monitor to its native size at the
+  fastest rate it offers there and keeps a frame clock per monitor (its
+  vertical blank); nothing in the compositor or the shell assumes 60 Hz.
+  Programs get their frame callbacks at their monitor's pace. Every
+  animation of the compositor and the shell is a function of the time
+  since it began and is drawn once per frame, so it shows 60 steps a
+  second on a 60 Hz panel and 120 on a 120 Hz one, in the same time. The
+  shell keeps no timer of its own for frames (it had two that fired every
+  16 ms): a transition's frames are drawn when the compositor asks for
+  them, and a still desktop draws nothing and does not wake the shell.
+  What this is not: a promise of 120 frames a second. A 60 Hz panel shows
+  60; and what a frame costs was measured in software only, on a machine
+  without a graphics chip
+  ([Frame cost, measured](../architecture/verification.md#frame-cost-measured)):
+  there every measured action of the shell and the compositor stays within
+  the 8.3 ms of a 120 Hz refresh at 1920x1080 and at 3840x2160, except
+  Task View's full-screen fade (25 ms a frame at 3840x2160) and a few
+  frames of a window flying to the taskbar at that size. No frame time
+  with OpenGL ES on a graphics chip, and no 120 Hz monitor, has been
+  measured. Variable refresh rate stays off unless a monitor is given
+  `adaptive_sync = true`: on a desktop that draws only what changes it
+  makes the panel's rate jump with every pause.
+
 - **The compositor draws only when something changed** and only the
   damaged regions; an idle desktop draws nothing. A tooltip, a menu or a
   flyout appearing in front of the windows draws only its own area, and

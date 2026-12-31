@@ -929,6 +929,32 @@ mod tests {
                 assert!(theme.accent_pressed.luminance() > 0.18, "{scheme:?} {hue}: and still a light fill: {:?}", theme.accent_pressed);
             }
         }
+        // The hover fill is the family's shade 400 and the pressed fill
+        // that with 14 % of the ink over it, as the Qt toolkit computes
+        // them (only slate needs moving to keep its ink at 4.5:1): the
+        // same colours in the shell and in the applications.
+        let pressed = [
+            ("lilac", "#9B78D9"),
+            ("green", "#43C272"),
+            ("iris", "#897ADF"),
+            ("azure", "#5290DF"),
+            ("sky", "#4EAFD4"),
+            ("mint", "#3FB98D"),
+            ("sun", "#DFAA48"),
+            ("coral", "#DF6A79"),
+            ("orchid", "#C66FBE"),
+        ];
+        for scheme in [Scheme::Dark, Scheme::Light] {
+            for (hue, hex) in pressed {
+                let theme = Theme::accented(scheme, hue);
+                assert_eq!(Some(theme.accent_hover), t.color(&format!("{hue}.400")), "{scheme:?} {hue}: the hover fill");
+                assert_eq!(Some(theme.accent_pressed), Rgba::from_hex(hex), "{scheme:?} {hue}: the pressed fill");
+            }
+            let slate = Theme::accented(scheme, "slate");
+            assert_ne!(Some(slate.accent_hover), t.color("slate.400"), "slate's hover fill is moved towards its accent");
+            assert!(slate.on_accent.contrast(slate.accent_hover) >= TEXT_CONTRAST && slate.on_accent.contrast(slate.accent_pressed) >= TEXT_CONTRAST);
+            assert_eq!(Theme::of(scheme).accent_pressed, Rgba::rgb(0x9B, 0x78, 0xD9), "the token file's own accent too: never lilac.500");
+        }
         // The soft selection: Platinum Lilac on light, the accent at 22 %
         // over the surface on dark; the text colours read on it and its
         // pill (the accent's ink) is seen on it.
