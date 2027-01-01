@@ -16,7 +16,9 @@
 # onyx.300 for the other entries, Pastel Indigo for the selection. The
 # countdown's bar fills in lilac.700 on Gunmetal: its text is drawn over both,
 # and Pearl White reads on both (6.5:1 on lilac.700), which it would not on
-# Pastel Indigo.
+# Pastel Indigo. GRUB widens the bar for a text that does not fit: its own
+# sentence in Unifont, the one font it has under Secure Boot, pushed the bar
+# out of the panel on an 800x600 screen. This text is short for that.
 desktop-image: "../splash.png"
 desktop-color: "#0C0C0E"
 title-text: ""
@@ -53,7 +55,7 @@ terminal-font: "Unifont Regular 16"
 	fg_color = "#6540B8"
 	bg_color = "#303034"
 	border_color = "#3E3E44"
-	text = "@TIMEOUT_NOTIFICATION_LONG@"
+	text = "Starting in %d s"
 }
 
 + label {

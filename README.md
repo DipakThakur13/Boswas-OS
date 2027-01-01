@@ -36,9 +36,10 @@
   <br><sub><b>3.0~alpha1</b> · The desktop in Platinum Lilac: rounded glass, lilac on Onyx, the Start button is the twin arcs</sub>
 </p>
 
-<sub>Every picture here is drawn by Boswas OS's own code in this repository at version 3.0~alpha1:
-the real compositor, shell and apps of this tree on the compositor's headless back end
-(<code>tests/desktop/screens.py</code>), and the boot screen's own renderer. They were taken in a
+<sub>Every picture here is drawn by Boswas OS's own code in this repository at version 3.0~alpha1.
+Those under <a href="#-the-real-iso-started">The real ISO, started</a> come from the image in a virtual
+machine, the others from the real compositor, shell and apps of this tree on the compositor's headless back end
+(<code>tests/desktop/screens.py</code>), and the boot screen's own renderer. These were taken in a
 development container, not on a device: no graphics chip drew them and no system service
 answered, and the account, the machine's name and a few apps in Start are the container's.</sub>
 
@@ -108,6 +109,38 @@ way it came. The disk unlock prompt keeps the same look.
   <tr>
     <td><sub><b>3.0~alpha1</b> · Start-up and shutdown, frames from the boot screen's own renderer</sub></td>
     <td><sub><b>3.0~alpha1</b> · Unlocking an encrypted disk when the TPM can't</sub></td>
+  </tr>
+</table>
+
+## 💿 The real ISO, started
+
+The image itself, built from this repository and started in a virtual machine (QEMU, Secure Boot
+on, no graphics chip, so without the live blur): from the stick to an installed, encrypted system.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/iso-boot-menu.png" alt="The boot menu of the ISO under Secure Boot"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/iso-live-desktop.png" alt="The live session's desktop, started from the ISO"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · The ISO's boot menu. Under Secure Boot GRUB has one font, its own</sub></td>
+    <td><sub><b>3.0~alpha1</b> · The live session, started from a USB stick</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/iso-about.png" alt="Settings, About, in the live session"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/iso-windows-notepad.png" alt="A Windows program, Notepad, on the Boswas desktop"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · Settings › About: the build of 1 January 2027</sub></td>
+    <td><sub><b>3.0~alpha1</b> · Windows' Notepad (Wine's), in its own sandbox</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/iso-unlock.png" alt="The installed system asks for the disk's passphrase"></td>
+    <td width="50%"><img src="docs/screenshots/3.0-alpha1/iso-login.png" alt="The login screen of the installed system"></td>
+  </tr>
+  <tr>
+    <td><sub><b>3.0~alpha1</b> · Installed, encrypted: the first start asks for the passphrase</sub></td>
+    <td><sub><b>3.0~alpha1</b> · The login screen of the installed system</sub></td>
   </tr>
 </table>
 
@@ -358,6 +391,7 @@ server is not set up yet, so devices get Debian's security updates until it is.*
 | Computer | Build | Date | Result |
 |----------|-------|------|--------|
 | **Dell G15 5520** (Intel CPU, NVIDIA graphics, 15.6" 1920 × 1080 at 125 %) | `BOS-3.0~alpha1-20261207T141203Z`, Live USB | 2026-12-08 | Started with **Secure Boot on**. The desktop drew on the graphics chip. Chromium, Settings and Terminal ran. The hardware report found 0 blockers. Keyboard backlight, function keys, touchpad and lid sleep/wake worked. **Tested, not certified.** |
+| QEMU with Secure Boot | `BOS-3.0~alpha1-20270101T020025Z` | 2027-01-01 | The boot menu, the live session, Settings, the apps, all eleven looks, lock and login screens, a clean shutdown with the computer's own disk untouched. The image of four hours earlier also ran 64- and 32-bit Windows programs, was managed from the Control Plane, and was installed encrypted without internet |
 | QEMU with Secure Boot and a software TPM | `BOS-3.0~alpha1-20261206T190105Z` | 2026-12-06 | Live session, an encrypted installation on NVMe, TPM unlock, the recovery key |
 
 Certifying a laptop model: [docs/deployment/certification.md](docs/deployment/certification.md)
@@ -431,9 +465,12 @@ Every decision, from the base to the last fix, is recorded in
 
 ## 🧭 Status
 
-**Works today:** the image builds from Debian 13's own mirrors. It has started in QEMU with
-Secure Boot and a TPM, and installed there encrypted. Its Live USB has run on a Dell G15 5520
-with Secure Boot on. The desktop, the apps and Settings pass thousands of automated tests: the
+**Works today:** the image builds from Debian 13's own mirrors in the builder container, and 434
+checks of the finished ISO pass. In QEMU with Secure Boot it starts from a USB stick, runs
+Windows programs in their sandbox, is managed from the Control Plane, and installs encrypted
+without internet ([the results](docs/architecture/verification.md)). An earlier image also
+unlocked its disk with a TPM there, and an earlier Live USB has run on a Dell G15 5520 with
+Secure Boot on. The desktop, the apps and Settings pass thousands of automated tests: the
 compositor 274, the shell 410, the boot screen 209, Control Center 981, the Qt toolkit 324, the
 apps 2,930 in 18 suites, and others. Since the GUI maturity review of 29 December 2026 the apps
 and Settings are also checked for layouts that hold on the smallest screen and at 200 % text, and
@@ -446,8 +483,8 @@ for windows that follow a change of the text size while they are open
   external monitors, sleep and battery on real hardware are not tried yet. Boswas Store
   and the fixes since that run are in the new image, which the laptop hasn't started yet.
 - **The Platinum Lilac look and 120 Hz:** the new palette, logo, icons, boot screen and motion
-  have run in tests and on a headless desktop with the software renderer only. An image with them
-  was built on 31 December 2026 in the Debian 13 builder container. No graphics chip and
+  have run in tests, on a headless desktop and, since 1 January 2027, from the real ISO in QEMU,
+  always with the software renderer. No graphics chip and
   no 120 Hz display has shown them yet, so no frame rate is promised: a 60 Hz
   panel shows 60 frames a second. In the software measurements every measured action stayed
   inside the 8.3 ms of a 120 Hz frame at 1920x1080 except four frames of Task View's full-screen
@@ -456,7 +493,7 @@ for windows that follow a change of the text size while they are open
   ([the tables](docs/architecture/verification.md)).
 - **Since the last image:** the input method, the on-screen keyboard, recent files in Start, the
   taskbar at the top, the proxy, the pause for updates, Boswas AI's window and notes in PDF files
-  have run in tests and on a headless desktop only. They are in the image of 31 December 2026,
+  have run in tests and on a headless desktop only. They are in the image of 1 January 2027,
   and nobody has used them on a device yet. The same goes for the on-screen keyboard of the lock and sign-in screens: a stand-in for
   the login service received the password typed on it, but no real sign-in or unlock has been
   done with it. The boot screen's prompt for a disk passphrase still needs a real keyboard.

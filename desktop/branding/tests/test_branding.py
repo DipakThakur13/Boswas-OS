@@ -550,6 +550,15 @@ class ComposedArtwork(unittest.TestCase):
         for text in (theme, render, prepare, config):
             self.assertNotIn("rbitron", text)
 
+    def test_the_countdown_fits_the_bar_on_the_smallest_screen(self):
+        """GRUB widens the bar for a text that does not fit, to the right: out of the panel (ADR-0107). Under
+        Secure Boot it has Unifont only, 8 pixels for every letter."""
+        bar = re.search(r"\+ progress_bar \{(.*?)\}", THEME.read_text(encoding="utf-8"), re.S).group(1)
+        text = re.search(r'^\s*text = "(.+)"$', bar, re.M).group(1)
+        width = int(re.search(r"^\s*width = (\d+)%$", bar, re.M).group(1)) * 800 // 100
+        self.assertEqual(text.count("%d"), 1, "the seconds, in a text of our own")
+        self.assertLess(8 * len(text.replace("%d", "100")), width / 2)
+
     def test_the_countdown_reads_on_the_bar_and_beside_it(self):
         """GRUB draws the countdown's text over the bar: over its filled part and over the rest."""
         theme = THEME.read_text(encoding="utf-8")
