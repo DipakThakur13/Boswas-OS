@@ -588,6 +588,8 @@ Verification status of the native desktop
     fractions its theme had since ADR-0086 and showed its plain text menu.
     The boot test, which took the boot screen for the menu, sees the
     difference now.
+    Its countdown says "Starting in 10 s": GRUB's own sentence pushed the
+    bar out of the panel under Secure Boot.
   - Start: the icon of the best match keeps its size while it is only
     selected; it lay against its bar and its name.
   - Tests that hold a drawing to a time limit measure what it costs the

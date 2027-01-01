@@ -11954,8 +11954,9 @@ timing tests*: they would let a slow drawing through and still fail on a busier 
 **Tested.** `./build.sh --native --no-source` inside the builder container, from a clean clone: fifteen packages with
 their tests, then the ISO (3.3 GB, `BOS-3.0~alpha1-20261231T220127Z`), and the image check in it. Before that every
 Python suite on Debian 13's own Qt, and the Rust suites three times, twice with six busy loops beside them on four
-processors: 927 tests of the desktop and 209 of the boot screen. What the checks of the finished image and its boots
-showed is in `verification.md`.
+processors: 927 tests of the desktop and 209 of the boot screen. A confirming image from the finished tree
+(`BOS-3.0~alpha1-20270101T020025Z`): 434 checks of it passed and none failed. It was started as a USB stick, and the
+image before it, with the boot menu corrected, was installed and managed in QEMU; `verification.md` has the results.
 
 **Not tested.** The sources (`--no-source`: this machine has not the 60 GB they need), so the default `./build.sh` was
 not run to its end. The network went through this host's proxy. No real hardware.

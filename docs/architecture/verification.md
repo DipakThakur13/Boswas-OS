@@ -17,7 +17,8 @@ TPM (ADR-0072; see
 [Round 8: the image built from Debian 13 and booted](#round-8-the-image-built-from-debian-13-and-booted)).
 What those boots found was fixed afterwards in the tree (ADR-0073; see
 [Round 8: what the boots found, fixed](#round-8-what-the-boots-found-fixed)),
-and no image has been built with the fixes yet.
+and images built since have them (the last one:
+[Round 11, second part](#round-11-second-part-the-image-with-the-new-look-built-checked-booted-and-installed-adr-0107)).
 Everything in [Not verified](#not-verified) follows from these limits:
 nothing has run on physical hardware.
 
@@ -1302,6 +1303,51 @@ Not run: Debian 13's own debhelper and lintian, the image, the installer,
 the security stage and the boots. Media Player and Camera were seen with
 their suites' stand-ins only (no QtMultimedia here).
 
+## Round 11, second part: the image with the new look, built, checked, booted and installed (ADR-0107)
+
+**Built.** In the Debian 13 builder container, from a clean clone:
+`./build.sh --native --no-source`, `BOS-3.0~alpha1-20270101T020025Z`
+(commit ab2bc97), 62 minutes on four processors. The ISO has
+3,437,152,256 bytes, SHA-256
+`8a6720b54665916796ca488b188b05ea5cde6ae2f6d7577dd016b804a65392d4`. The
+build ran every package's tests and the image check in it. An ISO built
+twice is not the same file, so a build of your own has another sum.
+
+**Checked.** The image stages of `./test.sh` (artifacts, ISO contents,
+installer firmware, packages, security, Wine, device management, the
+Windows and the device-management runtime): 434 passed, none failed, 5
+skipped. Skipped were the sources, which `--no-source` leaves out; two
+firmware files the installer cannot load and the installed system has;
+and AppArmor in two stages, which this machine's kernel has not (the
+boots have it).
+
+**Booted and installed.** `tests/boot/qemu_boot_test.py`, in QEMU without
+acceleration. Two images took part: the confirming one above, and the one
+built four hours before it (`BOS-3.0~alpha1-20261231T220127Z`, commit
+843691a) with the corrected boot menu and GRUB's picture of it put into
+its ISO. Between the two commits only those two files and the toolkit's
+helpers for tests changed in the image. The text of the menu's countdown
+was shortened after both (it had pushed its bar out of the panel): that
+was tried with the ISO's signed GRUB and its menu files on a small stick,
+with Secure Boot on and off.
+
+| Scenario | Image | Result |
+|----------|-------|--------|
+| `usb`: a stick under UEFI with Secure Boot, and an internal disk with known content | confirming | 50 passed, none failed, 1 skipped (the shutdown's picture: it was faster than the camera): the boot menu, the boot screen, the live desktop with nobody asking and nothing started by itself, Settings and its Security, Update, Android, Hardware and Software pages, Files, Terminal, Calculator, the Compatibility Manager, all eleven looks, the lock screen, the login screen after signing out, a clean shutdown, the internal disk bit for bit the same; and on a second start "Install Boswas OS" from the menu |
+| `serial`: the console, services, Windows applications, device management | earlier, corrected | 74 passed, none failed or skipped: firewall, audit, AppArmor, network; a 64-bit and a 32-bit Windows program installed, run confined and removed; Notepad on the desktop; enrollment with a Control Plane, a signed policy, a remote installation and start, and applications that go on without the server; a clean shutdown |
+| `install-offline`: Debian's installer with disk encryption and no internet | earlier, corrected | Passed, with a hand: the test did not know the page with the recovery key, and a person's keys were sent to it (Continue, then "Yes"). The test answers it itself now; that code ran as part of the `tpm` scenario's only, not in a run of its own. The installed system starts through shim with Secure Boot, asks for the passphrase on the Boswas screen, opens its LUKS2 disk, shows the login screen, signs the new administrator in, has signed package sources, its firmware and the 32-bit Windows runtime, keeps nothing of the live session and shuts down cleanly |
+
+**Found by this, and fixed** (ADR-0107): the boot menu GRUB had shown as
+plain text since ADR-0086, which the test had taken for the Boswas one;
+expectations of the boot test that decisions since had made wrong; and a
+test that left a build standing for two hours.
+
+**Not run.** The default `./build.sh` with the sources (60 GB, more than
+this machine has). The scenarios `uefi`, `install` (with a network),
+`tpm` (no software TPM in the builder container) and `android`. No
+graphics chip, no sound, no real computer: QEMU drew everything in
+software, so nothing is said here about speed.
+
 ## Not verified
 
 Apart from the boots above, nothing below could be exercised in the build
@@ -1309,7 +1355,7 @@ environment.
 
 | Area | Not verified |
 |------|--------------|
-| Image | Built from Debian 13 and booted in QEMU only (ADR-0072, [above](#round-8-the-image-built-from-debian-13-and-booted)): APT resolved every list, the image check passed, the ISO is 3,170,951,168 bytes. Not run: the image stages of `./test.sh` (artifacts, extraction, ISO contents, installer firmware, image packages, security, compatibility, device management, WinCompat and device-management runtime) and the scripted QEMU boot test, whose checks were rewritten for the native desktop and have never run as a script (its new `tpm` scenario neither); a build in the Debian 13 builder container (the round-8 image was built natively on an Ubuntu 24.04 host, from packages built there); the installed size of the image. The pin of `notification-daemon` met APT and did not keep `xfce4-notifyd` out, which provides it; the pins of every package that provides it, and the image check that refuses one (ADR-0073), have not met APT in a build yet. No image has been built with the fixes of ADR-0073 ([above](#round-8-what-the-boots-found-fixed)) |
+| Image | Built in the Debian 13 builder container, checked, booted and installed in QEMU only ([above](#round-11-second-part-the-image-with-the-new-look-built-checked-booted-and-installed-adr-0107)). Not run: the sources of the default `./build.sh`; the boot test's scenarios `uefi`, `install`, `tpm` and `android` on this image; the installed size of the image |
 | Graphics hardware | The `udev` back end on real hardware. ADR-0071's monitors on a second graphics device (the DRM paths are compile-checked only; the copy was tested between two pixman renderers), a hybrid laptop, a USB dock, hotplug of a device, NVIDIA's driver with `libnvidia-egl-gbm1` and the modprobe option (not tested at all), the HDR facts from a real monitor's EDID. The drawing of ADR-0056 on a GPU: partial uploads of the kept buffers on OpenGL ES, the compositor's fades through `wp_alpha_modifier` at a real vertical blank. In the virtual machine it drove one output with software rendering, and on the image in QEMU one virtual display on `bochs-drm` with pixman (ADR-0072); not seen anywhere: a mode change, rotation, several monitors, monitor hotplug, turning screens off, the gamma ramp of night light, OpenGL ES on a hardware driver (the clip shader, damage, direct scan-out), a pointing device. The recommended scale (ADR-0055) from a real monitor's EDID and the DRM driver's name read on a device (the virtual machine's boots ran before it); only the headless back end with a given size was tried. Live blur (ADR-0063) on a GPU, on the DRM back end, at scales other than 100 %, on several or rotated outputs, and what it costs there; the check for a gamma ramp that makes night light available, and Super+P switching real monitors (Duplicate, Second screen only and several monitors never ran: the headless back end has one) (ADR-0062). The spacers that keep the windows' places, the single-pixel buffers and Task View's single fading picture on OpenGL ES and on a GPU (only pixman was measured; the picture's likeness on OpenGL ES was tested on llvmpipe) (ADR-0064) |
 | Input hardware | libinput devices and their settings, touch screens, tablets and pens, touchpad gestures, keyboard LEDs; the shortcuts of ADR-0058 and ADR-0059 (Super+V, Super+., Super+;, Super+W) and the paste's key lookup on a real keyboard and with other layouts (keys were injected through the control socket, with the US layout); dragging desktop icons with a real pointing device (ADR-0060); the shortcuts of ADR-0062 on a real keyboard, the volume and brightness keys on the lock and login screens with real devices, the Num Lock light, and Ctrl+Alt+Del through a real program that takes the shortcuts (unit tests only) |
 | Icons | The order in which KDE's `KIconLoader` looks icons up (ADR-0052 assumes it searches `hicolor` last, as Qt's loader does); Qt's loader was checked with Qt 6.12, not with Debian 13's Qt 6.8 |
@@ -1466,8 +1512,8 @@ ADR.
   screen's speech runs in the C locale; and `xfce4-notifyd`, which
   provides `notification-daemon` for `chromium-common`'s Recommends, is
   installed and D-Bus-activatable as a second notification server. All
-  are fixed in the tree (ADR-0073); no image has been built with the
-  fixes, so none of them is confirmed there yet.
+  are fixed in the tree (ADR-0073), and images have been built with the
+  fixes since; they were not gone through one by one there.
 - Under QEMU without KVM (TCG, as in the boot tests without `/dev/kvm`),
   any Qt program can still be ended by QEMU's defect behind the Files
   crash: a large translucent image that Qt draws from the start of its
