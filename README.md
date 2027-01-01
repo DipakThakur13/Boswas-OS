@@ -391,7 +391,7 @@ server is not set up yet, so devices get Debian's security updates until it is.*
 | Computer | Build | Date | Result |
 |----------|-------|------|--------|
 | **Dell G15 5520** (Intel CPU, NVIDIA graphics, 15.6" 1920 × 1080 at 125 %) | `BOS-3.0~alpha1-20261207T141203Z`, Live USB | 2026-12-08 | Started with **Secure Boot on**. The desktop drew on the graphics chip. Chromium, Settings and Terminal ran. The hardware report found 0 blockers. Keyboard backlight, function keys, touchpad and lid sleep/wake worked. **Tested, not certified.** |
-| QEMU with Secure Boot | `BOS-3.0~alpha1-20270101T020025Z` | 2027-01-01 | The boot menu, the live session, Settings, the apps, all eleven looks, lock and login screens, a clean shutdown with the computer's own disk untouched. The image of four hours earlier also ran 64- and 32-bit Windows programs, was managed from the Control Plane, and was installed encrypted without internet |
+| QEMU with Secure Boot | `BOS-3.0~alpha1-20270101T020025Z` | 2027-01-01 | The boot menu, the live session, Settings, the apps, all eleven looks, lock and login screens, a clean shutdown with the computer's own disk untouched, and an encrypted installation without internet, up to the sign-in. The image of four hours earlier also ran 64- and 32-bit Windows programs and was managed from the Control Plane |
 | QEMU with Secure Boot and a software TPM | `BOS-3.0~alpha1-20261206T190105Z` | 2026-12-06 | Live session, an encrypted installation on NVMe, TPM unlock, the recovery key |
 
 Certifying a laptop model: [docs/deployment/certification.md](docs/deployment/certification.md)
