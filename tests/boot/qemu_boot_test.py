@@ -399,6 +399,7 @@ class Shell:
         self.vm, self.n = vm, 0
 
     def run(self, cmd: str, timeout: float = 180) -> tuple[int | None, str]:
+        self.vm.nudge()          # a person at the machine: the screen neither turns off nor locks under the test
         self.n += 1
         tag = f"{self.n}"
         # The markers are assembled by the shell, so the echoed command line
@@ -986,16 +987,21 @@ def scenario_install(iso: Path, workdir: Path, outdir: Path, timeout: float, off
         log(f"{tag}: unattended installation running (encrypted LVM, live image copy"
             f"{'; no internet access' if offline else ''})")
         # Copying and encrypting the image under TCG takes hours, not minutes.
-        deadline = start + max(timeout, 14400)
-        last = time.time()
+        # Even an automatic installation stops once, on purpose: a person has to take the recovery key down.
+        deadline, note = start + max(timeout, 14400), None
         while vm.alive() and time.time() < deadline:
-            time.sleep(60)
-            if time.time() - last > 600:
-                to_png(vm.screendump(f"t{int(time.time() - start):05d}"), outdir / f"{tag}-progress.png")
-                last = time.time()
+            time.sleep(30)
+            shot = vm.screendump("progress")
+            if recovery_note(shot):
+                if note is None:
+                    note = shot
+                    to_png(shot, outdir / f"{tag}-recovery-key.png")
+                answer_recovery_note(vm)
         finished = not vm.alive() and vm.proc.returncode == 0
         if not finished and vm.alive():
             to_png(vm.screendump("stuck"), outdir / f"{tag}-progress.png")
+        check(note is not None, f"{what}: the installer shows the recovery key and waits until it is written down "
+                                f"(screenshot {tag}-recovery-key.png)")
         if not check(finished, f"{what}: the installer completes and powers off "
                                f"({int(time.time() - start)} s; screenshot {tag}-progress.png if not)"):
             return
@@ -1151,6 +1157,16 @@ def recovery_note(path: Path) -> bool:
     return blue_share(0.020, 0.052) >= 0.4 and blue_share(0.30, 0.60) < 0.05
 
 
+def answer_recovery_note(vm: "VM") -> None:
+    """The note with the recovery key: Continue. The question "Have you written down the recovery key?" has "No"
+    chosen (which shows the key again): Down chooses "Yes", Enter continues."""
+    vm.key("ret")
+    time.sleep(20)
+    vm.key("down")
+    time.sleep(2)
+    vm.key("ret")
+
+
 def wait_unlock_screen(vm: "VM", limit: float, label: str, outdir: Path) -> tuple[str, Path | None]:
     """Until the boot screen shows its text field ("prompt") or the serial console asks for a login ("login")."""
     start, shot = time.time(), None
@@ -1225,7 +1241,7 @@ def scenario_tpm(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
         time.sleep(5)
         vm.key("ctrl-x")
         log("tpm-install: offline installation on NVMe with a TPM (hours under TCG)")
-        deadline, note, answered = start + max(timeout, 14400), None, 0
+        deadline, note = start + max(timeout, 14400), None
         while vm.alive() and time.time() < deadline:
             time.sleep(30)
             shot = vm.screendump(f"t{int(time.time() - start):05d}")
@@ -1233,14 +1249,7 @@ def scenario_tpm(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
                 if note is None:
                     note = shot
                     to_png(shot, outdir / "tpm-install-recovery-key.png")
-                # The note: Continue. The question "Have you written down the recovery key?" has "No" chosen
-                # (which shows the key again): Down chooses "Yes", Enter continues.
-                vm.key("ret")
-                time.sleep(20)
-                vm.key("down")
-                time.sleep(2)
-                vm.key("ret")
-                answered += 1
+                answer_recovery_note(vm)
         check(note is not None, f"{what}: the installer shows the recovery key once with its ID "
                                 f"(screenshot tpm-install-recovery-key.png)")
         if not check(not vm.alive() and vm.proc.returncode == 0,
@@ -1692,12 +1701,16 @@ def winapp_gui_check(vm: "VM", sh: "Shell", outdir: Path, timeout: float) -> Non
     sh.run(f"( env {env.strip()} boswas-winapp launch local.gui-test --quiet --timeout 90 "
            f"--exe 'C:\\windows\\notepad.exe' >/dev/null 2>&1 & )")
     vm.pump(70)
-    to_png(vm.screendump("winapp-gui"), outdir / "winapp-gui.png")
+    vm.nudge()
+    vm.pump(3)
+    shot = vm.screendump("winapp-gui")
+    to_png(shot, outdir / "winapp-gui.png")
+    lit = analyse(shot)["black"] < 0.6
     vm.pump(45)
     rc, out = sh.run("boswas-winapp --json status local.gui-test")
     # Without a working display Notepad exits at once; running until the
     # 90 s timeout means its window loop ran.
-    check('"confinement": "boswas-winapp (enforce)"' in out and '"timed_out": true' in out,
+    check('"confinement": "boswas-winapp (enforce)"' in out and '"timed_out": true' in out and lit,
           "a Windows GUI program (Notepad) runs on the session's display, confined (screenshot winapp-gui.png)")
     sh.run("boswas-winapp remove local.gui-test")
 
@@ -1979,7 +1992,11 @@ def scenario_serial(iso: Path, workdir: Path, outdir: Path, timeout: float, fixt
         check('user = "boswas"' in out, "greetd's automatic sign-in names the live user that exists (boswas)")
         if session_up:
             vm.pump(60)
-            to_png(vm.screendump("desktop"), outdir / "serial-desktop.png")
+            vm.nudge()
+            vm.pump(5)
+            shot = vm.screendump("desktop")
+            to_png(shot, outdir / "serial-desktop.png")
+            check(desktop_screen(shot), "the desktop is on the screen after the checks (screenshot serial-desktop.png)")
             if fixtures is not None:
                 winapp_gui_check(vm, sh, outdir, timeout)
             device_management_checks(vm, sh, outdir, workdir, fixtures, timeout)

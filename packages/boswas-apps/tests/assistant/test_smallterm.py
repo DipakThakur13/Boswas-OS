@@ -39,6 +39,8 @@ class TerminalCase(Case):
         self.until(lambda: terminal.state == "ended", "the program ended", made)
 
     def screen(self, terminal) -> str:
+        """What the terminal shows. Its first line is the command itself: a test that waits for what the program
+        prints looks for it at the start of a line ("\\nready"), or it goes on before the program has run."""
         return "\n".join(terminal.pane.view.term.screen_text())
 
 
@@ -117,7 +119,7 @@ class RunTest(TerminalCase):
         self.ask(made, "and one that does not listen?")
         testing.click(self.block(made).run_button)
         terminal = self.block(made).terminal
-        self.until(lambda: "ready" in self.screen(terminal), "it runs", made)
+        self.until(lambda: "\nready" in self.screen(terminal), "it runs", made)
         pid = terminal.pane.session.pid
         testing.click(terminal.stop_button)
         self.settle(0.3)
@@ -217,7 +219,7 @@ class RunTest(TerminalCase):
         testing.click(self.block(made).run_button)
         terminal = self.block(made).terminal
         view = terminal.pane.view
-        self.until(lambda: "200" in self.screen(terminal), "it has printed", made)
+        self.until(lambda: "\n200" in self.screen(terminal), "it has printed", made)
 
         def wheel() -> bool:
             middle = QPointF(view.rect().center())
@@ -257,7 +259,7 @@ class EndTest(TerminalCase):
         made = self.answered(answer("echo ready; sleep 60"))
         testing.click(self.block(made).run_button)
         terminal = self.block(made).terminal
-        self.until(lambda: "ready" in self.screen(terminal), "it runs", made)
+        self.until(lambda: "\nready" in self.screen(terminal), "it runs", made)
         self.asked: list[tuple] = []
         made.ask = lambda *words, **_more: self.asked.append(words) or self.yes
         return made, terminal, terminal.pane.session.pid
