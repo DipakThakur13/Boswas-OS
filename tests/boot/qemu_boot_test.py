@@ -990,9 +990,8 @@ def scenario_install(iso: Path, workdir: Path, outdir: Path, timeout: float, off
         # Even an automatic installation stops once, on purpose: a person has to take the recovery key down.
         deadline, note = start + max(timeout, 14400), None
         while vm.alive() and time.time() < deadline:
-            time.sleep(30)
-            shot = vm.screendump("progress")
-            if recovery_note(shot):
+            shot = watch_installer(vm, "progress")
+            if shot is not None and recovery_note(shot):
                 if note is None:
                     note = shot
                     to_png(shot, outdir / f"{tag}-recovery-key.png")
@@ -1157,6 +1156,17 @@ def recovery_note(path: Path) -> bool:
     return blue_share(0.020, 0.052) >= 0.4 and blue_share(0.30, 0.60) < 0.05
 
 
+def watch_installer(vm: "VM", label: str) -> Path | None:
+    """A picture of the installer after half a minute; None once it has powered the machine off, which can happen
+    at any moment of the wait or of the picture."""
+    time.sleep(30)
+    try:
+        return vm.screendump(label) if vm.alive() else None
+    except OSError:
+        vm.proc.wait(timeout=60)
+        return None
+
+
 def answer_recovery_note(vm: "VM") -> None:
     """The note with the recovery key: Continue. The question "Have you written down the recovery key?" has "No"
     chosen (which shows the key again): Down chooses "Yes", Enter continues."""
@@ -1243,9 +1253,8 @@ def scenario_tpm(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
         log("tpm-install: offline installation on NVMe with a TPM (hours under TCG)")
         deadline, note = start + max(timeout, 14400), None
         while vm.alive() and time.time() < deadline:
-            time.sleep(30)
-            shot = vm.screendump(f"t{int(time.time() - start):05d}")
-            if time.time() - start > 900 and recovery_note(shot):
+            shot = watch_installer(vm, f"t{int(time.time() - start):05d}")
+            if shot is not None and time.time() - start > 900 and recovery_note(shot):
                 if note is None:
                     note = shot
                     to_png(shot, outdir / "tpm-install-recovery-key.png")
