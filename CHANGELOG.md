@@ -593,6 +593,14 @@ Verification status of the native desktop
   - Tests that hold a drawing to a time limit measure what it costs the
     processor, not the clock on the wall: a busy machine stopped the
     package build.
+  - A failed test can no longer leave the build standing. Three tests of
+    Boswas AI's terminals took the command's own line for its output, one
+    failed on a busy machine, and its window asked a question nobody
+    answered: the build stood still for two hours. The toolkit's tests
+    answer such a question now, and one that waits for 15 minutes ends the
+    run and says where.
+  - The boot test's installation takes the page with the recovery key, on
+    which the installer waits until a person has written the key down.
   - The README's header and badges wear the new brand; the header's source
     is `docs/readme/header.html`.
 - **Boswas AI looks and works as a chat, with small terminals in it**

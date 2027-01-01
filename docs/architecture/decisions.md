@@ -11938,6 +11938,13 @@ Rust from rustup.
   looks for the countdown's bar now. It looked for the compositor under a name longer than the 15 characters the
   kernel keeps, asked sudo for rights without a password (refused since ADR-0087), and expected Wine to start outside
   its sandbox (refused since ADR-0069).
+- **A failed test ends.** One image build stood still for two hours: a test of Boswas AI's small terminals waited for a
+  word that the command's own line already held, went on before the program had printed and failed; its window then
+  asked whether to end the running command. The three tests with that mistake wait for the program's line, the
+  toolkit's test case (`desktop/ui/qt/boswas_fluent/testing.py`) takes a question asked while it closes a window as
+  confirmed, and a test that waits for 15 minutes ends the run with the place it waits at.
+- **The unattended installation is attended once.** The installer stops at the recovery key until a person says it is
+  written down (ADR-0070), an automatic installation too; the boot test's `install` scenarios answer it, as `tpm` did.
 - **The best match in Start keeps its size while it is only selected.** Its icon, large at rest, grew to 56 pixels and
   lay against the bar and the name.
 
