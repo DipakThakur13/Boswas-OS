@@ -987,16 +987,21 @@ def scenario_install(iso: Path, workdir: Path, outdir: Path, timeout: float, off
         log(f"{tag}: unattended installation running (encrypted LVM, live image copy"
             f"{'; no internet access' if offline else ''})")
         # Copying and encrypting the image under TCG takes hours, not minutes.
-        deadline = start + max(timeout, 14400)
-        last = time.time()
+        # Even an automatic installation stops once, on purpose: a person has to take the recovery key down.
+        deadline, note = start + max(timeout, 14400), None
         while vm.alive() and time.time() < deadline:
-            time.sleep(60)
-            if time.time() - last > 600:
-                to_png(vm.screendump(f"t{int(time.time() - start):05d}"), outdir / f"{tag}-progress.png")
-                last = time.time()
+            time.sleep(30)
+            shot = vm.screendump("progress")
+            if recovery_note(shot):
+                if note is None:
+                    note = shot
+                    to_png(shot, outdir / f"{tag}-recovery-key.png")
+                answer_recovery_note(vm)
         finished = not vm.alive() and vm.proc.returncode == 0
         if not finished and vm.alive():
             to_png(vm.screendump("stuck"), outdir / f"{tag}-progress.png")
+        check(note is not None, f"{what}: the installer shows the recovery key and waits until it is written down "
+                                f"(screenshot {tag}-recovery-key.png)")
         if not check(finished, f"{what}: the installer completes and powers off "
                                f"({int(time.time() - start)} s; screenshot {tag}-progress.png if not)"):
             return
@@ -1152,6 +1157,16 @@ def recovery_note(path: Path) -> bool:
     return blue_share(0.020, 0.052) >= 0.4 and blue_share(0.30, 0.60) < 0.05
 
 
+def answer_recovery_note(vm: "VM") -> None:
+    """The note with the recovery key: Continue. The question "Have you written down the recovery key?" has "No"
+    chosen (which shows the key again): Down chooses "Yes", Enter continues."""
+    vm.key("ret")
+    time.sleep(20)
+    vm.key("down")
+    time.sleep(2)
+    vm.key("ret")
+
+
 def wait_unlock_screen(vm: "VM", limit: float, label: str, outdir: Path) -> tuple[str, Path | None]:
     """Until the boot screen shows its text field ("prompt") or the serial console asks for a login ("login")."""
     start, shot = time.time(), None
@@ -1226,7 +1241,7 @@ def scenario_tpm(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
         time.sleep(5)
         vm.key("ctrl-x")
         log("tpm-install: offline installation on NVMe with a TPM (hours under TCG)")
-        deadline, note, answered = start + max(timeout, 14400), None, 0
+        deadline, note = start + max(timeout, 14400), None
         while vm.alive() and time.time() < deadline:
             time.sleep(30)
             shot = vm.screendump(f"t{int(time.time() - start):05d}")
@@ -1234,14 +1249,7 @@ def scenario_tpm(iso: Path, workdir: Path, outdir: Path, timeout: float) -> None
                 if note is None:
                     note = shot
                     to_png(shot, outdir / "tpm-install-recovery-key.png")
-                # The note: Continue. The question "Have you written down the recovery key?" has "No" chosen
-                # (which shows the key again): Down chooses "Yes", Enter continues.
-                vm.key("ret")
-                time.sleep(20)
-                vm.key("down")
-                time.sleep(2)
-                vm.key("ret")
-                answered += 1
+                answer_recovery_note(vm)
         check(note is not None, f"{what}: the installer shows the recovery key once with its ID "
                                 f"(screenshot tpm-install-recovery-key.png)")
         if not check(not vm.alive() and vm.proc.returncode == 0,

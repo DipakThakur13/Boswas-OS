@@ -30,6 +30,7 @@ that the tests read the same on any desktop's language and region.
 from __future__ import annotations
 
 import dataclasses
+import faulthandler
 import os
 import sys
 import tempfile
@@ -243,8 +244,13 @@ class FluentTestCase(unittest.TestCase):
     scheme = "dark"
     _XDG = ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR")
 
+    # A test that waits for ever says where, and ends the run: a package's build would stand still without a word.
+    HANGS_AFTER = 900
+
     def setUp(self) -> None:
         super().setUp()
+        faulthandler.dump_traceback_later(self.HANGS_AFTER, exit=True, file=sys.__stderr__)
+        self.addCleanup(faulthandler.cancel_dump_traceback_later)
         self._tmp = tempfile.TemporaryDirectory(prefix="fluent-test-")
         self.tmp = Path(self._tmp.name)
         self._environment = {name: os.environ.get(name) for name in (*self._XDG, "DBUS_SESSION_BUS_ADDRESS")}
@@ -268,12 +274,19 @@ class FluentTestCase(unittest.TestCase):
         sys.excepthook = lambda *exc: self.callback_errors.append("".join(traceback.format_exception(*exc)))
 
     def tearDown(self) -> None:
-        for widget in self._kept:
-            try:
-                widget.close()
-                widget.deleteLater()
-            except RuntimeError:           # already deleted
-                pass
+        # A window may ask before it closes ("Still running..."), as after a test that failed half way. Nobody is
+        # there to answer: the question is taken as confirmed, so that the window ends what it started.
+        from .widgets.dialogs import ContentDialog
+        waits, ContentDialog.exec = ContentDialog.exec, lambda _dialog: ContentDialog.Result.PRIMARY
+        try:
+            for widget in self._kept:
+                try:
+                    widget.close()
+                    widget.deleteLater()
+                except RuntimeError:       # already deleted
+                    pass
+        finally:
+            ContentDialog.exec = waits
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         QCoreApplication.processEvents()
         sys.excepthook = self._excepthook
